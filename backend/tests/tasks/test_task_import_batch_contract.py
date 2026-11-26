@@ -67,3 +67,23 @@ def test_projection_separates_immutable_creation_from_current_member_states():
         TaskImportBatchResponse.model_validate(creation.model_dump() | {"project_id": new_record_id()})
     with pytest.raises(ValidationError):
         TaskImportBatchResponse.model_validate(creation.model_dump() | {"tasks": (originals[0], originals[0])})
+
+
+
+@pytest.mark.parametrize("field", ["source_type", "source_ref", "source_payload_hash", "import_batch_id"])
+def test_manual_create_rejects_caller_supplied_source(field):
+    with pytest.raises(ValidationError) as error:
+        TaskCreate.model_validate({"title": "One", "description": "Instructions", field: "manual"})
+    assert [(e["loc"], e["type"]) for e in error.value.errors()] == [((field,), "extra_forbidden")]
+
+
+def test_manual_task_deadline_requires_offset_and_normalizes_to_utc():
+    instructions = {"title": "One", "description": "Instructions"}
+    assert TaskCreate(**instructions).external_task_id is None
+    deadline = TaskCreate(**instructions, deadline_at="2026-11-26T12:00:00+01:00").deadline_at
+    assert deadline == datetime(2026, 11, 26, 11, tzinfo=UTC)
+    assert deadline.tzinfo == UTC
+    for invalid in ("2026-11-26T12:00:00", 1795690800):
+        with pytest.raises(ValidationError) as error:
+            TaskCreate(**instructions, deadline_at=invalid)
+        assert error.value.errors()[0]["loc"] == ("deadline_at",)

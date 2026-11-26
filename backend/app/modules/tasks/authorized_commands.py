@@ -226,6 +226,13 @@ class AuthorizedTaskCommands:
             decision = await self.authorize_creation(prepared)
             return await self.stage_creation(prepared, decision)
 
+    @staticmethod
+    def _creation_values(payload: TaskCreate | ImportedTaskCreate, *, mode="python") -> dict:
+        values = payload.model_dump(mode=mode)
+        if not isinstance(payload, ImportedTaskCreate):
+            values.update(source_type="manual", source_ref=None, source_payload_hash=None, import_batch_id=None)
+        return values
+
     async def prepare_creation(
         self, project_id: UUID, payload: TaskCreate | ImportedTaskCreate, *, idempotency_key: UUID,
     ) -> TaskCreationPreparation:
@@ -235,11 +242,11 @@ class AuthorizedTaskCommands:
         operation = TaskAuthorityOperation.CREATE
         receipt, digest, reserved = await self._replay.reserve(
             self._actor_id, operation, idempotency_key, new_record_id(), None,
-            request_value={"project_id": str(project_id), "payload": payload.model_dump(mode="json")},
+            request_value={"project_id": str(project_id), "payload": self._creation_values(payload, mode="json")},
         )
         current = await self._repo.get_task(receipt.task_id, for_update=True) if not reserved else None
         proposed = WorkstreamTask(id=receipt.task_id, project_id=str(project_id), status="draft",
-                                 created_by=str(self._actor_id), **payload.model_dump())
+                                 created_by=str(self._actor_id), **self._creation_values(payload))
         facts = replace(
             self._facts(proposed, None, operation, None, idempotency_key), request_digest=digest,
             replay_command_id=self._replay.manager_replay(
@@ -268,7 +275,7 @@ class AuthorizedTaskCommands:
                 or prepared.facts.actor_profile_id != self._actor_id):
             raise RuntimeError("task creation staging requires its original caller transaction")
         payload = TypeAdapter(TaskCreate | ImportedTaskCreate).validate_json(prepared.payload_json)
-        digest = canonical_json_hash({"project_id": str(prepared.project_id), "payload": payload.model_dump(mode="json")})
+        digest = canonical_json_hash({"project_id": str(prepared.project_id), "payload": self._creation_values(payload, mode="json")})
         if digest != prepared.request_digest or prepared.receipt.task_id != str(prepared.task_id):
             raise TaskValidationError("task creation preparation changed")
         project = await self._contexts._project_contexts.read_project_display(prepared.project_id)
@@ -276,7 +283,7 @@ class AuthorizedTaskCommands:
             raise TaskProjectNotReady("project not found")
         task = prepared.current if prepared.current is not None else WorkstreamTask(
             id=str(prepared.task_id), project_id=str(prepared.project_id), status="draft",
-            created_by=str(self._actor_id), **payload.model_dump(),
+            created_by=str(self._actor_id), **self._creation_values(payload),
         )
         facts = self._facts(task, None, TaskAuthorityOperation.CREATE, None)
         replayed = self._replay.recover(

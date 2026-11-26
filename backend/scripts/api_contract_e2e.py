@@ -102,7 +102,8 @@ async def activate_guide_for_e2e(
                                 idempotency_key=key)
     ensure(replay == receipt, "public activation replay drifted")
     active = await request_json(client, "GET", root + "/active-guide", manager_token)
-    active["contribution_policy_version_id"] = receipt["contribution"]["contribution_policy_version_id"]
+    ensure(active["guide"]["contribution_policy_version_id"] == receipt["contribution"]["contribution_policy_version_id"],
+           "active guide does not retain the Finance policy selected at activation")
     return active
 
 
@@ -1541,7 +1542,6 @@ async def exercise_api_contract(base_url: str, env: dict[str, str]) -> None:
                 {
                     "title": "Unauthorized actor must not create task",
                     "description": "Unauthorized task create probe.",
-                    "source_type": "manual",
                     "acceptance_criteria": "Must fail.",
                 },
                 403,
@@ -1559,9 +1559,6 @@ async def exercise_api_contract(base_url: str, env: dict[str, str]) -> None:
                 "difficulty": "medium",
                 "skill_tags": ["stem", "proofs"],
                 "estimated_time_minutes": 45,
-                "source_type": "manual",
-                "source_ref": f"real-api-{run_id}",
-                "source_payload_hash": f"sha256:source-{run_id}",
                 "acceptance_criteria": "Submission packet is complete.",
                 "rejection_criteria": "Evidence is missing.",
             },
@@ -1583,7 +1580,7 @@ async def exercise_api_contract(base_url: str, env: dict[str, str]) -> None:
         assert screened["locked_review_policy_hash"].startswith("sha256:")
         assert screened["locked_revision_policy_generation"] == 1
         assert screened["locked_revision_policy_hash"].startswith("sha256:")
-        assert screened["locked_contribution_policy_version_id"] == active["contribution_policy_version_id"]
+        assert screened["locked_contribution_policy_version_id"] == active["guide"]["contribution_policy_version_id"]
         await request_json(
             client,
             "POST",
@@ -1602,7 +1599,7 @@ async def exercise_api_contract(base_url: str, env: dict[str, str]) -> None:
         assert canonical_actor["actor_kind"] == "human"
         assert canonical_actor["domains"] == ["contributor"]
         assert canonical_actor["admin_roles"] == []
-        assert canonical_actor["project_role_grants"] == []
+        assert "project_role_grants" not in canonical_actor
         assert "issuer" not in canonical_actor
         assert "subject" not in canonical_actor
         assert "roles" not in canonical_actor
@@ -1636,7 +1633,7 @@ async def exercise_api_contract(base_url: str, env: dict[str, str]) -> None:
         )
         assert updated_actor["display_name"] == "Real API Contributor"
         assert updated_actor["admin_roles"] == []
-        assert updated_actor["project_role_grants"] == []
+        assert "project_role_grants" not in updated_actor
         role_issue_key = str(uuid4())
         role_issue_body = {
             "target_actor_profile_id": canonical_actor["actor_profile_id"],
@@ -1949,14 +1946,9 @@ async def exercise_api_contract(base_url: str, env: dict[str, str]) -> None:
             "submission requirements did not expose platform hash algorithm",
         )
         ensure(
-            submission_requirements["required_packet_fields"]
-            == [
-                "summary",
-                "package_hash",
-                "artifact_hash_manifest",
-                "worker_attestation",
-            ],
-            "submission requirements did not expose exact submission request fields",
+            "required_packet_fields" not in submission_requirements
+            and "attestation_terms" not in submission_requirements,
+            "submission requirements still advertise the retired JSON packet",
         )
         ensure(
             "compiled_bundle" not in json.dumps(submission_requirements, sort_keys=True),
@@ -1995,7 +1987,7 @@ async def exercise_api_contract(base_url: str, env: dict[str, str]) -> None:
         assert claim["task"]["status"] == "in_progress"
         after_claim = await request_json(client, "GET", queue_paths["ready"], worker_token)
         assert task["id"] not in {item["task_id"] for item in after_claim["items"]}
-        assert claim["task"]["locked_contribution_policy_version_id"] == active["contribution_policy_version_id"]
+        assert claim["task"]["locked_contribution_policy_version_id"] == active["guide"]["contribution_policy_version_id"]
         assert claim["assignment"]["submitter_contribution_policy_version_id"] == screened[
             "locked_contribution_policy_version_id"
         ]
@@ -2071,7 +2063,7 @@ async def exercise_api_contract(base_url: str, env: dict[str, str]) -> None:
             expected_status=404,
         )
 
-    print("Public API drill passed through authorized task claim; hidden submission not exercised")
+    print("Public API drill passed through authorized task claim; ZIP submission and evaluation not exercised by this drill")
     print(f"project_id={project['id']}")
     print(f"guide_id={guide['id']}")
     print(f"task_id={task['id']}")

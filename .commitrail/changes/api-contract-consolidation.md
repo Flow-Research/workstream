@@ -317,7 +317,7 @@ Current checklist (API implementation only):
 - [x] Implement health/preparation/readiness/profile removals and focused regressions.
 - [x] Implement shared safe validation/error foundation and focused TASK/AUTH proofs.
 - [ ] Finish guide removals, canonical fixture/drill callers, inventories and docs (in progress).
-- [ ] Finish PM selection proof. Published terms are exposed through activation context. Four PostgreSQL workflow/concurrency tests passed before reconciliation. Paid-term display and the complete journey still need verification.
+- [ ] Finish PM selection proof. Published terms are exposed through activation context. Four PostgreSQL workflow/concurrency tests passed before reconciliation. A separate real PostgreSQL manager-read test verified the exact compensated submission and unpaid review terms of the Finance-published version. Full journey verification remains open.
 - [ ] Implement atomic single/bulk task creation, draft editing and publication.
 - [ ] Reconcile remaining reads/status/contracts and current documentation.
 - [ ] Complete public backend journey/failure/replay qualification and final reviews.
@@ -864,3 +864,10 @@ participant-visible rule summaries. Activation takes only the policy and version
 IDs and revalidates them through the existing locked validation port. Tests
 exercise publication, display, activation, retirement and replay across separate
 Finance and manager sessions. Paid and unpaid display require verification.
+
+Single-create source fields now come exclusively from the server. Historical
+manual creation digests retain their original source defaults and v1 import
+membership uses its fixed nine-field instruction projection. Individual creation
+and the import parser share task instruction validation. Forty focused input and
+schema tests passed, including explicit source-field rejection and UTC deadline
+validation. The new bulk wire contract and its reservation still need implementation.

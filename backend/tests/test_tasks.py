@@ -670,9 +670,6 @@ def complete_task_payload() -> dict:
         "difficulty": "medium",
         "skill_tags": ["stem", "proofs"],
         "estimated_time_minutes": 45,
-        "source_type": "manual",
-        "source_ref": "local-ticket-1",
-        "source_payload_hash": "hash-123",
         "acceptance_criteria": "Proof is correct and evidence is present.",
         "rejection_criteria": "Proof is unsupported.",
     }
@@ -1285,7 +1282,8 @@ async def test_task_can_be_created_in_draft(task_client: AsyncClient) -> None:
     assert task["status"] == "draft"
     assert task["locked_guide_version"] is None
     assert task["skill_tags"] == ["stem", "proofs"]
-    assert task["source_ref"] == "local-ticket-1"
+    assert task["source_type"] == "manual"
+    assert task["source_ref"] is None
     assert "required_files" not in task
     assert "required_evidence" not in task
 
@@ -1538,7 +1536,6 @@ async def test_worker_task_response_redacts_locked_policy_hashes(
 ) -> None:
     project = await create_active_project(task_client)
     payload = complete_task_payload()
-    payload["import_batch_id"] = "private-import-batch"
     payload["external_task_id"] = "private-external-task"
     ready_task = await create_ready_task(task_client, project["id"], payload=payload)
     operator_response = await task_client.get(
@@ -1586,7 +1583,6 @@ async def test_task_context_apis_return_worker_requirements_and_operator_provena
 ) -> None:
     project = await create_active_project(task_client)
     payload = complete_task_payload()
-    payload["import_batch_id"] = "private-import-batch"
     payload["external_task_id"] = "private-external-task"
     started_task = await create_started_task(
         task_client, project["id"], monkeypatch, payload=payload
@@ -1694,7 +1690,6 @@ async def test_ready_worker_work_context_omits_private_task_source_fields(
 ) -> None:
     project = await create_active_project(task_client)
     payload = complete_task_payload()
-    payload["import_batch_id"] = "ready-private-import"
     payload["external_task_id"] = "ready-private-external"
     ready_task = await create_ready_task(task_client, project["id"], payload)
     await admit_and_grant_project_submitter(
@@ -2930,7 +2925,8 @@ async def test_task_metadata_round_trips(task_client: AsyncClient) -> None:
 
     assert task is not None
     assert task.skill_tags == ["stem", "proofs"]
-    assert task.source_payload_hash == "hash-123"
+    assert task.source_type == "manual"
+    assert task.source_payload_hash is None
 
 
 async def test_active_revision_prevents_manager_target_change_before_acceptance(task_client, monkeypatch):

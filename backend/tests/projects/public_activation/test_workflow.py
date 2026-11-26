@@ -44,3 +44,23 @@ async def test_public_activation_replay_after_retirement_and_revocation(isolated
         async with factory() as session:
             assert await session.scalar(text("select count(*) from guide_mutation_idempotency_records where action_id='project.guide.activate'")) == 1
             assert await session.scalar(text("select count(*) from audit_events where action_id='project.guide.activate' and event_type='SensitiveAuthorizationAllowed'")) == 1
+
+
+async def test_manager_sees_exact_published_award_without_finance_binding(clean_postgres_database):
+    from tests.projects.guide_activation.pg_support import activation_case as published_guide
+    from tests.projects.guide_compilation.proposals.public_support import proposal_client, proposal_path
+
+    async with published_guide(clean_postgres_database, compensated=True) as (
+        factory, command, actor, _, _, policy,
+    ):
+        target = command.target
+        path = proposal_path(target.proposal) + f"/post-submission-policies/{target.policy_id}"
+        async with proposal_client(factory, actor) as manager:
+            response = await manager.get(path)
+        assert response.status_code == 200, response.text
+        assert response.json()["activation_context"]["contribution"] == {
+            "contribution_policy_id": str(policy.contribution_policy_id),
+            "contribution_policy_version_id": str(policy.contribution_policy_version_id),
+            "accepted_submission": [{"instrument": "money", "unit": "USD", "quantity": "2"}],
+            "completed_review": "unpaid",
+        }

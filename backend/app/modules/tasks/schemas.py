@@ -6,14 +6,15 @@ from app.modules.tasks.api.transition_audit import TaskPolicyLineage
 from app.modules.tasks.api.revision import ContributorRevisionContext
 from app.modules.tasks.api import ReadyTaskSummary, ManagementTaskSummary, OperationalTaskSummary
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.modules.projects.api.guide_activation_context import GuidePolicySelection
 from app.modules.projects.api.locked_policy import GuideDisplayFacts, ProjectDisplayFacts
+from app.modules.tasks.api.task_input import TaskInstructions
 from app.modules.tasks.api.task_detail import ContributorTaskDetail, ManagementTaskDetail
 from app.modules.projects.api.guide_reads import ContributorGuideDocument
 
@@ -75,25 +76,25 @@ class ManagementTaskWorkContext(_TaskWorkContext):
         return self
 
 
-class TaskCreate(BaseModel):
-    """Request schema for creating a draft task."""
+class TaskCreate(TaskInstructions):
+    """Caller-owned draft instructions and an optional offset-qualified deadline."""
 
-    model_config = ConfigDict(extra="forbid")
+    deadline_at: AwareDatetime | None = None
 
-    title: str
-    description: str
-    task_type: str | None = None
-    difficulty: str | None = None
-    skill_tags: list[str] = Field(default_factory=list)
-    estimated_time_minutes: int | None = Field(default=None, ge=1)
-    source_type: Literal["manual", "markdown_import", "csv_import"] = "manual"
-    source_ref: str | None = None
-    source_payload_hash: str | None = None
-    import_batch_id: str | None = None
-    external_task_id: str | None = None
-    acceptance_criteria: str | None = None
-    rejection_criteria: str | None = None
-    deadline_at: datetime | None = None
+    @field_validator("deadline_at", mode="before")
+    @classmethod
+    def parse_deadline(cls, value):
+        if isinstance(value, str):
+            try:
+                return datetime.fromisoformat(value)
+            except ValueError as exc:
+                raise ValueError("use an ISO timestamp with a UTC offset") from exc
+        return value
+
+    @field_validator("deadline_at")
+    @classmethod
+    def normalize_deadline(cls, value: datetime | None) -> datetime | None:
+        return value.astimezone(UTC) if value is not None else None
 
 
 class ImportedTaskCreate(TaskCreate):
@@ -101,6 +102,9 @@ class ImportedTaskCreate(TaskCreate):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     source_type: Literal["json_import"] = "json_import"
+    source_ref: str
+    source_payload_hash: str
+    import_batch_id: str
 
 
 class TaskTransitionRequest(BaseModel):
