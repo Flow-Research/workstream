@@ -769,3 +769,17 @@ both; the strengthened affected cases need rerun. Generic missing-resource
 classification is preserved, and replay conflict guidance now distinguishes
 external-ID collision, changed inputs, pending operation and changed task state.
 Four real HTTP projection cases verify those distinct instructions.
+
+The strengthened TASK assertions passed five focused PostgreSQL cases, including
+stored draft field paths, bulk reason correction with rollback/recovery, the
+foreign-project lock regression and structured route errors; cleanup confirmed.
+Focused source review found no remaining substantive TASK diagnostic finding.
+
+The delivery branch was reconciled with #708 head
+`bbe1446200cac1dba4db0731b613d97a76eb8938` while that PR remains open. Its changes
+settle expired upload/PRE ownership, return a distinct durable PRE-timeout outcome,
+and preserve source cleanup custody. The conflict resolution keeps both its new
+deadline imports and the moved canonical PRE feedback decoder. Incoming MCP/CLI
+changes belong to #708; this API repair still changes neither client relative to
+that base. Earlier tests retain their original tree identity. The combined
+raw-ZIP timeout/error path needs fresh verification before claiming reconciliation.
