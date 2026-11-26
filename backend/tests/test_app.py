@@ -163,3 +163,27 @@ def test_self_profile_schema_does_not_advertise_empty_project_grants() -> None:
     assert "project_role_grants" not in profile["properties"]
     assert "/api/v1/actors/me/projects" in schema["paths"]
     assert "/api/v1/actors/me/authorization-context" in schema["paths"]
+
+
+async def test_superseded_guide_writes_are_not_routed_or_documented() -> None:
+    """Retain inspection while requiring canonical compilation and approval writes."""
+    app = create_app()
+    schema = app.openapi()
+    prefix = "/api/v1/projects/{project_id}/guides/{guide_id}"
+    retired = (
+        ("POST", prefix + "/sufficiency-reports", 405),
+        ("POST", prefix + "/sufficiency-reports/{report_id}/acknowledge-warnings", 404),
+        ("POST", prefix + "/submission-artifact-policies", 405),
+        ("PATCH", prefix + "/submission-artifact-policies/{policy_id}", 405),
+    )
+    identifier = "01900000-0000-7000-8000-000000000001"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
+        for method, template, expected_status in retired:
+            assert method.lower() not in schema["paths"].get(template, {})
+            response = await client.request(method, template.format(
+                project_id=identifier, guide_id=identifier,
+                report_id=identifier, policy_id=identifier,
+            ), json={})
+            assert response.status_code == expected_status, response.text
+    assert "get" in schema["paths"][prefix + "/sufficiency-reports"]
+    assert "get" in schema["paths"][prefix + "/submission-artifact-policies"]

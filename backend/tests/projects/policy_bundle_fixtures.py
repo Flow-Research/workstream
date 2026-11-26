@@ -11,7 +11,6 @@ from projects.post_submit_fixtures import (
 )
 from projects.submission_policy_fixtures import (
     approve_submission_artifact_policy,
-    create_sufficiency_report,
     load_pre_submit_checker_policy,
 )
 from projects.unified_policy_fixtures import create_unified_submission_policy
@@ -22,36 +21,28 @@ async def create_approved_policy_bundle(
     project_id: str,
     guide_id: str,
     *,
-    sufficiency_status: str = "passed",
     artifact_proposal=None,
     request_headers=None,
     post_submit_registry_spec=post_registry_spec(),
     document_access_factory=None,
 ) -> dict:
     snapshot = await read_guide_source_snapshot(project_id, guide_id)
-    report = await create_sufficiency_report(
-        client,
-        project_id,
-        guide_id,
-        snapshot["id"],
-        status=sufficiency_status,
-        request_headers=request_headers,
-    )
     policy = await create_unified_submission_policy(
-        report["id"],
         snapshot["id"],
         proposal=artifact_proposal,
         post_submit_registry_spec=post_submit_registry_spec,
         document_access_factory=document_access_factory,
     )
     from app.db import session as db_session
-    from app.modules.projects.models import ProjectSetupRun
+    from app.modules.projects.models import GuideSufficiencyReport, ProjectSetupRun
+    from app.modules.projects.schemas import GuideSufficiencyReportResponse
     from sqlalchemy import select
     async with db_session.get_session_factory()() as session:
         setup = (await session.scalars(select(ProjectSetupRun).where(
             ProjectSetupRun.guide_id == guide_id,
         ))).one()
-        report = {**report, "id": setup.output_sufficiency_report_id}
+        stored = await session.get(GuideSufficiencyReport, setup.output_sufficiency_report_id)
+        report = GuideSufficiencyReportResponse.model_validate(stored).model_dump(mode="json")
     from tests.projects.guide_activation.source_fixtures import _prepare_human_attachments
     choices = await _prepare_human_attachments(
         db_session.get_session_factory(), project_id,

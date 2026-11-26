@@ -216,14 +216,8 @@ class ActionId(StrEnum):
     PROJECT_GUIDE_COMPILATION_EXECUTE = "project.guide_compilation.execute"
     PROJECT_REVIEW_POLICY_UPDATE = "project.review_policy.update"
     PROJECT_REVISION_POLICY_UPDATE = "project.revision_policy.update"
-    PROJECT_GUIDE_SUFFICIENCY_REPORT_CREATE = "project.guide_sufficiency_report.create"
     PROJECT_GUIDE_SUFFICIENCY_RUN = "project.guide_sufficiency.run"
-    PROJECT_GUIDE_SUFFICIENCY_WARNINGS_ACKNOWLEDGE = (
-        "project.guide_sufficiency.warnings.acknowledge"
-    )
-    PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE = "project.submission_artifact_policy.create"
     PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE = "project.submission_artifact_policy.derive"
-    PROJECT_SUBMISSION_ARTIFACT_POLICY_UPDATE = "project.submission_artifact_policy.update"
     PROJECT_SUBMISSION_ARTIFACT_POLICY_APPROVE = "project.submission_artifact_policy.approve"
     PROJECT_POST_SUBMIT_CHECKER_POLICY_APPROVE = "project.post_submit_checker_policy.approve"
     PROJECT_POST_SUBMIT_CHECKER_POLICY_CORRECTION_REQUEST = (
@@ -425,7 +419,6 @@ class ActionOwner(StrEnum):
     XINT_003_02B = "WS-XINT-003-02B"
     AUTH_12E = "WS-AUTH-001-12E"
     AUTH_12F4 = "WS-AUTH-001-12F4"
-    AUTH_12F2 = "WS-AUTH-001-12F2"
     AUTH_12F3 = "WS-AUTH-001-12F3"
     XINT_002_06A = "WS-XINT-002-06A"
     AUTH_12G = "WS-AUTH-001-12G"
@@ -571,7 +564,7 @@ HISTORICAL_PERMISSION_IDS = PERMISSION_IDS - NEW_PERMISSION_IDS
 
 def _require_catalogue_counts() -> None:
     """Keep the closed action inventory and permission boundary exact."""
-    if len(PERMISSION_IDS) != 95 or len(ACTION_IDS) != 194:
+    if len(PERMISSION_IDS) != 95 or len(ACTION_IDS) != 190:
         raise RuntimeError("authorization catalogue count mismatch")
     if len(HISTORICAL_PERMISSION_IDS) != 49 or len(NEW_PERMISSION_IDS) != 46:
         raise RuntimeError("authorization permission boundary mismatch")
@@ -674,12 +667,8 @@ _ACTIVE_ACTION_BOUNDARY = frozenset(
         ActionId.PROJECT_SETUP_RUN_UPDATE,
         ActionId.PROJECT_REVIEW_POLICY_UPDATE,
         ActionId.PROJECT_REVISION_POLICY_UPDATE,
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_REPORT_CREATE,
         ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN,
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_WARNINGS_ACKNOWLEDGE,
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE,
         ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE,
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_UPDATE,
         ActionId.PROJECT_READ,
         ActionId.PROJECT_CATALOGUE_LIST,
         ActionId.ACTOR_AUTHORIZATION_CONTEXT_READ,

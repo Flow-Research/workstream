@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 
 class ReviewPolicyInput(BaseModel):
@@ -153,12 +153,6 @@ class GuideSufficiencyReportCreate(BaseModel):
     summary: str | None = Field(default=None, max_length=2000)
 
 
-class GuideSufficiencyAcknowledgement(BaseModel):
-    """Request schema for acknowledging non-blocking sufficiency warnings."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    acknowledgement_note: str | None = Field(default=None, max_length=1000)
 
 
 class GuideSufficiencyReportResponse(BaseModel):
@@ -261,48 +255,8 @@ class SubmissionArtifactPolicyInput(BaseModel):
     )
 
 
-class SubmissionArtifactPolicyCreate(BaseModel):
-    """Request schema for creating a draft project submission artifact policy."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    source_snapshot_id: UUID
-    policy_version: str = Field(min_length=1, max_length=50)
-    policy_body: SubmissionArtifactPolicyInput
-    change_summary: str | None = Field(default=None, max_length=2000)
-
-    @field_validator("policy_version")
-    @classmethod
-    def reject_reserved_agent_policy_version(cls, value: str) -> str:
-        """Reserve agent-derived policy version names for Workstream."""
-        stripped_value = value.strip()
-        if value != stripped_value:
-            raise ValueError("policy_version cannot include surrounding whitespace")
-        if stripped_value.casefold().startswith("agent-"):
-            raise ValueError("policy_version prefix 'agent-' is reserved")
-        return value
 
 
-class SubmissionArtifactPolicyUpdate(BaseModel):
-    """Request schema for creating an authorized replacement draft policy."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    expected_policy_hash: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
-    successor_policy_version: str = Field(min_length=1, max_length=50)
-    policy_body: SubmissionArtifactPolicyInput | None = None
-    change_summary: str | None = Field(default=None, max_length=2000)
-
-    @field_validator("successor_policy_version")
-    @classmethod
-    def reject_reserved_successor_policy_version(cls, value: str) -> str:
-        """Reserve agent-derived policy versions for fixed-service output."""
-        stripped_value = value.strip()
-        if value != stripped_value:
-            raise ValueError("successor_policy_version cannot include surrounding whitespace")
-        if stripped_value.casefold().startswith("agent-"):
-            raise ValueError("successor_policy_version prefix 'agent-' is reserved")
-        return value
 
 
 class SubmissionArtifactPolicyResponse(BaseModel):

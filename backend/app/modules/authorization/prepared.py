@@ -55,7 +55,6 @@ from app.modules.authorization.domain.checker_retry import (
 )
 from app.modules.authorization.domain.prepared_checker_runtime import checker_runtime_binding_matches, checker_runtime_project_id, parse_checker_runtime_bindings
 from app.modules.checkers.api.execution import CheckerRetryPreparation
-from app.modules.authorization.domain.prepared_submission_policy import parse_submission_policy_prepare
 from app.modules.authorization.domain.prepared_compilation import prepared_compilation_matches
 from app.modules.authorization.domain.contribution_policies import (
     CONTRIBUTION_POLICY_MUTATION_ACTIONS, ContributionPolicyMutationResourceContext,
@@ -121,11 +120,8 @@ from app.modules.authorization.runtime import (
     PROJECT_MUTATION_RESOURCE_BY_ACTION,
     ProjectCreateResourceContext,
     ProjectGuideMutationResourceContext,
-    ProjectGuideSufficiencyMutationResourceContext,
-    ProjectSubmissionArtifactPolicyMutationResourceContext,
     ProjectGuideMutationPrepareDenialResourceContext,
     ProjectGuideSourceSnapshotMutationResourceContext,
-    ProjectSetupServiceCustodyContext,
     ProjectPolicyMutationPrepareDenialResourceContext,
     ProjectReviewPolicyMutationResourceContext,
     ProjectRevisionPolicyMutationResourceContext,
@@ -231,22 +227,6 @@ class _PreparedAuthorizationBinding:
     policy_mutation_predecessor_generation: int | None = None
     policy_mutation_predecessor_digest: str | None = None
     policy_mutation_guide_status: str | None = None
-    sufficiency_project_id: UUID | None = None
-    sufficiency_guide_id: UUID | None = None
-    sufficiency_guide_version: str | None = None
-    sufficiency_snapshot_id: UUID | None = None
-    sufficiency_snapshot_hash: str | None = None
-    sufficiency_report_id: UUID | None = None
-    sufficiency_operation_id: UUID | None = None
-    sufficiency_request_digest: str | None = None
-    sufficiency_target_kind: str | None = None
-    sufficiency_execution_kind: str | None = None
-    sufficiency_setup_generation: int | None = None
-    sufficiency_stale_output_digest: str | None = None
-    sufficiency_material_digest: str | None = None
-    sufficiency_setup_service_custody: dict | None = None
-    submission_policy_context: dict | None = None
-    submission_policy_resource_digest: str | None = None
     exact_artifact_context: dict | None = None
     exact_artifact_resource_digest: str | None = None
     intake_reservation_context: IntakeReservationResourceContext | None = None
@@ -362,42 +342,8 @@ def _policy_mutation_denial_binding_matches(
     )
 
 
-def _sufficiency_binding_matches(
-    binding: _PreparedAuthorizationBinding,
-    resource: ProjectGuideSufficiencyMutationResourceContext,
-) -> bool:
-    """Return whether final sufficiency lineage matches every prepared fact."""
-    custody = (
-        resource.setup_service_custody.model_dump(mode="json")
-        if resource.setup_service_custody is not None
-        else None
-    )
-    return (
-        binding.sufficiency_project_id == resource.scope_project_id
-        and binding.sufficiency_guide_id == resource.guide_id
-        and binding.sufficiency_guide_version == resource.guide_version
-        and binding.sufficiency_snapshot_id == resource.source_snapshot_id
-        and binding.sufficiency_snapshot_hash == resource.source_snapshot_hash
-        and binding.sufficiency_report_id == resource.sufficiency_report_id
-        and binding.sufficiency_operation_id == resource.operation_id
-        and binding.sufficiency_request_digest == resource.request_digest
-        and binding.sufficiency_target_kind == resource.target_kind
-        and binding.sufficiency_execution_kind == resource.execution_kind
-        and binding.sufficiency_setup_generation == resource.setup_generation
-        and binding.sufficiency_stale_output_digest == resource.stale_output_digest
-        and binding.sufficiency_material_digest == resource.material_digest
-        and binding.sufficiency_setup_service_custody == custody
-    )
 
 
-def _submission_policy_binding_matches(
-    binding: _PreparedAuthorizationBinding,
-    resource: ProjectSubmissionArtifactPolicyMutationResourceContext,
-) -> bool:
-    """Return whether final submission-policy facts exactly match preparation."""
-    return binding.submission_policy_context == resource.model_dump(
-        mode="json"
-    ) and binding.submission_policy_resource_digest == authorization_resource_digest(resource)
 
 
 def _submission_preparation_binding_matches(
@@ -417,69 +363,6 @@ def _submission_preparation_binding_matches(
 _CONSUMED = _Consumed()
 
 
-def _sufficiency_prepare_binding(action_id, caller_input, setup_bindings):
-    """Parse existing sufficiency custody separately from capability binding."""
-    sufficiency: dict[str, object] = {}
-    if not setup_bindings.get("guide_projection_prepare_context") and action_id in {
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_REPORT_CREATE,
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN,
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_WARNINGS_ACKNOWLEDGE,
-    }:
-        try:
-            raw_report_id = caller_input.request_value["report_id"]
-            raw_custody = caller_input.request_value["setup_service_custody"]
-            custody = None
-            if raw_custody:
-                custody_value = dict(raw_custody)
-                for field in (
-                    "setup_run_id",
-                    "scope_project_id",
-                    "guide_id",
-                    "source_snapshot_id",
-                    "task_id",
-                    "correlation_id",
-                ):
-                    custody_value[field] = UUID(str(custody_value[field]))
-                custody = ProjectSetupServiceCustodyContext.model_validate(custody_value)
-            sufficiency = {
-                "project_id": UUID(str(caller_input.request_value["project_id"])),
-                "guide_id": UUID(str(caller_input.request_value["guide_id"])),
-                "guide_version": str(caller_input.request_value["guide_version"]),
-                "snapshot_id": UUID(str(caller_input.request_value["source_snapshot_id"])),
-                "snapshot_hash": str(caller_input.request_value["source_snapshot_hash"]),
-                "report_id": UUID(str(raw_report_id)) if raw_report_id else None,
-                "operation_id": UUID(str(caller_input.request_value["operation_id"])),
-                "request_digest": str(caller_input.request_value["request_digest"]),
-                "target_kind": str(caller_input.request_value["target_kind"]),
-                "execution_kind": str(caller_input.request_value["execution_kind"]),
-                "setup_generation": int(caller_input.request_value["setup_generation"]),
-                "stale_output_digest": caller_input.request_value["stale_output_digest"],
-                "material_digest": caller_input.request_value["material_digest"],
-                "setup_service_custody": custody,
-            }
-            ProjectGuideSufficiencyMutationResourceContext(
-                resource_type="project_guide_sufficiency_mutation",
-                resource_id=sufficiency["report_id"] or sufficiency["snapshot_id"],
-                scope_project_id=sufficiency["project_id"],
-                guide_id=sufficiency["guide_id"],
-                guide_version=sufficiency["guide_version"],
-                source_snapshot_id=sufficiency["snapshot_id"],
-                source_snapshot_hash=sufficiency["snapshot_hash"],
-                sufficiency_report_id=sufficiency["report_id"],
-                operation_id=sufficiency["operation_id"],
-                request_digest=sufficiency["request_digest"],
-                target_kind=sufficiency["target_kind"],
-                execution_kind=sufficiency["execution_kind"],
-                setup_generation=sufficiency["setup_generation"],
-                stale_output_digest=sufficiency["stale_output_digest"],
-                material_digest=sufficiency["material_digest"],
-                setup_service_custody=sufficiency["setup_service_custody"],
-            )
-        except (KeyError, TypeError, ValueError) as exc:
-            raise PreparedAuthorizationHandleInvalid(
-                "invalid prepared authorization handle"
-            ) from exc
-    return sufficiency
 
 
 class PreparedAuthorizationService:
@@ -699,14 +582,6 @@ class PreparedAuthorizationService:
             ),
         ) and not _policy_mutation_binding_matches(issuance.binding, final_resource_context):
             raise PreparedAuthorizationHandleInvalid("invalid prepared authorization handle")
-        if isinstance(
-            final_resource_context, ProjectGuideSufficiencyMutationResourceContext
-        ) and not _sufficiency_binding_matches(issuance.binding, final_resource_context):
-            raise PreparedAuthorizationHandleInvalid("invalid prepared authorization handle")
-        if isinstance(
-            final_resource_context, ProjectSubmissionArtifactPolicyMutationResourceContext
-        ) and not _submission_policy_binding_matches(issuance.binding, final_resource_context):
-            raise PreparedAuthorizationHandleInvalid("invalid prepared authorization handle")
         self._validate_artifact_consumption(issuance, final_resource_context)
         if isinstance(
             final_resource_context, SubmissionBundlePreparationResourceContext
@@ -822,14 +697,6 @@ class PreparedAuthorizationService:
             final_resource_context, ProjectPolicyMutationPrepareDenialResourceContext
         ) and not _policy_mutation_denial_binding_matches(binding, final_resource_context):
             raise PreparedAuthorizationHandleInvalid("invalid prepared authorization handle")
-        if isinstance(
-            final_resource_context, ProjectGuideSufficiencyMutationResourceContext
-        ) and not _sufficiency_binding_matches(binding, final_resource_context):
-            raise PreparedAuthorizationHandleInvalid("invalid prepared authorization handle")
-        if isinstance(
-            final_resource_context, ProjectSubmissionArtifactPolicyMutationResourceContext
-        ) and not _submission_policy_binding_matches(binding, final_resource_context):
-            raise PreparedAuthorizationHandleInvalid("invalid prepared authorization handle")
         if type(final_resource_context) is CheckerRetryPrepareDenialResourceContext and not (
             checker_retry_denial_resource_matches(
                 binding.checker_retry_preparation,
@@ -906,10 +773,6 @@ class PreparedAuthorizationService:
             operation_id, project_id, operation_generation = parse_project_create_binding(
                 dict(caller_input.request_value), PreparedAuthorizationHandleInvalid
             )
-        submission_policy_context, submission_policy_resource_digest = parse_submission_policy_prepare(
-            action_id, caller_input.request_value, setup_bindings.get("guide_projection_prepare_context"),
-        )
-        sufficiency = _sufficiency_prepare_binding(action_id, caller_input, setup_bindings)
         return _PreparedAuthorizationBinding(
             action_id=action_id,
             actor_ref_kind=ActorReferenceKind.ACTOR_PROFILE,
@@ -925,26 +788,6 @@ class PreparedAuthorizationService:
             project_create_project_id=project_id,
             project_create_generation=operation_generation,
             **parse_prepared_guide_mutation(action_id, caller_input.request_value),
-            sufficiency_project_id=sufficiency.get("project_id"),
-            sufficiency_guide_id=sufficiency.get("guide_id"),
-            sufficiency_guide_version=sufficiency.get("guide_version"),
-            sufficiency_snapshot_id=sufficiency.get("snapshot_id"),
-            sufficiency_snapshot_hash=sufficiency.get("snapshot_hash"),
-            sufficiency_report_id=sufficiency.get("report_id"),
-            sufficiency_operation_id=sufficiency.get("operation_id"),
-            sufficiency_request_digest=sufficiency.get("request_digest"),
-            sufficiency_target_kind=sufficiency.get("target_kind"),
-            sufficiency_execution_kind=sufficiency.get("execution_kind"),
-            sufficiency_setup_generation=sufficiency.get("setup_generation"),
-            sufficiency_stale_output_digest=sufficiency.get("stale_output_digest"),
-            sufficiency_material_digest=sufficiency.get("material_digest"),
-            sufficiency_setup_service_custody=(
-                sufficiency["setup_service_custody"].model_dump(mode="json")
-                if sufficiency.get("setup_service_custody") is not None
-                else None
-            ),
-            submission_policy_context=submission_policy_context,
-            submission_policy_resource_digest=submission_policy_resource_digest,
             lifecycle_command=parse_lifecycle_prepare(action_id, caller_input, scope, self._context),
             intake_reservation_context=parse_intake_binding(
                 action_id, caller_input.request_value, caller_input.idempotency_key, PreparedAuthorizationHandleInvalid,

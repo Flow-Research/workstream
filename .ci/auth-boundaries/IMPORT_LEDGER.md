@@ -85,17 +85,6 @@ backend/app/modules/projects/policy_mutation_service.py
 backend/app/modules/projects/router.py
   app.modules.authorization.catalogue
   app.modules.authorization.kernel
-  app.modules.authorization.prepared
-  app.modules.authorization.runtime
-backend/app/modules/projects/submission_policy_mutation_service.py
-  app.modules.authorization.catalogue
-  app.modules.authorization.prepared
-  app.modules.authorization.repository
-  app.modules.authorization.runtime
-  app.modules.authorization.schemas
-backend/app/modules/projects/sufficiency_mutation_service.py
-  app.modules.authorization.catalogue
-  app.modules.authorization.prepared
   app.modules.authorization.runtime
 ```
 

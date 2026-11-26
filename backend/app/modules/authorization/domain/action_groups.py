@@ -14,7 +14,6 @@ from app.modules.authorization.domain import (
     contribution_policies,
 )
 from app.modules.authorization.domain.artifact_operator import ARTIFACT_OPERATOR_ACTIONS
-from app.modules.authorization.runtime import PROJECT_SUBMISSION_POLICY_TARGET_KIND_BY_ACTION
 
 GUIDE_BOUND_PROJECT_MANAGER_ACTIONS = frozenset(
     {
@@ -25,11 +24,6 @@ GUIDE_BOUND_PROJECT_MANAGER_ACTIONS = frozenset(
         ActionId.PROJECT_GUIDE_COMPILATION_REQUEST,
         ActionId.PROJECT_REVIEW_POLICY_UPDATE,
         ActionId.PROJECT_REVISION_POLICY_UPDATE,
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_REPORT_CREATE,
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN,
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_WARNINGS_ACKNOWLEDGE,
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE,
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_UPDATE,
     }
 )
 SYSTEM_OPERATOR_MODEL_MUTATIONS = checker_models.MODEL_ADMIN_ACTIONS
@@ -37,7 +31,6 @@ GUIDE_BOUND_PROJECT_MANAGER_ACTIONS |= GUIDE_PROPOSAL_ACTION_IDS | POST_POLICY_H
 EXACT_PROJECT_MANAGER_SCOPE_ACTIONS = frozenset({
     ActionId.PROJECT_GUIDE_COMPILATION_REQUEST, ActionId.PROJECT_GUIDE_ACTIVATE,
 }) | GUIDE_PROPOSAL_ACTION_IDS | POST_POLICY_HUMAN_ACTION_IDS
-SUBMISSION_POLICY_MUTATIONS = frozenset(PROJECT_SUBMISSION_POLICY_TARGET_KIND_BY_ACTION)
 
 PROJECT_SCOPED_ADMIN_MUTATIONS = frozenset(
     {
@@ -62,8 +55,9 @@ CONTEXT_DIGEST_ACTIONS = frozenset(
         ActionId.PROJECT_CREATE,
         ActionId.OPERATIONS_POST_SUBMIT_DELIVERY_RECONCILE,
         ActionId.OPERATIONS_SUBMISSION_GATE_REPAIR,
+        ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN,
+        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE,
         *GUIDE_BOUND_PROJECT_MANAGER_ACTIONS,
-        *SUBMISSION_POLICY_MUTATIONS,
         *POST_POLICY_MUTATION_ACTION_IDS,
         *adapter_bindings.ADAPTER_BINDING_ACTIONS,
         *contribution_policies.CONTRIBUTION_POLICY_ACTIONS,
@@ -171,8 +165,8 @@ def supports_prepared_denial(action_id: ActionId, resource_context: object) -> b
     )
     from app.modules.authorization.runtime import (
         TaskImportSourceResourceContext,
-        ProjectGuideMutationPrepareDenialResourceContext, ProjectGuideSufficiencyMutationResourceContext,
-        ProjectPolicyMutationPrepareDenialResourceContext, ProjectSubmissionArtifactPolicyMutationResourceContext,
+        ProjectGuideMutationPrepareDenialResourceContext,
+        ProjectPolicyMutationPrepareDenialResourceContext,
     )
     return (
         (action_id is ActionId.ARTIFACT_SOURCE_CLEANUP and type(resource_context) is SubmissionSourceCleanupResourceContext)
@@ -224,7 +218,6 @@ def supports_prepared_denial(action_id: ActionId, resource_context: object) -> b
                 resource_context,
                 (
                     ProjectGuideMutationPrepareDenialResourceContext,
-                    ProjectGuideSufficiencyMutationResourceContext,
                 ),
             )
         )
@@ -236,11 +229,5 @@ def supports_prepared_denial(action_id: ActionId, resource_context: object) -> b
             }
             and isinstance(resource_context, ProjectPolicyMutationPrepareDenialResourceContext)
         )
-        or (
-            action_id in SUBMISSION_POLICY_MUTATIONS
-            and isinstance(
-                resource_context,
-                ProjectSubmissionArtifactPolicyMutationResourceContext,
-            )
-        )
+
     )

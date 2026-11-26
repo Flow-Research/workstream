@@ -72,4 +72,6 @@ class GuideContributionPolicyDiscovery:
         return GuidePublishedContributionSelection(
             contribution_policy_id=value.contribution_policy_id,
             contribution_policy_version_id=value.contribution_policy_version_id,
+            accepted_submission=value.terms.accepted_submission,
+            completed_review=value.terms.completed_review,
         )

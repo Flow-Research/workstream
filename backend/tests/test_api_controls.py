@@ -696,7 +696,7 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         operation = schema["paths"][path][method.lower()]
         assert operation["x-workstream-action-id"] == action
         assert operation["security"]
-    assert len(route_inventory) == 132
+    assert len(route_inventory) == 128
     contributor_journey_routes = {
         "GET /api/v1/actors/me/assignments/{assignment_id}",
         "GET /api/v1/projects/{project_id}/contributor-guide",
@@ -731,11 +731,11 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         - contributor_journey_routes
     )
     assert sha256("\n".join(retained_routes).encode()).hexdigest() == (
-        "b2517228e16208902c8ace5d97a333775244baff291e4e25afa13cad307b3c00"
+        "b159c15d0af6d03a6893a729ea29e5275bf268c2ce30f8c1dd9dec263a6d3d25"
     )
-    assert len(protected_inventory) == 131
+    assert len(protected_inventory) == 127
     assert sha256("\n".join(retained_protected).encode()).hexdigest() == (
-        "05b0e0549cf4dc43048435c9a1ba81c4d7e73f3913a096cfc2f506c427656a27"
+        "ca7b6156a055584a1432bfebf4c66dba9cb7858adb0e90ab9c80b5ba55b91cc9"
     )
     assert "/api/v1/tasks/{task_id}/submission-precheck" not in schema["paths"]
     assignment_route = schema["paths"]["/api/v1/actors/me/assignments/{assignment_id}"]["get"]

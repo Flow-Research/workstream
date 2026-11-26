@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.projects.models import (
@@ -418,22 +418,6 @@ class ProjectRepository:
         )
         return result.scalar_one_or_none()
 
-    async def add_guide_sufficiency_report(
-        self,
-        report: GuideSufficiencyReport,
-    ) -> GuideSufficiencyReport:
-        """Persist a guide sufficiency report.
-
-        Args:
-            report: Sufficiency report to persist.
-
-        Returns:
-            Persisted sufficiency report.
-        """
-        self._session.add(report)
-        await self._session.flush()
-        await self._session.refresh(report)
-        return report
 
     async def get_guide_sufficiency_report(
         self,
@@ -538,22 +522,6 @@ class ProjectRepository:
         )
         return result.scalar_one_or_none()
 
-    async def add_submission_artifact_policy(
-        self,
-        policy: SubmissionArtifactPolicy,
-    ) -> SubmissionArtifactPolicy:
-        """Persist a draft submission artifact policy.
-
-        Args:
-            policy: Policy model to persist.
-
-        Returns:
-            Persisted policy model.
-        """
-        self._session.add(policy)
-        await self._session.flush()
-        await self._session.refresh(policy)
-        return policy
 
     async def get_submission_artifact_policy(
         self,
@@ -601,18 +569,6 @@ class ProjectRepository:
         )
         return result.scalar_one_or_none()
 
-    async def supersede_draft_submission_artifact_policy(self, policy_id: str) -> bool:
-        """Atomically supersede exactly one still-current draft policy."""
-        result = await self._session.execute(
-            update(SubmissionArtifactPolicy)
-            .where(
-                SubmissionArtifactPolicy.id == policy_id,
-                SubmissionArtifactPolicy.lifecycle_status == "draft",
-            )
-            .values(lifecycle_status="superseded", superseded_at=func.now())
-            .returning(SubmissionArtifactPolicy.id)
-        )
-        return result.scalar_one_or_none() is not None
 
     async def lock_submission_artifact_policy_diagnostic(
         self, policy_id: str, project_id: str, guide_id: str, guide_version: str

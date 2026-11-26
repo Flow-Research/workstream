@@ -39,7 +39,7 @@ def test_closed_permission_and_action_catalogue_is_exact_and_non_executable() ->
     assert {item.value for item in HISTORICAL_PERMISSION_IDS} == historical_permissions
     assert {item.value for item in NEW_PERMISSION_IDS} == new_permissions
     assert {item.value for item in PERMISSION_IDS} == historical_permissions | new_permissions
-    assert len(ACTION_IDS) == len(ACTION_DEFINITIONS) == len(ACTION_BY_ID) == 194
+    assert len(ACTION_IDS) == len(ACTION_DEFINITIONS) == len(ACTION_BY_ID) == 190
     assert set(ACTION_BY_ID) == ACTION_IDS
     assert {definition.owner for definition in ACTION_DEFINITIONS} == set(ActionOwner)
     assert {
@@ -118,7 +118,7 @@ def test_closed_permission_and_action_catalogue_is_exact_and_non_executable() ->
     }
     assert all(not owner.value.startswith("WS-REV-") for owner in ActionOwner)
     assert Counter(definition.availability for definition in ACTION_DEFINITIONS) == {
-        ActionAvailability.ACTIVE: 170,
+        ActionAvailability.ACTIVE: 166,
         ActionAvailability.PLANNED: 24,
     }
     assert (
@@ -290,3 +290,14 @@ def test_active_fixed_service_actions_are_exact():
     )
     with pytest.raises(TypeError):
         SERVICE_ACTIONS_BY_IDENTITY[ServiceIdentity.ARTIFACT_VERIFIER] = frozenset()  # type: ignore[index]
+
+
+@pytest.mark.parametrize("action", [
+    "project.guide_sufficiency_report.create",
+    "project.guide_sufficiency.warnings.acknowledge",
+    "project.submission_artifact_policy.create",
+    "project.submission_artifact_policy.update",
+])
+def test_retired_manual_guide_writes_have_no_live_authority(action):
+    with pytest.raises(ValueError):
+        ActionId(action)

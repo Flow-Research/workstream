@@ -16,7 +16,7 @@ from app.modules.authorization.domain.outbox_dispatch import OutboxDispatchResou
 from app.modules.authorization.domain.guide_proposals import GuideProposalResourceContext
 from app.modules.authorization.domain.post_policy import PostPolicyResourceContext
 from app.modules.authorization.domain.action_groups import (
-    GUIDE_BOUND_PROJECT_MANAGER_ACTIONS, SUBMISSION_POLICY_MUTATIONS,
+    GUIDE_BOUND_PROJECT_MANAGER_ACTIONS,
 )
 from app.modules.authorization.domain.project_create import ProjectCreateResourceContext
 from app.modules.authorization.domain.task_authority import TaskAuthorityResourceContext, TaskImportBatchResourceContext
@@ -125,8 +125,7 @@ def project_authority_audit_target(
         ProjectSetupFinalizationResourceContext,
     )
     from app.modules.authorization.runtime import (
-        PreSubmitCheckerInputResourceContext, ProjectSubmissionArtifactPolicyMutationResourceContext,
-        SubmissionCreationResourceContext, SubmissionBindingResourceContext,
+        PreSubmitCheckerInputResourceContext, SubmissionCreationResourceContext, SubmissionBindingResourceContext,
         ProjectGuideActivationResourceContext,
     )
 
@@ -172,11 +171,6 @@ def project_authority_audit_target(
         return _checker_retry_read_target(resource)
     if target := _special_authority_target(resource):
         return target
-    if action_id in SUBMISSION_POLICY_MUTATIONS and isinstance(
-        resource, ProjectSubmissionArtifactPolicyMutationResourceContext,
-    ):
-        project_id = str(resource.scope_project_id)
-        return project_id, resource.resource_type, str(resource.resource_id), "project", project_id
     if isinstance(
         resource,
         (

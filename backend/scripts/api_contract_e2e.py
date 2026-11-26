@@ -9,12 +9,13 @@ import json
 import os
 import socket
 import subprocess
+from tempfile import TemporaryDirectory
 import sys
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 
@@ -22,7 +23,7 @@ from local_flow_tokens import issue_flow_token
 from alembic import command
 from alembic.config import Config
 from pydantic import SecretStr
-from sqlalchemy import select, text
+from sqlalchemy import text
 
 from app.db import session as db_session
 from app.core.config import get_settings
@@ -30,9 +31,6 @@ from app.modules.api_controls.service import (
     FIRST_ACCESS_SCOPE,
     RateControlService,
     rate_key_digest,
-)
-from app.modules.projects.models import (
-    PreSubmitCheckerPolicy,
 )
 from run_isolated_tests import NAME_RE as DERIVED_DATABASE_NAME
 from bootstrap_access_administrator import _run as run_admin_bootstrap
@@ -59,10 +57,9 @@ GUIDE_ARTIFACT_PIPELINE_SERVICE_IDENTITIES = (
 
 
 async def activate_guide_for_e2e(
-    client, manager_token, finance_token, project_id: str, guide_id: str, fixture_bundle: dict,
+    client, manager_token, finance_token, project_id: str, guide_id: str,
 ) -> dict:
     """Arrange scripted setup, then discover and activate through real public HTTP."""
-    from tests.projects.post_submit_fixtures import seed_post_submit_policy_for_downstream_tests
     from tests.contributions.public_policy.support import UNPAID
 
     sessions = db_session.get_session_factory()
@@ -70,12 +67,6 @@ async def activate_guide_for_e2e(
         database_name = await session.scalar(text("select current_database()"))
         if DERIVED_DATABASE_NAME.fullmatch(str(database_name)) is None:
             raise RuntimeError("activation fixture requires an isolated E2E database")
-    await seed_post_submit_policy_for_downstream_tests(
-        project_id=project_id, guide_id=guide_id,
-        source_snapshot=fixture_bundle["source_snapshot"],
-        pre_submit_checker_policy=fixture_bundle["pre_submit_checker_policy"],
-        sessions=sessions,
-    )
     root = f"/api/v1/projects/{project_id}"
     policy = await request_json(
         client, "POST", root + "/contribution-policies/drafts", finance_token,
@@ -101,7 +92,9 @@ async def activate_guide_for_e2e(
             "post_approval_operation_id", "post_approval_output_digest", "guide_mutation_generation",
             "review", "revision", "expected_previous_active_guide_id", "expected_previous_active_guide_generation",
         )
-    }, **context["contribution"]}
+    }, **{field: context["contribution"][field] for field in (
+        "contribution_policy_id", "contribution_policy_version_id",
+    )}}
     key = str(uuid4())
     receipt = await request_json(client, "POST", guide_path + "/activate", manager_token, body,
                                  idempotency_key=key)
@@ -647,43 +640,6 @@ def sha256_token(seed: str) -> str:
     return f"sha256:{hashlib.sha256(seed.encode('utf-8')).hexdigest()}"
 
 
-def submission_artifact_policy_body() -> dict:
-    """Build the project submission artifact policy used by the API contract drill.
-
-    Returns:
-        Machine-readable artifact policy payload.
-    """
-    return {
-        "required_artifacts": [
-            {
-                "key": "answer",
-                "path": "answer.md",
-                "hash_required": True,
-                "required": True,
-                "description": "Main answer artifact.",
-            }
-        ],
-        "required_evidence": [
-            {
-                "key": "checker_log",
-                "label": "checker log",
-                "hash_required": True,
-                "required": True,
-                "description": "Evidence item used by the reviewer.",
-            }
-        ],
-        "forbidden_artifacts": [],
-        "attestation_terms": ["real_api_originality"],
-        "manifest_required": True,
-        "artifact_hash_required": True,
-        "artifact_hash_algorithm": "sha256",
-        "allowed_storage_schemes": ["local", "s3", "r2"],
-        "maximum_file_size_bytes": 1_000_000,
-        "maximum_package_size_bytes": 5_000_000,
-        "packaging": {"package_required": False},
-    }
-
-
 async def exercise_guide_setup_contract(
     client: httpx.AsyncClient,
     manager_token: str,
@@ -699,8 +655,8 @@ async def exercise_guide_setup_contract(
     *,
     documents: list[dict],
     task_fixture: bool = False,
-) -> dict:
-    """Prove unified draft output, reads and manual policy authority through HTTP.
+) -> None:
+    """Exercise guide compilation, evidence reads and manager approvals through HTTP.
 
     Args:
         client: HTTP client pointed at the running API.
@@ -714,8 +670,6 @@ async def exercise_guide_setup_contract(
         guide_id: Guide id to bind.
         run_id: Unique run id used for deterministic source hashes.
 
-    Returns:
-        Effective project submission artifact policy response.
     """
     for document in documents:
         from guide_compilation_e2e import guide_pdf_bytes
@@ -775,16 +729,6 @@ async def exercise_guide_setup_contract(
         setup_generation=queued_setup["setup_generation"],
         task_id=queued_setup["celery_task_id"],
     )
-    if task_fixture:
-        # A manual diagnostic remains a supported report, never approval custody.
-        await request_json(
-            client, "POST",
-            f"/api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports",
-            diagnostic_reader_token,
-            {"source_snapshot_id": snapshot["id"], "status": "passed", "findings": [],
-             "summary": "Manual diagnostic alongside the unified result."},
-            expected_status=201, idempotency_key=str(uuid4()),
-        )
     await compile_live_guide(delivery)
     setup_run = await request_json(
         client, "GET", f"/api/v1/projects/{project_id}/guides/{guide_id}/setup-runs/latest",
@@ -806,7 +750,7 @@ async def exercise_guide_setup_contract(
         diagnostic_reader_token,
     )
     ensure(isinstance(reports, list), "sufficiency report list did not return a list")
-    ensure(len(reports) == (2 if task_fixture else 1), "unexpected sufficiency report count")
+    ensure(len(reports) == 1, "unexpected sufficiency report count")
     ensure(
         report["id"] in {item["id"] for item in reports},
         "sufficiency report list omitted selected report",
@@ -839,151 +783,6 @@ async def exercise_guide_setup_contract(
         f"/api/v1/projects/{project_id}/guides/{guide_id}/submission-artifact-policies/{policy['id']}",
         diagnostic_reader_token,
     )
-    manual_create_key = str(uuid4())
-    manual_payload = {
-        "source_snapshot_id": snapshot["id"],
-        "policy_version": "e2e-manual-v1",
-        "policy_body": submission_artifact_policy_body(),
-        "change_summary": "Manual policy authorization E2E.",
-    }
-    manual_path = f"/api/v1/projects/{project_id}/guides/{guide_id}/submission-artifact-policies"
-    manual_manager_token = diagnostic_reader_token
-    await request_json(
-        client,
-        "POST",
-        manual_path,
-        contributor_token,
-        manual_payload,
-        expected_status=404,
-        idempotency_key=str(uuid4()),
-    )
-    await request_json(
-        client,
-        "POST",
-        manual_path,
-        service_token,
-        manual_payload,
-        expected_status=403,
-        idempotency_key=str(uuid4()),
-    )
-    for denied_token in (role_claim_only_token, wrong_project_manager_token):
-        await request_json(
-            client,
-            "POST",
-            manual_path,
-            denied_token,
-            manual_payload,
-            expected_status=404,
-            idempotency_key=str(uuid4()),
-        )
-    missing_key = await client.post(
-        manual_path,
-        headers=auth_headers(manual_manager_token),
-        json=manual_payload,
-    )
-    ensure(missing_key.status_code == 422, "missing manual policy key was not rejected")
-    invalid_key = await client.post(
-        manual_path,
-        headers=auth_headers(manual_manager_token) | {"Idempotency-Key": "not-a-uuid"},
-        json=manual_payload,
-    )
-    ensure(invalid_key.status_code == 422, "invalid manual policy key was not rejected")
-    manual_policy = await request_json(
-        client,
-        "POST",
-        manual_path,
-        manual_manager_token,
-        manual_payload,
-        expected_status=201,
-        idempotency_key=manual_create_key,
-    )
-    manual_replay = await request_json(
-        client,
-        "POST",
-        manual_path,
-        manual_manager_token,
-        manual_payload,
-        expected_status=201,
-        idempotency_key=manual_create_key,
-    )
-    ensure(manual_replay == manual_policy, "manual policy create replay drifted")
-    manual_update_key = str(uuid4())
-    manual_update_payload = {
-        "expected_policy_hash": manual_policy["policy_hash"],
-        "successor_policy_version": "e2e-manual-v2",
-        "policy_body": submission_artifact_policy_body(),
-        "change_summary": "Manual policy replacement authorization E2E.",
-    }
-    manual_update_path = f"{manual_path}/{manual_policy['id']}"
-    for invalid_headers, invalid_payload in (
-        (auth_headers(manual_manager_token), manual_update_payload),
-        (
-            auth_headers(manual_manager_token) | {"Idempotency-Key": "not-a-uuid"},
-            manual_update_payload,
-        ),
-        (
-            auth_headers(manual_manager_token) | {"Idempotency-Key": str(uuid4())},
-            {"successor_policy_version": "e2e-manual-v2"},
-        ),
-        (
-            auth_headers(manual_manager_token) | {"Idempotency-Key": str(uuid4())},
-            {
-                "expected_policy_hash": "not-a-digest",
-                "successor_policy_version": "e2e-manual-v2",
-            },
-        ),
-        (
-            auth_headers(manual_manager_token) | {"Idempotency-Key": str(uuid4())},
-            {"expected_policy_hash": manual_policy["policy_hash"]},
-        ),
-    ):
-        invalid_update = await client.patch(
-            manual_update_path,
-            headers=invalid_headers,
-            json=invalid_payload,
-        )
-        ensure(
-            invalid_update.status_code == 422,
-            f"invalid manual policy update precondition was not rejected: {invalid_update.text}",
-        )
-    manual_successor = await request_json(
-        client,
-        "PATCH",
-        manual_update_path,
-        manual_manager_token,
-        manual_update_payload,
-        idempotency_key=manual_update_key,
-    )
-    manual_update_replay = await request_json(
-        client,
-        "PATCH",
-        manual_update_path,
-        manual_manager_token,
-        manual_update_payload,
-        idempotency_key=manual_update_key,
-    )
-    ensure(manual_update_replay == manual_successor, "manual policy update replay drifted")
-    ensure(
-        manual_successor["supersedes_policy_id"] == manual_policy["id"],
-        "manual policy replacement lost predecessor custody",
-    )
-    await request_json(
-        client,
-        "PATCH",
-        f"{manual_path}/{manual_successor['id']}",
-        manual_manager_token,
-        {
-            **manual_update_payload,
-            "expected_policy_hash": "sha256:" + ("0" * 64),
-            "successor_policy_version": "e2e-manual-v3",
-        },
-        expected_status=409,
-        idempotency_key=str(uuid4()),
-    )
-    await request_json(
-        client, "POST", f"{manual_path}/{policy['id']}/approve", manager_token,
-        {}, expected_status=404,
-    )
     for suffix in ("effective-submission-artifact-policy", "pre-submit-checker-policy"):
         await request_json(
             client,
@@ -1000,23 +799,43 @@ async def exercise_guide_setup_contract(
             diagnostic_reader_token,
         )
         ensure(after == setup_run, "policy probes changed immutable live finalization")
-        return {}
-    from tests.projects.unified_policy_fixtures import approve_unified_submission_policy
-    from app.modules.projects.schemas import PreSubmitCheckerPolicyResponse
-    effective_policy = await approve_unified_submission_policy(
-        project_id, guide_id, policy["id"],
-        pre_submit_attachments=(), post_submit_attachments=(),
+        return
+    compilation = (
+        f"/api/v1/projects/{project_id}/guides/{guide_id}/compilations/"
+        f"{setup_run['finalized_compilation_id']}"
     )
-    async with db_session.get_session_factory()() as session:
-        pre = (await session.scalars(select(PreSubmitCheckerPolicy).where(
-            PreSubmitCheckerPolicy.effective_policy_id == effective_policy["id"],
-        ))).one()
-        pre_policy = PreSubmitCheckerPolicyResponse.model_validate(pre).model_dump(mode="json")
-    return {
-        "source_snapshot": snapshot, "sufficiency_report": report,
-        "submission_artifact_policy": policy, "effective_policy": effective_policy,
-        "pre_submit_checker_policy": pre_policy,
+    proposal = await request_json(client, "GET", compilation + "/proposal", diagnostic_reader_token)
+    approval_path = compilation + "/pre-submission-approval"
+    from tests.checkers.external.support import pre_registry_spec, post_registry_spec
+    from tests.projects.guide_activation.source_fixtures import _prepare_human_attachments
+
+    selections = await _prepare_human_attachments(
+        db_session.get_session_factory(), UUID(project_id),
+        pre_registry_spec(), post_registry_spec(), None, None,
+    )
+    body = {
+        "target": proposal["target"],
+        "acknowledged_warning_hashes": proposal["warning_hashes"],
+        **{phase: [item.model_dump(mode="json") for item in attachments]
+           for phase, attachments in selections.items()},
     }
+    for token in (contributor_token, role_claim_only_token, wrong_project_manager_token):
+        await request_json(client, "POST", approval_path, token, body,
+                           expected_status=404, idempotency_key=str(uuid4()))
+    await request_json(client, "POST", approval_path, service_token, body,
+                       expected_status=403, idempotency_key=str(uuid4()))
+    key = str(uuid4())
+    approved = await request_json(client, "POST", approval_path, diagnostic_reader_token,
+                                  body, idempotency_key=key)
+    replay = await request_json(client, "POST", approval_path, diagnostic_reader_token,
+                                body, idempotency_key=key)
+    ensure(approved == replay, "PRE approval replay changed its receipt")
+    updated = await request_json(client, "GET", compilation + "/proposal", diagnostic_reader_token)
+    ensure(updated["post_submit_policy_id"], "PRE approval did not produce a POST draft")
+    post_path = compilation + f"/post-submission-policies/{updated['post_submit_policy_id']}"
+    package = await request_json(client, "GET", post_path, diagnostic_reader_token)
+    await request_json(client, "POST", post_path + "/approval", diagnostic_reader_token,
+                       {"target": package["target"]}, idempotency_key=str(uuid4()))
 
 
 async def exercise_api_contract(base_url: str, env: dict[str, str]) -> None:
@@ -1166,33 +985,14 @@ async def exercise_api_contract(base_url: str, env: dict[str, str]) -> None:
                 "project.pre_submit_checker_policy.read"
             ),
         }
-        sufficiency_actions = {
-            path: openapi["paths"][path]["post"]["x-workstream-action-id"]
-            for path in {
-                "/api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports",
-                "/api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports/"
-                "{report_id}/acknowledge-warnings",
-            }
-        }
-        assert sufficiency_actions == {
-            "/api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports": (
-                "project.guide_sufficiency_report.create"
-            ),
-            "/api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports/"
-            "{report_id}/acknowledge-warnings": ("project.guide_sufficiency.warnings.acknowledge"),
-        }
-        submission_policy_path = (
-            "/api/v1/projects/{project_id}/guides/{guide_id}/submission-artifact-policies"
-        )
-        submission_policy_item_path = submission_policy_path + "/{policy_id}"
-        assert (
-            openapi["paths"][submission_policy_path]["post"]["x-workstream-action-id"]
-            == "project.submission_artifact_policy.create"
-        )
-        assert (
-            openapi["paths"][submission_policy_item_path]["patch"]["x-workstream-action-id"]
-            == "project.submission_artifact_policy.update"
-        )
+        guide_template = "/api/v1/projects/{project_id}/guides/{guide_id}"
+        for suffix, method in (
+            ("/sufficiency-reports", "post"),
+            ("/sufficiency-reports/{report_id}/acknowledge-warnings", "post"),
+            ("/submission-artifact-policies", "post"),
+            ("/submission-artifact-policies/{policy_id}", "patch"),
+        ):
+            assert method not in openapi["paths"].get(guide_template + suffix, {})
         assert (
             openapi["paths"]["/api/v1/projects/{project_id}/role-grants"]["post"][
                 "x-workstream-action-id"
@@ -1653,7 +1453,7 @@ async def exercise_api_contract(base_url: str, env: dict[str, str]) -> None:
             project["id"],
             guide["id"],
         )
-        fixture_bundle = await exercise_guide_setup_contract(
+        await exercise_guide_setup_contract(
             client,
             manager_token,
             project_reader_token,
@@ -1681,7 +1481,7 @@ async def exercise_api_contract(base_url: str, env: dict[str, str]) -> None:
             201, idempotency_key=str(uuid4()),
         )
         active = await activate_guide_for_e2e(
-            client, project_reader_token, finance_token, project["id"], guide["id"], fixture_bundle
+            client, project_reader_token, finance_token, project["id"], guide["id"]
         )
         assert active["guide"]["version"] == "v1"
         assert active["guide"]["id"] == guide["id"] != live_guide_id
@@ -2308,10 +2108,12 @@ async def main(env: dict[str, str]) -> None:
 
 
 if __name__ == "__main__":
-    api_env = api_environment()
-    configure_scripted_model_session_environment(api_env)
-    assert_isolated_database_url(api_env["WORKSTREAM_DATABASE_URL"])
-    os.environ.update(api_env)
-    get_settings.cache_clear()
-    command.upgrade(alembic_config(), "head")
-    asyncio.run(main(api_env))
+    with TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP"), prefix="ws-api-") as scratch_parent:
+        os.environ["RUNNER_TEMP"] = scratch_parent
+        api_env = api_environment()
+        configure_scripted_model_session_environment(api_env)
+        assert_isolated_database_url(api_env["WORKSTREAM_DATABASE_URL"])
+        os.environ.update(api_env)
+        get_settings.cache_clear()
+        command.upgrade(alembic_config(), "head")
+        asyncio.run(main(api_env))

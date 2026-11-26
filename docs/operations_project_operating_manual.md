@@ -140,21 +140,12 @@ grants are non-authoritative for these reads:
 - `GET /api/v1/projects/{project_id}/guides/{guide_id}/submission-artifact-policies`
 - `GET /api/v1/projects/{project_id}/guides/{guide_id}/submission-artifact-policies/{policy_id}`
 
-Guide-sufficiency mutations are separate Project Manager operations and require
-a UUID `Idempotency-Key` on every request:
-
-- `POST /api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports`
-  records an explicitly human-authored report.
-- `POST /api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports/{report_id}/acknowledge-warnings`
-  records the Project Manager and exact authorization provenance.
-
-Issuer role claims, contributor grants, and service tokens cannot invoke these
-public routes. A manual report is not an agent-run replay and does not occupy
-the authoritative verified-report slot. Only an explicit committed Project Manager
-request permits compilation under the fixed setup service; upload and recovery
-cannot manufacture that request. Its report binds exact opened document versions; a
-manual diagnostic report is neither reused nor linked as compilation output.
-The three former inference steps and sufficiency-run endpoint are removed.
+The setup service creates the sufficiency report and draft artifact policy from
+the requested guide compilation. The report identifies the document versions used.
+The Project Manager can request suggestions or supply manager-authored rules
+through the requirements compilation flow. In both cases the manager reviews
+the proposal, selects the project checker images, and sends the proposal’s exact
+warning hashes with PRE approval. POST approval and guide activation follow.
 
 A ready compilation persists separate pre-submission and post-submission
 suggestions and stops at a draft. Missing implementations do not block a
@@ -262,7 +253,9 @@ services cannot activate. Replay requires current authority and returns the orig
 receipt. Managers read `activation_context` in the draft post-policy review package,
 then POST those exact selections to `/api/v1/projects/{project_id}/guides/{guide_id}/activate`
 with one UUID `Idempotency-Key`. Finance separately publishes ContributionPolicy;
-the manager context shows only published identities. Missing selections remain
+the manager context shows the published version and its terms for accepted submissions
+and completed reviews. Each rule shows unpaid status or the award instrument,
+unit and quantity. Submit the two policy IDs when activating the guide. Missing selections remain
 explicit and the read does not guarantee readiness. Retain the submitted body and
 key for replay after activation or supersession; the draft read is not a replay
 endpoint. Validation and serialization occur before effects and AUTH evidence commit.

@@ -98,7 +98,11 @@ class ContributionPolicyRepository:
             from app.modules.contributions.api import ContributionPolicyUnavailable
             raise ContributionPolicyUnavailable("contribution_policy_unavailable")
         project, policy, version = rows[0]
-        return PublishedContributionPolicySelection(UUID(project), policy, version)
+        terms = await self.read_locked_compensation_terms(project_id, (version,))
+        if len(terms) != 1 or terms[0].contribution_policy_version_id != version:
+            from app.modules.contributions.api import ContributionPolicyUnavailable
+            raise ContributionPolicyUnavailable("contribution_policy_unavailable")
+        return PublishedContributionPolicySelection(UUID(project), policy, version, terms[0])
 
     async def read_locked_compensation_terms(
         self, project_id: UUID, contribution_policy_version_ids: tuple[UUID, ...]

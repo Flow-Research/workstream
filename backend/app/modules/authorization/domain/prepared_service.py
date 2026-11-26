@@ -70,8 +70,6 @@ from app.modules.authorization.runtime import (
     AuthorizationResourceContext,
     PreparedAuthorityScope,
     PreparedAuthorityScopeKind,
-    ProjectGuideSufficiencyMutationResourceContext,
-    ProjectSubmissionArtifactPolicyMutationResourceContext,
 )
 
 ARTIFACT_INTERNAL_RESOURCES = {
@@ -154,27 +152,18 @@ def project_setup_resource_matches(
             isinstance(resource, ProjectSetupFinalizationResourceContext)
             and resource.scope_project_id == project_id
         )
-    if action_id is ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN:
-        if isinstance(resource, ProjectGuideProjectionResourceContext):
-            return (
-                resource.component == "guide_sufficiency"
-                and resource.scope_project_id == project_id
-            )
-        return (
-            isinstance(resource, ProjectGuideSufficiencyMutationResourceContext)
-            and resource.execution_kind == "setup_service"
-            and resource.scope_project_id == project_id
+    if action_id in {
+        ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN,
+        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE,
+    }:
+        expected_component = (
+            "guide_sufficiency"
+            if action_id is ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN
+            else "submission_artifact_policy"
         )
-    if action_id is ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE:
-        if isinstance(resource, ProjectGuideProjectionResourceContext):
-            return (
-                resource.component == "submission_artifact_policy"
-                and resource.scope_project_id == project_id
-            )
         return (
-            isinstance(resource, ProjectSubmissionArtifactPolicyMutationResourceContext)
-            and resource.execution_kind == "setup_service"
-            and resource.target_kind == "derive"
+            isinstance(resource, ProjectGuideProjectionResourceContext)
+            and resource.component == expected_component
             and resource.scope_project_id == project_id
         )
     if action_id is ActionId.PROJECT_GUIDE_COMPILATION_EXECUTE:

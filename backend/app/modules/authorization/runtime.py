@@ -14,7 +14,7 @@ from app.modules.authorization.domain.submission_recovery import SubmissionRecov
 from app.modules.authorization.domain.guide_compilation import ProjectGuideCompilationExecuteResourceContext, ProjectGuideCompilationRequestResourceContext
 from app.modules.authorization.domain.resource_digest import authorization_resource_digest as authorization_resource_digest
 from app.modules.authorization.domain.guide_proposals import GuideProposalResourceContext
-from app.modules.authorization.domain.project_setup_finalization import ProjectSetupFinalizationResourceContext, require_setup_custody
+from app.modules.authorization.domain.project_setup_finalization import ProjectSetupFinalizationResourceContext
 from app.modules.authorization.domain.guide_compilation_projections import ProjectGuideProjectionResourceContext
 from app.modules.authorization.domain.audit import (
     AuthorizationDecision as AuthorizationDecision,
@@ -572,153 +572,10 @@ class ProjectPolicyMutationPrepareDenialResourceContext(BaseModel):
         return self
 
 
-class ProjectSetupServiceCustodyContext(BaseModel):
-    """Locked setup-run custody required by one fixed-service product effect."""
-
-    model_config = _STRICT_FROZEN
-
-    setup_run_id: UUID
-    scope_project_id: UUID
-    guide_id: UUID
-    source_snapshot_id: UUID
-    setup_generation: int = Field(ge=1)
-    expected_step: Literal[
-        "guide_sufficiency",
-        "submission_artifact_policy",
-        "post_submit_policy",
-    ]
-    task_id: UUID
-    correlation_id: UUID
-    stale_output_digest: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
 
 
-class ProjectGuideSufficiencyMutationResourceContext(BaseModel):
-    """Canonical snapshot and report facts for sufficiency mutations."""
-
-    model_config = _STRICT_FROZEN
-
-    resource_type: Literal["project_guide_sufficiency_mutation"]
-    resource_id: UUID
-    operation_id: UUID
-    request_digest: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
-    scope_project_id: UUID
-    guide_id: UUID
-    guide_version: str
-    source_snapshot_id: UUID
-    source_snapshot_hash: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
-    target_kind: Literal["report", "run", "warning_acknowledgement"]
-    execution_kind: Literal["human", "setup_service"]
-    sufficiency_report_id: UUID | None = None
-    setup_generation: int = Field(ge=1)
-    material_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
-    stale_output_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
-    setup_service_custody: ProjectSetupServiceCustodyContext | None = None
-
-    @model_validator(mode="after")
-    def require_sufficiency_identity(self):
-        """Require report identity only for report-bound operations."""
-        report_bound = self.target_kind in {"report", "warning_acknowledgement"} or (
-            self.target_kind == "run"
-            and self.execution_kind == "setup_service"
-            and self.sufficiency_report_id is not None
-        )
-        if report_bound != (self.sufficiency_report_id is not None):
-            raise ValueError("sufficiency report facts do not match target kind")
-        expected = self.sufficiency_report_id or self.source_snapshot_id
-        if self.resource_id != expected:
-            raise ValueError("sufficiency resource does not match target")
-        service_execution = self.execution_kind == "setup_service"
-        if service_execution != (self.setup_service_custody is not None):
-            raise ValueError("sufficiency service execution requires exact setup custody")
-        if service_execution:
-            if self.target_kind != "run":
-                raise ValueError("only a sufficiency run may use setup-service authority")
-            require_setup_custody(
-                self.setup_service_custody,
-                label="sufficiency",
-                expected_step="guide_sufficiency",
-                setup_generation=self.setup_generation,
-                stale_output_digest=self.stale_output_digest,
-                scope_project_id=self.scope_project_id,
-                guide_id=self.guide_id,
-                source_snapshot_id=self.source_snapshot_id,
-            )
-        return self
 
 
-class ProjectSubmissionArtifactPolicyMutationResourceContext(BaseModel):
-    """Canonical submission-artifact policy lineage for one mutation."""
-
-    model_config = _STRICT_FROZEN
-
-    resource_type: Literal["project_submission_artifact_policy_mutation"]
-    resource_id: UUID
-    operation_id: UUID
-    request_digest: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
-    scope_project_id: UUID
-    guide_id: UUID
-    guide_version: str
-    source_snapshot_id: UUID
-    source_snapshot_hash: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
-    target_kind: Literal["create", "derive", "update"]
-    execution_kind: Literal["human", "setup_service"]
-    policy_id: UUID
-    policy_version: str
-    policy_generation: int = Field(ge=1)
-    setup_generation: int = Field(ge=1)
-    sufficiency_report_id: UUID
-    sufficiency_status: Literal["passed", "passed_with_warnings"]
-    sufficiency_acknowledgement_digest: str | None = Field(
-        default=None, pattern=r"^sha256:[0-9a-f]{64}$"
-    )
-    policy_status: str | None = None
-    policy_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
-    successor_policy_id: UUID | None = None
-    successor_policy_version: str | None = None
-    stale_output_digest: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
-    setup_service_custody: ProjectSetupServiceCustodyContext | None = None
-
-    @model_validator(mode="after")
-    def require_submission_policy_identity(self):
-        """Reject cross-policy selectors and partial current-policy facts."""
-        protected_policy_id = (
-            self.successor_policy_id if self.target_kind == "update" else self.policy_id
-        )
-        if self.resource_id != protected_policy_id:
-            raise ValueError("submission policy resource must match policy")
-        if (self.policy_status is None) != (self.policy_digest is None):
-            raise ValueError("submission policy status and digest must be bound together")
-        existing_policy = self.target_kind == "update"
-        if existing_policy != (self.policy_status is not None):
-            raise ValueError("existing submission policy requires status and digest")
-        replacement = self.target_kind == "update"
-        if replacement != (
-            self.successor_policy_id is not None and self.successor_policy_version is not None
-        ):
-            raise ValueError("policy update requires an exact successor identity")
-        if replacement and self.successor_policy_id == self.policy_id:
-            raise ValueError("policy successor must differ from its predecessor")
-        if (self.sufficiency_status == "passed_with_warnings") != (
-            self.sufficiency_acknowledgement_digest is not None
-        ):
-            raise ValueError("warning sufficiency requires exact acknowledgement custody")
-        service_execution = self.execution_kind == "setup_service"
-        if service_execution != (self.setup_service_custody is not None):
-            raise ValueError("policy service execution requires exact setup custody")
-        if service_execution != (self.target_kind == "derive"):
-            raise ValueError("policy derivation requires setup-service authority")
-        if service_execution:
-            require_setup_custody(
-                self.setup_service_custody,
-                label="submission policy",
-                expected_step="submission_artifact_policy",
-                setup_generation=self.setup_generation,
-                stale_output_digest=self.stale_output_digest,
-                scope_project_id=self.scope_project_id,
-                guide_id=self.guide_id,
-                source_snapshot_id=self.source_snapshot_id,
-            )
-        return self
 
 
 class ProjectSetupRunMutationResourceContext(BaseModel):
@@ -755,22 +612,6 @@ PROJECT_MUTATION_RESOURCE_BY_ACTION = MappingProxyType(
         ),
         ActionId.PROJECT_REVIEW_POLICY_UPDATE: ProjectReviewPolicyMutationResourceContext,
         ActionId.PROJECT_REVISION_POLICY_UPDATE: ProjectRevisionPolicyMutationResourceContext,
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_REPORT_CREATE: (
-            ProjectGuideSufficiencyMutationResourceContext
-        ),
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN: ProjectGuideSufficiencyMutationResourceContext,
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_WARNINGS_ACKNOWLEDGE: (
-            ProjectGuideSufficiencyMutationResourceContext
-        ),
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE: (
-            ProjectSubmissionArtifactPolicyMutationResourceContext
-        ),
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE: (
-            ProjectSubmissionArtifactPolicyMutationResourceContext
-        ),
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_UPDATE: (
-            ProjectSubmissionArtifactPolicyMutationResourceContext
-        ),
         ActionId.PROJECT_POST_SUBMIT_CHECKER_POLICY_APPROVE: (
             PostPolicyResourceContext
         ),
@@ -785,13 +626,6 @@ PROJECT_MUTATION_RESOURCE_BY_ACTION = MappingProxyType(
     }
 )
 
-PROJECT_SUFFICIENCY_TARGET_KIND_BY_ACTION = MappingProxyType(
-    {
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_REPORT_CREATE: "report",
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN: "run",
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_WARNINGS_ACKNOWLEDGE: "warning_acknowledgement",
-    }
-)
 
 PROJECT_GUIDE_TARGET_KIND_BY_ACTION = MappingProxyType(
     {
@@ -800,13 +634,6 @@ PROJECT_GUIDE_TARGET_KIND_BY_ACTION = MappingProxyType(
     }
 )
 
-PROJECT_SUBMISSION_POLICY_TARGET_KIND_BY_ACTION = MappingProxyType(
-    {
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE: "create",
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE: "derive",
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_UPDATE: "update",
-    }
-)
 
 
 class ActorAuthorizationContextResourceContext(BaseModel):
@@ -1072,8 +899,6 @@ AuthorizationResourceContext = (
     | ProjectGuideSourceSnapshotMutationResourceContext
     | ProjectReviewPolicyMutationResourceContext
     | ProjectRevisionPolicyMutationResourceContext
-    | ProjectGuideSufficiencyMutationResourceContext
-    | ProjectSubmissionArtifactPolicyMutationResourceContext
     | PostPolicyResourceContext
     | AssignmentInvalidationResourceContext
     | RevisionExpiryResourceContext

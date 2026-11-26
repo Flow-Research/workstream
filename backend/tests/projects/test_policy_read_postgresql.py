@@ -19,7 +19,7 @@ from projects.guide_fixtures import (
     complete_guide_payload, create_guide, create_project, read_guide_source_snapshot,
 )
 from projects.policy_bundle_fixtures import create_approved_policy_bundle
-from projects.submission_policy_fixtures import approve_submission_artifact_policy, create_sufficiency_report
+from projects.submission_policy_fixtures import approve_submission_artifact_policy
 from tests.projects.guide_activation.read_fixtures import activate_approved_guide
 
 
@@ -29,9 +29,8 @@ async def test_submission_artifact_policy_approval_persists_effective_policy_has
     project = await create_project(project_client)
     guide = await create_guide(project_client, project["id"], complete_guide_payload())
     snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    report = await create_sufficiency_report(project_client, project["id"], guide["id"], snapshot["id"])
     from projects.unified_policy_fixtures import create_unified_submission_policy
-    policy = await create_unified_submission_policy(report["id"], snapshot["id"])
+    policy = await create_unified_submission_policy(snapshot["id"])
 
     effective = await approve_submission_artifact_policy(
         project_client,

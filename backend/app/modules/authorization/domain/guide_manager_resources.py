@@ -11,8 +11,6 @@ from app.modules.authorization.domain.guide_proposals import GUIDE_PROPOSAL_RESO
 from app.modules.authorization.runtime import (
     PROJECT_MUTATION_RESOURCE_BY_ACTION,
     PROJECT_GUIDE_TARGET_KIND_BY_ACTION,
-    PROJECT_SUFFICIENCY_TARGET_KIND_BY_ACTION,
-    PROJECT_SUBMISSION_POLICY_TARGET_KIND_BY_ACTION,
     AuthorizationDenialCode,
 )
 
@@ -40,13 +38,4 @@ def guide_manager_resource_denial(action, resource, project_id):
     guide_kind = PROJECT_GUIDE_TARGET_KIND_BY_ACTION.get(action)
     if guide_kind is not None and resource.target_kind != guide_kind:
         return AuthorizationDenialCode.RESOURCE_GUARD_DENIED
-    for mapping in (
-        PROJECT_SUFFICIENCY_TARGET_KIND_BY_ACTION,
-        PROJECT_SUBMISSION_POLICY_TARGET_KIND_BY_ACTION,
-    ):
-        kind = mapping.get(action)
-        if kind is not None and (
-            resource.target_kind != kind or resource.execution_kind != "human"
-        ):
-            return AuthorizationDenialCode.RESOURCE_GUARD_DENIED
     return None

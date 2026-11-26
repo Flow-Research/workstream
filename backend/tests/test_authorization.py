@@ -236,12 +236,9 @@ from app.modules.authorization.runtime import (
     ProjectCreateResourceContext,
     ProjectGuideMutationResourceContext,
     ProjectGuideSourceSnapshotMutationResourceContext,
-    ProjectGuideSufficiencyMutationResourceContext,
     ProjectPolicyMutationPrepareDenialResourceContext,
     ProjectReviewPolicyMutationResourceContext,
     ProjectRevisionPolicyMutationResourceContext,
-    ProjectSetupServiceCustodyContext,
-    ProjectSubmissionArtifactPolicyMutationResourceContext,
     ProjectPolicyReadResourceContext,
     ProjectActiveGuideReadResourceContext,
     ProjectReadResourceContext,
@@ -389,50 +386,8 @@ def _authority_claim(
     )
 
 
-def _project_setup_custody(
-    *,
-    setup_run_id: UUID,
-    project_id: UUID,
-    guide_id: UUID,
-    snapshot_id: UUID,
-    expected_step: str,
-    task_id: UUID | None = None,
-    correlation_id: UUID | None = None,
-) -> ProjectSetupServiceCustodyContext:
-    """Build locked setup-service custody shared by mutation resource tests."""
-    return ProjectSetupServiceCustodyContext(
-        setup_run_id=setup_run_id,
-        scope_project_id=project_id,
-        guide_id=guide_id,
-        source_snapshot_id=snapshot_id,
-        setup_generation=1,
-        expected_step=expected_step,
-        task_id=task_id or new_record_id(),
-        correlation_id=correlation_id or new_record_id(),
-        stale_output_digest=DIGEST,
-    )
 
 
-def _project_setup_custodies(
-    setup_run_id: UUID,
-    project_id: UUID,
-    guide_id: UUID,
-    snapshot_id: UUID,
-) -> dict[str, ProjectSetupServiceCustodyContext]:
-    """Build the closed setup-step custody matrix with one shared lineage."""
-    task_id, correlation_id = new_record_id(), new_record_id()
-    return {
-        step: _project_setup_custody(
-            setup_run_id=setup_run_id,
-            project_id=project_id,
-            guide_id=guide_id,
-            snapshot_id=snapshot_id,
-            expected_step=step,
-            task_id=task_id,
-            correlation_id=correlation_id,
-        )
-        for step in ("guide_sufficiency", "submission_artifact_policy", "post_submit_policy")
-    }
 
 
 def _project_role_route_app(session, resolved, prepared, *, rollback_open_only: bool):
@@ -617,93 +572,8 @@ def test_authorization_read_cursor_round_trip_and_query_binding() -> None:
         codec.decode(cursor, query_digest=replay_digest)
 
 
-def _submission_policy_derive_prepare_inputs() -> tuple[
-    PreparedAuthorizationInput, PreparedAuthorityScope
-]:
-    """Build the exact derive input and scope shared by service-matrix tests."""
-    project_id, guide_id, snapshot_id, policy_id, operation_id = (new_record_id() for _ in range(5))
-    custody = _project_setup_custody(
-        setup_run_id=new_record_id(),
-        project_id=project_id,
-        guide_id=guide_id,
-        snapshot_id=snapshot_id,
-        expected_step="submission_artifact_policy",
-        task_id=new_record_id(),
-        correlation_id=new_record_id(),
-    )
-    resource = ProjectSubmissionArtifactPolicyMutationResourceContext(
-        resource_type="project_submission_artifact_policy_mutation",
-        resource_id=policy_id,
-        operation_id=operation_id,
-        request_digest=DIGEST,
-        scope_project_id=project_id,
-        guide_id=guide_id,
-        guide_version="1",
-        source_snapshot_id=snapshot_id,
-        source_snapshot_hash=DIGEST,
-        target_kind="derive",
-        execution_kind="setup_service",
-        policy_id=policy_id,
-        policy_version="1",
-        policy_generation=1,
-        setup_generation=1,
-        sufficiency_report_id=new_record_id(),
-        sufficiency_status="passed",
-        stale_output_digest=DIGEST,
-        setup_service_custody=custody,
-    )
-    return (
-        PreparedAuthorizationInput(
-            idempotency_key=new_record_id(), request_value=resource.model_dump(mode="json")
-        ),
-        PreparedAuthorityScope(kind=PreparedAuthorityScopeKind.PROJECT, project_id=project_id),
-    )
 
 
-def _submission_policy_human_prepare_inputs(
-    action_id: ActionId, project_id: UUID
-) -> tuple[PreparedAuthorizationInput, PreparedAuthorityScope]:
-    """Build exact human submission-policy input for planned-action tests."""
-    guide_id, snapshot_id, policy_id, operation_id = (new_record_id() for _ in range(4))
-    target_kind = {
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE: "create",
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_UPDATE: "update",
-    }[action_id]
-    values: dict[str, object] = {
-        "resource_type": "project_submission_artifact_policy_mutation",
-        "resource_id": policy_id,
-        "operation_id": operation_id,
-        "request_digest": DIGEST,
-        "scope_project_id": project_id,
-        "guide_id": guide_id,
-        "guide_version": "1",
-        "source_snapshot_id": snapshot_id,
-        "source_snapshot_hash": DIGEST,
-        "target_kind": target_kind,
-        "execution_kind": "human",
-        "policy_id": policy_id,
-        "policy_version": "1",
-        "policy_generation": 1,
-        "setup_generation": 1,
-        "sufficiency_report_id": new_record_id(),
-        "sufficiency_status": "passed",
-    }
-    if target_kind == "update":
-        values.update(policy_status="draft", policy_digest=DIGEST)
-    if target_kind == "update":
-        successor_policy_id = new_record_id()
-        values.update(
-            resource_id=successor_policy_id,
-            successor_policy_id=successor_policy_id,
-            successor_policy_version="2",
-        )
-    resource = ProjectSubmissionArtifactPolicyMutationResourceContext.model_validate(values)
-    return (
-        PreparedAuthorizationInput(
-            idempotency_key=new_record_id(), request_value=resource.model_dump(mode="json")
-        ),
-        PreparedAuthorityScope(kind=PreparedAuthorityScopeKind.PROJECT, project_id=project_id),
-    )
 
 
 @pytest.mark.parametrize(
@@ -1833,12 +1703,6 @@ def test_project_mutation_resources_and_prepared_scopes_are_closed() -> None:
         new_record_id() for _ in range(4)
     )
     setup_run_id, operation_id, requested_project_id = (new_record_id() for _ in range(3))
-    setup_custody_by_step = _project_setup_custodies(
-        setup_run_id,
-        project_id,
-        guide_id,
-        snapshot_id,
-    )
     create_resource = ProjectCreateResourceContext(
         resource_type="project_create",
         resource_id=operation_id,
@@ -1884,101 +1748,6 @@ def test_project_mutation_resources_and_prepared_scopes_are_closed() -> None:
         policy_generation=1,
         policy_digest=DIGEST,
     )
-    sufficiency_resources = {
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_REPORT_CREATE: (
-            ProjectGuideSufficiencyMutationResourceContext(
-                resource_type="project_guide_sufficiency_mutation",
-                resource_id=report_id,
-                operation_id=operation_id,
-                request_digest=DIGEST,
-                scope_project_id=project_id,
-                guide_id=guide_id,
-                guide_version="1",
-                source_snapshot_id=snapshot_id,
-                source_snapshot_hash=DIGEST,
-                target_kind="report",
-                execution_kind="human",
-                sufficiency_report_id=report_id,
-                setup_generation=1,
-            )
-        ),
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN: (
-            ProjectGuideSufficiencyMutationResourceContext(
-                resource_type="project_guide_sufficiency_mutation",
-                resource_id=snapshot_id,
-                operation_id=operation_id,
-                request_digest=DIGEST,
-                scope_project_id=project_id,
-                guide_id=guide_id,
-                guide_version="1",
-                source_snapshot_id=snapshot_id,
-                source_snapshot_hash=DIGEST,
-                target_kind="run",
-                execution_kind="setup_service",
-                setup_generation=1,
-                stale_output_digest=DIGEST,
-                setup_service_custody=setup_custody_by_step["guide_sufficiency"],
-            )
-        ),
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_WARNINGS_ACKNOWLEDGE: (
-            ProjectGuideSufficiencyMutationResourceContext(
-                resource_type="project_guide_sufficiency_mutation",
-                resource_id=report_id,
-                operation_id=operation_id,
-                request_digest=DIGEST,
-                scope_project_id=project_id,
-                guide_id=guide_id,
-                guide_version="1",
-                source_snapshot_id=snapshot_id,
-                source_snapshot_hash=DIGEST,
-                target_kind="warning_acknowledgement",
-                execution_kind="human",
-                sufficiency_report_id=report_id,
-                setup_generation=1,
-            )
-        ),
-    }
-    submission_policy_successor_id = new_record_id()
-    submission_resources = {
-        action_id: ProjectSubmissionArtifactPolicyMutationResourceContext(
-            resource_type="project_submission_artifact_policy_mutation",
-            resource_id=(
-                submission_policy_successor_id if target_kind == "update" else submission_policy_id
-            ),
-            operation_id=operation_id,
-            request_digest=DIGEST,
-            scope_project_id=project_id,
-            guide_id=guide_id,
-            guide_version="1",
-            source_snapshot_id=snapshot_id,
-            source_snapshot_hash=DIGEST,
-            target_kind=target_kind,
-            execution_kind="setup_service" if target_kind == "derive" else "human",
-            policy_id=submission_policy_id,
-            policy_version="1",
-            policy_generation=1,
-            policy_status=("draft" if target_kind == "update" else None),
-            policy_digest=(DIGEST if target_kind == "update" else None),
-            setup_generation=1,
-            sufficiency_report_id=report_id,
-            sufficiency_status="passed",
-            successor_policy_id=(
-                submission_policy_successor_id if target_kind == "update" else None
-            ),
-            successor_policy_version=("2" if target_kind == "update" else None),
-            stale_output_digest=DIGEST if target_kind == "derive" else None,
-            setup_service_custody=(
-                setup_custody_by_step["submission_artifact_policy"]
-                if target_kind == "derive"
-                else None
-            ),
-        )
-        for action_id, target_kind in (
-            (ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE, "create"),
-            (ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE, "derive"),
-            (ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_UPDATE, "update"),
-        )
-    }
     checker_resources = {
         action: post_policy_resource(post_facts(action.value, project_id))
         for action in (
@@ -2007,8 +1776,6 @@ def test_project_mutation_resources_and_prepared_scopes_are_closed() -> None:
         ActionId.PROJECT_GUIDE_SOURCE_SNAPSHOT_CREATE: source_resource,
         ActionId.PROJECT_REVIEW_POLICY_UPDATE: review_resource,
         ActionId.PROJECT_REVISION_POLICY_UPDATE: revision_resource,
-        **sufficiency_resources,
-        **submission_resources,
         **checker_resources,
         ActionId.PROJECT_SETUP_RUN_UPDATE: setup_resource,
         ActionId.PROJECT_GUIDE_ACTIVATE: activation_resource,
@@ -2033,42 +1800,9 @@ def test_project_mutation_resources_and_prepared_scopes_are_closed() -> None:
         guide_resources[ActionId.PROJECT_GUIDE_CREATE],
     )
     assert not AuthorizationService._admin_resource_matches(
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_REPORT_CREATE,
-        sufficiency_resources[ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN],
-    )
-    assert not AuthorizationService._admin_resource_matches(
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_APPROVE,
-        submission_resources[ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE],
-    )
-    assert not AuthorizationService._admin_resource_matches(
         ActionId.PROJECT_POST_SUBMIT_CHECKER_POLICY_APPROVE,
         checker_resources[ActionId.PROJECT_POST_SUBMIT_CHECKER_POLICY_DERIVE],
     )
-    human_sufficiency_run = sufficiency_resources[
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN
-    ].model_copy(
-        update={
-            "execution_kind": "human",
-            "setup_service_custody": None,
-        }
-    )
-    assert AuthorizationService._admin_resource_matches(
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN,
-        ProjectGuideSufficiencyMutationResourceContext.model_validate(
-            human_sufficiency_run.model_dump()
-        ),
-    )
-    service_report = sufficiency_resources[
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_REPORT_CREATE
-    ].model_dump()
-    service_report["execution_kind"] = "setup_service"
-    service_report["setup_service_custody"] = setup_custody_by_step[
-        "guide_sufficiency"
-    ].model_dump()
-    with pytest.raises(
-        ValidationError, match="only a sufficiency run may use setup-service authority"
-    ):
-        ProjectGuideSufficiencyMutationResourceContext.model_validate(service_report)
     with pytest.raises(ValidationError):
         ProjectGuideMutationResourceContext(
             resource_type="project_guide_mutation",
@@ -2082,52 +1816,6 @@ def test_project_mutation_resources_and_prepared_scopes_are_closed() -> None:
             guide_version="1",
             operation_generation=1,
         )
-    for context_type, service_resource in (
-        (
-            ProjectGuideSufficiencyMutationResourceContext,
-            sufficiency_resources[ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN],
-        ),
-        (
-            ProjectSubmissionArtifactPolicyMutationResourceContext,
-            submission_resources[ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE],
-        ),
-    ):
-        missing_custody = service_resource.model_dump()
-        missing_custody["setup_service_custody"] = None
-        with pytest.raises(ValidationError, match="service execution requires exact setup custody"):
-            context_type.model_validate(missing_custody)
-        if context_type is not ProjectGuideSufficiencyMutationResourceContext:
-            human_derive = service_resource.model_dump()
-            human_derive["execution_kind"] = "human"
-            human_derive["setup_service_custody"] = None
-            with pytest.raises(
-                ValidationError, match="derivation requires setup-service authority"
-            ):
-                context_type.model_validate(human_derive)
-        wrong_lineage = service_resource.model_dump()
-        wrong_lineage["setup_service_custody"]["scope_project_id"] = new_record_id()
-        with pytest.raises(ValidationError, match="setup lineage is inconsistent"):
-            context_type.model_validate(wrong_lineage)
-        wrong_generation = service_resource.model_dump()
-        wrong_generation["setup_service_custody"]["setup_generation"] = 2
-        with pytest.raises(ValidationError, match="setup generation is inconsistent"):
-            context_type.model_validate(wrong_generation)
-        wrong_step = service_resource.model_dump()
-        wrong_step["setup_service_custody"]["expected_step"] = "post_submit_policy"
-        with pytest.raises(ValidationError, match="setup-service step is inconsistent"):
-            context_type.model_validate(wrong_step)
-        wrong_stale_output = service_resource.model_dump()
-        wrong_stale_output["setup_service_custody"]["stale_output_digest"] = "sha256:" + "b" * 64
-        with pytest.raises(ValidationError, match="stale output is inconsistent"):
-            context_type.model_validate(wrong_stale_output)
-        changed_task = service_resource.model_copy(
-            update={
-                "setup_service_custody": service_resource.setup_service_custody.model_copy(
-                    update={"task_id": new_record_id(), "correlation_id": new_record_id()}
-                )
-            }
-        )
-        assert changed_task != service_resource
 
 
 def test_obsolete_artifact_upload_authority_is_historical_only() -> None:
@@ -2165,16 +1853,8 @@ def test_obsolete_artifact_upload_authority_is_historical_only() -> None:
     assert found == set()
 
 
-def test_submission_artifact_policy_draft_actions_have_exact_child_owners() -> None:
-    """Activate human drafting and fixed-service derivation under exact owners."""
-    for action in (
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE,
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_UPDATE,
-    ):
-        definition = ACTION_BY_ID[action]
-        assert definition.owner is ActionOwner.AUTH_12F2
-        assert definition.availability is ActionAvailability.ACTIVE
-        assert definition.permission_id is PermissionId.PROJECT_EFFECTIVE_POLICY_MANAGE
+def test_submission_artifact_policy_derive_and_approval_have_exact_owners() -> None:
+    """Keep canonical projection and approval under their exact owners."""
     derive = ACTION_BY_ID[ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE]
     assert derive.owner is ActionOwner.AUTH_12F3
     assert derive.availability is ActionAvailability.ACTIVE
@@ -2847,15 +2527,6 @@ async def test_project_mutation_actions_cannot_issue_prepared_handles_while_plan
         scope = PreparedAuthorityScope(
             kind=PreparedAuthorityScopeKind.PROJECT, project_id=project_id
         )
-        if action_id is ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE:
-            caller_input, scope = _submission_policy_derive_prepare_inputs()
-        elif action_id in {
-            ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE,
-            ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE,
-            ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_UPDATE,
-            ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_APPROVE,
-        }:
-            caller_input, scope = _submission_policy_human_prepare_inputs(action_id, project_id)
         with pytest.raises(PreparedAuthorizationUnsupported) as exc_info:
             await prepared.prepare(
                 action_id,
@@ -2867,103 +2538,10 @@ async def test_project_mutation_actions_cannot_issue_prepared_handles_while_plan
     assert evidence.events == []
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "action_id",
-    [
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE,
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_UPDATE,
-    ],
-)
-@pytest.mark.parametrize("grant_scope", ["system", "project"])
-async def test_submission_artifact_policy_create_update_accepts_only_covered_pm_grant(
-    action_id: ActionId,
-    grant_scope: str,
-) -> None:
-    """12F2 PREP admits a covered PM grant and binds the whole final resource."""
-    context = _runtime_context()
-    assert isinstance(context, HumanAuthorizationContext)
-    session = _PreparedTestSession()
-    project_id, grant_id = new_record_id(), new_record_id()
-    facts = _GuideMutationAuthorityFacts(
-        context,
-        grant=SimpleNamespace(
-            id=grant_id,
-            status="active",
-            scope_project_id=None if grant_scope == "system" else project_id,
-        ),
-        permission_id=PermissionId.PROJECT_EFFECTIVE_POLICY_MANAGE,
-    )
-    authorization, evidence = _runtime_service(context, session=session, admin_repository=facts)
-    prepared = PreparedAuthorizationService(session, context, authorization, facts)
-    caller, scope = _submission_policy_human_prepare_inputs(action_id, project_id)
-    resource = ProjectSubmissionArtifactPolicyMutationResourceContext.model_validate_json(
-        json.dumps(caller.request_value)
-    )
-    handle = await prepared.prepare(action_id, caller, scope)
-    decision = await prepared.consume(handle, action_id, caller, resource)
-    assert decision.allowed is True
-    assert decision.matched_authority_kind is MatchedAuthorityKind.ADMIN_ROLE_GRANT
-    assert decision.matched_grant_id == grant_id
-    assert decision.matched_scope_project_id == (None if grant_scope == "system" else project_id)
-    assert len(evidence.events) == 1
 
 
-@pytest.mark.asyncio
-async def test_submission_artifact_policy_create_update_missing_pm_grant_denies_bounded() -> None:
-    """Role claims or contributor state cannot substitute for the local PM grant."""
-    context = _runtime_context()
-    assert isinstance(context, HumanAuthorizationContext)
-    session = _PreparedTestSession()
-    facts = _GuideMutationAuthorityFacts(
-        context,
-        grant=None,
-        permission_id=PermissionId.PROJECT_EFFECTIVE_POLICY_MANAGE,
-    )
-    authorization, evidence = _runtime_service(context, session=session, admin_repository=facts)
-    prepared = PreparedAuthorizationService(session, context, authorization, facts)
-    project_id = new_record_id()
-    for action_id in (
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE,
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_UPDATE,
-    ):
-        caller, scope = _submission_policy_human_prepare_inputs(action_id, project_id)
-        resource = ProjectSubmissionArtifactPolicyMutationResourceContext.model_validate_json(
-            json.dumps(caller.request_value)
-        )
-        with pytest.raises(PreparedAuthorizationUnsupported) as unsupported:
-            await prepared.prepare(action_id, caller, scope)
-        with pytest.raises(AuthorizationDenied) as denied:
-            await prepared.deny_unsupported(action_id, caller, resource, unsupported.value)
-        assert denied.value.decision.denial_code is AuthorizationDenialCode.PERMISSION_NOT_GRANTED
-    assert len(evidence.events) == 2
 
 
-@pytest.mark.asyncio
-async def test_submission_artifact_policy_create_update_wrong_project_grant_denies() -> None:
-    """A PM grant for another project cannot cross the 12F2 scope boundary."""
-    context = _runtime_context()
-    assert isinstance(context, HumanAuthorizationContext)
-    session = _PreparedTestSession()
-    project_id = new_record_id()
-    # The repository's exact-scope query must filter this other-project grant.
-    facts = _GuideMutationAuthorityFacts(
-        context,
-        grant=SimpleNamespace(
-            id=new_record_id(),
-            status="active",
-            scope_project_id=new_record_id(),
-        ),
-        permission_id=PermissionId.PROJECT_EFFECTIVE_POLICY_MANAGE,
-    )
-    authorization, _ = _runtime_service(context, session=session, admin_repository=facts)
-    prepared = PreparedAuthorizationService(session, context, authorization, facts)
-    caller, scope = _submission_policy_human_prepare_inputs(
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE, project_id
-    )
-    with pytest.raises(PreparedAuthorizationUnsupported) as unsupported:
-        await prepared.prepare(ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE, caller, scope)
-    assert unsupported.value.denial_code is AuthorizationDenialCode.PERMISSION_NOT_GRANTED
 
 
 class _ProjectCreateAuthorityFacts:
@@ -4824,233 +4402,10 @@ async def test_real_prepared_materializer_binds_exact_source_read_evidence() -> 
         )
 
 
-@pytest.mark.asyncio
-async def test_prepared_sufficiency_run_admits_only_exact_setup_service_custody() -> None:
-    context = _runtime_context(
-        actor_kind=ActorKind.SERVICE,
-        service_identity=ServiceIdentity.PROJECT_SETUP,
-    )
-    assert isinstance(context, ServiceAuthorizationContext)
-    session = _PreparedTestSession()
-
-    class LockedServiceFacts:
-        async def lock_request_actor(self, identity_link_id, actor_profile_id):
-            return (
-                SimpleNamespace(
-                    id=str(identity_link_id),
-                    actor_profile_id=str(actor_profile_id),
-                    status="active",
-                ),
-                SimpleNamespace(
-                    id=str(actor_profile_id),
-                    actor_kind="service",
-                    status="active",
-                    service_identity=ServiceIdentity.PROJECT_SETUP.value,
-                ),
-            )
-
-    facts = LockedServiceFacts()
-    authorization, evidence = _runtime_service(
-        context,
-        session=session,
-        admin_repository=facts,
-    )
-    prepared = PreparedAuthorizationService(
-        session,  # type: ignore[arg-type]
-        context,
-        authorization,
-        facts,
-    )
-    project_id, guide_id, snapshot_id, setup_run_id = (new_record_id() for _ in range(4))
-    custody = _project_setup_custody(
-        setup_run_id=setup_run_id,
-        project_id=project_id,
-        guide_id=guide_id,
-        snapshot_id=snapshot_id,
-        expected_step="guide_sufficiency",
-        task_id=new_record_id(),
-        correlation_id=new_record_id(),
-    )
-    resource = ProjectGuideSufficiencyMutationResourceContext(
-        resource_type="project_guide_sufficiency_mutation",
-        resource_id=snapshot_id,
-        operation_id=new_record_id(),
-        request_digest=DIGEST,
-        scope_project_id=project_id,
-        guide_id=guide_id,
-        guide_version="1",
-        source_snapshot_id=snapshot_id,
-        source_snapshot_hash=DIGEST,
-        target_kind="run",
-        execution_kind="setup_service",
-        setup_generation=1,
-        stale_output_digest=DIGEST,
-        setup_service_custody=custody,
-    )
-    request_value = resource.model_dump(mode="json")
-    request_value["project_id"] = str(project_id)
-    request_value["report_id"] = None
-    caller = PreparedAuthorizationInput(
-        idempotency_key=new_record_id(), request_value=request_value
-    )
-    handle = await prepared.prepare(
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN,
-        caller,
-        PreparedAuthorityScope(
-            kind=PreparedAuthorityScopeKind.PROJECT,
-            project_id=project_id,
-        ),
-    )
-    wrong_generation = resource.model_copy(
-        update={
-            "setup_generation": 2,
-            "setup_service_custody": custody.model_copy(update={"setup_generation": 2}),
-        }
-    )
-    with pytest.raises(PreparedAuthorizationHandleInvalid):
-        await prepared.consume(
-            handle,
-            ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN,
-            caller,
-            wrong_generation,
-        )
-    decision = await prepared.consume(
-        handle,
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN,
-        caller,
-        resource,
-    )
-    assert decision.allowed is True
-    assert decision.matched_authority_kind is MatchedAuthorityKind.FIXED_SERVICE
 
 
-@pytest.mark.asyncio
-async def test_submission_artifact_policy_derive_prepared_service_is_exact_and_single_use() -> None:
-    """Only the fixed setup service receives exact derivation authority."""
-    context = _runtime_context(
-        actor_kind=ActorKind.SERVICE,
-        service_identity=ServiceIdentity.PROJECT_SETUP,
-    )
-    assert isinstance(context, ServiceAuthorizationContext)
-    session = _PreparedTestSession()
-
-    class LockedServiceFacts:
-        async def lock_request_actor(self, identity_link_id, actor_profile_id):
-            return (
-                SimpleNamespace(
-                    id=str(identity_link_id),
-                    actor_profile_id=str(actor_profile_id),
-                    status="active",
-                ),
-                SimpleNamespace(
-                    id=str(actor_profile_id),
-                    actor_kind="service",
-                    status="active",
-                    service_identity=ServiceIdentity.PROJECT_SETUP.value,
-                ),
-            )
-
-    facts = LockedServiceFacts()
-    authorization, evidence = _runtime_service(context, session=session, admin_repository=facts)
-    prepared = PreparedAuthorizationService(
-        session,  # type: ignore[arg-type]
-        context,
-        authorization,
-        facts,
-    )
-    caller, scope = _submission_policy_derive_prepare_inputs()
-    resource = ProjectSubmissionArtifactPolicyMutationResourceContext.model_validate_json(
-        json.dumps(caller.request_value)
-    )
-    handle = await prepared.prepare(
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE, caller, scope
-    )
-    wrong = resource.model_copy(update={"source_snapshot_hash": "sha256:" + "b" * 64})
-    with pytest.raises(PreparedAuthorizationHandleInvalid):
-        await prepared.consume(
-            handle,
-            ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE,
-            caller,
-            wrong,
-        )
-    decision = await prepared.consume(
-        handle,
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE,
-        caller,
-        resource,
-    )
-    assert decision.allowed is True
-    assert decision.matched_authority_kind is MatchedAuthorityKind.FIXED_SERVICE
-    assert decision.matched_grant_id is None
-    assert len(evidence.events) == 1
-    with pytest.raises(PreparedAuthorizationHandleInvalid):
-        await prepared.consume(
-            handle,
-            ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE,
-            caller,
-            resource,
-        )
-    assert decision.matched_grant_id is None
-    assert decision.matched_scope_project_id is None
-    assert len(evidence.events) == 1
-    with pytest.raises(PreparedAuthorizationHandleInvalid):
-        await prepared.consume(
-            handle,
-            ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN,
-            caller,
-            resource,
-        )
-    assert len(evidence.events) == 1
 
 
-@pytest.mark.asyncio
-async def test_prepared_sufficiency_missing_grant_commits_bounded_denial() -> None:
-    """A prepare-time insufficiency is a stable denial, never an internal error."""
-    context = _runtime_context()
-    assert isinstance(context, HumanAuthorizationContext)
-    session = _PreparedTestSession()
-    facts = _GuideMutationAuthorityFacts(context)
-    authorization, evidence = _runtime_service(context, session=session, admin_repository=facts)
-    prepared = PreparedAuthorizationService(session, context, authorization, facts)
-    project_id, guide_id, snapshot_id = (new_record_id() for _ in range(3))
-    resource = ProjectGuideSufficiencyMutationResourceContext(
-        resource_type="project_guide_sufficiency_mutation",
-        resource_id=snapshot_id,
-        operation_id=new_record_id(),
-        request_digest=DIGEST,
-        scope_project_id=project_id,
-        guide_id=guide_id,
-        guide_version="1",
-        source_snapshot_id=snapshot_id,
-        source_snapshot_hash=DIGEST,
-        target_kind="run",
-        execution_kind="human",
-        setup_generation=1,
-        stale_output_digest=DIGEST,
-    )
-    request_value = resource.model_dump(mode="json")
-    request_value.update({"project_id": str(project_id), "report_id": None})
-    caller = PreparedAuthorizationInput(
-        idempotency_key=new_record_id(), request_value=request_value
-    )
-    scope = PreparedAuthorityScope(
-        kind=PreparedAuthorityScopeKind.PROJECT,
-        project_id=project_id,
-    )
-
-    with pytest.raises(PreparedAuthorizationUnsupported) as unsupported:
-        await prepared.prepare(ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN, caller, scope)
-    with pytest.raises(AuthorizationDenied) as denied:
-        await prepared.deny_unsupported(
-            ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN,
-            caller,
-            resource,
-            unsupported.value,
-        )
-
-    assert denied.value.decision.denial_code is AuthorizationDenialCode.PERMISSION_NOT_GRANTED
-    assert len(evidence.events) == 1
-    assert evidence.events[0].denial_code == AuthorizationDenialCode.PERMISSION_NOT_GRANTED.value
 
 
 @pytest.mark.asyncio
@@ -5413,7 +4768,7 @@ async def test_project_setup_service_matrix_issues_no_handle_for_planned_actions
             )
 
     context, caller_input, scope = _planned_service_matrix_inputs(
-        context, action_id, _submission_policy_derive_prepare_inputs
+        context, action_id
     )
     session = _PreparedTestSession()
     authorization, evidence = _runtime_service(context, session=session)
@@ -5459,7 +4814,7 @@ async def test_project_setup_service_matrix_wrong_identity_denies_before_availab
         service_identity=wrong_identity,
     )
     context, caller_input, scope = _planned_service_matrix_inputs(
-        context, action_id, _submission_policy_derive_prepare_inputs
+        context, action_id
     )
     session = _PreparedTestSession()
     authorization, evidence = _runtime_service(context, session=session)

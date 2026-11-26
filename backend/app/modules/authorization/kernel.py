@@ -66,8 +66,6 @@ from app.modules.authorization.runtime import (
     PROJECT_GUIDE_TARGET_KIND_BY_ACTION,
     PROJECT_MUTATION_RESOURCE_BY_ACTION,
     PROJECT_POLICY_READ_TARGET_KIND_BY_ACTION,
-    PROJECT_SUBMISSION_POLICY_TARGET_KIND_BY_ACTION,
-    PROJECT_SUFFICIENCY_TARGET_KIND_BY_ACTION,
     ActorAdminRoleGrantHistoryResourceContext,
     ActorAuthorizationContextResourceContext,
     ActorIdentityLinkAdminReadResourceContext,
@@ -990,14 +988,8 @@ class AuthorizationService:
         policy_kind = PROJECT_POLICY_READ_TARGET_KIND_BY_ACTION.get(action_id)
         if policy_kind is not None and resource.target_kind != policy_kind:
             return False
-        sufficiency_kind = PROJECT_SUFFICIENCY_TARGET_KIND_BY_ACTION.get(action_id)
-        if sufficiency_kind is not None and resource.target_kind != sufficiency_kind:
-            return False
         guide_kind = PROJECT_GUIDE_TARGET_KIND_BY_ACTION.get(action_id)
         if guide_kind is not None and resource.target_kind != guide_kind:
-            return False
-        submission_policy_kind = PROJECT_SUBMISSION_POLICY_TARGET_KIND_BY_ACTION.get(action_id)
-        if submission_policy_kind is not None and resource.target_kind != submission_policy_kind:
             return False
         transition = {
             ActionId.ACTOR_PROFILE_SUSPEND: "suspend",

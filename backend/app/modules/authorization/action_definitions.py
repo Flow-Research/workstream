@@ -217,34 +217,14 @@ ACTION_DEFINITIONS = (
         ActionOwner.XINT_003_02B,
     ),
     _active(
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_REPORT_CREATE,
-        PermissionId.PROJECT_GUIDE_MANAGE,
-        ActionOwner.AUTH_12E,
-    ),
-    _active(
         ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN,
         PermissionId.PROJECT_GUIDE_MANAGE,
         ActionOwner.AUTH_12E,
     ),
     _active(
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_WARNINGS_ACKNOWLEDGE,
-        PermissionId.PROJECT_GUIDE_MANAGE,
-        ActionOwner.AUTH_12E,
-    ),
-    _active(
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE,
-        PermissionId.PROJECT_EFFECTIVE_POLICY_MANAGE,
-        ActionOwner.AUTH_12F2,
-    ),
-    _active(
         ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE,
         PermissionId.PROJECT_EFFECTIVE_POLICY_MANAGE,
         ActionOwner.AUTH_12F3,
-    ),
-    _active(
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_UPDATE,
-        PermissionId.PROJECT_EFFECTIVE_POLICY_MANAGE,
-        ActionOwner.AUTH_12F2,
     ),
     _active(
         ActionId.PROJECT_GUIDE_COMPILATION_REVIEW_PACKAGE_READ,

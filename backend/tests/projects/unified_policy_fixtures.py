@@ -49,7 +49,6 @@ def downstream_artifact_proposal():
 
 
 async def create_unified_submission_policy(
-    report_id,
     snapshot_id,
     *,
     proposal=None,
@@ -60,7 +59,6 @@ async def create_unified_submission_policy(
     sessions = db_session.get_session_factory()
     proposal = proposal or downstream_artifact_proposal()
     await create_compiled_report_fixture(
-        report_id,
         snapshot_id,
         artifact_proposal=proposal,
         post_submit_registry_spec=post_submit_registry_spec,

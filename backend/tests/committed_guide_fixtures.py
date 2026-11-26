@@ -339,9 +339,10 @@ async def _request_compiled_fixture(sessions, manifest, configuration):
 
 
 async def create_compiled_report_fixture(
-    report_id: str,
     source_snapshot_id: str,
     *,
+    status="passed",
+    findings=(),
     artifact_proposal=None,
     post_submit_registry_spec=None,
     document_access_factory=None,
@@ -376,9 +377,6 @@ async def create_compiled_report_fixture(
         )
         if report is not None:
             return report.id
-        diagnostic = await session.get(GuideSufficiencyReport, report_id)
-        assert diagnostic is not None
-        status, findings = diagnostic.status, diagnostic.findings
     manifest = await create_committed_document_fixture(source_snapshot_id)
     configuration = runtime_configuration()
     execution_errors = []

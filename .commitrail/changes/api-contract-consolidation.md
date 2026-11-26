@@ -312,6 +312,16 @@ configuration -> PM activates the guide.**
 
 ## Implementation queue and exit conditions
 
+Current checklist (API implementation only):
+- [x] Incorporate #708 head `bbe144620`; rerun affected raw-ZIP timeout/error composition.
+- [x] Implement health/preparation/readiness/profile removals and focused regressions.
+- [x] Implement shared safe validation/error foundation and focused TASK/AUTH proofs.
+- [ ] Finish guide removals, canonical fixture/drill callers, inventories and docs (in progress).
+- [ ] Implement PM selection of eligible Finance-published terms.
+- [ ] Implement atomic single/bulk task creation, draft editing and publication.
+- [ ] Reconcile remaining reads/status/contracts and current documentation.
+- [ ] Complete public backend journey/failure/replay qualification and final reviews.
+
 Each step is a reviewable commit group, not authorization for an additional PR.
 Before each group, reconcile its exact owners and record the files and evidence
 needed. Do not implement unrelated foundations while waiting for a dependency.
@@ -802,3 +812,55 @@ in this focused test; the full API journey later must supply real artifact I/O.
 This verifies that deleting standalone manual sufficiency/policy writes will not
 remove the provider-free approval path. No lifecycle or authorization guard is
 relaxed to obtain this proof.
+
+The manager-authored public compilation/approval/activation proof passed both
+valid and malformed cases on PostgreSQL, with controlled document/broker ports.
+Guide removal allowed files: PROJECTS router, guide_mutation_router, schemas,
+sufficiency_mutation_service/repository, submission_policy_mutation_service;
+AUTH catalogue/action definitions/runtime/prepared action bindings; their exact
+ownership/lane inventories and affected route, authorization and fixture tests.
+Current guide docs and the backend API drill must follow the canonical path.
+Keep the report-create DTO used by live worker projection, all retained report,
+policy and receipt row models, and submission_policy_mutation_repository: PRE
+approval shares its reservation namespace and must still conflict with old keys.
+Remove four live action IDs only; keep RUN/DERIVE/APPROVE worker/manager actions
+and historical audit/SQL vocabulary. Shared report/policy repository locks stay.
+
+The removal also covers exact obsolete AUTH resource/parser branches in
+`domain/prepared_submission_policy.py`, `domain/prepared_service.py`,
+`domain/action_groups.py`, `domain/audit_targets.py`,
+`domain/guide_manager_resources.py`, `domain/project_setup_finalization.py`,
+`domain/guide_compilation_projections.py` and kernel matching. Canonical projection
+RUN/DERIVE requests must carry their typed binding before authority locks; final
+consumption and replay retain exact project/component/attempt/evidence checks.
+Historical audit strings and the live PRE-approval resource identity remain.
+
+On the in-progress removal working tree, eleven HTTP/guide PostgreSQL cases
+passed, including method-aware absence of all four removed writes and valid/
+malformed manager-authored activation; database cleanup confirmed. Fifty focused
+projection tests passed after tightening the preparation marker guard. These
+working-tree checks are provisional, not frozen-head or full-suite evidence.
+Old manual-writer fixture/test reconciliation and inventory/docs remain pending;
+shared replay storage tests must be retained under canonical approval inputs.
+
+Retired manual report/create/update/ACK tests are removed only with those removed
+writers. Their live replacements are canonical projection authority tests,
+proposal approval/replay tests and the public manager-authored PostgreSQL proof.
+The shared submission-policy replay repository tests remain, now using canonical
+PRE approval facts; all 26 selected repository/catalogue cases passed. Exact
+lane and ownership entries are updated, not replaced by broad exceptions.
+
+The backend drill now obtains PRE and POST approval through the public manager
+routes. The removed manual writer scenarios are replaced by denied approval
+attempts and exact PRE receipt replay. The drill runs its scratch and model
+session files under a private temporary directory. During verification an empty
+image selection correctly returned indexed request-field errors before authority
+evaluation. The drill now selects registered PRE and POST fixture images.
+
+PM published-term discovery extends the existing CON published-selection read,
+PROJECTS activation-context response and composition adapter. The repository
+uses its existing exact project/version compensation reader to return the two
+participant-visible rule summaries. Activation takes only the policy and version
+IDs and revalidates them through the existing locked validation port. Tests
+exercise publication, display, activation, retirement and replay across separate
+Finance and manager sessions. Paid and unpaid display require verification.

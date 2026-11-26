@@ -520,29 +520,13 @@ expected = {
         "project.review_policy.manage",
         "WS-XINT-003-02B",
     ),
-    "project.guide_sufficiency_report.create": (
-        "project.guide.manage",
-        "WS-AUTH-001-12E",
-    ),
     "project.guide_sufficiency.run": (
         "project.guide.manage",
         "WS-AUTH-001-12E",
     ),
-    "project.guide_sufficiency.warnings.acknowledge": (
-        "project.guide.manage",
-        "WS-AUTH-001-12E",
-    ),
-    "project.submission_artifact_policy.create": (
-        "project.effective_policy.manage",
-        "WS-AUTH-001-12F2",
-    ),
     "project.submission_artifact_policy.derive": (
         "project.effective_policy.manage",
         "WS-AUTH-001-12F3",
-    ),
-    "project.submission_artifact_policy.update": (
-        "project.effective_policy.manage",
-        "WS-AUTH-001-12F2",
     ),
     "project.submission_artifact_policy.approve": (
         "project.effective_policy.manage",
@@ -731,8 +715,6 @@ AUDIT_ALLOWED_ACTION_VALUES = {
     "project.guide_compilation.request",
     "project.guide_source_snapshot.create",
     "project.guide_sufficiency.run",
-    "project.guide_sufficiency.warnings.acknowledge",
-    "project.guide_sufficiency_report.create",
     "project.guide_sufficiency_report.list",
     "project.guide_sufficiency_report.read",
     "project.pre_submit_checker_policy.read",
@@ -741,11 +723,9 @@ AUDIT_ALLOWED_ACTION_VALUES = {
     "project.revision_policy.update",
     "project.setup_run.read",
     "project.setup_run.update",
-    "project.submission_artifact_policy.create",
     "project.submission_artifact_policy.derive",
     "project.submission_artifact_policy.list",
     "project.submission_artifact_policy.read",
-    "project.submission_artifact_policy.update",
     "project_role_grant.issue",
     "project_role_grant.list",
     "project_role_grant.read",

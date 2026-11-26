@@ -13,6 +13,14 @@ async def test_public_activation_replay_after_retirement_and_revocation(isolated
         factory, command, actor, grant, manager, finance, policy_path, path, body, published, version_path,
     ):
         assert body['contribution_policy_version_id'] == published['contribution_policy_version_id']
+        displayed = await manager.get(policy_path)
+        assert displayed.status_code == 200, displayed.text
+        assert displayed.json()["activation_context"]["contribution"] == {
+            "contribution_policy_id": body["contribution_policy_id"],
+            "contribution_policy_version_id": published["contribution_policy_version_id"],
+            "accepted_submission": "unpaid",
+            "completed_review": "unpaid",
+        }
         forbidden = await manager.get(f"/api/v1/projects/{command.project_id}/contribution-policies/current")
         assert forbidden.status_code == 404
         key = str(uuid4())

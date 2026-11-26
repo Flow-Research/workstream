@@ -1098,10 +1098,6 @@
     },
     {
       "group": "auth",
-      "target": "backend/app/modules/authorization/domain/prepared_submission_policy.py"
-    },
-    {
-      "group": "auth",
       "target": "backend/app/modules/authorization/domain/project_catalogue.py"
     },
     {
@@ -2138,18 +2134,6 @@
     },
     {
       "group": "lifecycle",
-      "target": "backend/app/modules/projects/submission_policy_mutation_service.py"
-    },
-    {
-      "group": "lifecycle",
-      "target": "backend/app/modules/projects/sufficiency_mutation_repository.py"
-    },
-    {
-      "group": "lifecycle",
-      "target": "backend/app/modules/projects/sufficiency_mutation_service.py"
-    },
-    {
-      "group": "lifecycle",
       "target": "backend/app/modules/reviews/acceptance/models.py"
     },
     {
@@ -2761,7 +2745,7 @@
       "target": "backend/scripts/validate_test_lane_evidence.py"
     }
   ],
-  "authority_digest": "23245087974d6408a2384ece8c4b3af9c8a28cd98de5008c26d14101fac337f5",
+  "authority_digest": "2c6f83954716f1b40b1e58b00a54b0d4bfc12dcf0090ab4a8e981e375ca8aa0d",
   "protected_base_commit": "7676ce4347db0c9694962a9b587a20765e16eac6",
   "schema": "workstream.behavior-ownership-partition.v1"
 }

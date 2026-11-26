@@ -20,7 +20,8 @@ def activation_body(package):
         post_approval_output_digest=context["post_approval_output_digest"],
         guide_mutation_generation=context["guide_mutation_generation"],
         review=context["review"], revision=context["revision"],
-        **context["contribution"],
+        contribution_policy_id=context["contribution"]["contribution_policy_id"],
+        contribution_policy_version_id=context["contribution"]["contribution_policy_version_id"],
         expected_previous_active_guide_id=context["expected_previous_active_guide_id"],
         expected_previous_active_guide_generation=context["expected_previous_active_guide_generation"],
     )
