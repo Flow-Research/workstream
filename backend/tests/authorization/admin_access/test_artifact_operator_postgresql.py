@@ -153,6 +153,19 @@ async def test_signed_operator_admission_usage_requires_persisted_exact_system_g
     events = await _events("operations.artifact_storage_admission.read", operator.id)
     assert len(events) == 3
     assert events[-1].denial_code == "permission_not_granted"
+    expected_digest = authorization_resource_digest(ArtifactOperatorReadResourceContext(
+        resource_type="artifact_admission_scope", resource_id=project_id,
+        selector=f"project:{project_id}:task:*", project_ids=(project_id,),
+        action_id=ActionId.OPERATIONS_ARTIFACT_STORAGE_ADMISSION_READ,
+        identity_link_id=await _operator_link_id(operator),
+    ))
+    for denial in (events[0], events[-1]):
+        assert denial.resource_type == "artifact_admission_scope"
+        assert denial.resource_id == str(project_id)
+        assert denial.permission_id == PermissionId.OPERATIONS_STATUS_READ.value
+        assert denial.after_facts == {
+            "allowed": False, "resource_context_digest": expected_digest,
+        }
 
 
 async def test_signed_artifact_read_late_response_failure_rolls_back_allow(
