@@ -35,8 +35,9 @@ from app.modules.tasks.api.revision import ContributorRevisionContext
 from app.modules.tasks.service import TaskProjectNotReady, TaskServiceError, TaskNotFound
 from app.modules.tasks.task_import_batches import TaskImportBatchCommands
 from app.modules.tasks.api.task_import_membership import TaskImportBatchError
-from app.modules.tasks.api.task_import import TaskImportBatchAction, TaskImportDocument
-from app.core.api_validation import ApiViolation, MAX_VIOLATIONS, validation_violations
+from app.modules.tasks.api.task_import import TaskImportBatchAction
+from app.api.task_import import task_import_violations
+from app.core.api_validation import ApiViolation, MAX_VIOLATIONS
 from app.modules.tasks.schemas import TaskImportBatchRequest, TaskImportBatchResponse, TaskImportBatchStatus
 from app.interfaces.artifacts import ArtifactStoreError
 from pydantic import ValidationError
@@ -89,19 +90,7 @@ def task_import_error(exc: Exception) -> StructuredHTTPException:
     elif isinstance(exc, (ValidationError, ValueError)):
         code, status_code = "task_import_json_invalid", 422
         message = "Correct the task JSON using the documented fields and indexed errors."
-        if isinstance(exc, ValidationError):
-            errors = exc.errors(include_input=False, include_context=False, include_url=False)
-            violations = validation_violations(errors, model=TaskImportDocument)
-            violations = tuple(
-                ApiViolation(path=violation.path, code="duplicate_external_task_id",
-                             message="Use a different external identifier; another item in this upload uses the same one.")
-                if error["type"] == "duplicate_external_task_id" else violation
-                for error, violation in zip(errors, violations)
-            )
-            truncated = len(errors) > MAX_VIOLATIONS
-        else:
-            violations = (ApiViolation(path=("body",), code="invalid_json",
-                message="Send bounded UTF-8 JSON with unique object keys and finite numbers."),)
+        violations, truncated = task_import_violations(exc)
     else:
         code, status_code = "task_import_source_unavailable", 503
         message = "Task import storage is temporarily unavailable. Retry the same request with its original key."

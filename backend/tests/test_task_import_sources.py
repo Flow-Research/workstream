@@ -194,6 +194,15 @@ async def test_invalid_uploads_leave_only_the_declared_parent(import_source_clie
     if kind in {"invalid_row", "duplicate_id"}:
         assert result.status_code == 422
         assert "tasks" in result.text and "1" in result.text
+    if kind == "duplicate_id":
+        error = result.json()["error"]
+        assert error["violations"] == [{
+            "path": ["body", "tasks", 1, "external_task_id"],
+            "code": "duplicate_external_task_id",
+            "message": "Use a different external identifier; another item in this upload uses the same one.",
+        }]
+        assert error["violations_truncated"] is False
+        assert value["tasks"][0]["external_task_id"] not in result.text
     assert (await _effects()) == (1, 0, 0, 0)
     status = await client.get(_path(project, source), headers=auth_headers())
     assert status.status_code == 200 and status.json()["status"] == "declared"

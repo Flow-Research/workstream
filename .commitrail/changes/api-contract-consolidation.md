@@ -730,3 +730,12 @@ contradicting its missing-secret premise and attempting a real database connecti
 It now explicitly supplies no secret and disables dotenv loading for that case;
 the same 503, private-body and retry assertions pass (four parameter cases).
 No production failure mapping or CI gate was weakened to accommodate the fixture.
+
+The first-parser malformed-row and duplicate-JSON-key tests and the repaired actor
+registry test passed on PostgreSQL/MinIO (three cases), with isolated cleanup.
+Review found that duplicate external task IDs lost their specific correction at
+ART ingress. The allowed shared HTTP helper `backend/app/api/task_import.py`
+projects TASK's existing document errors for both ART ingress and TASK import;
+it contains no storage or business logic. Its exact ownership registration and
+the existing duplicate-ID upload regression cover the repair. The regression
+must assert the exact field, code and safe guidance without reflecting the ID.

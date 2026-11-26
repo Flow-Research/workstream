@@ -345,6 +345,10 @@
       "target": "backend/app/api/submission_intake.py"
     },
     {
+      "group": "lifecycle",
+      "target": "backend/app/api/task_import.py"
+    },
+    {
       "group": "shared",
       "target": "backend/app/core/api_controls.py"
     },
@@ -2753,7 +2757,7 @@
       "target": "backend/scripts/validate_test_lane_evidence.py"
     }
   ],
-  "authority_digest": "535c8520037768475d09cc58fbf8fc8e3fc0d79eb5cc73ea3dcc9e94fa9e68e4",
+  "authority_digest": "994985056fef1aca767ebd07d8d81ad4a4b81d60d7b004f2186a895501cb5228",
   "protected_base_commit": "7676ce4347db0c9694962a9b587a20765e16eac6",
   "schema": "workstream.behavior-ownership-partition.v1"
 }

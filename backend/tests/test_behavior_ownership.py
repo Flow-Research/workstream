@@ -2864,9 +2864,10 @@ def test_preparation_read_retirement_preserves_live_feedback_ownership() -> None
 
 def test_api_validation_partition_addition_does_not_admit_neighbors() -> None:
     retained = "backend/app/core/api_controls.py"
-    added = "backend/app/core/api_validation.py"
+    added = sorted(ownership.API_CONTRACT_CONSOLIDATION_TARGETS)
     trusted = _partition([retained])
-    ownership._validate_additive_partition_transition(_partition(sorted([retained, added])), trusted)
-    for targets in ([added], [retained, "backend/app/core/api_validation_extra.py"]):
+    ownership._validate_additive_partition_transition(_partition(sorted([retained, *added])), trusted)
+    for targets in (added, [retained, "backend/app/core/api_validation_extra.py"],
+                    [retained, "backend/app/api/task_import_extra.py"]):
         with pytest.raises(ownership.BehaviorOwnershipError, match="untrusted_partition_change"):
             ownership._validate_additive_partition_transition(_partition(sorted(targets)), trusted)

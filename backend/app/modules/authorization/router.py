@@ -24,6 +24,7 @@ from app.api.deps.authorization import (
     get_prepared_authorization_service,
 )
 from app.core.api_controls import ApiErrorResponse, StructuredHTTPException
+from app.core.api_validation import ApiViolation
 from app.core.config import decode_pagination_cursor_hmac_secret
 from app.db.session import get_db_session
 from app.interfaces.auth import AuthVerificationUnavailableError, AuthVerifier
@@ -133,12 +134,15 @@ router = APIRouter(tags=["authorization"])
 T = TypeVar("T")
 
 
-def _domain_error(status_code: int, code: str, message: str) -> StructuredHTTPException:
+def _domain_error(
+    status_code: int, code: str, message: str, *, violations: tuple[ApiViolation, ...] = (),
+) -> StructuredHTTPException:
     return StructuredHTTPException(
         status_code=status_code,
         detail=message,
         error_code=code,
         error_message=message,
+        violations=violations,
     )
 
 
@@ -183,7 +187,10 @@ def _scope_resource_id(scope_type: AdminScope, project_id: UUID | None):
         return "workstream:admin_role_grants"
     if scope_type is AdminScope.PROJECT and project_id is not None:
         return project_id
-    raise _domain_error(400, "invalid_request", "Invalid scope selector")
+    message = "Supply scope_project_id for project scope; omit it for system scope."
+    raise _domain_error(400, "invalid_request", message, violations=(ApiViolation(
+        path=("query", "scope_project_id"), code="scope_project_id_mismatch", message=message,
+    ),))
 
 
 def _validate_role_scope(payload: AdminRoleGrantIssueBody) -> None:
@@ -192,9 +199,15 @@ def _validate_role_scope(payload: AdminRoleGrantIssueBody) -> None:
         payload.scope_project_id is not None
     )
     if not complete_scope:
-        raise _domain_error(400, "invalid_request", "Invalid scope selector")
+        message = "Supply scope_project_id for project scope; omit it for system scope."
+        raise _domain_error(400, "invalid_request", message, violations=(ApiViolation(
+            path=("body", "scope_project_id"), code="scope_project_id_mismatch", message=message,
+        ),))
     if system_only and payload.scope_type is not AdminScope.SYSTEM:
-        raise _domain_error(422, "invalid_role_scope", "Role is incompatible with scope")
+        message = "Access Administrator and Operator grants require system scope."
+        raise _domain_error(422, "invalid_role_scope", message, violations=(ApiViolation(
+            path=("body", "scope_type"), code="invalid_role_scope", message=message,
+        ),))
 
 
 def _issue_request(payload: AdminRoleGrantIssueBody) -> AdminRoleGrantIssueRequest:

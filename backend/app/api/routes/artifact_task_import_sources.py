@@ -10,8 +10,7 @@ from pydantic import ValidationError
 from app.adapters.artifacts import get_task_import_source_commands
 from app.api.deps.authorization import enforce_human_authorization_read
 from app.core.api_controls import StructuredHTTPException, parse_idempotency_key
-from app.core.api_validation import ApiViolation, MAX_VIOLATIONS, validation_violations
-from app.modules.tasks.api.task_import import TaskImportDocument
+from app.api.task_import import task_import_violations
 from app.interfaces.artifacts import ArtifactInputMismatchError, ArtifactIntegrityError, ArtifactLimitExceededError, ArtifactStoreError
 from app.modules.artifacts.api.task_import_source import (
     TaskImportSourceAction, TaskImportSourceCommandPort, TaskImportSourceDeclare, TaskImportSourceResponse,
@@ -35,13 +34,8 @@ def _http_error(exc: Exception) -> StructuredHTTPException:
         status_code, code = 503, "task_import_source_unavailable"
     violations = ()
     truncated = False
-    if isinstance(exc, ValidationError):
-        errors = exc.errors(include_input=False, include_context=False, include_url=False)
-        violations = validation_violations(errors, model=TaskImportDocument)
-        truncated = len(errors) > MAX_VIOLATIONS
-    elif code == "task_import_source_json_invalid":
-        violations = (ApiViolation(path=("body",), code="invalid_json",
-            message="Send bounded UTF-8 JSON with unique object keys and finite numbers."),)
+    if isinstance(exc, (ValidationError, ValueError)):
+        violations, truncated = task_import_violations(exc)
     message = ("Correct the task JSON using the indicated fields before uploading it again."
                if code == "task_import_source_json_invalid" else code.replace("_", " "))
     return StructuredHTTPException(
