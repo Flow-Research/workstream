@@ -160,8 +160,9 @@ async def test_signed_operator_admission_usage_requires_persisted_exact_system_g
         identity_link_id=await _operator_link_id(operator),
     ))
     for denial in (events[0], events[-1]):
-        assert denial.resource_type == "artifact_admission_scope"
-        assert denial.resource_id == str(project_id)
+        # AUTH binds this selector through the digest, not direct resource columns.
+        assert denial.resource_type is None
+        assert denial.resource_id is None
         assert denial.permission_id == PermissionId.OPERATIONS_STATUS_READ.value
         assert denial.after_facts == {
             "allowed": False, "resource_context_digest": expected_digest,
