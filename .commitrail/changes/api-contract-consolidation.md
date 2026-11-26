@@ -677,3 +677,30 @@ Plan review identified two concrete migration traps to cover in that batch:
   and give explicitly documented raw-ZIP error responses the same schema without
   losing their status descriptions or request/auth/retry headers. Check ordinary,
   locked-context and raw-ZIP error schemas against actual responses.
+
+The safe validation projection is factored into
+`backend/app/core/api_validation.py`, shared by the HTTP validation handler and
+TASK's stored import parser. It contains only the typed violation and declared
+schema projection; it is not a registry or alternate error envelope. Core's
+existing API owner registration and its focused test module cover the helper.
+
+
+Removal verification now includes both changed historical admission cases and
+all 16 contributor-read cases (14 completed before the combined timeout; the two
+remaining summary cases completed separately), plus signed self-profile reads
+and changes. The Operator/profile group passed 13 cases and exposed a test-only
+mistake: AUTH keeps this read's resource scope in its exact context digest, not
+in direct audit resource columns. The corrected assertion passed separately;
+it still verifies both missing-grant and revoked-grant exact context digests.
+All completed isolated runs confirmed database cleanup. The combined timed-out
+run is not relabeled as a passing complete invocation.
+
+The shared error implementation removes secondary output, adds bounded typed
+violations, retains TASK import indexes, and replaces the overlapping validation
+OpenAPI branch. Core HTTP plus authentication checks passed 61 cases. Two
+mutation probes confirmed that reflecting unknown/map keys or validator exception
+messages makes the privacy regressions fail. Exact ownership registration covers
+only the new shared helper; its neighbor/deletion negative tests pass. Owner
+error mapping and remaining backend consumer assertions still require migration;
+this is not a full API or assembled-client readiness claim. New real-storage
+malformed-import/duplicate-key controls remain to execute.

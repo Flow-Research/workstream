@@ -35,7 +35,8 @@ from app.modules.tasks.api.revision import ContributorRevisionContext
 from app.modules.tasks.service import TaskProjectNotReady, TaskServiceError, TaskNotFound
 from app.modules.tasks.task_import_batches import TaskImportBatchCommands
 from app.modules.tasks.api.task_import_membership import TaskImportBatchError
-from app.modules.tasks.api.task_import import TaskImportBatchAction
+from app.modules.tasks.api.task_import import TaskImportBatchAction, TaskImportDocument
+from app.core.api_validation import ApiViolation, MAX_VIOLATIONS, validation_violations
 from app.modules.tasks.schemas import TaskImportBatchRequest, TaskImportBatchResponse, TaskImportBatchStatus
 from app.interfaces.artifacts import ArtifactStoreError
 from pydantic import ValidationError
@@ -67,22 +68,47 @@ def require_task_command_key(request: Request) -> UUID:
 
 
 def task_import_error(exc: Exception) -> StructuredHTTPException:
-    """Expose bounded parser/row failures and safe storage outcomes without coordinates."""
-    details = None
+    """Expose indexed corrections without parser input or storage coordinates."""
+    violations: tuple[ApiViolation, ...] = ()
+    truncated = False
     if isinstance(exc, TaskImportBatchError):
         code, status_code = exc.code, exc.status_code
-        if isinstance(exc, TaskImportBatchError) and exc.row_indexes:
-            details = [{"loc": ["tasks", index, "external_task_id"], "type": "external_task_id_conflict"}
-                       for index in exc.row_indexes]
+        messages = {
+            "task_import_source_limit_exceeded": "Reduce the task JSON to the documented upload limit.",
+            "task_import_external_id_conflict": "Use unique external task identifiers for the indicated items.",
+            "task_import_idempotency_mismatch": "This key belongs to different import inputs. Recover the original batch before starting a different import.",
+            "task_import_batch_not_found": "Task batch unavailable.",
+        }
+        message = messages.get(code, "The stored task import cannot be verified. Ask an operator to investigate before retrying.")
+        violations = tuple(ApiViolation(
+            path=("body", "tasks", index, "external_task_id"),
+            code="external_task_id_conflict",
+            message="Choose an external identifier not already used in this project.",
+        ) for index in exc.row_indexes[:MAX_VIOLATIONS])
+        truncated = len(exc.row_indexes) > MAX_VIOLATIONS
     elif isinstance(exc, (ValidationError, ValueError)):
         code, status_code = "task_import_json_invalid", 422
+        message = "Correct the task JSON using the documented fields and indexed errors."
         if isinstance(exc, ValidationError):
-            details = [{"loc": list(error["loc"]), "type": error["type"], "msg": error["msg"]}
-                       for error in exc.errors(include_input=False, include_context=False, include_url=False)]
+            errors = exc.errors(include_input=False, include_context=False, include_url=False)
+            violations = validation_violations(errors, model=TaskImportDocument)
+            violations = tuple(
+                ApiViolation(path=violation.path, code="duplicate_external_task_id",
+                             message="Use a different external identifier; another item in this upload uses the same one.")
+                if error["type"] == "duplicate_external_task_id" else violation
+                for error, violation in zip(errors, violations)
+            )
+            truncated = len(errors) > MAX_VIOLATIONS
+        else:
+            violations = (ApiViolation(path=("body",), code="invalid_json",
+                message="Send bounded UTF-8 JSON with unique object keys and finite numbers."),)
     else:
         code, status_code = "task_import_source_unavailable", 503
-    return StructuredHTTPException(status_code=status_code, detail=details or code,
-                                   error_code=code, error_message=code.replace("_", " "), retryable=status_code == 503)
+        message = "Task import storage is temporarily unavailable. Retry the same request with its original key."
+    return StructuredHTTPException(
+        status_code=status_code, detail=code, error_code=code, error_message=message,
+        violations=violations, violations_truncated=truncated, retryable=status_code == 503,
+    )
 
 
 @router.post("/projects/{project_id}/task-import-batches", response_model=TaskImportBatchResponse, status_code=201,
@@ -115,23 +141,9 @@ async def read_task_batch(
         raise task_import_error(exc) from exc
 
 
-CANONICAL_ERROR_OBJECT_SCHEMA = {"$ref": "#/components/schemas/ApiError"}
-
-
 TASK_LOCKED_CONTEXT_DOMAIN_ERROR_RESPONSE_SCHEMA = {
-    "oneOf": [
-        {
-            "type": "object",
-            "required": ["error"],
-            "properties": {
-                "error": CANONICAL_ERROR_OBJECT_SCHEMA,
-            },
-            "additionalProperties": False,
-        },
-        {"$ref": "#/components/schemas/HTTPValidationError"},
-    ]
+    "$ref": "#/components/schemas/ApiErrorResponse"
 }
-
 
 TASK_LOCKED_CONTEXT_RESPONSES = {
     422: {

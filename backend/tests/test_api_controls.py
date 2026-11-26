@@ -101,13 +101,20 @@ async def test_invalid_request_context_short_circuits_without_reflection(
     _assert_uuid(response.headers["x-request-id"])
     assert invalid_id not in response.text
     assert response.json() == {
-        "detail": "Invalid request identifier",
         "error": {
             "code": "invalid_request",
-            "message": "Invalid request identifier",
+            "message": "Send at most one canonical UUID in each request/correlation header.",
             "details": {},
             "correlation_id": response.headers["x-correlation-id"],
             "retryable": False,
+            "violations": [
+                {
+                    "path": ["header"],
+                    "code": "invalid_request_identifier",
+                    "message": "Use one canonical UUID per X-Request-ID or X-Correlation-ID header, or omit these optional headers.",
+                }
+            ],
+            "violations_truncated": False,
         },
     }
 
@@ -246,7 +253,7 @@ async def test_background_failure_is_bounded_after_response_start(
         (503, "service_unavailable", "Service unavailable", True),
     ],
 )
-async def test_http_errors_use_stable_mapping_and_preserve_legacy_detail(
+async def test_http_errors_use_stable_mapping_without_exception_detail(
     status_code: int, code: str, message: str, retryable: bool
 ) -> None:
     app = create_app()
@@ -259,13 +266,16 @@ async def test_http_errors_use_stable_mapping_and_preserve_legacy_detail(
     response = await _get(app, f"/_test/error/{status_code}")
 
     assert response.status_code == status_code
-    assert response.json()["detail"] == "legacy detail"
+    assert "detail" not in response.json()
+    assert "legacy detail" not in response.text
     assert response.json()["error"] == {
         "code": code,
         "message": message,
         "details": {},
         "correlation_id": response.headers["x-correlation-id"],
         "retryable": retryable,
+        "violations": [],
+        "violations_truncated": False,
     }
     ApiErrorResponse.model_validate(response.json())
     if status_code == 429:
@@ -314,13 +324,14 @@ async def test_not_found_method_not_allowed_and_unhandled_errors_are_private(
     ]:
         assert response.status_code == status_code
         assert response.json() == {
-            "detail": detail,
             "error": {
                 "code": code,
                 "message": message,
                 "details": {},
                 "correlation_id": response.headers["x-correlation-id"],
                 "retryable": False,
+                "violations": [],
+                "violations_truncated": False,
             },
         }
         ApiErrorResponse.model_validate(response.json())
@@ -342,7 +353,7 @@ class ManyInvalidValues(BaseModel):
 
 
 class SafeValidatorMessage(BaseModel):
-    """Request fixture for legacy sanitized validator compatibility."""
+    """Request fixture whose validator text must not escape."""
 
     value: str
 
@@ -352,7 +363,7 @@ class SafeValidatorMessage(BaseModel):
         raise ValueError("safe compatibility message")
 
 
-async def test_validation_summary_is_bounded_and_legacy_messages_remain() -> None:
+async def test_validation_corrections_are_bounded_without_validator_messages() -> None:
     app = create_app()
 
     @app.post("/_test/many-values")
@@ -370,14 +381,21 @@ async def test_validation_summary_is_bounded_and_legacy_messages_remain() -> Non
         safe = await client.post("/_test/safe-message", json={"value": "rejected"})
 
     assert many.status_code == 422
-    assert len(many.json()["detail"]) == 20
-    assert len(many.json()["error"]["details"]["errors"]) == 20
-    assert many.json()["error"]["details"]["truncated"] is True
-    assert set(many.json()["error"]["details"]["errors"][0]) == {"type", "loc"}
+    errors = many.json()["error"]["violations"]
+    assert len(errors) == 20
+    assert many.json()["error"]["violations_truncated"] is True
+    assert errors[0] == {
+        "path": ["body", "values", 0],
+        "code": "greater_than",
+        "message": "Use a number above this field's documented lower bound.",
+    }
+    assert errors[-1]["path"] == ["body", "values", 19]
+    assert "detail" not in many.json()
     assert safe.status_code == 422
-    assert "safe compatibility message" in safe.text
-    assert "safe compatibility message" not in str(safe.json()["error"]["details"])
-    assert safe.json()["detail"][0]["input"] == "redacted"
+    assert "safe compatibility message" not in safe.text
+    assert "rejected" not in safe.text
+    assert safe.json()["error"]["violations"][0]["path"] == ["body", "value"]
+    assert safe.json()["error"]["violations"][0]["code"] == "invalid_value"
 
 
 async def test_validation_summary_redacts_unsupported_location_parts() -> None:
@@ -399,18 +417,17 @@ async def test_validation_summary_redacts_unsupported_location_parts() -> None:
     response = await _get(app, "/_test/unsupported-location")
 
     assert response.status_code == 422
-    assert response.json()["detail"][0]["loc"] == ["query", None]
-    assert response.json()["detail"][0]["ctx"] == "bounded context"
-    assert response.json()["error"]["details"]["errors"][0]["loc"] == [
-        "query",
-        "redacted",
-    ]
+    assert "detail" not in response.json()
+    assert "secret" not in response.text
+    assert "bounded context" not in response.text
+    assert response.json()["error"]["violations"][0]["path"] == ["query"]
 
 
 def test_openapi_documents_request_error_and_response_context() -> None:
     schema = create_app().openapi()
     error_schema = schema["components"]["schemas"]["ApiError"]
-    validation_schema = schema["components"]["schemas"]["HTTPValidationError"]
+    assert "HTTPValidationError" not in schema["components"]["schemas"]
+    assert "ValidationError" not in schema["components"]["schemas"]
 
     assert set(error_schema["required"]) == {
         "code",
@@ -419,10 +436,9 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         "correlation_id",
         "retryable",
     }
-    assert "error" in validation_schema["required"]
     response_schema = schema["components"]["schemas"]["ApiErrorResponse"]
     assert response_schema["required"] == ["error"]
-    assert set(response_schema["properties"]) == {"error", "detail"}
+    assert set(response_schema["properties"]) == {"error"}
     assert response_schema["additionalProperties"] is False
     methods = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
     route_inventory = sorted(
@@ -437,7 +453,9 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         for method, operation in path_item.items()
         if method in methods and operation.get("security")
     )
-    proposal_prefix = "/api/v1/projects/{project_id}/guides/{guide_id}/compilations/{compilation_id}"
+    proposal_prefix = (
+        "/api/v1/projects/{project_id}/guides/{guide_id}/compilations/{compilation_id}"
+    )
     proposal_routes = {
         f"GET {proposal_prefix}/proposal",
         f"POST {proposal_prefix}/pre-submission-approval",
@@ -458,10 +476,14 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         assert operation["responses"]["202"]["content"]["application/json"]["schema"] == {
             "$ref": "#/components/schemas/GuideCompilationDispatchResponse"
         }
-        assert [item for item in operation["parameters"] if item["name"] == "Idempotency-Key"] == [{
-            "name": "Idempotency-Key", "in": "header", "required": True,
-            "schema": {"type": "string", "format": "uuid"},
-        }]
+        assert [item for item in operation["parameters"] if item["name"] == "Idempotency-Key"] == [
+            {
+                "name": "Idempotency-Key",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string", "format": "uuid"},
+            }
+        ]
     post_policy_prefix = f"{proposal_prefix}/post-submission-policies/{{policy_id}}"
     post_policy_routes = {
         f"GET {post_policy_prefix}",
@@ -492,7 +514,11 @@ def test_openapi_documents_request_error_and_response_context() -> None:
     assert evidence_route in protected_inventory
     assert "/api/v1/tasks/{task_id}/audit-events" not in schema["paths"]
     assert "/api/v1/tasks/{task_id}/locked-context" not in schema["paths"]
-    new_manager_reads = {route for route in task_read_routes if "/projects/" in route} | locked_context_routes | {evidence_route}
+    new_manager_reads = (
+        {route for route in task_read_routes if "/projects/" in route}
+        | locked_context_routes
+        | {evidence_route}
+    )
     policy_prefix = "/api/v1/projects/{project_id}/contribution-policies"
     policy_actions = {
         f"GET {policy_prefix}/current": "contribution.policy.read",
@@ -524,8 +550,7 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         "GET /api/v1/actors/me/assignments": "actor.assignment.list",
         "GET /api/v1/actors/me/assignments/{assignment_id}": "task.assignment.read",
         "GET /api/v1/projects/{project_id}/contributor-guide": "project.contributor_guide.read",
-        "GET /api/v1/projects/{project_id}/contributor-guide/{guide_id}/documents/{document_id}/content":
-            "project.contributor_guide.read",
+        "GET /api/v1/projects/{project_id}/contributor-guide/{guide_id}/documents/{document_id}/content": "project.contributor_guide.read",
         "GET /api/v1/actors/me/submissions": "actor.submission.list",
         "GET /api/v1/actors/me/summary": "actor.work_summary.read",
     }
@@ -601,9 +626,9 @@ def test_openapi_documents_request_error_and_response_context() -> None:
     retry_operation = schema["paths"][
         "/api/v1/operations/projects/{project_id}/checker-runs/{source_run_id}/retry"
     ]["post"]
-    assert retry_operation["responses"]["201"]["content"][
-        "application/json"
-    ]["schema"]["$ref"].endswith("/CheckerRetryPublicResult")
+    assert retry_operation["responses"]["201"]["content"]["application/json"]["schema"][
+        "$ref"
+    ].endswith("/CheckerRetryPublicResult")
     retry_source = schema["components"]["schemas"]["CheckerRetryDiscoverySource"]
     assert "assignment_id" not in retry_source["properties"]
     delivery_path = "/api/v1/operations/projects/{project_id}/post-submit-deliveries"
@@ -618,12 +643,17 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         assert schema["components"]["schemas"][response_name]["additionalProperties"] is False
     reconcile_operation = schema["paths"][f"{delivery_path}/{{event_id}}/reconcile"]["post"]
     assert [
-        parameter for parameter in reconcile_operation["parameters"]
+        parameter
+        for parameter in reconcile_operation["parameters"]
         if parameter["in"] == "header" and parameter["name"].lower() == "idempotency-key"
-    ] == [{
-        "name": "Idempotency-Key", "in": "header", "required": True,
-        "schema": {"type": "string", "format": "uuid"},
-    }]
+    ] == [
+        {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": True,
+            "schema": {"type": "string", "format": "uuid"},
+        }
+    ]
     public_entry_actions = {
         "GET /api/v1/tasks/{task_id}/submission-operations": "task.submission_operation.read",
         "POST /api/v1/tasks/{task_id}/submissions": "submission.create",
@@ -670,8 +700,34 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         "GET /api/v1/projects/{project_id}/contributor-guide",
         "GET /api/v1/projects/{project_id}/contributor-guide/{guide_id}/documents/{document_id}/content",
     }
-    retained_routes = sorted(set(route_inventory) - proposal_routes - post_policy_routes - queue_routes - new_manager_reads - guide_read - contribution_reads.keys() - public_entry_actions.keys() - registry_actions.keys() - recovery_actions.keys() - model_actions.keys() - contributor_journey_routes)
-    retained_protected = sorted(set(protected_inventory) - proposal_routes - post_policy_routes - queue_routes - new_manager_reads - guide_read - contribution_reads.keys() - public_entry_actions.keys() - registry_actions.keys() - recovery_actions.keys() - model_actions.keys() - contributor_journey_routes)
+    retained_routes = sorted(
+        set(route_inventory)
+        - proposal_routes
+        - post_policy_routes
+        - queue_routes
+        - new_manager_reads
+        - guide_read
+        - contribution_reads.keys()
+        - public_entry_actions.keys()
+        - registry_actions.keys()
+        - recovery_actions.keys()
+        - model_actions.keys()
+        - contributor_journey_routes
+    )
+    retained_protected = sorted(
+        set(protected_inventory)
+        - proposal_routes
+        - post_policy_routes
+        - queue_routes
+        - new_manager_reads
+        - guide_read
+        - contribution_reads.keys()
+        - public_entry_actions.keys()
+        - registry_actions.keys()
+        - recovery_actions.keys()
+        - model_actions.keys()
+        - contributor_journey_routes
+    )
     assert sha256("\n".join(retained_routes).encode()).hexdigest() == (
         "b2517228e16208902c8ace5d97a333775244baff291e4e25afa13cad307b3c00"
     )
@@ -681,7 +737,9 @@ def test_openapi_documents_request_error_and_response_context() -> None:
     )
     assert "/api/v1/tasks/{task_id}/submission-precheck" not in schema["paths"]
     assignment_route = schema["paths"]["/api/v1/actors/me/assignments/{assignment_id}"]["get"]
-    assert [p["name"] for p in assignment_route["parameters"] if p["in"] == "path"] == ["assignment_id"]
+    assert [p["name"] for p in assignment_route["parameters"] if p["in"] == "path"] == [
+        "assignment_id"
+    ]
     assert "/api/v1/tasks/{task_id}/assignments/{assignment_id}" not in schema["paths"]
     assert "/api/v1/workers/me/profile" not in schema["paths"]
     assert "post" in schema["paths"]["/api/v1/tasks/{task_id}/submissions"]
@@ -916,6 +974,8 @@ def test_openapi_documents_request_error_and_response_context() -> None:
                 assert {"X-Request-ID", "X-Correlation-ID"} <= set(response["headers"])
                 assert response["headers"]["X-Request-ID"]["required"] is True
                 assert response["headers"]["X-Correlation-ID"]["required"] is True
+
+
 def _raw_submission_request(extra=(), *, omit=()):
     from starlette.requests import Request
 
@@ -1120,3 +1180,84 @@ async def test_submission_http_body_preserves_bytes_and_backpressure(size):
     assert await anext(stream) == b"tail" and len(received) == 2
     with pytest.raises(StopAsyncIteration):
         await anext(stream)
+
+
+class ValidationRow(BaseModel):
+    model_config = {"extra": "forbid"}
+    count: Annotated[int, Field(gt=0, alias="itemCount")]
+    attributes: dict[str, int] = Field(default_factory=dict)
+
+
+class ValidationPacket(BaseModel):
+    rows: list[ValidationRow]
+
+
+async def test_validation_paths_exclude_untrusted_keys_and_keep_indexed_corrections() -> None:
+    app = create_app()
+    accepted = []
+
+    @app.post("/_test/typed-packet")
+    async def typed_packet(payload: ValidationPacket):
+        accepted.append(payload)
+        return {"accepted": True}
+
+    secret = "private-token-do-not-reflect"
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        failed = await client.post(
+            "/_test/typed-packet",
+            json={
+                "rows": [
+                    {
+                        "itemCount": secret,
+                        "attributes": {secret: secret},
+                        secret: secret,
+                    }
+                ]
+            },
+        )
+        malformed = await client.post(
+            "/_test/typed-packet",
+            content='{"rows": [' + secret,
+            headers={"Content-Type": "application/json"},
+        )
+        valid = await client.post("/_test/typed-packet", json={"rows": [{"itemCount": 2}]})
+    assert failed.status_code == malformed.status_code == 422
+    assert secret not in failed.text and secret not in malformed.text
+    ApiErrorResponse.model_validate(failed.json())
+    ApiErrorResponse.model_validate(malformed.json())
+    violations = failed.json()["error"]["violations"]
+    assert [(value["path"], value["code"]) for value in violations] == [
+        (["body", "rows", 0, "itemCount"], "int_parsing"),
+        (["body", "rows", 0, "attributes"], "int_parsing"),
+        (["body", "rows", 0], "extra_forbidden"),
+    ]
+    assert malformed.json()["error"]["violations"][0]["path"] == ["body"]
+    assert malformed.json()["error"]["violations"][0]["code"] == "json_invalid"
+    assert valid.status_code == 200
+    assert len(accepted) == 1 and accepted[0].rows[0].count == 2
+
+
+def test_canonical_error_schema_covers_validation_locked_context_and_raw_zip() -> None:
+    schema = create_app().openapi()
+    routes = [
+        ("/api/v1/tasks/{task_id}/submission-operations", "get", "422"),
+        ("/api/v1/tasks/{task_id}/submissions", "post", "415"),
+        ("/api/v1/tasks/{task_id}/submissions", "post", "422"),
+    ]
+    locked = [
+        (path, method, "422")
+        for path, item in schema["paths"].items()
+        for method in item
+        if "locked-context" in path and method == "get"
+    ]
+    assert locked
+    for path, method, status in routes + locked:
+        response = schema["paths"][path][method]["responses"][status]
+        assert response["content"]["application/json"]["schema"] == {
+            "$ref": "#/components/schemas/ApiErrorResponse"
+        }
+        assert response["description"]
+        assert "X-Correlation-ID" in response["headers"]
+    assert "HTTPValidationError" not in str(schema)

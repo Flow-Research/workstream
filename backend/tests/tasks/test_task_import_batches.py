@@ -32,6 +32,11 @@ from tests.tasks.test_task_import_contract import document
 async def _verified_source(client, project, value):
     """Retain actual bytes through the existing public declaration and upload."""
     raw = (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode()
+    return await _verified_source_bytes(client, project, raw)
+
+
+async def _verified_source_bytes(client, project, raw):
+    """Verify exact JSON bytes without interpreting TASK's content contract."""
     source = await _declare(client, project, raw)
     uploaded = await client.put(_path(project, source) + "/content", content=raw,
                                 headers=auth_headers() | {"Content-Type": "application/json"})
@@ -200,7 +205,10 @@ async def test_existing_manual_external_id_rejects_every_row_without_partial_eff
     source = await _verified_source(client, project, document(3))
     rejected = await client.post(_batch_path(project), headers=auth_headers(), json={"source_id": source["source_id"]})
     assert rejected.status_code == 409 and rejected.json()["error"]["code"] == "task_import_external_id_conflict", rejected.text
-    assert rejected.json()["detail"] == [{"loc": ["tasks", 2, "external_task_id"], "type": "external_task_id_conflict"}]
+    assert rejected.json()["error"]["violations"] == [{
+        "path": ["body", "tasks", 2, "external_task_id"], "code": "external_task_id_conflict",
+        "message": "Choose an external identifier not already used in this project.",
+    }]
     assert await _counts(project) == (0, 0, 0, 1, 1, 1)
     again = await client.post(f"/api/v1/projects/{project}/tasks", headers=auth_headers(), json=payload)
     assert again.status_code == 409, again.text
@@ -650,3 +658,46 @@ async def test_committed_custody_rejects_direct_sql_mutation(import_source_clien
         assert list((await session.execute(text(f"select to_jsonb(t) from {table} t order by id"))).scalars()) == before
     recovered = await client.post(_batch_path(project), headers=auth_headers(), json={"source_id": source["source_id"]})
     assert recovered.status_code == 201 and recovered.json() == imported.json(), recovered.text
+
+
+@pytest.mark.parametrize("fault", ["row", "duplicate_key"])
+async def test_verified_invalid_import_has_safe_indexed_errors_and_no_task_effects(
+    import_source_client, monkeypatch, fault,
+):
+    """Stored malformed input reaches the real parser; valid content creates tasks."""
+    import app.modules.tasks.task_import_batches as owner
+    client = import_source_client
+    project = await _project(client)
+    value = document(2)
+    secret = "private-import-value-do-not-reflect"
+    if fault == "row":
+        value["tasks"][1]["title"] = {secret: secret}
+        raw = json.dumps(value).encode()
+        expected_path, expected_code = ["body", "tasks", 1, "title"], "string_type"
+    else:
+        raw = ('{"' + secret + '":1,"' + secret + '":2,' + json.dumps(value)[1:]).encode()
+        expected_path, expected_code = ["body"], "invalid_json"
+    source = await _verified_source_bytes(client, project, raw)
+    parsed = []
+    original = owner.parse_task_import
+
+    def observed(content):
+        parsed.append(content)
+        return original(content)
+
+    monkeypatch.setattr(owner, "parse_task_import", observed)
+    response = await client.post(_batch_path(project), headers=auth_headers(),
+                                 json={"source_id": source["source_id"]})
+    assert response.status_code == 422, response.text
+    assert parsed == [raw]
+    assert secret not in response.text
+    assert response.json()["error"]["code"] == "task_import_json_invalid"
+    violation = response.json()["error"]["violations"][0]
+    assert (violation["path"], violation["code"]) == (expected_path, expected_code)
+    assert await _counts(project) == (0, 0, 0, 0, 0, 0)
+    valid = await _verified_source(client, project, document(2))
+    accepted = await client.post(_batch_path(project), headers=auth_headers(),
+                                 json={"source_id": valid["source_id"]})
+    assert accepted.status_code == 201, accepted.text
+    assert len(parsed) == 2
+    assert await _counts(project) == (1, 2, 1, 2, 2, 2)

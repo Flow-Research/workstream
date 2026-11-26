@@ -526,6 +526,10 @@ action and the work-context revision context, attempts with finding counts,
 a summary with award totals, and exact submission-operation progress; plus
 filtered manager task lists. CLI preparation-command reconciliation follows
 the API contract phase; removed routes must not be treated as available.
+The canonical API error envelope carries bounded typed field/item corrections;
+raw validation values and secondary `detail` output are excluded. MCP/CLI error
+contract adaptation follows API qualification, rather than retaining parallel
+response formats.
 PILOT-READ-3 adds the Project Manager's project-wide reads, each with its own
 AUTH action: guide versions, one guide with its documents and selected
 policies, a side-effect-free activation readiness dry run that reports the

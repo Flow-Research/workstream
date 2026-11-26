@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import math
 from html import escape
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.encoders import jsonable_encoder
 from fastapi.openapi.docs import get_swagger_ui_oauth2_redirect_html
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -29,6 +27,7 @@ from app.core.api_controls import (
     error_response,
     install_api_control_openapi,
 )
+from app.core.api_validation import MAX_VIOLATIONS, validation_violations
 from app.core.auth import build_auth_verifier, cache_auth_verifier, prepare_auth_verifier
 from app.core.config import (
     PRODUCTION_LIKE_ENVIRONMENTS,
@@ -40,9 +39,6 @@ from app.core.observability import ObservabilityMiddleware, ObservabilityRuntime
 from app.db.session import get_session_factory
 from app.interfaces.artifacts import ArtifactStoreBootstrap, ArtifactStoreNamespaceClaim
 
-MAX_VALIDATION_ERRORS = 20
-MAX_VALIDATION_LOCATION_PARTS = 8
-MAX_VALIDATION_CODE_LENGTH = 64
 ERROR_RESPONSE_HEADERS = {
     "X-Request-ID": {
         "required": True,
@@ -137,87 +133,19 @@ async def _validate_artifact_storage_namespace_at_startup(
     )
 
 
-def _validation_error_detail(error: dict[str, Any]) -> dict[str, Any]:
-    """Return one validation error without raw request input."""
-    safe_error: dict[str, Any] = {}
-    for key, value in error.items():
-        if key == "input":
-            safe_error[key] = "redacted"
-            continue
-        if key == "ctx":
-            safe_error[key] = _safe_validation_context(value)
-            continue
-        safe_error[key] = _json_safe_validation_value(value)
-    return safe_error
-
-
-def _safe_validation_context(value: Any) -> Any:
-    """Return validation context without raw exception objects or input."""
-    if isinstance(value, dict):
-        safe_context: dict[str, Any] = {}
-        for key, item in value.items():
-            if key in {"input", "error"}:
-                safe_context[key] = (
-                    item.__class__.__name__ if isinstance(item, BaseException) else "redacted"
-                )
-                continue
-            safe_context[key] = _json_safe_validation_value(item)
-        return safe_context
-    return _json_safe_validation_value(value)
-
-
-def _json_safe_validation_value(value: Any) -> Any:
-    """Return a JSON-serializable non-sensitive validation error value."""
-    if isinstance(value, float) and not math.isfinite(value):
-        return "non_finite_number"
-    if isinstance(value, dict):
-        return {key: _json_safe_validation_value(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_json_safe_validation_value(item) for item in value]
-    if isinstance(value, BaseException):
-        return value.__class__.__name__
-    return value
-
-
-def _validation_summary(error: dict[str, Any]) -> dict[str, Any]:
-    """Return bounded type/location evidence for the canonical error object."""
-    raw_type = error.get("type")
-    error_type = (
-        raw_type if isinstance(raw_type, str) and raw_type.isascii() else "validation_error"
-    )
-    error_type = error_type[:MAX_VALIDATION_CODE_LENGTH]
-    location: list[int | str] = []
-    raw_location = error.get("loc")
-    if isinstance(raw_location, (list, tuple)):
-        for part in raw_location[:MAX_VALIDATION_LOCATION_PARTS]:
-            if isinstance(part, int):
-                location.append(part)
-            elif isinstance(part, str) and part.isascii():
-                location.append(part[:MAX_VALIDATION_CODE_LENGTH])
-            else:
-                location.append("redacted")
-    return {"type": error_type, "loc": location}
-
-
 async def request_validation_exception_handler(
     request: Request,
     exc: RequestValidationError,
 ) -> JSONResponse:
-    """Return validation errors without echoing non-finite JSON values."""
+    """Explain invalid declared input without reflecting values or exception text."""
     errors = exc.errors()
-    compatibility_detail = [
-        _validation_error_detail(error) for error in errors[:MAX_VALIDATION_ERRORS]
-    ]
     return error_response(
         request,
         status_code=422,
         code="invalid_request",
-        message="Request validation failed",
-        details={
-            "errors": [_validation_summary(error) for error in errors[:MAX_VALIDATION_ERRORS]],
-            "truncated": len(errors) > MAX_VALIDATION_ERRORS,
-        },
-        compatibility={"detail": jsonable_encoder(compatibility_detail)},
+        message="Correct the indicated request fields and try again.",
+        violations=validation_violations(errors, request=request),
+        violations_truncated=len(errors) > MAX_VIOLATIONS,
     )
 
 
@@ -237,7 +165,7 @@ def _generic_http_error(status_code: int) -> tuple[str, str, bool]:
 
 
 async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
-    """Add the canonical envelope while retaining FastAPI compatibility fields."""
+    """Return the canonical error; arbitrary HTTP exception detail stays private."""
     if isinstance(exc, StructuredHTTPException):
         code, message, retryable = exc.error_code, exc.error_message, exc.retryable
     else:
@@ -249,7 +177,10 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException) 
         message=message,
         retryable=retryable,
         details=exc.error_details if isinstance(exc, StructuredHTTPException) else None,
-        compatibility={"detail": exc.detail},
+        violations=exc.violations if isinstance(exc, StructuredHTTPException) else (),
+        violations_truncated=exc.violations_truncated
+        if isinstance(exc, StructuredHTTPException)
+        else False,
         headers=exc.headers,
     )
 
@@ -261,7 +192,6 @@ async def unhandled_exception_handler(request: Request, _exc: Exception) -> JSON
         status_code=500,
         code="internal_error",
         message="Internal server error",
-        compatibility={"detail": "Internal server error"},
     )
 
 

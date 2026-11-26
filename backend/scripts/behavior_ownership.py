@@ -858,6 +858,8 @@ POL_04B_REMOVED_TARGETS = frozenset({
 })
 
 
+API_CONTRACT_CONSOLIDATION_TARGETS = frozenset({"backend/app/core/api_validation.py"})
+
 API_DRILL_PARTITION_TARGETS = frozenset({
     "backend/scripts/guide_document_api_drill.py",
     "backend/scripts/external_api_drill.py",
@@ -1252,6 +1254,7 @@ def _validate_additive_partition_transition(
         | POL_07A_PARTITION_TARGETS
 
         | API_DRILL_PARTITION_TARGETS
+        | API_CONTRACT_CONSOLIDATION_TARGETS
         | AUTH_12I_TARGETS
         | AUTH_12J_TARGETS
         | AUTH_12B2_TARGETS

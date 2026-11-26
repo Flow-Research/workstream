@@ -21,6 +21,25 @@ Every project has:
 - review guard when human review is required
 - lessons learned log
 
+## Reading API errors
+
+An unsuccessful request returns one `error` object with a stable `code`, a
+plain-language `message`, `correlation_id`, `retryable`, and any operation-specific
+`details`. Input mistakes also have bounded `violations`: each identifies a
+`path`, a correction `code` and a `message`. For example,
+`["body", "tasks", 2, "title"]` identifies the title of the third supplied task.
+`violations_truncated=true` means correct the reported mistakes and validate again.
+There is no second top-level `detail` response contract.
+
+Paths name declared fields and item positions. Unknown keys, arbitrary map keys,
+input values and internal validator/provider messages are not echoed. An unknown
+field is reported at its nearest declared container; compare that object with
+the published request schema. Keep the correlation ID when asking an operator
+for help. A concealed 404 does not distinguish a missing record from insufficient
+authority. Retryability does not authorize repeating a write with a new key:
+recover uncertain operations using their original idempotency key and supported
+operation read.
+
 ## Project Setup Checklist
 
 Target v0.1 checklist before releasing tasks. The

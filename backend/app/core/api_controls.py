@@ -9,7 +9,9 @@ from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.core.api_validation import ApiViolation, MAX_VIOLATIONS
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.diagnostic_logging import (
@@ -35,15 +37,16 @@ class ApiError(BaseModel):
     details: dict[str, Any]
     correlation_id: str
     retryable: bool
+    violations: tuple[ApiViolation, ...] = Field(default=(), max_length=MAX_VIOLATIONS)
+    violations_truncated: bool = False
 
 
 class ApiErrorResponse(BaseModel):
-    """Canonical error plus additive legacy compatibility fields."""
+    """One canonical error envelope."""
 
     model_config = ConfigDict(extra="forbid")
 
     error: ApiError
-    detail: Any | None = None
 
 
 class StructuredHTTPException(HTTPException):
@@ -58,6 +61,8 @@ class StructuredHTTPException(HTTPException):
         error_message: str,
         error_details: dict[str, Any] | None = None,
         retryable: bool = False,
+        violations: tuple[ApiViolation, ...] = (),
+        violations_truncated: bool = False,
         headers: Mapping[str, str] | None = None,
     ) -> None:
         super().__init__(status_code=status_code, detail=detail, headers=headers)
@@ -65,6 +70,8 @@ class StructuredHTTPException(HTTPException):
         self.error_message = error_message
         self.error_details = error_details
         self.retryable = retryable
+        self.violations = violations
+        self.violations_truncated = violations_truncated
 
 
 def request_ids(request: Request) -> tuple[str, str]:
@@ -87,19 +94,22 @@ def error_payload(
     message: str,
     details: dict[str, Any] | None = None,
     retryable: bool = False,
-    compatibility: Mapping[str, Any] | None = None,
+    violations: tuple[ApiViolation, ...] = (),
+    violations_truncated: bool = False,
 ) -> dict[str, Any]:
-    """Build one canonical error body with optional legacy fields."""
+    """Serialize one bounded canonical error body."""
     _, correlation_id = request_ids(request)
-    payload: dict[str, Any] = dict(compatibility or {})
-    payload["error"] = {
-        "code": code,
-        "message": message,
-        "details": details or {},
-        "correlation_id": correlation_id,
-        "retryable": retryable,
+    return {
+        "error": ApiError(
+            code=code,
+            message=message,
+            details=details or {},
+            correlation_id=correlation_id,
+            retryable=retryable,
+            violations=violations,
+            violations_truncated=violations_truncated,
+        ).model_dump(mode="json")
     }
-    return payload
 
 
 def error_response(
@@ -110,7 +120,8 @@ def error_response(
     message: str,
     details: dict[str, Any] | None = None,
     retryable: bool = False,
-    compatibility: Mapping[str, Any] | None = None,
+    violations: tuple[ApiViolation, ...] = (),
+    violations_truncated: bool = False,
     headers: Mapping[str, str] | None = None,
 ) -> JSONResponse:
     """Return a structured JSON error with canonical response IDs."""
@@ -126,7 +137,8 @@ def error_response(
             message=message,
             details=details,
             retryable=retryable,
-            compatibility=compatibility,
+            violations=violations,
+            violations_truncated=violations_truncated,
         ),
         headers=response_headers,
     )
@@ -204,8 +216,14 @@ class RequestContextMiddleware:
                     Request(scope, receive),
                     status_code=400,
                     code="invalid_request",
-                    message="Invalid request identifier",
-                    compatibility={"detail": "Invalid request identifier"},
+                    message="Send at most one canonical UUID in each request/correlation header.",
+                    violations=(
+                        ApiViolation(
+                            path=("header",),
+                            code="invalid_request_identifier",
+                            message="Use one canonical UUID per X-Request-ID or X-Correlation-ID header, or omit these optional headers.",
+                        ),
+                    ),
                 )
                 await response(scope, receive, send)
             finally:
@@ -245,7 +263,6 @@ class RequestContextMiddleware:
                     status_code=500,
                     code="internal_error",
                     message="Internal server error",
-                    compatibility={"detail": "Internal server error"},
                 )
                 await response(scope, receive, send)
         finally:
@@ -261,15 +278,8 @@ def install_api_control_openapi(app: FastAPI) -> None:
             return app.openapi_schema
         schema = original_openapi()
         schemas = schema.setdefault("components", {}).setdefault("schemas", {})
-        schemas["HTTPValidationError"] = {
-            "type": "object",
-            "required": ["detail", "error"],
-            "properties": {
-                "detail": {"type": "array", "items": {"type": "object"}},
-                "error": {"$ref": "#/components/schemas/ApiError"},
-            },
-            "additionalProperties": False,
-        }
+        schemas.pop("HTTPValidationError", None)
+        schemas.pop("ValidationError", None)
         request_parameters = tuple(
             {
                 "name": header,
@@ -336,7 +346,17 @@ def install_api_control_openapi(app: FastAPI) -> None:
                                 },
                             },
                         )
-                for response in responses.values():
+                for status, response in responses.items():
+                    if str(status).isdigit() and int(status) >= 400:
+                        content = response.setdefault("content", {})
+                        json_response = content.setdefault("application/json", {})
+                        current = json_response.get("schema")
+                        if current is None or current == {
+                            "$ref": "#/components/schemas/HTTPValidationError"
+                        }:
+                            json_response["schema"] = {
+                                "$ref": "#/components/schemas/ApiErrorResponse"
+                            }
                     headers = response.setdefault("headers", {})
                     for name, header_schema in response_headers.items():
                         headers.setdefault(name, header_schema)
@@ -355,5 +375,12 @@ def parse_idempotency_key(idempotency_key: str) -> UUID:
             status_code=422,
             detail="Idempotency-Key must be a UUID",
             error_code="validation_error",
-            error_message="Idempotency-Key must be a UUID",
+            error_message="Send exactly one Idempotency-Key header containing a UUID.",
+            violations=(
+                ApiViolation(
+                    path=("header", "Idempotency-Key"),
+                    code="invalid_idempotency_key",
+                    message="Send exactly one UUID key. Keep the same key when retrying the same command.",
+                ),
+            ),
         ) from exc

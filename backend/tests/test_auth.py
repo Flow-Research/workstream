@@ -958,7 +958,7 @@ async def test_actor_self_maps_actor_registry_failure_to_service_unavailable(
         )
 
     assert response.status_code == 503
-    assert response.json()["detail"] == "Actor registry unavailable"
+    assert response.json()["error"]["message"] == "Actor registry unavailable"
     assert response.json()["error"]["code"] == "service_unavailable"
     assert response.json()["error"]["message"] == "Service unavailable"
     assert response.json()["error"]["retryable"] is True
@@ -1651,6 +1651,8 @@ async def test_actor_identity_link_lifecycle_real_postgres_matrix(
                     "code": "service_unavailable",
                     "message": "Service unavailable",
                     "details": {},
+                    "violations": [],
+                    "violations_truncated": False,
                     "correlation_id": None,
                     "retryable": True,
                 }

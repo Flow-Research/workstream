@@ -106,11 +106,17 @@ async def get_current_actor(
 
 def actor_registry_http_error(exc: ActorRegistryError) -> StructuredHTTPException:
     """Map actor resolution to the stable structured API envelope."""
+    messages = {
+        "unsupported_subject_kind": "This identity kind cannot perform this operation.",
+        "service_actor_not_provisioned": "Ask an Access Administrator to provision this service identity.",
+        "identity_link_revoked": "This identity link has been revoked. Contact an Access Administrator.",
+        "actor_suspended": "Your Workstream profile is suspended. Contact an Access Administrator.",
+        "actor_deactivated": "Your Workstream profile is deactivated. Contact an Access Administrator.",
+    }
+    code = exc.code if exc.code in messages else "actor_registry_error"
+    message = messages.get(code, "Workstream could not resolve this identity.")
     return StructuredHTTPException(
-        status_code=exc.status_code,
-        detail=str(exc),
-        error_code=exc.code,
-        error_message=str(exc),
+        status_code=exc.status_code, detail=message, error_code=code, error_message=message,
     )
 
 
