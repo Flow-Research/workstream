@@ -10,7 +10,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
 
 from app.db import session as db_session
-from app.modules.artifacts.models import ArtifactTaskImportSource, ArtifactReplica
+from app.modules.artifacts.models import ArtifactTaskImportSource, ArtifactReplica, ArtifactPutAttempt
 from app.modules.artifacts.task_import_sources import ArtifactTaskImportSourceCommands
 from app.modules.authorization.task_import_sources import PreparedTaskImportSourceAuthorization
 from app.modules.tasks.authorized_commands import AuthorizedTaskCommands
@@ -661,11 +661,11 @@ async def test_committed_custody_rejects_direct_sql_mutation(import_source_clien
 
 
 @pytest.mark.parametrize("fault", ["row", "duplicate_key"])
-async def test_verified_invalid_import_has_safe_indexed_errors_and_no_task_effects(
+async def test_invalid_import_is_rejected_at_first_parser_with_safe_corrections(
     import_source_client, monkeypatch, fault,
 ):
-    """Stored malformed input reaches the real parser; valid content creates tasks."""
-    import app.modules.tasks.task_import_batches as owner
+    """Malformed input fails before provider writes; valid content creates tasks."""
+    import app.modules.artifacts.task_import_sources as owner
     client = import_source_client
     project = await _project(client)
     value = document(2)
@@ -677,7 +677,7 @@ async def test_verified_invalid_import_has_safe_indexed_errors_and_no_task_effec
     else:
         raw = ('{"' + secret + '":1,"' + secret + '":2,' + json.dumps(value)[1:]).encode()
         expected_path, expected_code = ["body"], "invalid_json"
-    source = await _verified_source_bytes(client, project, raw)
+    source = await _declare(client, project, raw)
     parsed = []
     original = owner.parse_task_import
 
@@ -686,15 +686,19 @@ async def test_verified_invalid_import_has_safe_indexed_errors_and_no_task_effec
         return original(content)
 
     monkeypatch.setattr(owner, "parse_task_import", observed)
-    response = await client.post(_batch_path(project), headers=auth_headers(),
-                                 json={"source_id": source["source_id"]})
+    response = await client.put(_path(project, source) + "/content", content=raw,
+        headers=auth_headers() | {"Content-Type": "application/json"})
     assert response.status_code == 422, response.text
     assert parsed == [raw]
     assert secret not in response.text
-    assert response.json()["error"]["code"] == "task_import_json_invalid"
+    assert response.json()["error"]["code"] == "task_import_source_json_invalid"
     violation = response.json()["error"]["violations"][0]
     assert (violation["path"], violation["code"]) == (expected_path, expected_code)
     assert await _counts(project) == (0, 0, 0, 0, 0, 0)
+    async with db_session.get_session_factory()() as session:
+        assert await session.scalar(select(func.count()).select_from(ArtifactPutAttempt).where(
+            ArtifactPutAttempt.task_import_source_id == source["source_id"],
+        )) == 0
     valid = await _verified_source(client, project, document(2))
     accepted = await client.post(_batch_path(project), headers=auth_headers(),
                                  json={"source_id": valid["source_id"]})

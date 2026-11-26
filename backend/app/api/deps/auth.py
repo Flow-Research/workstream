@@ -14,7 +14,6 @@ from app.core.api_controls import StructuredHTTPException, request_ids
 from app.api.deps.rate_controls import (
     enforce_rate_control,
     get_rate_control_service,
-    service_unavailable_error,
 )
 from app.core.auth import get_auth_verifier
 from app.db.session import get_db_session
@@ -122,7 +121,11 @@ def actor_registry_http_error(exc: ActorRegistryError) -> StructuredHTTPExceptio
 
 def actor_registry_unavailable_error() -> StructuredHTTPException:
     """Build the canonical retryable actor-registry unavailable response."""
-    return service_unavailable_error("Actor registry unavailable")
+    return StructuredHTTPException(
+        status_code=503, detail="Actor registry unavailable", error_code="service_unavailable",
+        error_message="The actor registry is temporarily unavailable. Retry the same request.",
+        retryable=True,
+    )
 
 
 async def get_canonical_actor(

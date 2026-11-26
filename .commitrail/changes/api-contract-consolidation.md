@@ -704,3 +704,29 @@ only the new shared helper; its neighbor/deletion negative tests pass. Owner
 error mapping and remaining backend consumer assertions still require migration;
 this is not a full API or assembled-client readiness claim. New real-storage
 malformed-import/duplicate-key controls remain to execute.
+
+
+Implementation review repairs: variadic tuple inputs now preserve exact item
+indexes and declared child fields (including real PRE/POST attachment schemas);
+`violations` and its truncation flag are required in OpenAPI to match every
+serialized response. The actor-registry unavailable adapter now supplies one
+explicit safe canonical message; its migrated test no longer asserts two
+incompatible messages. Exact-payload authentication/rate-limit assertions are
+also migrated, preserving denial, retry and header checks.
+
+The real import-storage attempt corrected a plan assumption: ART's source upload
+already parses TASK's document before verified storage, so malformed rows and
+duplicate JSON keys cannot normally become committed verified sources. Do not
+bypass that guard to satisfy the earlier proposed test. The HTTP source ingress
+now uses the same typed projection against `TaskImportDocument`; its tests prove
+the real first parser is reached, no provider put or Task effects occur, and a
+valid upload subsequently reaches atomic Task creation. Exact external-ID
+conflict projection passed against PostgreSQL/MinIO. The corrected malformed
+input tests and actor-registry failure test require replay; the earlier failed
+run cleaned its database and object namespace completely.
+
+The rate-unavailability fixture implicitly loaded a configured local rate secret,
+contradicting its missing-secret premise and attempting a real database connection.
+It now explicitly supplies no secret and disables dotenv loading for that case;
+the same 503, private-body and retry assertions pass (four parameter cases).
+No production failure mapping or CI gate was weakened to accommodate the fixture.

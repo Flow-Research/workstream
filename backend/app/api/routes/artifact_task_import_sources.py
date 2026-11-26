@@ -10,6 +10,8 @@ from pydantic import ValidationError
 from app.adapters.artifacts import get_task_import_source_commands
 from app.api.deps.authorization import enforce_human_authorization_read
 from app.core.api_controls import StructuredHTTPException, parse_idempotency_key
+from app.core.api_validation import ApiViolation, MAX_VIOLATIONS, validation_violations
+from app.modules.tasks.api.task_import import TaskImportDocument
 from app.interfaces.artifacts import ArtifactInputMismatchError, ArtifactIntegrityError, ArtifactLimitExceededError, ArtifactStoreError
 from app.modules.artifacts.api.task_import_source import (
     TaskImportSourceAction, TaskImportSourceCommandPort, TaskImportSourceDeclare, TaskImportSourceResponse,
@@ -31,12 +33,21 @@ def _http_error(exc: Exception) -> StructuredHTTPException:
         status_code, code = 422, "task_import_source_json_invalid"
     else:
         status_code, code = 503, "task_import_source_unavailable"
-    details = None
+    violations = ()
+    truncated = False
     if isinstance(exc, ValidationError):
-        details = [{"loc": list(error["loc"]), "type": error["type"], "msg": error["msg"]}
-                   for error in exc.errors(include_input=False, include_context=False, include_url=False)]
-    return StructuredHTTPException(status_code=status_code, detail=details or code,
-                                   error_code=code, error_message=code.replace("_", " "), retryable=status_code == 503)
+        errors = exc.errors(include_input=False, include_context=False, include_url=False)
+        violations = validation_violations(errors, model=TaskImportDocument)
+        truncated = len(errors) > MAX_VIOLATIONS
+    elif code == "task_import_source_json_invalid":
+        violations = (ApiViolation(path=("body",), code="invalid_json",
+            message="Send bounded UTF-8 JSON with unique object keys and finite numbers."),)
+    message = ("Correct the task JSON using the indicated fields before uploading it again."
+               if code == "task_import_source_json_invalid" else code.replace("_", " "))
+    return StructuredHTTPException(
+        status_code=status_code, detail=code, error_code=code, error_message=message,
+        violations=violations, violations_truncated=truncated, retryable=status_code == 503,
+    )
 
 
 def import_source_key(value: Annotated[str, Header(alias="Idempotency-Key")]) -> UUID:

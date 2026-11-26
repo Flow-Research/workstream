@@ -37,8 +37,8 @@ class ApiError(BaseModel):
     details: dict[str, Any]
     correlation_id: str
     retryable: bool
-    violations: tuple[ApiViolation, ...] = Field(default=(), max_length=MAX_VIOLATIONS)
-    violations_truncated: bool = False
+    violations: tuple[ApiViolation, ...] = Field(max_length=MAX_VIOLATIONS)
+    violations_truncated: bool
 
 
 class ApiErrorResponse(BaseModel):

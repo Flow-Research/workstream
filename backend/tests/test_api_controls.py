@@ -435,6 +435,8 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         "details",
         "correlation_id",
         "retryable",
+        "violations",
+        "violations_truncated",
     }
     response_schema = schema["components"]["schemas"]["ApiErrorResponse"]
     assert response_schema["required"] == ["error"]
@@ -1261,3 +1263,24 @@ def test_canonical_error_schema_covers_validation_locked_context_and_raw_zip() -
         assert response["description"]
         assert "X-Correlation-ID" in response["headers"]
     assert "HTTPValidationError" not in str(schema)
+
+
+def test_validation_preserves_real_approval_tuple_attachment_field() -> None:
+    from pydantic import TypeAdapter, ValidationError
+    from app.core.api_validation import validation_violations
+    from app.core.identifiers import new_record_id
+    from app.modules.projects.api.guide_proposals import GuideProposalApprovalInput
+
+    adapter = TypeAdapter(GuideProposalApprovalInput.model_fields["pre_submit_attachments"].annotation)
+    attachment = {"requirement_id": "project.pre", "registry_entry_id": new_record_id(),
+                  "registry_entry_digest": "sha256:" + "a" * 64, "configuration": {}}
+    assert len(adapter.validate_python([attachment])) == 1
+    with pytest.raises(ValidationError) as caught:
+        adapter.validate_python([attachment | {"registry_entry_id": "private-invalid-id"}])
+    errors = [error | {"loc": ("pre_submit_attachments", *error["loc"])}
+              for error in caught.value.errors()]
+    violations = validation_violations(errors, model=GuideProposalApprovalInput)
+    assert len(violations) == 1
+    assert violations[0].path == ("body", "pre_submit_attachments", 0, "registry_entry_id")
+    assert violations[0].code == "uuid_parsing"
+    assert "private-invalid-id" not in violations[0].model_dump_json()

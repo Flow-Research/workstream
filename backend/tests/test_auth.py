@@ -958,9 +958,9 @@ async def test_actor_self_maps_actor_registry_failure_to_service_unavailable(
         )
 
     assert response.status_code == 503
-    assert response.json()["error"]["message"] == "Actor registry unavailable"
+    assert "detail" not in response.json()
     assert response.json()["error"]["code"] == "service_unavailable"
-    assert response.json()["error"]["message"] == "Service unavailable"
+    assert response.json()["error"]["message"] == "The actor registry is temporarily unavailable. Retry the same request."
     assert response.json()["error"]["retryable"] is True
 
 

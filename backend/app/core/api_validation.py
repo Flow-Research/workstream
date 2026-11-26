@@ -101,9 +101,16 @@ def declared_path(annotation: Any, location: tuple[object, ...]) -> tuple[str | 
                 break
             path.append(part)
             annotation = field.annotation
-        elif get_origin(annotation) is list and type(part) is int and 0 <= part <= 2147483647:
+        elif type(part) is int and 0 <= part <= 2147483647:
+            origin, arguments = get_origin(annotation), get_args(annotation)
+            if origin is list and arguments:
+                item_type = arguments[0]
+            elif origin is tuple and len(arguments) == 2 and arguments[1] is Ellipsis:
+                item_type = arguments[0]
+            else:
+                break
             path.append(part)
-            annotation = get_args(annotation)[0]
+            annotation = item_type
         else:
             break
     return tuple(path)

@@ -778,13 +778,14 @@ async def test_unattached_dependencies_emit_canonical_429_and_use_token_identity
     assert read_allowed.status_code == 200
     assert denied.headers["retry-after"] == "17"
     assert denied.json() == {
-        "detail": "Rate limit exceeded",
         "error": {
             "code": "rate_limit_exceeded",
             "message": "Rate limit exceeded",
             "details": {},
             "correlation_id": denied.headers["x-correlation-id"],
             "retryable": True,
+            "violations": [],
+            "violations_truncated": False,
         },
     }
     assert [call["control_scope"] for call in service.calls] == [
@@ -826,6 +827,8 @@ async def test_authorization_read_dependency_emits_canonical_429() -> None:
         "details": {},
         "correlation_id": denied.headers["x-correlation-id"],
         "retryable": True,
+        "violations": [],
+        "violations_truncated": False,
     }
     assert service.calls[0]["control_scope"] == AUTHORIZATION_READ_SCOPE
 
@@ -833,7 +836,7 @@ async def test_authorization_read_dependency_emits_canonical_429() -> None:
 @pytest.mark.parametrize(
     ("settings", "subject", "service"),
     [
-        (Settings(environment="test"), RATE_SUBJECT, RateControlService()),
+        (Settings(_env_file=None, environment="test", api_rate_limit_key_secret=None), RATE_SUBJECT, RateControlService()),
         (
             Settings(environment="test", api_rate_limit_key_secret=RATE_SECRET_TEXT),
             RATE_SUBJECT,
@@ -871,13 +874,14 @@ async def test_rate_dependency_unavailability_is_private_503(
 
     assert response.status_code == 503
     assert response.json() == {
-        "detail": "Service unavailable",
         "error": {
             "code": "service_unavailable",
             "message": "Service unavailable",
             "details": {},
             "correlation_id": response.headers["x-correlation-id"],
             "retryable": True,
+            "violations": [],
+            "violations_truncated": False,
         },
     }
     assert subject not in response.text
