@@ -313,11 +313,11 @@ configuration -> PM activates the guide.**
 ## Implementation queue and exit conditions
 
 Current checklist (API implementation only):
-- [x] Incorporate #708 head `bbe144620`; rerun affected raw-ZIP timeout/error composition.
+- [x] Incorporate #708 through `9db17ab89` (merge commit `b9e035548`), including POST infrastructure retry and submission progress. The earlier raw-ZIP timeout/error proof covered `bbe144620`.
 - [x] Implement health/preparation/readiness/profile removals and focused regressions.
 - [x] Implement shared safe validation/error foundation and focused TASK/AUTH proofs.
 - [ ] Finish guide removals, canonical fixture/drill callers, inventories and docs (in progress).
-- [ ] Implement PM selection of eligible Finance-published terms.
+- [ ] Finish PM selection proof. Published terms are exposed through activation context. Four PostgreSQL workflow/concurrency tests passed before reconciliation. Paid-term display and the complete journey still need verification.
 - [ ] Implement atomic single/bulk task creation, draft editing and publication.
 - [ ] Reconcile remaining reads/status/contracts and current documentation.
 - [ ] Complete public backend journey/failure/replay qualification and final reviews.

@@ -819,11 +819,9 @@ async def exercise_guide_setup_contract(
         **{phase: [item.model_dump(mode="json") for item in attachments]
            for phase, attachments in selections.items()},
     }
-    for token in (contributor_token, role_claim_only_token, wrong_project_manager_token):
+    for token in (contributor_token, role_claim_only_token, wrong_project_manager_token, service_token):
         await request_json(client, "POST", approval_path, token, body,
                            expected_status=404, idempotency_key=str(uuid4()))
-    await request_json(client, "POST", approval_path, service_token, body,
-                       expected_status=403, idempotency_key=str(uuid4()))
     key = str(uuid4())
     approved = await request_json(client, "POST", approval_path, diagnostic_reader_token,
                                   body, idempotency_key=key)
