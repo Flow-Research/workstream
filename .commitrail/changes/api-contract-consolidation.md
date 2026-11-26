@@ -660,3 +660,20 @@ not helper serialization alone. Security/architecture plan review precedes this
 shared change; QA/test-delta checks cover migrated assertions and adversarial
 input privacy. This section records the next bounded implementation, not a claim
 that the error contract is already repaired.
+
+Plan review identified two concrete migration traps to cover in that batch:
+
+- TASK import diagnostics currently live only in secondary `detail`. Project
+  malformed stored JSON through the same safe violation formatter using TASK's
+  actual import-item schema, not the HTTP source-selector schema. Preserve typed
+  conflict row indexes without exposing raw validator messages or arbitrary keys.
+  Replace existing indexed-error assertions with real malformed/duplicate input
+  HTTP proofs and a valid control. Audit owner-authored `str(exc)` messages too;
+  an already canonical field is not automatically privacy-safe.
+- TASK locked-context OpenAPI currently has a `oneOf` with inline `{error}` and
+  `HTTPValidationError`. A single canonical envelope makes those overlap, so
+  replace that union with one canonical response reference. Rewrite only the
+  framework's exact obsolete validation references, remove orphan components,
+  and give explicitly documented raw-ZIP error responses the same schema without
+  losing their status descriptions or request/auth/retry headers. Check ordinary,
+  locked-context and raw-ZIP error schemas against actual responses.
