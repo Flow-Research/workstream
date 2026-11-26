@@ -8,11 +8,12 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.tasks.api.task_input import TaskTransitionRequest
 from app.core.hashing import canonical_json_hash
 from app.core.identifiers import new_record_id
 from app.modules.tasks.api.authorization import TaskAuthorityDecision, TaskAuthorityOperation
 from app.modules.tasks.api.task_batch_transition import (
-    TaskBatchTransitionRequest, TaskBatchTransitionResponse, TaskBatchTransitionResult,
+    TaskBatchTransitionResponse, TaskBatchTransitionResult,
 )
 from app.modules.tasks.api.task_import_membership import TaskImportBatchError, TaskImportMemberIdentity
 from app.modules.tasks.authorized_commands import AuthorizedTaskCommands, TaskTransitionPreparation
@@ -163,7 +164,7 @@ class TaskBatchTransitionCommands:
         operation = TaskAuthorityOperation.PUBLISH
         if not all(isinstance(value, UUID) for value in (project_id, batch_id, key)):
             raise ValueError("task batch transition selectors are invalid")
-        reason = TaskBatchTransitionRequest(reason=reason).reason
+        reason = TaskTransitionRequest(reason=reason).reason
         digest = canonical_json_hash({"project_id": str(project_id), "batch_id": str(batch_id),
                                       "operation": operation.value, "reason": reason})
         async with self._session.begin():

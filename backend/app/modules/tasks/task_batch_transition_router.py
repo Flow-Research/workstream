@@ -5,11 +5,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 
+from app.modules.tasks.api.task_input import TaskTransitionRequest
 from app.api.deps.task_batch_transitions import get_task_batch_transition_commands
 from app.core.api_controls import StructuredHTTPException, parse_idempotency_key
 from app.modules.tasks.api.authorization import TaskAuthorityOperation
 from app.modules.tasks.api.task_batch_transition import (
-    TaskBatchTransitionPort, TaskBatchTransitionRequest, TaskBatchTransitionResponse,
+    TaskBatchTransitionPort, TaskBatchTransitionResponse,
 )
 from app.modules.tasks.api.task_import_membership import TaskImportBatchError
 from app.core.api_validation import ApiViolation, MAX_VIOLATIONS
@@ -43,8 +44,8 @@ def _error(exc: TaskImportBatchError | TaskServiceError) -> StructuredHTTPExcept
         return task_http_error(exc)
     code = exc.code
     return StructuredHTTPException(
-        status_code=exc.status_code, detail=str(exc), error_code=code,
-        error_message=str(exc), retryable=getattr(exc, "retryable", False),
+        status_code=exc.status_code, detail=code, error_code=code,
+        error_message=exc.message, retryable=getattr(exc, "retryable", False),
     )
 
 
@@ -58,7 +59,7 @@ async def publish_task_batch(
     project_id: UUID, batch_id: UUID,
     key: Annotated[UUID, Depends(require_batch_transition_key)],
     commands: Annotated[TaskBatchTransitionPort, Depends(get_task_batch_transition_commands)],
-    payload: TaskBatchTransitionRequest | None = None,
+    payload: TaskTransitionRequest | None = None,
 ) -> TaskBatchTransitionResponse:
     """Validate and publish every draft in this batch in a single transaction."""
     try:

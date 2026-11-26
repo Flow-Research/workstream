@@ -6,6 +6,7 @@ import json
 from collections.abc import AsyncIterator
 from datetime import datetime
 from uuid import UUID
+from app.modules.tasks.api.task_input import TaskTransitionRequest
 from app.api.deps.authorization import (
     get_task_commands, get_task_import_batch_commands,
     enforce_human_authorization_read,
@@ -28,7 +29,6 @@ from app.modules.tasks.schemas import (
     TaskCreate,
     ManagementTaskLockedContext, OperationalTaskLockedContext, AuditTaskLockedContext,
     TaskResponse,
-    TaskTransitionRequest,
     TaskRevisionRepairRequest,
     TaskClaimResponse,
 )
@@ -76,13 +76,7 @@ def task_import_error(exc: Exception) -> StructuredHTTPException:
     truncated = False
     if isinstance(exc, TaskImportBatchError):
         code, status_code = exc.code, exc.status_code
-        messages = {
-            "task_import_source_limit_exceeded": "Reduce the task JSON to the documented upload limit.",
-            "task_import_external_id_conflict": "Use unique external task identifiers for the indicated items.",
-            "task_import_idempotency_mismatch": "This key belongs to different import inputs. Recover the original batch before starting a different import.",
-            "task_import_batch_not_found": "Task batch unavailable.",
-        }
-        message = messages.get(code, "The stored task import cannot be verified. Ask an operator to investigate before retrying.")
+        message = exc.message
         violations = tuple(ApiViolation(
             path=("body", "tasks", index, "external_task_id"),
             code="external_task_id_conflict",

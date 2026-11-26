@@ -6,14 +6,6 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
-class TaskBatchTransitionRequest(BaseModel):
-    """One normal transition reason; membership comes only from the native batch."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    reason: str | None = Field(default=None, max_length=1000)
-
-
 class TaskBatchTransitionResult(BaseModel):
     """Ordered canonical success facts without repeating Task instructions."""
 

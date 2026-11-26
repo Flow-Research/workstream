@@ -86,14 +86,6 @@ class ImportedTaskCreate(TaskCreate):
     import_batch_id: str
 
 
-class TaskTransitionRequest(BaseModel):
-    """Optional request body for task lifecycle transitions."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    reason: str | None = Field(default=None, max_length=1000)
-
-
 class TaskRevisionRepairRequest(BaseModel):
     """Exact frozen parent and PM explanation for one controlled repair."""
 

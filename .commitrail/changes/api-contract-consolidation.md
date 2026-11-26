@@ -883,5 +883,6 @@ creation as its control, editing, stale rejection and original receipt recovery.
 The full source-storage group passed 15 of 16 cases on its first run, including
 lost acknowledgement and byte integrity. A concurrent duplicate upload observed
 another worker's unfinished verification and returned a retryable 503. The repair
-waits briefly for committed progress without resending bytes. Both fixes still
-require fresh PostgreSQL evidence.
+waits briefly for committed progress without resending bytes. A fresh PostgreSQL/MinIO run passed the concurrent duplicate upload, indexed conflict, cross-manager collision, and draft edit/replay cases with cleanup confirmed.
+
+PR #708 now supplies renewable POST lifetimes before the TASK bulk-input, draft-edit and publication migrations. Alembic resolves one head. A fresh PostgreSQL database upgraded through publication. Four PostgreSQL/MinIO HTTP cases passed with cleanup: single publication locks the approved context, both single and bulk retain optional criteria and exact replay, and a missing active guide leaves the entire batch unchanged. Eight receipt and response privacy cases passed. Four further PostgreSQL/MinIO tests passed with cleanup: invalid member indices preserve the entire batch, a late failure rolls back staged writes, exact publication replay survives a later claim under fresh authority, revocation denies replay, and concurrent identical requests serialize to one success. The shared request and manager contract suite passed 81 tests. Full public journey verification remains pending.

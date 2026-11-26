@@ -2033,8 +2033,8 @@ async def exercise_api_contract(base_url: str, env: dict[str, str]) -> None:
         assert history["project_id"] == project["id"] and history["task_id"] == task["id"]
         assert history["next_cursor"] is None
         assert {(event["event_type"], event["from_status"], event["to_status"]) for event in history["items"]} == {
-            ("TaskCreated", None, "draft"), ("TaskScreened", "draft", "screening"),
-            ("TaskReleased", "screening", "ready"), ("TaskClaimed", "ready", "in_progress"),
+            ("TaskCreated", None, "draft"), ("TaskPublished", "draft", "ready"),
+            ("TaskClaimed", "ready", "in_progress"),
         }
         for event in history["items"]:
             assert set(event) == {"event_id", "event_type", "from_status", "to_status", "actor_id",

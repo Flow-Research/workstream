@@ -58,10 +58,17 @@ def upgrade() -> None:
     ))
     _admit_publication("audit_events", "ck_audit_events_authorization_action_evidence", audit=True)
     for name in ("ck_task_command_receipts_task_command_action", "ck_task_command_receipts_task_command_contributor",
-                 "ck_task_command_receipts_task_command_state_shape",
-                 "ck_task_command_receipts_ck_task_command_receipts_task__e841"):
+                 "ck_task_command_receipts_task_command_state_shape"):
         _admit_publication("task_command_receipts", name)
-    _admit_publication("task_batch_transition_receipts", "ck_task_batch_transition_receipts_ck_task_batch_transit_bcd1")
+    batch_actions = "action_id IN ('project.task.screen','project.task.release','project.task.publish')"
+    for table, name, check in (
+        ("task_command_receipts", "ck_task_command_receipts_ck_task_command_receipts_task__e841",
+         "batch_transition_receipt_id IS NULL OR " + batch_actions),
+        ("task_batch_transition_receipts", "ck_task_batch_transition_receipts_ck_task_batch_transit_bcd1",
+         batch_actions),
+    ):
+        op.execute(f"ALTER TABLE public.{table} DROP CONSTRAINT {name}")
+        op.execute(f"ALTER TABLE public.{table} ADD CONSTRAINT {name} CHECK ({check})")
 
     _function("public.guard_task_management_audit()", (
         ("'TaskDraftEdited','TaskScreened','TaskReleased'", "'TaskDraftEdited','TaskScreened','TaskReleased','TaskPublished'"),

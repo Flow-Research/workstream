@@ -51,6 +51,13 @@ EstimatedMinutes = Annotated[int, Field(ge=1, le=525600)]
 Deadline = Annotated[AwareDatetime, BeforeValidator(_parse_deadline), AfterValidator(_utc)]
 
 
+class TaskTransitionRequest(BaseModel):
+    """Optional reason for a single-task command or batch publication."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    reason: Annotated[str, Field(max_length=1000), AfterValidator(_stored_text)] | None = None
+
+
 class TaskCreate(BaseModel):
     """Task instructions only; source custody and record IDs are server-owned."""
 

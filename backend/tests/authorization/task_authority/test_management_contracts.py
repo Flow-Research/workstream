@@ -181,12 +181,12 @@ def lineage():
     }
 
 
-def manager_event(event_type=Event.TASK_SCREENED):
+def manager_event(event_type=Event.TASK_PUBLISHED):
     fields = event_fields()
     fields.update(
         event_type=event_type,
         from_status="draft",
-        to_status="screening",
+        to_status="ready",
         locked_lineage=lineage(),
     )
     if event_type is Event.TASK_CREATED:
@@ -304,7 +304,7 @@ def test_manager_replay_discriminator_requires_the_complete_namespace():
         id=identity,
         actor_profile_id=str(actor),
         task_id=str(task),
-        action_id="project.task.screen",
+        action_id="project.task.publish",
         idempotency_key=key,
         status="committed",
     )
@@ -312,7 +312,7 @@ def test_manager_replay_discriminator_requires_the_complete_namespace():
     def admitted(changes):
         return TaskCommandReplay.manager_replay(
             TaskCommandReceipt(**(values | changes)),
-            TaskAuthorityOperation.SCREEN,
+            TaskAuthorityOperation.PUBLISH,
             task,
             actor,
             key,
@@ -323,7 +323,7 @@ def test_manager_replay_discriminator_requires_the_complete_namespace():
         {"actor_profile_id": str(uuid4())},
         {"task_id": str(uuid4())},
         {"idempotency_key": uuid4()},
-        {"action_id": "project.task.release"},
+        {"action_id": "project.task.create"},
         {"status": "pending"},
     ):
         assert admitted(changed) is None

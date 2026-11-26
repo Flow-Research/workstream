@@ -48,7 +48,7 @@ async def test_transition_preparation_cannot_cross_roots(task_client, phase):
         owner = commands(session, context)
         async with session.begin():
             prepared = await owner.prepare_transition(
-                UUID(task["id"]), TaskAuthorityOperation.SCREEN, "Canonical screening",
+                UUID(task["id"]), TaskAuthorityOperation.PUBLISH, "Canonical publication",
                 idempotency_key=uuid4(), project_id=UUID(project["id"]),
             )
             decision = await owner.authorize_transition(prepared)
@@ -75,7 +75,7 @@ async def test_transition_context_cannot_cross_roots(task_client):
         owner = commands(session, context)
         async with session.begin():
             original = await owner.prepare_transition(
-                UUID(task["id"]), TaskAuthorityOperation.SCREEN, "Canonical screening",
+                UUID(task["id"]), TaskAuthorityOperation.PUBLISH, "Canonical publication",
                 idempotency_key=uuid4(), project_id=UUID(project["id"]),
             )
             await owner.authorize_transition(original)
@@ -83,7 +83,7 @@ async def test_transition_context_cannot_cross_roots(task_client):
             await session.rollback()
         async with session.begin():
             prepared = await owner.prepare_transition(
-                UUID(task["id"]), TaskAuthorityOperation.SCREEN, "Canonical screening",
+                UUID(task["id"]), TaskAuthorityOperation.PUBLISH, "Canonical publication",
                 idempotency_key=uuid4(), project_id=UUID(project["id"]),
             )
             decision = await owner.authorize_transition(prepared)
@@ -107,12 +107,12 @@ async def test_transition_context_cannot_cross_projects(task_client):
         owner = commands(session, context)
         async with session.begin():
             prepared = await owner.prepare_transition(
-                UUID(task["id"]), TaskAuthorityOperation.SCREEN, "Canonical screening",
+                UUID(task["id"]), TaskAuthorityOperation.PUBLISH, "Canonical publication",
                 idempotency_key=uuid4(), project_id=UUID(task_project["id"]),
             )
             decision = await owner.authorize_transition(prepared)
             other = await owner.prepare_transition(
-                UUID(other_task["id"]), TaskAuthorityOperation.SCREEN, "Other screening",
+                UUID(other_task["id"]), TaskAuthorityOperation.PUBLISH, "Other publication",
                 idempotency_key=uuid4(), project_id=UUID(other_project["id"]),
             )
             await owner.authorize_transition(other)
@@ -127,21 +127,15 @@ async def test_transition_context_cannot_cross_projects(task_client):
             assert current.status == "draft" and current.locked_guide_version is None
 
 
-async def test_release_context_refuses_changed_task_stamps(task_client):
+async def test_publish_context_refuses_changed_task_stamps(task_client):
     project = await create_active_project(task_client)
     task = await create_draft_task(task_client, project["id"])
     context = await manager_context()
     async with db_session.get_session_factory()() as session:
         owner = commands(session, context)
         async with session.begin():
-            screened = await owner.prepare_transition(
-                UUID(task["id"]), TaskAuthorityOperation.SCREEN, "Canonical screening",
-                idempotency_key=uuid4(), project_id=UUID(project["id"]),
-            )
-            await owner.stage_transition(screened, await owner.authorize_transition(screened))
-        async with session.begin():
             prepared = await owner.prepare_transition(
-                UUID(task["id"]), TaskAuthorityOperation.RELEASE, "Canonical release",
+                UUID(task["id"]), TaskAuthorityOperation.PUBLISH, "Canonical publication",
                 idempotency_key=uuid4(), project_id=UUID(project["id"]),
             )
             decision = await owner.authorize_transition(prepared)
@@ -154,7 +148,7 @@ async def test_release_context_refuses_changed_task_stamps(task_client):
             await session.rollback()
         async with session.begin():
             current = await session.get(WorkstreamTask, task["id"])
-            assert current.status == "screening"
+            assert current.status == "draft"
 
 
 async def test_two_task_transition_late_failure_rolls_back_complete_root(task_client, monkeypatch):
@@ -176,7 +170,7 @@ async def test_two_task_transition_late_failure_rolls_back_complete_root(task_cl
         with pytest.raises(RuntimeError, match="second canonical transition staged"):
             async with session.begin():
                 prepared = [await owner.prepare_transition(
-                    UUID(task["id"]), TaskAuthorityOperation.SCREEN, "Complete batch",
+                    UUID(task["id"]), TaskAuthorityOperation.PUBLISH, "Complete batch",
                     idempotency_key=uuid4(), project_id=UUID(project["id"]),
                 ) for task in sorted(tasks, key=lambda value: UUID(value["id"]).int)]
                 decisions = [await owner.authorize_transition(value) for value in prepared]

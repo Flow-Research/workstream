@@ -52,8 +52,8 @@ Contributor commands and work context use canonical project authority:
 | `GET /api/v1/projects/{project_id}/tasks/{task_id}` | Covered Project Manager; exact project/task; all task states |
 | `GET /api/v1/projects/{project_id}/tasks/{task_id}/submission-requirements` | Covered Project Manager; exact project/task and original locked policy |
 | `POST /api/v1/projects/{project_id}/tasks` | Covered Project Manager; existing project; guide not required for draft |
-| `POST /api/v1/tasks/{task_id}/screen` | Covered Project Manager; draft; approved active guide and complete policy lineage |
-| `POST /api/v1/tasks/{task_id}/release` | Covered Project Manager; screening; frozen policy validation and nonblank decision reason |
+| `PATCH /api/v1/projects/{project_id}/tasks/{task_id}` | Project Manager edits an unlocked draft using its current ETag in `If-Match` |
+| `POST /api/v1/projects/{project_id}/tasks/{task_id}/publish` | Project Manager publishes a draft after validation against the approved guide and policies |
 | `POST /api/v1/tasks/{task_id}/claim` | Active same-project Submitter; ready, unassigned task |
 | `GET /api/v1/tasks/{task_id}/work-context` | Active same-project Submitter; ready unassigned task or exact own assignment |
 | `GET /api/v1/tasks/{task_id}/guide/documents/{document_id}/content` | Active exact own assignment and same-project Submitter; document must belong to task's locked snapshot; denied selectors concealed |
@@ -121,55 +121,32 @@ instructions returns a conflict after authorization.
 original draft creation receipt and the current state of each member in input
 order. The native batch membership remains authoritative after a task advances.
 
-### Explicit whole-batch screening and release contract
+### Publish a task batch
 
-Separate `POST /api/v1/projects/{project_id}/task-import-batches/{batch_id}/screen`
-and `/release` accept a reason and exactly one UUID `Idempotency-Key`. SCREEN
-permits an omitted reason; RELEASE requires the normal nonblank decision reason.
-Both operate on the complete immutable native import membership, preserving
-original row order. Arbitrary `Task.import_batch_id` metadata cannot select
-members. Each actual Task consumes fresh covered-PM authority through the normal
-SCREEN/RELEASE owner, with all Task/assignment custody locked before authority
-and guide/policy evaluation. One caller transaction commits every member's normal
-transition, guide/policy locks, authority evidence and success receipt together;
-a late failure rolls back the complete successful effect set.
+Call `POST /api/v1/projects/{project_id}/task-import-batches/{batch_id}/publish`
+with a UUID `Idempotency-Key`. The body is optional and may contain a reason.
+Workstream resolves the original ordered batch membership and checks the manager's
+current authority on every member. It validates drafts, locks their exact policy
+versions, and commits the transitions, decisions and receipts in one transaction.
+Invalid task fields and states are reported by zero-based input index. A failed
+batch leaves every member in its previous state.
 
-The compact response identifies project, native batch, operation and row count,
-then returns every ordered Task ID, row index, poststate, locked guide version,
-locked ContributionPolicyVersion ID and locked context hash. It repeats no Task
-instructions. SCREEN returns `screening`; RELEASE returns `ready`. The server
-records a separate aggregate retry namespace and retained canonical per-Task
-keys; callers cannot choose those row keys or attach old standalone successes.
-
-Same-key replay reauthorizes every current member and recovers the exact recorded
-response only while all Tasks retain their corresponding poststate, unassigned
-custody and locked context. A partially advanced or assigned member refuses the
-whole operation, as does a changed reason, selector or member set. This differs
-from import replay, which recovers original DRAFT creation facts after Tasks
-advance. An uncertain client write requires manual replay of the unchanged
-project, batch, operation, reason and key; later authority or Task changes may
-prevent recovery. There are no automatic write retries or per-row commits.
-
-The CLI keeps local CSV conversion, source declaration/upload/status, import,
-batch status, screening and release explicit. UTF-8 quoted CSV and semicolon skill
-fields produce validated canonical JSON; its exact bytes supply the uploaded
-SHA/count. The server retains those JSON bytes, with no claim to retaining the
-original CSV. Native aggregate DDL and the public 200/500-member journey are
-implemented in the [bulk/CLI change record](../.commitrail/changes/pilot02-bulk-transitions-cli.md).
-Its historical native proofs name their exact sources; current-source verification
-and full hosted evidence are recorded separately in the PR. This contract does
-not claim deployment.
+The response includes the project, batch, row count, and each task's index, ID,
+ready status, locked guide version, contribution policy version ID and context hash.
+To recover a lost response, repeat the original request with its key. Recovery
+checks current manager authority and returns the captured publication. The batch
+status read shows current member states. MCP and CLI adaptation follow the API change.
 
 ## Transitions and locked lineage
 
 Stored task states use the canonical lowercase tokens:
 
 ```text
-draft -> screening -> ready -> in_progress
+draft -> ready -> in_progress
 ```
 
-- Screening requires the existing project/guide and task-content prerequisites
-  and stamps locked policy references; release requires complete locks.
+- Publication checks task instructions, validates the project guide and locks
+  its policy references before making work available to claim.
 - Claim validates the task's locked context, creates one active assignment and
   immediately moves the task to `in_progress` in the same transaction.
 - The database claim time also becomes the assignment start time; no separate
@@ -566,28 +543,20 @@ separately by ARCH-03C4; timed contributor leases and voluntary skip remain defe
 
 ### Manager readiness commands
 
-Create, screen and release require exactly one UUID `Idempotency-Key`. Header
-validation precedes canonical actor resolution and product SQL; token verification
-and rate controls still apply first. Authority comes from a covering Project
-Manager grant, never token roles or task creation attribution.
+Create, edit and publish each require one UUID `Idempotency-Key` and a covering
+Project Manager grant. The manager detail returns the ETag needed for an edit.
+If the draft changes before the edit, read it again and apply the change against
+the new ETag. Creation and editing leave the task in draft.
 
-Each command commits its task change, AUTH decision, shared lifecycle evidence and
-immutable replay receipt in one transaction. Create binds the project and full
-normalized payload; screen/release bind the task and reason. A retry rechecks live
-authority. An unchanged request returns its original result only while task state
-and locked context still match. Task advancement conflicts; activating a successor
-guide alone does not change the task's frozen policy selection. Separate actors
-and actions have separate replay namespaces. These receipts do not invent an
-assignment for manager work.
+The command and its AUTH decision, lifecycle evidence and replay receipt commit
+together. An exact retry checks the manager's current authority and returns the
+original response. A different payload with the same key returns a conflict.
+A fresh publish request for an already published task returns a state conflict
+to an authorized manager. Claims and newer guides preserve the original publication.
 
-`TaskCreated`, `TaskScreened` and `TaskReleased` retain exact task/project/decision
-references without assignment. Creation retains source type; screen/release retain
-complete locked policy references. The bounded audit projection exposes its fixed
-scalar fields, including the decision reference, without private payloads.
-
-A new command for an invalid task state is denied by AUTH with 403. A currently
-authorized replay whose task has advanced returns 409 instead of mutating it.
-
+`TaskCreated` records the task source. `TaskDraftEdited` records the manager
+decision. `TaskPublished` records the transition from draft to ready and its
+locked policy lineage. All three reference the task, project and AUTH decision.
 
 ### Exact detail and requirements authority
 

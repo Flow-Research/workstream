@@ -29,6 +29,8 @@ from tests.test_task_import_sources import import_source_client as import_source
 from tests.test_tasks import (
     task_database_env as task_database_env,
     auth_headers,
+    admit_and_grant_project_submitter,
+    set_dev_actor,
     complete_guide_payload,
     create_active_project,
     create_policy_bundle_for_guide,
@@ -64,21 +66,21 @@ async def _success_facts(project):
         roots = set(await session.scalars(select(TaskBatchTransitionReceipt.id).where(TaskBatchTransitionReceipt.project_id == project)))
         members = set(await session.scalars(select(TaskBatchTransitionMember.id).where(TaskBatchTransitionMember.project_id == project)))
         receipts = set(await session.scalars(select(TaskCommandReceipt.id).where(
-            TaskCommandReceipt.task_id.in_(task_ids), TaskCommandReceipt.action_id.in_(["project.task.screen", "project.task.release"]),
+            TaskCommandReceipt.task_id.in_(task_ids), TaskCommandReceipt.action_id == "project.task.publish",
         )))
         lifecycle = set(await session.scalars(select(AuditEvent.id).where(
-            AuditEvent.entity_id.in_(task_ids), AuditEvent.event_type.in_(["TaskScreened", "TaskReleased"]),
+            AuditEvent.entity_id.in_(task_ids), AuditEvent.event_type == "TaskPublished",
         )))
         allows = set(await session.scalars(select(AuditEvent.id).where(
             AuditEvent.resource_type == "project", AuditEvent.resource_id == project,
             AuditEvent.event_type == "SensitiveAuthorizationAllowed",
-            AuditEvent.action_id.in_(["project.task.screen", "project.task.release"]),
+            AuditEvent.action_id == "project.task.publish",
         )))
         return tasks, roots, members, receipts, lifecycle, allows
 
 
 @pytest.mark.parametrize("mode", ["single", "bulk"])
-async def test_optional_criteria_survive_public_import_screen_release(import_source_client, mode):
+async def test_optional_criteria_survive_public_import_and_publication(import_source_client, mode):
     """Guide-governed briefs need no invented task-local acceptance text."""
     client = import_source_client
     project = (await create_active_project(client, slug="optional-" + uuid4().hex))["id"]
@@ -101,112 +103,109 @@ async def test_optional_criteria_survive_public_import_screen_release(import_sou
         expected_policy = guide.contribution_policy_version_id
     assert expected_policy is not None
 
-    for operation, status in (("screen", "screening"), ("release", "ready")):
-        paths = ([_path(project, batch, operation)] if mode == "bulk" else
-                 [f"/api/v1/tasks/{task_id}/{operation}" for task_id in task_ids])
-        for path in paths:
-            key, payload = auth_headers(), {"reason": "Approve briefs under the project guide"}
-            result = await client.post(path, headers=key, json=payload)
-            assert result.status_code == 200, result.text
-            before = await _success_facts(project)
-            replay = await client.post(path, headers=key, json=payload)
-            assert replay.status_code == 200 and replay.json() == result.json(), replay.text
-            after = await _success_facts(project)
-            assert before[:-1] == after[:-1]
-            assert len(after[-1] - before[-1]) == (3 if mode == "bulk" else 1)
-        async with db_session.get_session_factory()() as session:
-            for task_id, criteria in zip(task_ids, [None, None, supplied], strict=True):
-                task = await session.get(WorkstreamTask, task_id)
-                assert task.status == status
-                assert task.acceptance_criteria == criteria
-                assert task.locked_guide_version == expected_guide
-                assert task.locked_contribution_policy_version_id == expected_policy
+    paths = ([_path(project, batch, "publish")] if mode == "bulk" else
+             [f"/api/v1/projects/{project}/tasks/{task_id}/publish" for task_id in task_ids])
+    for path in paths:
+        key, payload = auth_headers(), {"reason": "Approve briefs under the project guide"}
+        result = await client.post(path, headers=key, json=payload)
+        assert result.status_code == 200, result.text
+        before = await _success_facts(project)
+        replay = await client.post(path, headers=key, json=payload)
+        assert replay.status_code == 200 and replay.json() == result.json(), replay.text
+        after = await _success_facts(project)
+        assert before[:-1] == after[:-1]
+        assert len(after[-1] - before[-1]) == (3 if mode == "bulk" else 1)
+    async with db_session.get_session_factory()() as session:
+        for task_id, criteria in zip(task_ids, [None, None, supplied], strict=True):
+            task = await session.get(WorkstreamTask, task_id)
+            assert task.status == "ready"
+            assert task.acceptance_criteria == criteria
+            assert task.locked_guide_version == expected_guide
+            assert task.locked_contribution_policy_version_id == expected_policy
     facts = await _success_facts(project)
-    assert len(facts[3]) == len(facts[4]) == 6
+    assert len(facts[3]) == len(facts[4]) == 3
 
 
 @pytest.mark.parametrize("count", [200, 500])
-async def test_public_source_import_screen_release_complete_journey(
+async def test_public_source_import_publish_complete_journey(
     import_source_client, count, record_property, monkeypatch,
 ):
     """Every exact native member reaches READY with original ordered retained receipts."""
     client = import_source_client
     project, batch = await _import(client, count)
-    for operation, status in (("screen", "screening"), ("release", "ready")):
-        key, payload = auth_headers(), {"reason": "Explicit complete-batch decision"}
-        started = time.monotonic()
-        result = await client.post(_path(project, batch, operation), headers=key, json=payload)
-        record_property(f"{count}_{operation}_seconds", time.monotonic() - started)
-        assert result.status_code == 200, result.text
-        original = result.json()
-        assert original["project_id"] == project and original["batch_id"] == batch["batch_id"]
-        assert original["operation"] == operation and original["row_count"] == count
-        assert [row["task_id"] for row in original["tasks"]] == [row["id"] for row in batch["tasks"]]
-        assert [row["row_index"] for row in original["tasks"]] == list(range(count))
-        assert all(row["status"] == status and row["locked_guide_version"] for row in original["tasks"])
-        before = await _success_facts(project)
-        async def fail_policy_load(*_args, **_kwargs):
-            raise AssertionError(f"committed {operation.upper()} replay read policy custody")
+    key, payload = auth_headers(), {"reason": "Explicit complete-batch decision"}
+    started = time.monotonic()
+    result = await client.post(_path(project, batch, "publish"), headers=key, json=payload)
+    record_property(f"{count}_publish_seconds", time.monotonic() - started)
+    assert result.status_code == 200, result.text
+    original = result.json()
+    assert original["project_id"] == project and original["batch_id"] == batch["batch_id"]
+    assert original["operation"] == "publish" and original["row_count"] == count
+    assert [row["task_id"] for row in original["tasks"]] == [row["id"] for row in batch["tasks"]]
+    assert [row["row_index"] for row in original["tasks"]] == list(range(count))
+    assert all(row["status"] == "ready" and row["locked_guide_version"] for row in original["tasks"])
+    before = await _success_facts(project)
+    async def fail_policy_load(*_args, **_kwargs):
+        raise AssertionError("Committed publication replay read policy custody")
 
-        with monkeypatch.context() as replay_patch:
-            replay_patch.setattr(
-                TaskService,
-                "_load_active_policy_context" if operation == "screen" else "_load_locked_task_context",
-                fail_policy_load,
-            )
-            replay = await client.post(_path(project, batch, operation), headers=key, json=payload)
-        assert replay.status_code == 200 and replay.json() == original, replay.text
-        after = await _success_facts(project)
-        assert before[:-1] == after[:-1] and len(after[-1] - before[-1]) == count
-        async with db_session.get_session_factory()() as session:
-            root = (await session.scalars(select(TaskBatchTransitionReceipt).where(
-                TaskBatchTransitionReceipt.project_id == project,
-                TaskBatchTransitionReceipt.action_id == f"project.task.{operation}",
-            ))).one()
-            links = list(await session.scalars(select(TaskBatchTransitionMember).where(
-                TaskBatchTransitionMember.transition_receipt_id == root.id,
-            ).order_by(TaskBatchTransitionMember.row_index)))
-            assert root.response == original and root.status == "committed" and len(links) == count
-            assert len({link.task_idempotency_key for link in links}) == count
-            lifecycle_rows = list(await session.scalars(select(AuditEvent).where(
-                AuditEvent.entity_type == "task",
-                AuditEvent.entity_id.in_([link.task_id for link in links]),
-                AuditEvent.event_type == ("TaskScreened" if operation == "screen" else "TaskReleased"),
-            )))
-            lifecycle_by_task = {event.entity_id: event for event in lifecycle_rows}
-            assert len(lifecycle_rows) == len(lifecycle_by_task) == count
-            for link, row in zip(links, original["tasks"], strict=True):
-                receipt = await session.get(TaskCommandReceipt, link.task_command_receipt_id)
-                decision = await session.get(AuditEvent, link.authorization_decision_id)
-                assert receipt.batch_transition_receipt_id == root.id
-                assert receipt.task_id == link.task_id == row["task_id"]
-                assert receipt.response["status"] == row["status"]
-                assert receipt.locked_context_hash == row["locked_context_hash"]
-                assert decision.action_id == root.action_id
-                assert decision.resource_type == "project" and decision.resource_id == project
-                assert decision.event_type == "SensitiveAuthorizationAllowed"
-                lifecycle = lifecycle_by_task[row["task_id"]]
-                assert lifecycle.event_payload["references"]["authorization_decision_id"] == decision.id
-                authority = lifecycle.event_payload["manager_authority_facts"]
-                assert authority["resource_type"] == "task_authority" and authority["resource_id"] == row["task_id"]
-                assert authority["scope_project_id"] == project
-                assert lifecycle.event_payload["authorization_resource_digest"] == decision.after_facts["resource_context_digest"]
+    with monkeypatch.context() as replay_patch:
+        replay_patch.setattr(
+            TaskService,
+            "_load_active_policy_context",
+            fail_policy_load,
+        )
+        replay = await client.post(_path(project, batch, "publish"), headers=key, json=payload)
+    assert replay.status_code == 200 and replay.json() == original, replay.text
+    after = await _success_facts(project)
+    assert before[:-1] == after[:-1] and len(after[-1] - before[-1]) == count
+    async with db_session.get_session_factory()() as session:
+        root = (await session.scalars(select(TaskBatchTransitionReceipt).where(
+            TaskBatchTransitionReceipt.project_id == project,
+            TaskBatchTransitionReceipt.action_id == "project.task.publish",
+        ))).one()
+        links = list(await session.scalars(select(TaskBatchTransitionMember).where(
+            TaskBatchTransitionMember.transition_receipt_id == root.id,
+        ).order_by(TaskBatchTransitionMember.row_index)))
+        assert root.response == original and root.status == "committed" and len(links) == count
+        assert len({link.task_idempotency_key for link in links}) == count
+        lifecycle_rows = list(await session.scalars(select(AuditEvent).where(
+            AuditEvent.entity_type == "task",
+            AuditEvent.entity_id.in_([link.task_id for link in links]),
+            AuditEvent.event_type == "TaskPublished",
+        )))
+        lifecycle_by_task = {event.entity_id: event for event in lifecycle_rows}
+        assert len(lifecycle_rows) == len(lifecycle_by_task) == count
+        for link, row in zip(links, original["tasks"], strict=True):
+            receipt = await session.get(TaskCommandReceipt, link.task_command_receipt_id)
+            decision = await session.get(AuditEvent, link.authorization_decision_id)
+            assert receipt.batch_transition_receipt_id == root.id
+            assert receipt.task_id == link.task_id == row["task_id"]
+            assert receipt.response["status"] == row["status"]
+            assert receipt.locked_context_hash == row["locked_context_hash"]
+            assert decision.action_id == root.action_id
+            assert decision.resource_type == "project" and decision.resource_id == project
+            assert decision.event_type == "SensitiveAuthorizationAllowed"
+            lifecycle = lifecycle_by_task[row["task_id"]]
+            assert lifecycle.event_payload["references"]["authorization_decision_id"] == decision.id
+            authority = lifecycle.event_payload["manager_authority_facts"]
+            assert authority["resource_type"] == "task_authority" and authority["resource_id"] == row["task_id"]
+            assert authority["scope_project_id"] == project
+            assert lifecycle.event_payload["authorization_resource_digest"] == decision.after_facts["resource_context_digest"]
     facts = await _success_facts(project)
-    assert len(facts[1]) == 2 and all(len(values) == count * 2 for values in facts[2:5])
+    assert len(facts[1]) == 1 and all(len(values) == count for values in facts[2:5])
     assert all(row.status == "ready" for row in facts[0])
 
 
-async def test_reason_limit_matches_canonical_transition_without_partial_effects(import_source_client, monkeypatch):
+@pytest.mark.parametrize("reason", ["é" * 1000, "\x01" * 1000])
+async def test_reason_limit_matches_canonical_transition_without_partial_effects(import_source_client, monkeypatch, reason):
     """Reject oversized reasons before effects and preserve the exact allowed boundary."""
     client = import_source_client
     project, batch = await _import(client)
     before = await _success_facts(project)
-    for operation in ("screen", "release"):
-        refused = await client.post(_path(project, batch, operation), headers=auth_headers(),
-                                    json={"reason": "é" * 1001})
-        assert refused.status_code == 422, refused.text
-        assert await _success_facts(project) == before
-    reasons = {"screen": "é" * 1000, "release": "\x01" * 1000}
+    refused = await client.post(_path(project, batch, "publish"), headers=auth_headers(),
+                                json={"reason": "é" * 1001})
+    assert refused.status_code == 422, refused.text
+    assert await _success_facts(project) == before
     original_load = TaskService._load_active_policy_context
     original_locked_load = TaskService._load_locked_task_context
     active_context_loads = locked_context_loads = 0
@@ -223,37 +222,36 @@ async def test_reason_limit_matches_canonical_transition_without_partial_effects
 
     monkeypatch.setattr(TaskService, "_load_active_policy_context", count_active_policy_load)
     monkeypatch.setattr(TaskService, "_load_locked_task_context", count_locked_policy_load)
-    for operation, reason in reasons.items():
-        admitted = await client.post(_path(project, batch, operation), headers=auth_headers(),
-                                     json={"reason": reason})
-        assert admitted.status_code == 200, admitted.text
-    assert active_context_loads == 1 and locked_context_loads == 1
+    admitted = await client.post(_path(project, batch, "publish"), headers=auth_headers(),
+                                 json={"reason": reason})
+    assert admitted.status_code == 200, admitted.text
+    assert active_context_loads == 1 and locked_context_loads == 0
     async with db_session.get_session_factory()() as session:
         retained = list(await session.scalars(select(TaskBatchTransitionReceipt.reason).where(
             TaskBatchTransitionReceipt.project_id == project,
         )))
-        assert len(retained) == 2 and set(retained) == set(reasons.values())
+        assert retained == [reason]
         task_ids = list(await session.scalars(select(WorkstreamTask.id).where(
             WorkstreamTask.project_id == project,
         )))
         lifecycle = list(await session.scalars(select(AuditEvent).where(
             AuditEvent.entity_id.in_(task_ids),
-            AuditEvent.event_type.in_(("TaskScreened", "TaskReleased")),
+            AuditEvent.event_type == "TaskPublished",
         )))
-        assert len(lifecycle) == 4
-        assert {event.reason for event in lifecycle} == set(reasons.values())
+        assert len(lifecycle) == 2
+        assert {event.reason for event in lifecycle} == {reason}
         assert {
             event.event_payload["manager_authority_facts"]["reason"] for event in lifecycle
-        } == set(reasons.values())
+        } == {reason}
 
 
-async def test_release_resolves_each_distinct_frozen_context_once(import_source_client, monkeypatch):
-    """Two genuine historical guide contexts remain separate without per-Task graph reloads."""
+async def test_batch_identifies_already_published_members_and_leaves_remaining_draft(import_source_client):
+    """Report each invalid index and preserve the eligible draft and both frozen guide versions."""
     client = import_source_client
-    project, batch = await _import(client)
+    project, batch = await _import(client, count=3)
     first = await client.post(
-        f"/api/v1/tasks/{batch['tasks'][0]['id']}/screen", headers=auth_headers(),
-        json={"reason": "Screen under the original guide"},
+        f"/api/v1/projects/{project}/tasks/{batch['tasks'][0]['id']}/publish", headers=auth_headers(),
+        json={"reason": "Publish under the original guide"},
     )
     assert first.status_code == 200, first.text
     successor = await client.post(
@@ -266,33 +264,27 @@ async def test_release_resolves_each_distinct_frozen_context_once(import_source_
         db_session.get_session_factory(), project_id=project, guide_id=successor.json()["id"],
     )
     second = await client.post(
-        f"/api/v1/tasks/{batch['tasks'][1]['id']}/screen", headers=auth_headers(),
-        json={"reason": "Screen under the successor guide"},
+        f"/api/v1/projects/{project}/tasks/{batch['tasks'][1]['id']}/publish", headers=auth_headers(),
+        json={"reason": "Publish under the successor guide"},
     )
     assert second.status_code == 200, second.text
     assert first.json()["locked_guide_version"] != second.json()["locked_guide_version"]
 
-    original = TaskService._load_locked_task_context
-    loads = 0
-
-    async def count_locked_policy_load(service, task):
-        nonlocal loads
-        loads += 1
-        return await original(service, task)
-
-    monkeypatch.setattr(TaskService, "_load_locked_task_context", count_locked_policy_load)
-    released = await client.post(
-        _path(project, batch, "release"), headers=auth_headers(),
-        json={"reason": "Release both frozen guide generations"},
-    )
-    assert released.status_code == 200, released.text
-    assert loads == 2
-    versions = {
-        row["task_id"]: row["locked_guide_version"] for row in released.json()["tasks"]
-    }
-    assert versions == {
-        batch["tasks"][0]["id"]: first.json()["locked_guide_version"],
-        batch["tasks"][1]["id"]: second.json()["locked_guide_version"],
+    before = await _success_facts(project)
+    refused = await client.post(_path(project, batch, "publish"), headers=auth_headers())
+    assert refused.status_code == 409, refused.text
+    error = refused.json()["error"]
+    assert error["code"] == "task_batch_publication_failed"
+    assert [item["path"] for item in error["violations"]] == [
+        ["batch", "tasks", 0, "status"], ["batch", "tasks", 1, "status"],
+    ]
+    after = await _success_facts(project)
+    assert after == before
+    states = {str(row.id): (row.status, row.locked_guide_version) for row in after[0]}
+    assert states == {
+        batch["tasks"][0]["id"]: ("ready", first.json()["locked_guide_version"]),
+        batch["tasks"][1]["id"]: ("ready", second.json()["locked_guide_version"]),
+        batch["tasks"][2]["id"]: ("draft", None),
     }
 
 
@@ -306,7 +298,7 @@ async def test_missing_active_guide_refuses_whole_batch_without_success_effects(
     imported = await client.post(_batch_path(project), headers=auth_headers(), json=value)
     assert imported.status_code == 201, imported.text
     before = await _success_facts(project)
-    refused = await client.post(_path(project, imported.json(), "screen"), headers=auth_headers(), json={"reason": "No approved guide"})
+    refused = await client.post(_path(project, imported.json(), "publish"), headers=auth_headers(), json={"reason": "No approved guide"})
     assert refused.status_code == 422 and refused.json()["error"]["code"] == "task_project_not_ready", refused.text
     assert "active guide" in refused.json()["error"]["message"]
     assert await _success_facts(project) == before
@@ -327,33 +319,28 @@ async def test_late_staging_failure_and_partial_advance_replay_roll_back_whole_b
             raise TaskValidationError("Injected late canonical failure")
         return response
 
-    key, payload = auth_headers(), {"reason": "Whole-batch screening"}
+    key, payload = auth_headers(), {"reason": "Whole-batch publication"}
     monkeypatch.setattr(AuthorizedTaskCommands, "stage_transition", fail_after_second_write)
-    failed = await client.post(_path(project, batch, "screen"), headers=key, json=payload)
+    failed = await client.post(_path(project, batch, "publish"), headers=key, json=payload)
     assert failed.status_code == 422 and calls == 2, failed.text
     assert await _success_facts(project) == before
     monkeypatch.setattr(AuthorizedTaskCommands, "stage_transition", original_stage)
-    successful = await client.post(_path(project, batch, "screen"), headers=key, json=payload)
+    successful = await client.post(_path(project, batch, "publish"), headers=key, json=payload)
     assert successful.status_code == 200, successful.text
     before = await _success_facts(project)
-    for reason in (None, " \n"):
-        refused = await client.post(_path(project, batch, "release"), headers=auth_headers(), json={"reason": reason})
-        assert refused.status_code == 422 and refused.json()["error"]["code"] == "task_validation_failed", refused.text
-        assert refused.json()["error"]["violations"] == [{
-            "path": ["body", "reason"], "code": "required_nonempty",
-            "message": "Provide a non-empty value for this field.",
-        }]
-        assert await _success_facts(project) == before
-    changed = await client.post(_path(project, batch, "screen"), headers=key, json={"reason": "Changed reason"})
+    changed = await client.post(_path(project, batch, "publish"), headers=key, json={"reason": "Changed reason"})
     assert changed.status_code == 409 and changed.json()["error"]["code"] == "idempotency_mismatch", changed.text
     assert await _success_facts(project) == before
-    advanced = await client.post(f"/api/v1/tasks/{batch['tasks'][0]['id']}/release", headers=auth_headers(),
-                                 json={"reason": "Separate later decision"})
-    assert advanced.status_code == 200, advanced.text
+    await admit_and_grant_project_submitter(client, monkeypatch, project, "batch-claimant")
+    claimed = await client.post(f"/api/v1/tasks/{batch['tasks'][0]['id']}/claim", headers=auth_headers())
+    assert claimed.status_code == 200, claimed.text
+    set_dev_actor(monkeypatch, roles="project_manager", subject="project-manager-subject")
     before = await _success_facts(project)
-    replay = await client.post(_path(project, batch, "screen"), headers=key, json=payload)
-    assert replay.status_code == 409 and replay.json()["error"]["code"] == "task_replay_state_changed", replay.text
-    assert await _success_facts(project) == before
+    replay = await client.post(_path(project, batch, "publish"), headers=key, json=payload)
+    assert replay.status_code == 200 and replay.json() == successful.json(), replay.text
+    after = await _success_facts(project)
+    assert after[:-1] == before[:-1]
+    assert len(after[-1] - before[-1]) == 2
 
 
 async def test_revoked_manager_cannot_replay_a_successful_bulk_write(import_source_client):
@@ -361,7 +348,7 @@ async def test_revoked_manager_cannot_replay_a_successful_bulk_write(import_sour
     client = import_source_client
     project, batch = await _import(client)
     key, payload = auth_headers(), {"reason": "Before revocation"}
-    result = await client.post(_path(project, batch, "screen"), headers=key, json=payload)
+    result = await client.post(_path(project, batch, "publish"), headers=key, json=payload)
     assert result.status_code == 200, result.text
     before = await _success_facts(project)
     async with db_session.get_session_factory()() as session, session.begin():
@@ -381,29 +368,22 @@ async def test_revoked_manager_cannot_replay_a_successful_bulk_write(import_sour
                 identity_link_status=IdentityLinkStatus.ACTIVE, request_id=uuid4(), correlation_id=uuid4(),
             )
             await revoke_manager_grant(session, context, UUID(str(grant.id)))
-    denied = await client.post(_path(project, batch, "screen"), headers=key, json=payload)
+    denied = await client.post(_path(project, batch, "publish"), headers=key, json=payload)
     assert denied.status_code == 403 and denied.json()["error"]["code"] == "permission_not_granted", denied.text
     assert await _success_facts(project) == before
     async with db_session.get_session_factory()() as session:
         denials = list(await session.scalars(select(AuditEvent).where(
-            AuditEvent.action_id == "project.task.screen", AuditEvent.event_type == "SensitiveAuthorizationDenied",
+            AuditEvent.action_id == "project.task.publish", AuditEvent.event_type == "SensitiveAuthorizationDenied",
         )))
         assert len(denials) == 1 and denials[0].denial_code == "permission_not_granted"
 
 
-@pytest.mark.parametrize("operation", ["screen", "release"])
 async def test_same_key_concurrent_roots_observe_native_wait_then_one_success(
-    import_source_client, monkeypatch, operation,
+    import_source_client, monkeypatch,
 ):
     """An observed PostgreSQL blocker proves aggregate reservation serialization."""
     client = import_source_client
     project, batch = await _import(client)
-    if operation == "release":
-        screened = await client.post(
-            _path(project, batch, "screen"), headers=auth_headers(),
-            json={"reason": "Prepare concurrent release"},
-        )
-        assert screened.status_code == 200, screened.text
     before = await _success_facts(project)
     original = TaskBatchTransitionCommands._reserve
     reserved, entered, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
@@ -424,11 +404,11 @@ async def test_same_key_concurrent_roots_observe_native_wait_then_one_success(
 
     monkeypatch.setattr(TaskBatchTransitionCommands, "_reserve", gated)
     key, payload = auth_headers(), {"reason": "Concurrent exact request"}
-    first = asyncio.create_task(client.post(_path(project, batch, operation), headers=key, json=payload))
+    first = asyncio.create_task(client.post(_path(project, batch, "publish"), headers=key, json=payload))
     second = None
     try:
         await asyncio.wait_for(reserved.wait(), timeout=30)
-        second = asyncio.create_task(client.post(_path(project, batch, operation), headers=key, json=payload))
+        second = asyncio.create_task(client.post(_path(project, batch, "publish"), headers=key, json=payload))
         await asyncio.wait_for(entered.wait(), timeout=30)
         deadline = asyncio.get_running_loop().time() + 10
         async with db_session.get_session_factory()() as observer:
@@ -444,7 +424,7 @@ async def test_same_key_concurrent_roots_observe_native_wait_then_one_success(
         assert len(facts[1]) - len(before[1]) == 1
         assert all(len(facts[index]) - len(before[index]) == 2 for index in range(2, 5))
         assert len(facts[-1]) - len(before[-1]) == 4
-        assert all(row.status == ("screening" if operation == "screen" else "ready") for row in facts[0])
+        assert all(row.status == "ready" for row in facts[0])
     finally:
         release.set()
         for pending in (first, second):
@@ -457,10 +437,10 @@ async def test_sql_cannot_attach_old_standalone_successes_to_a_new_aggregate(imp
     """Real earlier canonical successes lack aggregate-root provenance and cannot enroll."""
     client = import_source_client
     project, batch = await _import(client)
-    reason = "Historical standalone screening"
+    reason = "Historical standalone publication"
     for task in batch["tasks"]:
-        screened = await client.post(f"/api/v1/tasks/{task['id']}/screen", headers=auth_headers(), json={"reason": reason})
-        assert screened.status_code == 200, screened.text
+        published = await client.post(f"/api/v1/projects/{project}/tasks/{task['id']}/publish", headers=auth_headers(), json={"reason": reason})
+        assert published.status_code == 200, published.text
     before = await _success_facts(project)
     root_id = new_record_id()
     async with db_session.get_session_factory()() as session:
@@ -469,20 +449,20 @@ async def test_sql_cannot_attach_old_standalone_successes_to_a_new_aggregate(imp
                 snapshot = await TaskImportMembership(session).prepare(UUID(project), UUID(batch["batch_id"]))
                 receipts = {row.task_id: row for row in await session.scalars(select(TaskCommandReceipt).where(
                     TaskCommandReceipt.task_id.in_([row["id"] for row in batch["tasks"]]),
-                    TaskCommandReceipt.action_id == "project.task.screen",
+                    TaskCommandReceipt.action_id == "project.task.publish",
                 ))}
                 assert len(receipts) == 2 and all(row.batch_transition_receipt_id is None for row in receipts.values())
                 actor = next(iter(receipts.values())).actor_profile_id
                 link = (await session.scalars(select(ActorIdentityLink).where(ActorIdentityLink.actor_profile_id == actor))).one()
-                compact = {"project_id": project, "batch_id": batch["batch_id"], "operation": "screen", "row_count": 2,
-                           "tasks": [{"task_id": str(row.task_id), "row_index": row.row_index, "status": "screening",
+                compact = {"project_id": project, "batch_id": batch["batch_id"], "operation": "publish", "row_count": 2,
+                           "tasks": [{"task_id": str(row.task_id), "row_index": row.row_index, "status": "ready",
                                       "locked_guide_version": receipts[str(row.task_id)].response["locked_guide_version"],
                                       "locked_contribution_policy_version_id": receipts[str(row.task_id)].response["locked_contribution_policy_version_id"],
                                       "locked_context_hash": receipts[str(row.task_id)].locked_context_hash} for row in snapshot.members]}
                 root = TaskBatchTransitionReceipt(
-                    id=root_id, actor_profile_id=actor, identity_link_id=link.id, action_id="project.task.screen",
+                    id=root_id, actor_profile_id=actor, identity_link_id=link.id, action_id="project.task.publish",
                     idempotency_key=uuid4(), request_digest=canonical_json_hash({"project_id": project,
-                        "batch_id": batch["batch_id"], "operation": "project.task.screen", "reason": reason}),
+                        "batch_id": batch["batch_id"], "operation": "project.task.publish", "reason": reason}),
                     reason=reason, project_id=project, batch_id=batch["batch_id"], row_count=2,
                     manifest_digest=snapshot.manifest_digest, membership_digest=_membership_digest(snapshot),
                     status="pending",
@@ -492,7 +472,7 @@ async def test_sql_cannot_attach_old_standalone_successes_to_a_new_aggregate(imp
                 for native in snapshot.members:
                     receipt = receipts[str(native.task_id)]
                     event = (await session.scalars(select(AuditEvent).where(
-                        AuditEvent.entity_id == str(native.task_id), AuditEvent.event_type == "TaskScreened",
+                        AuditEvent.entity_id == str(native.task_id), AuditEvent.event_type == "TaskPublished",
                     ))).one()
                     session.add(TaskBatchTransitionMember(
                         id=new_record_id(), transition_receipt_id=root_id, project_id=project, batch_id=batch["batch_id"],
@@ -524,9 +504,9 @@ async def test_native_commit_refuses_empty_pending_root_and_late_command_attachm
                 ))).one()
                 session.add(TaskBatchTransitionReceipt(
                     id=new_record_id(), actor_profile_id=actor, identity_link_id=link.id,
-                    action_id="project.task.screen", idempotency_key=uuid4(),
+                    action_id="project.task.publish", idempotency_key=uuid4(),
                     request_digest=canonical_json_hash({"project_id": project, "batch_id": batch["batch_id"],
-                        "operation": "project.task.screen", "reason": None}),
+                        "operation": "project.task.publish", "reason": None}),
                     reason=None, project_id=project, batch_id=batch["batch_id"], row_count=2,
                     manifest_digest=snapshot.manifest_digest, membership_digest=_membership_digest(snapshot),
                     status="pending",
@@ -536,15 +516,15 @@ async def test_native_commit_refuses_empty_pending_root_and_late_command_attachm
         assert "task batch transition cannot remain pending" in str(caught.value.orig)
     assert await _success_facts(project) == before
 
-    screened = await client.post(_path(project, batch, "screen"), headers=auth_headers(), json={})
-    assert screened.status_code == 200, screened.text
+    published = await client.post(_path(project, batch, "publish"), headers=auth_headers(), json={})
+    assert published.status_code == 200, published.text
     before = await _success_facts(project)
     async with db_session.get_session_factory()() as session:
         with pytest.raises(DBAPIError) as caught:
             async with session.begin():
                 retained = (await session.scalars(select(TaskCommandReceipt).where(
                     TaskCommandReceipt.task_id == batch["tasks"][0]["id"],
-                    TaskCommandReceipt.action_id == "project.task.screen",
+                    TaskCommandReceipt.action_id == "project.task.publish",
                 ))).one()
                 values = {column.key: getattr(retained, column.key) for column in TaskCommandReceipt.__table__.columns}
                 values.update(id=new_record_id(), idempotency_key=uuid4())
@@ -571,7 +551,7 @@ async def test_native_commit_refuses_incomplete_aggregate_after_real_canonical_s
         if corruption == "authority_facts_digest":
             staged_task_ids.update(
                 row.entity_id for row in session.new
-                if isinstance(row, AuditEvent) and row.event_type == "TaskScreened"
+                if isinstance(row, AuditEvent) and row.event_type == "TaskPublished"
             )
         if changed:
             return
@@ -595,7 +575,7 @@ async def test_native_commit_refuses_incomplete_aggregate_after_real_canonical_s
                 # canonical Task writes, rather than the first row's flush.
                 return
             for row in list(session.new):
-                if isinstance(row, AuditEvent) and row.event_type == "TaskScreened":
+                if isinstance(row, AuditEvent) and row.event_type == "TaskPublished":
                     # A digest-shaped altered pre-write fact must not borrow the
                     # genuine consumed decision's unchanged resource digest.
                     payload = dict(row.event_payload)
@@ -611,7 +591,7 @@ async def test_native_commit_refuses_incomplete_aggregate_after_real_canonical_s
     event.listen(Session, "before_flush", corrupt_before_flush)
     try:
         refused = await client.post(
-            _path(project, batch, "screen"), headers=auth_headers(),
+            _path(project, batch, "publish"), headers=auth_headers(),
             json={"reason": "Canonical Task writes before native refusal"},
         )
         assert changed, "the intended final aggregate INSERT/completion was not reached"
@@ -632,7 +612,7 @@ async def test_committed_aggregate_custody_refuses_direct_sql_mutation(
     client = import_source_client
     project, batch = await _import(client)
     key, payload = auth_headers(), {"reason": "Immutable aggregate success"}
-    result = await client.post(_path(project, batch, "screen"), headers=key, json=payload)
+    result = await client.post(_path(project, batch, "publish"), headers=key, json=payload)
     assert result.status_code == 200, result.text
     async with db_session.get_session_factory()() as session, session.begin():
         snapshot = text(f"select to_jsonb(t) from {table} t order by id")
@@ -656,5 +636,5 @@ async def test_committed_aggregate_custody_refuses_direct_sql_mutation(
             async with session.begin_nested():
                 await session.execute(text(statement), {"new_key": uuid4()})
         assert list(await session.scalars(snapshot)) == before
-    replay = await client.post(_path(project, batch, "screen"), headers=key, json=payload)
+    replay = await client.post(_path(project, batch, "publish"), headers=key, json=payload)
     assert replay.status_code == 200 and replay.json() == result.json(), replay.text

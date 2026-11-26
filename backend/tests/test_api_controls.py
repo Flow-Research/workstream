@@ -670,8 +670,7 @@ def test_openapi_documents_request_error_and_response_context() -> None:
     batch_actions = {
         f"POST {batch_prefix}": "project.task.import",
         f"GET {batch_prefix}/{{batch_id}}": "project.task.import_batch.read",
-        f"POST {batch_prefix}/{{batch_id}}/screen": "project.task.screen",
-        f"POST {batch_prefix}/{{batch_id}}/release": "project.task.release",
+        f"POST {batch_prefix}/{{batch_id}}/publish": "project.task.publish",
     }
     for route, action in batch_actions.items():
         assert route in protected_inventory
@@ -808,8 +807,8 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         "GET /api/v1/projects/{project_id}/tasks": "project.task.queue.read",
         "GET /api/v1/projects/{project_id}/tasks/ready": "task.queue.read",
         "GET /api/v1/operations/projects/{project_id}/tasks": "operations.task.queue.read",
-        "POST /api/v1/tasks/{task_id}/screen": "project.task.screen",
-        "POST /api/v1/tasks/{task_id}/release": "project.task.release",
+        "POST /api/v1/projects/{project_id}/tasks/{task_id}/publish": "project.task.publish",
+        "PATCH /api/v1/projects/{project_id}/tasks/{task_id}": "project.task.edit_draft",
         "POST /api/v1/tasks/{task_id}/claim": "task.claim",
         "GET /api/v1/tasks/{task_id}/work-context": "task.work_context.read",
         "GET /api/v1/projects/{project_id}/tasks/{task_id}/work-context": (

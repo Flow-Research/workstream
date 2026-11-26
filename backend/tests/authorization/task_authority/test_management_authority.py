@@ -20,7 +20,7 @@ from tests.test_tasks import (
 )
 
 
-@pytest.mark.parametrize("operation", ["create", "screen", "release"])
+@pytest.mark.parametrize("operation", ["create", "publish"])
 async def test_manager_scope_and_revocation_govern_new_and_replayed_commands(
     task_client, monkeypatch, operation
 ):
@@ -28,12 +28,6 @@ async def test_manager_scope_and_revocation_govern_new_and_replayed_commands(
     foreign = await create_active_project(task_client, slug="manager-foreign")
     own_task = await create_draft_task(task_client, own["id"])
     foreign_task = await create_draft_task(task_client, foreign["id"])
-    if operation == "release":
-        for task in (own_task, foreign_task):
-            response = await task_client.post(
-                f"/api/v1/tasks/{task['id']}/screen", headers=auth_headers()
-            )
-            assert response.status_code == 200, response.text
     set_dev_actor(monkeypatch, roles="viewer", subject="scoped-task-manager")
     admitted = await task_client.get("/api/v1/actors/me", headers=auth_headers())
     assert admitted.status_code == 200, admitted.text
@@ -44,10 +38,10 @@ async def test_manager_scope_and_revocation_govern_new_and_replayed_commands(
     paths = [
         f"/api/v1/projects/{project['id']}/tasks"
         if operation == "create"
-        else f"/api/v1/tasks/{task['id']}/{operation}"
+        else f"/api/v1/projects/{project['id']}/tasks/{task['id']}/{operation}"
         for project, task in ((own, own_task), (foreign, foreign_task))
     ]
-    payload = complete_task_payload() if operation == "create" else {"reason": "Manager release"}
+    payload = complete_task_payload() if operation == "create" else {"reason": "Manager publication"}
     headers = auth_headers()
     denied = await task_client.post(paths[1], headers=headers, json=payload)
     assert denied.status_code == 403, denied.text
@@ -71,4 +65,4 @@ async def test_manager_scope_and_revocation_govern_new_and_replayed_commands(
         )
         assert len(receipts) == 1 and receipts[0].status == "committed"
         unchanged = await session.get(WorkstreamTask, foreign_task["id"])
-        assert unchanged.status == ("screening" if operation == "release" else "draft")
+        assert unchanged.status == "draft"

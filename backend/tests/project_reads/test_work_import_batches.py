@@ -28,11 +28,11 @@ async def test_batches_list_in_creation_order_with_state_and_member_counts(impor
     client = import_source_client
     project = (await create_active_project(client, slug="batch-list-" + uuid4().hex))["id"]
     batches = [await _import(client, project, rows, f"batch-{uuid4().hex[:8]}") for rows in (3, 1, 2)]
-    screened = await client.post(
-        f"/api/v1/tasks/{batches[1]['tasks'][0]['id']}/screen", headers=auth_headers(),
+    published = await client.post(
+        f"/api/v1/projects/{project}/tasks/{batches[1]['tasks'][0]['id']}/publish", headers=auth_headers(),
         json={"reason": "screening checklist passed"},
     )
-    assert screened.status_code == 200, screened.text
+    assert published.status_code == 200, published.text
     rows, cursor = [], None
     while True:
         page = await get_ok(client, project_path(project, "/task-import-batches"),

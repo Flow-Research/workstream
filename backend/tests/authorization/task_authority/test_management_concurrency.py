@@ -12,6 +12,7 @@ from app.adapters.tasks import task_commands
 from app.adapters.audit import task_transition_audit
 from app.modules.authorization.task_authorization import PreparedTaskAuthorization
 from app.modules.tasks.api import TaskAuthorityDenied
+from app.modules.tasks.service import TaskTransitionBlocked
 from app.modules.tasks.models import AuditEvent, TaskCommandReceipt
 from app.modules.tasks.schemas import TaskCreate, TaskResponse
 from tests.authorization.task_authority.test_concurrency import actor_context
@@ -24,7 +25,7 @@ from tests.test_tasks import (
 )
 
 
-async def invoke(context, operation, target, key):
+async def invoke(context, operation, project_id, task_id, key):
     async with db_session.get_session_factory()() as session:
         commands = task_commands(
             session,
@@ -35,30 +36,27 @@ async def invoke(context, operation, target, key):
         )
         if operation == "create":
             return await commands.create_task(
-                UUID(target), TaskCreate(**complete_task_payload()), idempotency_key=key
+                UUID(project_id), TaskCreate(**complete_task_payload()), idempotency_key=key
             )
-        return await getattr(commands, operation)(
-            UUID(target), "Manager decision", idempotency_key=key
+        return await commands.publish(
+            UUID(project_id), UUID(task_id), "Manager decision", idempotency_key=key
         )
 
 
 @pytest.mark.parametrize(
     "operation,same_key",
-    [("create", True), ("screen", True), ("screen", False), ("release", True), ("release", False)],
+    [("create", True), ("publish", True), ("publish", False)],
 )
 async def test_competing_manager_commands_preserve_one_transition(task_client, operation, same_key):
     project = await create_active_project(task_client)
     task = await create_draft_task(task_client, project["id"])
     context = await actor_context(task["created_by"])
-    if operation == "release":
-        await invoke(context, "screen", task["id"], uuid4())
-    target = project["id"] if operation == "create" else task["id"]
     key = uuid4()
     barrier = asyncio.Barrier(2)
 
     async def run(command_key):
         await barrier.wait()
-        return await invoke(context, operation, target, command_key)
+        return await invoke(context, operation, project["id"], task["id"], command_key)
 
     outcomes = await asyncio.wait_for(
         asyncio.gather(run(key), run(key if same_key else uuid4()), return_exceptions=True), 30
@@ -68,7 +66,7 @@ async def test_competing_manager_commands_preserve_one_transition(task_client, o
     if same_key:
         assert successes[0] == successes[1]
     else:
-        assert sum(isinstance(item, TaskAuthorityDenied) for item in outcomes) == 1
+        assert sum(isinstance(item, TaskTransitionBlocked) for item in outcomes) == 1
     task_id = successes[0].id
     async with db_session.get_session_factory()() as session:
         events = list(
@@ -78,8 +76,7 @@ async def test_competing_manager_commands_preserve_one_transition(task_client, o
                     AuditEvent.event_type
                     == {
                         "create": "TaskCreated",
-                        "screen": "TaskScreened",
-                        "release": "TaskReleased",
+                        "publish": "TaskPublished",
                     }[operation],
                 )
             )
@@ -95,9 +92,8 @@ async def test_competing_manager_commands_preserve_one_transition(task_client, o
         assert len(events) == len(receipts) == 1
 
 
-@pytest.mark.parametrize("first", ["screen", "release"])
-async def test_screen_and_release_follow_the_actual_lock_order(
-    task_client, task_database_env, monkeypatch, first
+async def test_second_publication_waits_for_the_first_and_observes_ready(
+    task_client, task_database_env, monkeypatch
 ):
     from contextvars import ContextVar
     from sqlalchemy import text
@@ -110,16 +106,16 @@ async def test_screen_and_release_follow_the_actual_lock_order(
     context = await actor_context(task["created_by"])
     owner = ContextVar("manager_operation")
     acquired, proceed = asyncio.Event(), asyncio.Event()
-    original = TaskRepository.get_task
+    original = TaskRepository.lock_project_task
 
-    async def lock(repo, task_id, *, for_update=False):
-        result = await original(repo, task_id, for_update=for_update)
-        if for_update and owner.get(None) == first and task_id == task["id"]:
+    async def lock(repo, project_id, task_id):
+        result = await original(repo, project_id, task_id)
+        if owner.get(None) == "first" and str(task_id) == task["id"]:
             acquired.set()
             await proceed.wait()
         return result
 
-    monkeypatch.setattr(TaskRepository, "get_task", lock)
+    monkeypatch.setattr(TaskRepository, "lock_project_task", lock)
 
     async def run(operation):
         owner.set(operation)
@@ -136,12 +132,12 @@ async def test_screen_and_release_follow_the_actual_lock_order(
                 actor_profile_id=context.actor_profile_id,
                 settings=get_settings(),
             )
-            return await getattr(commands, operation)(
-                UUID(task["id"]), "Manager decision", idempotency_key=uuid4()
+            return await commands.publish(
+                UUID(project["id"]), UUID(task["id"]), "Manager decision", idempotency_key=uuid4()
             )
 
-    first_run = asyncio.create_task(run(first))
-    other = "release" if first == "screen" else "screen"
+    first_run = asyncio.create_task(run("first"))
+    other = "second"
     other_run = None
     try:
         await asyncio.wait_for(acquired.wait(), 20)
@@ -155,13 +151,11 @@ async def test_screen_and_release_follow_the_actual_lock_order(
             ),
             30,
         )
-    assert isinstance(outcomes[1], TaskResponse), outcomes
-    assert isinstance(outcomes[0], TaskResponse if first == "screen" else TaskAuthorityDenied), (
-        outcomes
-    )
+    assert isinstance(outcomes[0], TaskResponse), outcomes
+    assert isinstance(outcomes[1], TaskTransitionBlocked), outcomes
     async with db_session.get_session_factory()() as session:
         stored = await session.get(WorkstreamTask, task["id"])
-        assert stored.status == ("ready" if first == "screen" else "screening")
+        assert stored.status == "ready"
         events = list(
             await session.scalars(
                 select(AuditEvent.event_type)
@@ -169,15 +163,12 @@ async def test_screen_and_release_follow_the_actual_lock_order(
                 .order_by(AuditEvent.created_at)
             )
         )
-        assert events == (
-            ["TaskCreated", "TaskScreened", "TaskReleased"]
-            if first == "screen"
-            else ["TaskCreated", "TaskScreened"]
-        )
+        assert events == ["TaskCreated", "TaskPublished"]
 
 
-@pytest.mark.parametrize("first", ["screen", "revoke"])
-async def test_screening_serializes_with_real_manager_revocation(
+
+@pytest.mark.parametrize("first", ["publish", "revoke"])
+async def test_publication_serializes_with_real_manager_revocation(
     task_client, task_database_env, monkeypatch, first
 ):
     from sqlalchemy import text
@@ -209,7 +200,7 @@ async def test_screening_serializes_with_real_manager_revocation(
 
     async def hold_screen(owner, *args, **kwargs):
         await original(owner, *args, **kwargs)
-        if first == "screen":
+        if first == "publish":
             acquired.set()
             await proceed.wait()
 
@@ -237,12 +228,12 @@ async def test_screening_serializes_with_real_manager_revocation(
                 actor_profile_id=manager.actor_profile_id,
                 settings=get_settings(),
             )
-            return await commands.screen(
-                UUID(task["id"]), "Manager decision", idempotency_key=uuid4()
+            return await commands.publish(
+                UUID(project["id"]), UUID(task["id"]), "Manager decision", idempotency_key=uuid4()
             )
 
     first_run = asyncio.create_task(run(first))
-    second = "revoke" if first == "screen" else "screen"
+    second = "revoke" if first == "publish" else "publish"
     second_run = None
     try:
         await asyncio.wait_for(acquired.wait(), 25)
@@ -256,21 +247,21 @@ async def test_screening_serializes_with_real_manager_revocation(
             ),
             30,
         )
-    assert outcomes[1 if first == "screen" else 0] == "revoked", outcomes
-    result = outcomes[0 if first == "screen" else 1]
-    assert isinstance(result, TaskResponse if first == "screen" else TaskAuthorityDenied), outcomes
+    assert outcomes[1 if first == "publish" else 0] == "revoked", outcomes
+    result = outcomes[0 if first == "publish" else 1]
+    assert isinstance(result, TaskResponse if first == "publish" else TaskAuthorityDenied), outcomes
     async with db_session.get_session_factory()() as session:
         stored = await session.get(WorkstreamTask, task["id"])
-        assert stored.status == ("screening" if first == "screen" else "draft")
+        assert stored.status == ("ready" if first == "publish" else "draft")
         receipts = list(
             await session.scalars(
                 select(TaskCommandReceipt).where(
                     TaskCommandReceipt.task_id == task["id"],
-                    TaskCommandReceipt.action_id == "project.task.screen",
+                    TaskCommandReceipt.action_id == "project.task.publish",
                 )
             )
         )
-        assert len(receipts) == (1 if first == "screen" else 0)
+        assert len(receipts) == (1 if first == "publish" else 0)
 
 
 async def prepare_successor_activation(task_client, factory, project):
@@ -321,8 +312,8 @@ async def prepare_successor_activation(task_client, factory, project):
     return successor.json()["id"], command
 
 
-@pytest.mark.parametrize("first", ["screen", "activate"])
-async def test_screening_serializes_with_real_guide_activation(
+@pytest.mark.parametrize("first", ["publish", "activate"])
+async def test_publication_serializes_with_real_guide_activation(
     task_client, task_database_env, monkeypatch, first
 ):
     from contextlib import asynccontextmanager
@@ -377,12 +368,12 @@ async def test_screening_serializes_with_real_guide_activation(
                 actor_profile_id=manager.actor_profile_id,
                 settings=get_settings(),
             )
-            return await commands.screen(
-                UUID(task["id"]), "Manager screening", idempotency_key=uuid4()
+            return await commands.publish(
+                UUID(project["id"]), UUID(task["id"]), "Manager screening", idempotency_key=uuid4()
             )
 
     first_run = asyncio.create_task(run(first))
-    second = "activate" if first == "screen" else "screen"
+    second = "activate" if first == "publish" else "publish"
     second_run = None
     try:
         await asyncio.wait_for(acquired.wait(), 25)
@@ -401,6 +392,6 @@ async def test_screening_serializes_with_real_guide_activation(
     )
     async with factory() as session:
         stored = await session.get(WorkstreamTask, task["id"])
-        assert stored.status == "screening"
-        assert stored.locked_guide_version == ("v1" if first == "screen" else "v2")
+        assert stored.status == "ready"
+        assert stored.locked_guide_version == ("v1" if first == "publish" else "v2")
         assert (await session.get(ProjectGuide, successor_id)).status == "active"

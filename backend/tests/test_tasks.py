@@ -1244,14 +1244,13 @@ async def test_task_router_service_errors_use_canonical_request_context(
         ("management_locked_context", "GET", f"/api/v1/projects/{new_record_id()}/tasks/{new_record_id()}/locked-context", None),
         ("operational_locked_context", "GET", f"/api/v1/operations/projects/{new_record_id()}/tasks/{new_record_id()}/locked-context", None),
         ("audit_locked_context", "GET", f"/api/v1/audit/projects/{new_record_id()}/tasks/{new_record_id()}/locked-context", None),
-        ("screen", "POST", f"/api/v1/tasks/{new_record_id()}/screen", None),
-        ("release", "POST", f"/api/v1/tasks/{new_record_id()}/release", None),
+        ("publish", "POST", f"/api/v1/projects/{new_record_id()}/tasks/{new_record_id()}/publish", None),
         ("audit_evidence", "GET", f"/api/v1/audit/projects/{new_record_id()}/tasks/{new_record_id()}/evidence", None),
     ]
 
     for service_method, method, path, payload in cases:
         owner = ("app.modules.tasks.authorized_commands.AuthorizedTaskCommands."
-                 if service_method in {"create_task", "screen", "release", "contributor_detail", "contributor_requirements", "management_locked_context", "operational_locked_context", "audit_locked_context", "audit_evidence"}
+                 if service_method in {"create_task", "publish", "contributor_detail", "contributor_requirements", "management_locked_context", "operational_locked_context", "audit_locked_context", "audit_evidence"}
                  else "app.modules.tasks.service.TaskService.")
         monkeypatch.setattr(owner + service_method, fail_with_service_error)
         response = await task_client.request(
@@ -1322,25 +1321,18 @@ async def test_task_create_and_transitions_reject_client_supplied_policy_context
 
     task = await create_draft_task(task_client, project["id"])
     screen_response = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
+        f"/api/v1/projects/{task['project_id']}/tasks/{task['id']}/publish",
         headers=auth_headers(),
         json={"reason": "screen", **locked_context_payload},
     )
     assert screen_response.status_code == 422
 
     valid_screen = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
+        f"/api/v1/projects/{task['project_id']}/tasks/{task['id']}/publish",
         headers=auth_headers(),
         json={"reason": "screen"},
     )
     assert valid_screen.status_code == 200, valid_screen.text
-
-    release_response = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/release",
-        headers=auth_headers(),
-        json={"reason": "release", **locked_context_payload},
-    )
-    assert release_response.status_code == 422
 
 
 async def test_screening_requires_active_guide_context(task_client: AsyncClient) -> None:
@@ -1353,7 +1345,7 @@ async def test_screening_requires_active_guide_context(task_client: AsyncClient)
     task = await create_draft_task(task_client, project_response.json()["id"])
 
     response = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
+        f"/api/v1/projects/{task['project_id']}/tasks/{task['id']}/publish",
         headers=auth_headers(),
         json={"reason": "screen"},
     )
@@ -1375,7 +1367,7 @@ async def test_screening_maps_unavailable_active_policy_context_to_controlled_er
             raise ProjectLockedPolicyContextUnavailable("invalid activation custody")
         patch.setattr(ProjectLockedPolicyRepository, "lock_active_policy_context", unavailable)
         response = await task_client.post(
-            f"/api/v1/tasks/{task['id']}/screen", headers=auth_headers(), json={"reason": "screen"},
+            f"/api/v1/projects/{task['project_id']}/tasks/{task['id']}/publish", headers=auth_headers(), json={"reason": "screen"},
         )
     assert response.status_code == 422
     async with db_session.get_session_factory()() as session:
@@ -1387,12 +1379,14 @@ async def test_screening_maps_unavailable_active_policy_context_to_controlled_er
 @pytest.mark.parametrize("field", ["title", "description"])
 async def test_screening_rejects_missing_task_contract_fields(task_client: AsyncClient, field: str) -> None:
     project = await create_active_project(task_client)
-    payload = complete_task_payload()
-    payload[field] = " \n"
-    task = await create_draft_task(task_client, project["id"], payload)
+    task = await create_draft_task(task_client, project["id"])
+    # Old stored drafts can predate the create/edit input validation.
+    async with db_session.get_session_factory()() as session, session.begin():
+        draft = await session.get(WorkstreamTask, task["id"])
+        setattr(draft, field, "  ")
 
     response = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
+        f"/api/v1/projects/{task['project_id']}/tasks/{task['id']}/publish",
         headers=auth_headers(),
         json={"reason": "screen"},
     )
@@ -1415,14 +1409,14 @@ async def test_screening_locks_exact_activated_policy_context(
     task = await create_draft_task(task_client, project["id"])
 
     response = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
+        f"/api/v1/projects/{task['project_id']}/tasks/{task['id']}/publish",
         headers=auth_headers(),
         json={"reason": "screen"},
     )
 
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["status"] == "screening"
+    assert body["status"] == "ready"
     assert body["locked_guide_version"] == "v1"
     assert body["locked_review_policy_id"]
     assert body["locked_review_policy_generation"] == 1
@@ -1474,17 +1468,13 @@ async def test_screening_locks_exact_activated_policy_context(
     )
 
 
-async def test_release_rejects_crossed_post_submit_policy_sidecar(
-    task_client: AsyncClient,
+async def test_claim_rejects_crossed_post_submit_policy_sidecar(
+    task_client: AsyncClient, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     project = await create_active_project(task_client)
-    task = await create_draft_task(task_client, project["id"])
-    screen = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
-        headers=auth_headers(),
-        json={"reason": "screening checklist passed"},
-    )
-    assert screen.status_code == 200, screen.text
+    task = await create_ready_task(task_client, project["id"])
+    await admit_and_grant_project_submitter(task_client, monkeypatch, project["id"], "custody-claimant")
+
     async with db_session.get_session_factory()() as session:
         persisted_task = await session.get(WorkstreamTask, task["id"])
         assert persisted_task is not None
@@ -1501,23 +1491,23 @@ async def test_release_rejects_crossed_post_submit_policy_sidecar(
     from tests.projects.post_submit_fixtures import crossed_post_policy_read
 
     with crossed_post_policy_read(policy_id) as seen:
-        release = await task_client.post(
-            f"/api/v1/tasks/{task['id']}/release",
+        response = await task_client.post(
+            f"/api/v1/tasks/{task['id']}/claim",
             headers=auth_headers(),
-            json={"reason": "release decision recorded"},
+            json={"reason": "Claim under locked rules"},
         )
     assert seen
 
-    assert release.status_code == 422, release.text
-    assert release.json()["error"]["code"] == "task_locked_context_invalid"
-    assert release.json()["error"]["code"] == "task_locked_context_invalid"
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "task_locked_context_invalid"
+    assert response.json()["error"]["code"] == "task_locked_context_invalid"
     async with db_session.get_session_factory()() as session:
         persisted_task = await session.get(WorkstreamTask, task["id"])
         assert sorted(await session.scalars(select(AuditEvent.id))) == audit_ids
         assert await session.scalar(select(func.count()).select_from(Submission)) == 0
         assert await session.scalar(select(func.count()).select_from(db_models.CheckerRun)) == 0
     assert persisted_task is not None
-    assert persisted_task.status == "screening"
+    assert persisted_task.status == "ready"
     assert persisted_task.locked_post_submit_checker_policy_body == locked_body
 
 
@@ -1867,24 +1857,18 @@ async def test_tasks_under_same_active_guide_share_project_pre_submit_checker(
     )
 
 
-async def test_release_requires_decision_reason(task_client: AsyncClient) -> None:
+async def test_publish_accepts_an_omitted_reason(task_client: AsyncClient) -> None:
     project = await create_active_project(task_client)
     task = await create_draft_task(task_client, project["id"])
-    screen = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
-        headers=auth_headers(),
-        json={"reason": "screen"},
-    )
-    assert screen.status_code == 200, screen.text
-
     response = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/release",
-        headers=auth_headers(),
-        json={},
+        f"/api/v1/projects/{project['id']}/tasks/{task['id']}/publish", headers=auth_headers(),
     )
-
-    assert response.status_code == 422
-    assert response.json()["error"]["violations"][0]["path"] == ["body", "reason"]
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "ready"
+    events = await stored_task_audit_events(task["id"])
+    assert [(row["event_type"], row["reason"]) for row in events] == [
+        ("TaskCreated", None), ("TaskPublished", None),
+    ]
 
 
 async def stored_task_audit_events(task_id: str) -> list[dict]:
@@ -1920,34 +1904,29 @@ async def test_claim_immediately_starts_work_and_writes_one_audit_event(
     events = audit
     assert [event["to_status"] for event in events] == [
         "draft",
-        "screening",
         "ready",
         "in_progress",
     ]
     assert [event["from_status"] for event in events] == [
         None,
         "draft",
-        "screening",
         "ready",
     ]
     assert [event["reason"] for event in events] == [
         None,
-        "screening checklist passed",
-        "release decision recorded",
+        None,
         "claiming task",
     ]
     assert all(event["created_at"] for event in events)
-    screening_event = next(event for event in events if event["to_status"] == "screening")
-    release_event = next(event for event in events if event["to_status"] == "ready")
-    for event in (screening_event, release_event):
-        assert event["event_payload"]["locked_guide_version"] == "v1"
-        assert event["event_payload"]["locked_review_policy_id"]
-        assert event["event_payload"]["locked_review_policy_generation"] == 1
-        assert event["event_payload"]["locked_review_policy_hash"].startswith("sha256:")
-        assert event["event_payload"]["locked_revision_policy_id"]
-        assert event["event_payload"]["locked_revision_policy_generation"] == 1
-        assert event["event_payload"]["locked_revision_policy_hash"].startswith("sha256:")
-        assert UUID(event["event_payload"]["locked_contribution_policy_version_id"])
+    publication = next(event for event in events if event["to_status"] == "ready")
+    assert publication["event_payload"]["locked_guide_version"] == "v1"
+    assert publication["event_payload"]["locked_review_policy_id"]
+    assert publication["event_payload"]["locked_review_policy_generation"] == 1
+    assert publication["event_payload"]["locked_review_policy_hash"].startswith("sha256:")
+    assert publication["event_payload"]["locked_revision_policy_id"]
+    assert publication["event_payload"]["locked_revision_policy_generation"] == 1
+    assert publication["event_payload"]["locked_revision_policy_hash"].startswith("sha256:")
+    assert UUID(publication["event_payload"]["locked_contribution_policy_version_id"])
     claim_event = next(event for event in events if event["to_status"] == "in_progress")
     assert claim_event["actor_id"] == worker_actor_id
     assert claim_event["actor_roles"] == []
@@ -2196,24 +2175,20 @@ async def test_different_worker_cannot_claim_or_read_assigned_task(
     assert audit.status_code == 404
 
 
-async def test_release_rejects_detached_effective_policy_not_matching_approval(
+async def test_claim_rejects_detached_effective_policy_not_matching_approval(
     task_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     project = await create_active_project(task_client)
 
-    task = await create_draft_task(task_client, project["id"])
-    screen = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
-        headers=auth_headers(),
-        json={"reason": "screening checklist passed"},
-    )
-    assert screen.status_code == 200, screen.text
+    task = await create_ready_task(task_client, project["id"])
+    await admit_and_grant_project_submitter(task_client, monkeypatch, project["id"], "custody-claimant")
+
     await corrupt_locked_policy_reads(monkeypatch, task["id"], "evidence")
     response = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/release",
+        f"/api/v1/tasks/{task['id']}/claim",
         headers=auth_headers(),
-        json={"reason": "release decision recorded"},
+        json={"reason": "Claim under locked rules"},
     )
 
     assert response.status_code == 422, response.text
@@ -2230,24 +2205,20 @@ async def test_release_rejects_detached_effective_policy_not_matching_approval(
     assert checker_runs == []
 
 
-async def test_submission_pre_submit_rejects_hash_consistent_malformed_packaging_policy(
+async def test_claim_rejects_hash_consistent_malformed_packaging_policy(
     task_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     project = await create_active_project(task_client)
 
-    task = await create_draft_task(task_client, project["id"])
-    screen = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
-        headers=auth_headers(),
-        json={"reason": "screening checklist passed"},
-    )
-    assert screen.status_code == 200, screen.text
+    task = await create_ready_task(task_client, project["id"])
+    await admit_and_grant_project_submitter(task_client, monkeypatch, project["id"], "custody-claimant")
+
     await corrupt_locked_policy_reads(monkeypatch, task["id"], "packaging")
     response = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/release",
+        f"/api/v1/tasks/{task['id']}/claim",
         headers=auth_headers(),
-        json={"reason": "release decision recorded"},
+        json={"reason": "Claim under locked rules"},
     )
 
     assert response.status_code == 422, response.text
@@ -2264,24 +2235,20 @@ async def test_submission_pre_submit_rejects_hash_consistent_malformed_packaging
     assert checker_runs == []
 
 
-async def test_submission_pre_submit_rejects_hash_consistent_incomplete_checker_bundle(
+async def test_claim_rejects_hash_consistent_incomplete_checker_bundle(
     task_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     project = await create_active_project(task_client)
 
-    task = await create_draft_task(task_client, project["id"])
-    screen = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
-        headers=auth_headers(),
-        json={"reason": "screening checklist passed"},
-    )
-    assert screen.status_code == 200, screen.text
+    task = await create_ready_task(task_client, project["id"])
+    await admit_and_grant_project_submitter(task_client, monkeypatch, project["id"], "custody-claimant")
+
     await corrupt_locked_policy_reads(monkeypatch, task["id"], "bundle")
     response = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/release",
+        f"/api/v1/tasks/{task['id']}/claim",
         headers=auth_headers(),
-        json={"reason": "release decision recorded"},
+        json={"reason": "Claim under locked rules"},
     )
 
     assert response.status_code == 422, response.text
@@ -2624,15 +2591,9 @@ async def test_submitted_task_rejects_earlier_lifecycle_actions_without_new_task
     audit_before = await stored_task_audit_events(started_task["id"])
 
     set_dev_actor(monkeypatch, roles="project_manager", subject="project-manager-subject")
-    screen = await task_client.post(
-        f"/api/v1/tasks/{started_task['id']}/screen",
+    publish = await task_client.post(
+        f"/api/v1/projects/{project['id']}/tasks/{started_task['id']}/publish",
         headers=auth_headers(),
-        json={"reason": "try rescreen"},
-    )
-    release = await task_client.post(
-        f"/api/v1/tasks/{started_task['id']}/release",
-        headers=auth_headers(),
-        json={"reason": "try release"},
     )
     set_dev_actor(monkeypatch, roles="worker", subject="worker-one")
     claim = await task_client.post(
@@ -2642,11 +2603,8 @@ async def test_submitted_task_rejects_earlier_lifecycle_actions_without_new_task
     )
     audit_after = await stored_task_audit_events(started_task["id"])
 
-    assert screen.status_code == 403
-    assert release.status_code == 403
-    assert screen.json()["error"]["code"] == "permission_not_granted"
-    assert release.json()["error"]["code"] == "permission_not_granted"
-    # Canonical AUTH rejects stale manager and contributor resources before TASK writes.
+    assert publish.status_code == 409, publish.text
+    assert publish.json()["error"]["code"] == "task_transition_blocked"
     assert claim.status_code == 403, claim.text
     assert claim.json()["error"]["code"] == "permission_not_granted"
     assert len(audit_after) == len(audit_before)
@@ -2778,7 +2736,7 @@ async def test_database_enforces_unique_submission_version(
             Submission.task_id == started_task["id"]))) == [stored_id]
 
 
-async def test_worker_cannot_create_screen_or_release_tasks(
+async def test_worker_cannot_create_or_publish_tasks(
     task_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2792,19 +2750,12 @@ async def test_worker_cannot_create_screen_or_release_tasks(
         json=complete_task_payload(),
     )
     screen = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
+        f"/api/v1/projects/{task['project_id']}/tasks/{task['id']}/publish",
         headers=auth_headers(),
         json={"reason": "screen"},
     )
-    release = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/release",
-        headers=auth_headers(),
-        json={"reason": "release"},
-    )
-
     assert create.status_code == 403
     assert screen.status_code == 403
-    assert release.status_code == 403
 
 
 async def test_invalid_transitions_are_rejected(
@@ -2813,11 +2764,6 @@ async def test_invalid_transitions_are_rejected(
     project = await create_active_project(task_client)
     task = await create_draft_task(task_client, project["id"])
 
-    release_from_draft = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/release",
-        headers=auth_headers(),
-        json={"reason": "release"},
-    )
     await admit_and_grant_project_submitter(
         task_client, monkeypatch, project["id"], "draft-task-submitter",
     )
@@ -2827,8 +2773,6 @@ async def test_invalid_transitions_are_rejected(
         json={"reason": "start"},
     )
 
-    assert release_from_draft.status_code == 403
-    assert release_from_draft.json()["error"]["code"] == "permission_not_granted"
     assert claim_from_draft.status_code == 403
     assert claim_from_draft.json()["error"]["code"] == "permission_not_granted"
     async with db_session.get_session_factory()() as session:
