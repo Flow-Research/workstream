@@ -91,8 +91,8 @@ or the exact project; own means record-level ownership still applies.
 | Ready task queue/detail | no | no | no | no | no | exact project under guards | exact project under guards |
 | Task claim | no | no | no | no | no | exact project under guards | no |
 | Submission create/read | no | operational projection only | management projection only | no | read covered | own assignment | read-for-review only |
-| Own projects, claims, attempts, preparations and totals | own grants only | own grants only | own grants only | own grants only | own grants only | own records, exact project under current grant | own grants only |
-| Project guides, submissions, assignments, summary, import batches and preparations | no | no | covered, including summary award totals | no | no | no | no |
+| Own projects, claims, attempts and totals | own grants only | own grants only | own grants only | own grants only | own grants only | own records, exact project under current grant | own grants only |
+| Project guides, submissions, assignments, summary and import batches | no | no | covered, including summary award totals | no | no | no | no |
 | Human review decision | no | no | no without reviewer grant | no | no | no | exact project under review guards |
 | Adjudication action | no | no | no | no | no | no | no |
 | Compensation award read and delivery reconciliation | no | no | award read covered | covered | read covered | no | no |
@@ -130,12 +130,19 @@ affect either read.
 `GET /api/v1/actors/me/projects` lists only projects where the caller holds an
 exact-project grant, with the caller's effective admin and contributor roles
 and the active guide identity. `GET /api/v1/actors/me/assignments`,
-`/submissions` and `/summary`, and the contributor's
-`GET /api/v1/tasks/{task_id}/submission-operations?operation_id=...`,
-return only the caller's own records in projects where the caller holds a
-current Submitter grant. A project filter or task without that grant, and
-another contributor's operation, receive the concealed not-found response.
-Administrative grants add no contributor records to these reads.
+`/submissions` and `/summary` return only the caller's own records in projects
+where the caller holds a current Submitter grant. A project filter without that
+grant receives the concealed not-found response. Administrative grants add no
+contributor records to these self reads.
+
+`GET /api/v1/tasks/{task_id}/submission-operations` exposes current intake
+progress and PRE feedback. An exact operation ID is readable by its contributor
+under current Submitter authority, or by a Project Manager whose grant covers
+the project. An idempotency-key lookup is always scoped to the requesting actor;
+a manager uses the exact operation ID to inspect another contributor's intake.
+Wrong-task, foreign-contributor without management authority, and missing
+operations receive the concealed not-found response. Historical preparation
+list/detail routes are removed; their stored evidence is retained.
 
 The Project Manager reads under `/api/v1/projects/{project_id}` (`guides`,
 `guides/{guide_id}`, its `activation-readiness` and

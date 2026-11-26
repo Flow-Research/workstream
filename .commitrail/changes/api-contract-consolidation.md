@@ -553,3 +553,16 @@ are removed, so these strings cannot authorize a new old-style read. They are
 storage evidence identifiers, not compatibility APIs. Contributor foreign-owner
 and revoked-grant HTTP assertions now target submission-operation reads, with
 an owning-caller success control; they do not merely assert removed-route 404s.
+
+Preparation removal review: focused security/architecture and QA/test-delta/CI
+review independently confirmed exactly the four intended route removals,
+unchanged retained-route authorization metadata and unchanged executable PRE
+feedback projection. Hidden-route reintroduction probes detected every removed
+route. Current-spec, permission-matrix and roadmap contradictions were repaired;
+operation-read documentation now preserves both contributor and covering PM
+authority. Focused API/checker/decoder tests passed (190); inventory/route/AUTH
+checks passed (240 plus two exact inventory repairs replayed separately).
+PostgreSQL isolation/revocation/migration execution remains pending, so this
+boundary is not yet marked fully verified. Older POST-preparation paragraphs
+in the linked operating manual, artifact spec, data model and ADR 0011 need
+reconciliation in this delivery's canonical submission documentation pass.

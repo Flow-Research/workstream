@@ -129,13 +129,13 @@ evaluator and retain their DENY evidence. Missing or ungranted Project selectors
 are absent from audit target evidence. See the
 [bounded CON read contract](spec_contribution_compensation.md#bounded-contribution-evidence-reads).
 
-PILOT-READ-2 activates six caller-owned reads. `actor.project.list` maps to
+The caller-owned read family retains the four PILOT-READ-2 operations. `actor.project.list` maps to
 `actor.profile.read_self`: any freshly locked active human reads only the
 projects where they hold an exact-project grant, with their effective admin
 roles (system or exact) and contributor roles; a system grant adds roles but
 lists no project. `actor.assignment.list`, `actor.submission.list`,
-`actor.work_summary.read`, `task.submission_bundle_preparation.list` and
-`task.submission_bundle_preparation.read` map to `submission.read_own`. Without
+`actor.work_summary.read` map to `submission.read_own`. The two historical
+preparation-read actions are retired; their audit evidence remains stored. Without
 a project filter the actor-wide reads are self decisions, and the response then
 locks and selects only projects where the actor holds a current Submitter grant.
 A project filter, or the project TASK resolves for a task the caller holds or
@@ -161,14 +161,13 @@ shares one response transaction with the bounded PROJECTS read. This does
 not widen `actor.project.list` or disclose a guide, grant, task or Finance
 binding through the catalogue.
 
-PILOT-READ-3 activates ten project-wide reads through one closed evaluator.
+The project-wide read family retains nine operations through one closed evaluator.
 `project.guide.list`, `project.guide.read`,
 `project.guide.activation_readiness.read` and `project.guide.document.read`
 map to `project.guide.manage`; `project.submission.list`,
 `project.assignment.list`, `project.summary.read`,
-`project.task.import_batch.list` and
-`project.submission_bundle_preparation.list` map to `project.task.manage`; all
-nine accept only a Project Manager grant covering the project (system or
+`project.task.import_batch.list` map to `project.task.manage`; all
+eight Project Manager reads accept only a Project Manager grant covering the project (system or
 exact). `contribution.policy.list` maps to `compensation.policy.manage` and
 accepts only a covering Finance Authority grant. The evaluator locks actor,
 matched grant and Project in that order. A guide or document read names the

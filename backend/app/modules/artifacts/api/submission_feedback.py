@@ -13,9 +13,10 @@ def public_pre_submission_results(
 ) -> list[dict[str, object]]:
     """Project one bounded PRE outcome for its authorized contributor.
 
-    Blocked and admitted submissions share this projection, so nonblocking
+    Rejected and admitted ZIP intake share this projection, so nonblocking
     findings (warnings, info, coverage gaps) stay visible when intake passes.
-    It is intake feedback only; post-submission evaluation decides outcomes.
+    It exposes intake feedback. Post-submission evaluation supplies evidence
+    for policy-governed routing.
     """
     default = facts.workstream_default
     results: list[dict[str, object]] = [
