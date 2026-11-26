@@ -81,17 +81,6 @@ class ArtifactOperatorService:
         self._settings = settings
         self._metrics = metrics
 
-    async def authorize_readiness(self, authorization_context: AuthorizationContext) -> None:
-        """Authorize the static readiness view with the exact operations action."""
-        await self._authorize(
-            authorization_context,
-            ActionId.OPERATIONS_ARTIFACT_STORAGE_ADMISSION_READ,
-            ArtifactOperatorResourceType.ADMISSION_SCOPE,
-            "artifact-storage-readiness",
-            (),
-            None,
-        )
-
     async def list_bindings(
         self,
         *,
@@ -594,7 +583,7 @@ class ArtifactOperatorService:
         resource_type: ArtifactOperatorResourceType,
         resource_id: str,
         projects: tuple[UUID, ...],
-        record_id: UUID | None,
+        record_id: UUID,
     ) -> ArtifactOperatorAuthorizationEvidence:
         evidence = await self._authority.authorize(
             authorization_context=context,
@@ -784,28 +773,3 @@ class ArtifactOperatorService:
             "project": self._settings.artifact_admission_project_maximum_bytes,
             "deployment": self._settings.artifact_admission_deployment_maximum_bytes,
         }
-
-
-def artifact_provider_readiness(settings: Settings) -> dict[str, object]:
-    """Return configuration-only readiness without constructing a provider adapter."""
-    backend = settings.artifact_store_backend
-    profile = settings.artifact_s3_provider_profile
-    return {
-        "backend": backend,
-        "provider_profile": profile,
-        "configured": backend != "disabled",
-        "active": False,
-        "status": "inactive_disabled" if backend == "disabled" else "configured_inactive",
-        "prerequisites": {
-            "durable_admission_limits_configured": all(
-                value is not None
-                for value in (
-                    settings.artifact_admission_task_maximum_bytes,
-                    settings.artifact_admission_producer_maximum_bytes,
-                    settings.artifact_admission_project_maximum_bytes,
-                    settings.artifact_admission_deployment_maximum_bytes,
-                )
-            ),
-            "scratch_configured": settings.artifact_scratch_root is not None,
-        },
-    }

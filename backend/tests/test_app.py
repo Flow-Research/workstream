@@ -141,6 +141,7 @@ async def test_retired_preparation_reads_are_absent_from_http_and_openapi() -> N
     app = create_app()
     paths = _application_paths(app)
     retired = (
+        "/api/v1/operator/artifacts/readiness",
         "/api/v1/projects/{project_id}/submission-bundle-preparations",
         "/api/v1/tasks/{task_id}/submission-bundle-preparations",
         "/api/v1/tasks/{task_id}/submission-bundle-preparations/{preparation_id}",

@@ -579,3 +579,27 @@ projection, profile authorization or membership reads. Existing HTTP GET/PATCH
 proof must assert absence; OpenAPI must omit the field. Project membership and
 project-scoped authorization-context reads retain their existing truth. Risk is
 low response-contract cleanup; QA/docs review joins the remaining removal batch.
+
+## Configuration-only artifact readiness removal
+
+Allowed: ART router/service/operator authority facts, AUTH artifact-operator
+resource context/adapter, existing artifact authorization/API tests and signed
+PostgreSQL operator tests, API inventory/removal tests, storage runbook/roadmap
+and this record. Remove the static always-inactive readiness response, helper
+and special selector. Retain the actual admission-usage read and its authority.
+Current read facts require an exact UUID and project lineage; historical audit
+identifiers remain retained. Move signed grant/revocation, late response rollback,
+denial-audit failure and SQL permission-swap proofs to admission usage on an
+existing project. Do not drop those proofs with the endpoint. No provider or
+activation behavior changes. Verify HTTP absence, no static helper/fallback,
+exact authority/audit and rollback through the surviving read. Security and
+QA/test-delta review applies before readiness.
+
+The first combined PostgreSQL attempt reached its unchanged 900-second bound
+after 18 cases, with confirmed database cleanup. It is not a complete pass.
+The command included three untouched source-cutover migration cases before the
+two edited admission-history cases. Follow-up execution separates the affected
+migration function from current contributor/Operator/profile HTTP proofs, with
+the same bound, explicit verbose nodes and cleanup metadata. No test is skipped
+and no CI timeout is changed. Readiness pure checks passed 32 cases; exact route
+and protected-route fingerprints are updated only for that removed GET.

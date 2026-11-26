@@ -1,6 +1,6 @@
 # Artifact Storage Operations
 
-This runbook covers the hidden Operator surfaces for immutable artifact
+This runbook covers the authorized Operator surfaces for immutable artifact
 storage. These surfaces diagnose Workstream records; they never expose provider
 object references, endpoints, credentials, signed URLs, or raw provider
 responses.
@@ -10,8 +10,9 @@ responses.
 The routes under `/api/v1/operator/artifacts` require a current persisted
 system-scoped human Operator grant. AUTH makes a fresh exact action/resource
 decision and retains its audit evidence. JWT role metadata is not authority.
-Reads, including configuration-only readiness, never authorize verification
-retry. Retry has its own action and commits its decisions with the ART recovery
+Reads never authorize verification retry. The former configuration-only
+readiness route is removed: its always-inactive response did not verify storage.
+Use deployment qualification and the actual diagnostic resource reads. Retry has its own action and commits its decisions with the ART recovery
 chain. Missing resources and denied authority share a concealed 404; an
 unavailable decision/audit returns 503. These routes do not expose provider
 objects or activate S3. WS-XINT-002-03 separately activates the fixed verifier,

@@ -36,7 +36,6 @@ from app.modules.artifacts.operator import (
     ArtifactOperatorInputError,
     ArtifactOperatorNotFound,
     ArtifactOperatorService,
-    artifact_provider_readiness,
 )
 from app.modules.artifacts.metrics import artifact_admission_metrics
 from app.modules.artifacts.schemas import (
@@ -196,13 +195,6 @@ class ArtifactRecoveryCreateResponse(StrictOperatorResponse):
     replayed: bool
 
 
-class ArtifactReadinessResponse(StrictOperatorResponse):
-    backend: str
-    provider_profile: str | None
-    configured: bool
-    active: bool
-    status: str
-    prerequisites: dict[str, bool]
 
 
 def get_artifact_operator_authority(
@@ -530,36 +522,3 @@ async def get_artifact_admission_usage(
         OperatorPageResponse[ArtifactAdmissionUsageResponse],
         paged=True,
     )
-
-
-@router.get("/readiness", response_model=ArtifactReadinessResponse)
-async def get_artifact_readiness(
-    request: Request,
-    context: Annotated[AuthorizationContext, Depends(get_artifact_authorization_context)],
-    session: Annotated[AsyncSession, Depends(get_db_session)],
-    authority: Annotated[ArtifactOperatorAuthority, Depends(get_artifact_operator_authority)],
-) -> ArtifactReadinessResponse:
-    service = _service(request, session, authority)
-    try:
-        # Reuse the exact operations-status permission without querying mutable usage.
-        await service.authorize_readiness(context)
-        response = ArtifactReadinessResponse.model_validate(
-            artifact_provider_readiness(request.app.state.settings)
-        )
-        await session.commit()
-        return response
-    except ArtifactOperatorAuthorityDenied as exc:
-        await _persist_exact_denial(session, authority, exc)
-    except ArtifactAuthorityDeniedError as exc:
-        await session.rollback()
-        raise _concealed(exc) from exc
-    except (
-        ArtifactOperatorEvidenceError,
-        ArtifactOperatorAuthorityUnavailable,
-        ValidationError,
-        SQLAlchemyError,
-    ) as exc:
-        await session.rollback()
-        raise HTTPException(
-            status_code=503, detail="Artifact authority evidence unavailable"
-        ) from exc

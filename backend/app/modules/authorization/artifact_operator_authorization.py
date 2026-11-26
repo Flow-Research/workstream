@@ -65,7 +65,7 @@ class ArtifactOperatorReadAuthorization(_ExactArtifactOperatorAuthorization):
             action = ActionId(facts.action_id)
             resource = ArtifactOperatorReadResourceContext(
                 resource_type=facts.resource_type.value,
-                resource_id=facts.record_id or "workstream:artifact_storage_readiness",
+                resource_id=facts.record_id,
                 selector=facts.resource_id,
                 project_ids=facts.project_ids,
                 action_id=action,

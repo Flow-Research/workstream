@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.db.session import get_db_session
 from app.main import create_app
-from app.modules.artifacts.operator import artifact_provider_readiness
 from app.modules.artifacts.metrics import artifact_admission_metrics
 from app.modules.artifacts.models import (
     ArtifactBinding,
@@ -57,7 +56,6 @@ EXPECTED = {
     ("GET", "/api/v1/operator/artifacts/recovery-attempts/{recovery_attempt_id}"),
     ("GET", "/api/v1/operator/artifacts/audit-events"),
     ("GET", "/api/v1/operator/artifacts/admission-usage"),
-    ("GET", "/api/v1/operator/artifacts/readiness"),
 }
 
 
@@ -78,18 +76,6 @@ def test_concealed_errors_do_not_expose_authority_or_existence() -> None:
     assert error.detail == "Artifact resource not found"
 
 
-def test_readiness_contract_contains_no_provider_internals() -> None:
-    payload = artifact_provider_readiness(Settings())
-    assert set(payload) == {
-        "backend",
-        "provider_profile",
-        "configured",
-        "active",
-        "status",
-        "prerequisites",
-    }
-    assert "endpoint" not in str(payload).lower()
-    assert "credential" not in str(payload).lower()
 
 
 def test_admission_usage_openapi_represents_unconfigured_limit() -> None:
@@ -490,8 +476,7 @@ async def test_real_http_operator_path_returns_redacted_lineage_and_recovery(
                 assert deferred_review_lookup.status_code == 422
 
                 readiness = await client.get("/api/v1/operator/artifacts/readiness")
-                assert readiness.status_code == 200
-                assert readiness.json()["active"] is False
+                assert readiness.status_code == 404
 
                 await _assert_operator_concealment(
                     app, client, content_id=content_id, source_job_id=source_job_id,
