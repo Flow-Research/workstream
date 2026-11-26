@@ -783,3 +783,9 @@ deadline imports and the moved canonical PRE feedback decoder. Incoming MCP/CLI
 changes belong to #708; this API repair still changes neither client relative to
 that base. Earlier tests retain their original tree identity. The combined
 raw-ZIP timeout/error path needs fresh verification before claiming reconciliation.
+
+Fresh verification on the reconciled tree passed 64 cases: the actual raw-ZIP
+PRE-timeout HTTP/replay/operation-read regression plus the shared API controls,
+error-schema/privacy and TASK conflict instructions. PostgreSQL and MinIO cleanup
+were confirmed. This verifies the affected intake/error composition, not the
+remaining guide, Finance-selection, bulk publication or full journey work.
