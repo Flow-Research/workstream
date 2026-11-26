@@ -1409,8 +1409,8 @@ async def test_screening_rejects_missing_task_contract_fields(task_client: Async
 
     assert response.status_code == 422
     assert response.json()["error"]["violations"] == [{
-        "path": ["body", field], "code": "required_nonempty",
-        "message": "Provide a non-empty value for this field.",
+        "path": ["task", field], "code": "required_nonempty",
+        "message": "Edit this field on the draft task before publishing.",
     }]
     async with db_session.get_session_factory()() as session:
         stored = await session.get(WorkstreamTask, task["id"])

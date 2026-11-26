@@ -29,6 +29,8 @@ plain-language `message`, `correlation_id`, `retryable`, and any operation-speci
 `path`, a correction `code` and a `message`. For example,
 `["body", "tasks", 2, "title"]` identifies the title of the third supplied task.
 `violations_truncated=true` means correct the reported mistakes and validate again.
+A path beginning with `task` identifies a stored draft field to edit; it is not
+a field to add to the current transition request.
 There is no second top-level `detail` response contract.
 
 Paths name declared fields and item positions. Unknown keys, arbitrary map keys,

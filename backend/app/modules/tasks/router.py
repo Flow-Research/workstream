@@ -32,6 +32,7 @@ from app.modules.tasks.schemas import (
     TaskClaimResponse,
 )
 from app.modules.tasks.api.revision import ContributorRevisionContext
+from app.modules.tasks.http_errors import task_http_error
 from app.modules.tasks.service import TaskProjectNotReady, TaskServiceError, TaskNotFound, TaskLockedContextInvalid
 from app.modules.tasks.task_import_batches import TaskImportBatchCommands
 from app.modules.tasks.api.task_import_membership import TaskImportBatchError
@@ -142,19 +143,6 @@ TASK_LOCKED_CONTEXT_RESPONSES = {
         },
     }
 }
-
-
-def task_http_error(exc: TaskServiceError) -> StructuredHTTPException:
-    """Expose owner-declared classifications, never arbitrary exception text."""
-    violations = tuple(ApiViolation(
-        path=("body", field), code="required_nonempty",
-        message="Provide a non-empty value for this field.",
-    ) for field in getattr(exc, "fields", ()) if field in {"title", "description", "reason"})
-    return StructuredHTTPException(
-        status_code=exc.status_code, detail=exc.code,
-        error_code=exc.code, error_message=exc.message,
-        violations=violations, retryable=getattr(exc, "retryable", False),
-    )
 
 
 def task_domain_error_response(request: Request, exc: TaskServiceError) -> JSONResponse:

@@ -19,10 +19,15 @@ class TaskReplayConflict(TaskServiceError):
     """A currently authorized retry conflicts with its durable command receipt."""
 
     status_code = 409
-    message = "This key belongs to a different task request or the task state has changed. Recover the original operation before starting another."
 
     def __init__(self, code: str):
         self.code = code
+        self.message = {
+            "external_task_id_conflict": "Choose an external task identifier not already used in this project.",
+            "idempotency_mismatch": "This key belongs to different inputs. Recover the original request; use a new key only for an intentional new operation.",
+            "idempotency_pending": "The original operation has not completed. Keep its key and check its status before retrying.",
+            "task_replay_state_changed": "The task has changed since the original operation. Read its current state before choosing the next operation.",
+        }.get(code, "The task command cannot be recovered. Ask an operator to investigate before retrying.")
         super().__init__("Task command conflicts with the original request or current state")
 
 

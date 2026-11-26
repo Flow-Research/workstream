@@ -861,6 +861,7 @@ POL_04B_REMOVED_TARGETS = frozenset({
 API_CONTRACT_CONSOLIDATION_TARGETS = frozenset({
     "backend/app/core/api_validation.py",
     "backend/app/api/task_import.py",
+    "backend/app/modules/tasks/http_errors.py",
 })
 
 API_DRILL_PARTITION_TARGETS = frozenset({

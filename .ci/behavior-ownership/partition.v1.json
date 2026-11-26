@@ -2378,6 +2378,10 @@
     },
     {
       "group": "lifecycle",
+      "target": "backend/app/modules/tasks/http_errors.py"
+    },
+    {
+      "group": "lifecycle",
       "target": "backend/app/modules/tasks/intake_custody.py"
     },
     {
@@ -2757,7 +2761,7 @@
       "target": "backend/scripts/validate_test_lane_evidence.py"
     }
   ],
-  "authority_digest": "994985056fef1aca767ebd07d8d81ad4a4b81d60d7b004f2186a895501cb5228",
+  "authority_digest": "23245087974d6408a2384ece8c4b3af9c8a28cd98de5008c26d14101fac337f5",
   "protected_base_commit": "7676ce4347db0c9694962a9b587a20765e16eac6",
   "schema": "workstream.behavior-ownership-partition.v1"
 }

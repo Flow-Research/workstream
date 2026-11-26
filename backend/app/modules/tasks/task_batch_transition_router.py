@@ -12,6 +12,7 @@ from app.modules.tasks.api.task_batch_transition import (
     TaskBatchTransitionPort, TaskBatchTransitionRequest, TaskBatchTransitionResponse,
 )
 from app.modules.tasks.api.task_import_membership import TaskImportBatchError
+from app.modules.tasks.http_errors import task_http_error
 from app.modules.tasks.service import TaskServiceError
 
 router = APIRouter(tags=["tasks"])
@@ -26,10 +27,12 @@ def require_batch_transition_key(request: Request) -> UUID:
 
 
 def _error(exc: TaskImportBatchError | TaskServiceError) -> StructuredHTTPException:
-    code = getattr(exc, "code", None) or "task_batch_transition_invalid"
+    if isinstance(exc, TaskServiceError):
+        return task_http_error(exc)
+    code = exc.code
     return StructuredHTTPException(
         status_code=exc.status_code, detail=str(exc), error_code=code,
-        error_message=exc.message if isinstance(exc, TaskServiceError) else str(exc), retryable=getattr(exc, "retryable", False),
+        error_message=str(exc), retryable=getattr(exc, "retryable", False),
     )
 
 

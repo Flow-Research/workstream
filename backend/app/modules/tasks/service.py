@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -78,8 +78,8 @@ class TaskNotFound(TaskServiceError):
     """Raised when a task id does not match a stored task."""
 
     status_code = 404
-    code = "task_not_found"
-    message = "Task unavailable."
+    code = "resource_not_found"
+    message = "Resource not found"
 
 
 class TaskProjectNotReady(TaskServiceError):
@@ -105,9 +105,11 @@ class TaskValidationError(TaskServiceError):
     code = "task_validation_failed"
     message = "Correct the indicated task fields, or reload the task before retrying the operation."
 
-    def __init__(self, message: str, *, fields: tuple[str, ...] = ()) -> None:
+    def __init__(self, message: str, *, fields: tuple[str, ...] = (),
+                 field_context: Literal["request", "task"] = "request") -> None:
         super().__init__(message)
         self.fields = fields
+        self.field_context = field_context
 
 
 class TaskAssignmentConflict(TaskServiceError):
@@ -639,7 +641,7 @@ class TaskService:
             if not self._field_has_value(field_values.get(field))
         ]
         if missing:
-            raise TaskValidationError(f"task missing required fields: {', '.join(missing)}", fields=tuple(missing))
+            raise TaskValidationError(f"task missing required fields: {', '.join(missing)}", fields=tuple(missing), field_context="task")
 
     @staticmethod
     def _field_has_value(value: object) -> bool:

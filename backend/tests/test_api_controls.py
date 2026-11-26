@@ -1284,3 +1284,28 @@ def test_validation_preserves_real_approval_tuple_attachment_field() -> None:
     assert violations[0].path == ("body", "pre_submit_attachments", 0, "registry_entry_id")
     assert violations[0].code == "uuid_parsing"
     assert "private-invalid-id" not in violations[0].model_dump_json()
+
+
+@pytest.mark.parametrize("kind,expected", [
+    ("external_task_id_conflict", "Choose an external task identifier"),
+    ("idempotency_mismatch", "This key belongs to different inputs"),
+    ("idempotency_pending", "Keep its key"),
+    ("task_replay_state_changed", "Read its current state"),
+])
+async def test_task_replay_errors_give_the_correct_recovery_instruction(kind, expected):
+    from app.modules.tasks.command_replay import TaskReplayConflict
+    from app.modules.tasks.http_errors import task_http_error
+
+    app = create_app()
+
+    @app.get("/task-error-proof")
+    async def fail():
+        raise task_http_error(TaskReplayConflict(kind))
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get("/task-error-proof")
+    assert response.status_code == 409
+    error = response.json()["error"]
+    assert error["code"] == kind
+    assert expected in error["message"]
+    assert error["retryable"] is False

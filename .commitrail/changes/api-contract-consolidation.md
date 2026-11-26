@@ -753,3 +753,19 @@ PostgreSQL/MinIO (five cases), with database and object cleanup confirmed. The
 query scope variants now also assert the exact correction and no reflected UUID.
 TASK diagnostic changes still require their focused storage/HTTP replay before
 this batch can be considered verified.
+
+Single and batch TASK errors share the permitted TASK transport helper
+`backend/app/modules/tasks/http_errors.py`. Missing stored draft title/description
+uses an explicit `task` resource path and instructs draft editing; it must not
+mislabel those fields as properties of a screening request. Missing transition
+reason remains a `body` path. Both transports preserve the same correction.
+
+The TASK/AUTH focused storage replay passed eleven cases, including invalid
+fields, active-guide refusal, single release reason, cursor rejection, corrupted
+evidence privacy, query scope corrections and whole-batch rollback/recovery.
+Review then distinguished stored-draft corrections from transition inputs and
+found batch reason diagnostics were omitted. The shared TASK projection fixes
+both; the strengthened affected cases need rerun. Generic missing-resource
+classification is preserved, and replay conflict guidance now distinguishes
+external-ID collision, changed inputs, pending operation and changed task state.
+Four real HTTP projection cases verify those distinct instructions.

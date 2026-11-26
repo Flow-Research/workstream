@@ -123,8 +123,7 @@ approved and frozen policy checks.
 
 Task claim/work-context require current canonical authority and the applicable
 exact project grant. Token claims and eligibility rows are not authority.
-Public ZIP preparation and admission-backed Submission creation extend that
-journey. The bounded local public API and durable-worker drill starts from public guide
+Public raw-ZIP submission intake extends that journey. The bounded local public API and durable-worker drill starts from public guide
 inputs with recorded inference.
 
 ## Request And Error Context
@@ -144,8 +143,8 @@ those headers are overwritten. Status, content length, duplicate unrelated
 headers, `WWW-Authenticate`, `Retry-After`, streaming chunks, and background
 work remain unchanged.
 
-Errors add this canonical object while retaining the existing top-level
-`detail` or domain `code/details` compatibility fields:
+Errors return one canonical `error` object. There is no secondary top-level
+`detail` or alternate error format:
 
 ```json
 {
@@ -154,7 +153,9 @@ Errors add this canonical object while retaining the existing top-level
     "message": "Request validation failed",
     "details": {},
     "correlation_id": "00000000-0000-4000-8000-000000000001",
-    "retryable": false
+    "retryable": false,
+    "violations": [],
+    "violations_truncated": false
   }
 }
 ```
@@ -163,10 +164,12 @@ The authentication boundary uses `missing_token`, `invalid_token`,
 `identity_verification_unavailable`, and `unsupported_subject_kind` for their
 exact branches. Verification/registry unavailability is retryable; invalid
 credentials, unsupported kinds, validation, permission, not-found, conflict,
-and internal application errors are not. The canonical nested validation
-summary is capped at 20 errors with type/location evidence only. Existing
-sanitized validator messages remain solely in the bounded compatibility
-`detail` list.
+and internal application errors are not. The `violations` list contains at most 20 field or item corrections, each with
+a `path`, stable `code`, and safe corrective `message`. Request paths begin with
+`body`, `query`, `path`, `header`, or `cookie`; a `task` path identifies a field
+on the stored draft to edit, not a property to add to a transition request.
+`violations_truncated` indicates that more corrections may remain. Unknown keys,
+submitted values and arbitrary validator messages are never reflected.
 
 Use the correlation ID to join operator evidence. Never add bearer tokens,
 claims, subjects, emails, SQL, provider bodies, exception text, or secrets to
