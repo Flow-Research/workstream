@@ -364,6 +364,7 @@ ACTION_DEFINITIONS = (
         PermissionId.PROJECT_TASK_MANAGE,
         ActionOwner.PILOT_02A,
     ),
+    _active(ActionId.PROJECT_TASK_EDIT_DRAFT, PermissionId.PROJECT_TASK_MANAGE, ActionOwner.ARCH_03C3),
     _active(ActionId.PROJECT_TASK_SCREEN, PermissionId.PROJECT_TASK_MANAGE, ActionOwner.ARCH_03C3),
     _active(ActionId.PROJECT_TASK_RELEASE, PermissionId.PROJECT_TASK_MANAGE, ActionOwner.ARCH_03C3),
     _active(

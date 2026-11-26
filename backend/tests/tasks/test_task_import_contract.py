@@ -96,3 +96,22 @@ def test_bulk_rejects_undeclared_envelope_fields(field):
         parse_task_import(json.dumps(document() | {field: "caller value"}).encode())
     assert error.value.errors()[0]["loc"] == (field,)
     assert error.value.errors()[0]["type"] == "extra_forbidden"
+
+
+def test_draft_changes_reuse_create_fields_and_preserve_omissions():
+    from pydantic import TypeAdapter
+    from app.modules.tasks.api.task_input import TaskCreate, TaskDraftChanges
+
+    adapter = TypeAdapter(TaskDraftChanges)
+    fields = {"title": "Updated", "skill_tags": [], "acceptance_criteria": None,
+              "deadline_at": "2026-11-25T10:30:00+02:00"}
+    changes = adapter.validate_python(fields)
+    created = TaskCreate.model_validate({"description": "Original", **fields})
+    assert set(changes) == set(fields)
+    for name, value in changes.items():
+        assert value == getattr(created, name)
+    for invalid in ({"title": None}, {"description": " "}, {"skill_tags": None},
+                    {"external_task_id": "replacement"}, {"status": "ready"},
+                    {"deadline_at": "2026-11-25T10:30:00"}):
+        with pytest.raises(ValidationError):
+            adapter.validate_python(invalid)

@@ -101,16 +101,22 @@ class TaskCommandReplay:
             if reserved:
                 return None
             raise TaskReplayConflict("idempotency_pending")
-        if facts.operation in {TaskAuthorityOperation.CREATE, TaskAuthorityOperation.SCREEN, TaskAuthorityOperation.RELEASE}:
+        if facts.operation in {
+            TaskAuthorityOperation.CREATE, TaskAuthorityOperation.EDIT_DRAFT,
+            TaskAuthorityOperation.SCREEN, TaskAuthorityOperation.RELEASE,
+        }:
             try:
                 response = TaskResponse.model_validate(receipt.response)
             except ValidationError as exc:
                 raise TaskReplayConflict("task_replay_state_changed") from exc
             if (receipt.assignment_id is not None or receipt.contributor_id is not None
-                    or receipt.locked_context_hash != facts.locked_context_hash
-                    or response.id != task.id or response.project_id != task.project_id
-                    or response.status != task.status or assignment is not None
-                    or task.assigned_to is not None):
+                    or response.id != task.id or response.project_id != task.project_id):
+                raise TaskReplayConflict("task_replay_state_changed")
+            if facts.operation in {TaskAuthorityOperation.CREATE, TaskAuthorityOperation.EDIT_DRAFT}:
+                if response.status != "draft" or response.assigned_to is not None:
+                    raise TaskReplayConflict("task_replay_state_changed")
+            elif (receipt.locked_context_hash != facts.locked_context_hash
+                  or response.status != task.status or assignment is not None or task.assigned_to is not None):
                 raise TaskReplayConflict("task_replay_state_changed")
             return response
         if (

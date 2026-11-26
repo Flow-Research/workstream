@@ -185,6 +185,7 @@ class LifecycleAuditEventType(StrEnum):
     TASK_POST_SUBMIT_ROUTED = "TaskPostSubmitRouted"
     CHECKER_RETRY_REQUESTED = "CheckerRetryRequested"
     TASK_CREATED = "TaskCreated"
+    TASK_DRAFT_EDITED = "TaskDraftEdited"
     TASK_SCREENED = "TaskScreened"
     TASK_RELEASED = "TaskReleased"
     TASK_CLAIMED = "TaskClaimed"
@@ -264,6 +265,7 @@ _LIFECYCLE_EVENT_ENTITY = {
             LifecycleAuditEventType.TASK_REVISION_CONTEXT_REPAIRED,
             LifecycleAuditEventType.TASK_POST_SUBMIT_ROUTED,
             LifecycleAuditEventType.TASK_CREATED,
+            LifecycleAuditEventType.TASK_DRAFT_EDITED,
             LifecycleAuditEventType.TASK_SCREENED,
             LifecycleAuditEventType.TASK_RELEASED,
             LifecycleAuditEventType.TASK_CLAIMED,
@@ -348,6 +350,7 @@ _LIFECYCLE_EVENT_REQUIRED_REFERENCES = {
     **dict.fromkeys(
         (
             LifecycleAuditEventType.TASK_CREATED,
+            LifecycleAuditEventType.TASK_DRAFT_EDITED,
             LifecycleAuditEventType.TASK_SCREENED,
             LifecycleAuditEventType.TASK_RELEASED,
         ),
@@ -462,7 +465,7 @@ class LifecycleAuditEventInput(BaseModel):
         """Keep state transitions distinct from immutable fact creation."""
         if self.event_type in {LifecycleAuditEventType.TASK_STARTED, LifecycleAuditEventType.TASK_START_OVERRIDDEN}:
             raise ValueError("start events are retained history only")
-        manager = self.event_type in {LifecycleAuditEventType.TASK_CREATED, LifecycleAuditEventType.TASK_SCREENED, LifecycleAuditEventType.TASK_RELEASED}
+        manager = self.event_type in {LifecycleAuditEventType.TASK_DRAFT_EDITED, LifecycleAuditEventType.TASK_CREATED, LifecycleAuditEventType.TASK_SCREENED, LifecycleAuditEventType.TASK_RELEASED}
         if manager != (self.manager_authority_facts is not None):
             raise ValueError("manager event requires exact authority facts")
         if manager:
@@ -521,6 +524,7 @@ class LifecycleAuditEventInput(BaseModel):
             self.locked_lineage = _task_policy_lineage(self.locked_lineage)
         if self.entity_type is LifecycleAuditEntityType.TASK:
             expected = {
+                LifecycleAuditEventType.TASK_DRAFT_EDITED: (None, None),
                 LifecycleAuditEventType.TASK_CREATED: (None, "draft"),
                 LifecycleAuditEventType.TASK_SCREENED: ("draft", "screening"),
                 LifecycleAuditEventType.TASK_RELEASED: ("screening", "ready"),

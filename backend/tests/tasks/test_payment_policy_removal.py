@@ -140,3 +140,15 @@ async def test_command_http_nulls_and_claim_privacy_preserve_internal_replay(ope
         assert app.openapi()["paths"]["/api/v1/tasks/{task_id}/claim"]["post"]["responses"]["200"]["content"]["application/json"]["schema"] == {
             "$ref": "#/components/schemas/TaskClaimResponse",
         }
+
+
+@pytest.mark.parametrize("operation", [TaskAuthorityOperation.CREATE, TaskAuthorityOperation.EDIT_DRAFT])
+def test_draft_operation_recovers_original_receipt_after_task_advances(operation):
+    receipt, facts, task, _, original = _command_receipt(operation, "draft")
+    task.title = "Later title"
+    task.status = "in_progress"
+    task.assigned_to = str(new_record_id())
+    # Receipt lookup and current AUTH precede recover() in the command owner.
+    result = TaskCommandReplay.recover(receipt, receipt.request_digest, facts, task, None, reserved=False)
+    assert result == original
+    assert result.status == "draft" and result.title != task.title

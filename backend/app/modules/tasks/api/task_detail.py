@@ -92,6 +92,7 @@ class ContributorTaskDetail(_TaskDetailFields):
 class ManagementTaskDetail(_TaskDetailFields):
     """Management work instructions plus exact source and assignment display facts."""
 
+    can_edit: bool
     source_type: str
     source_ref: str | None
     source_payload_hash: str | None
@@ -108,7 +109,8 @@ class ManagementTaskDetail(_TaskDetailFields):
         if self.pending_submission_operation is not None and not isinstance(self.pending_submission_operation, PendingSubmissionOperation):
             raise ValueError("pending submission operation is invalid")
         if (
-            not isinstance(self.source_type, str) or not isinstance(self.created_by, str)
+            type(self.can_edit) is not bool or (self.can_edit and (self.status != "draft" or self.assigned_to is not None))
+            or not isinstance(self.source_type, str) or not isinstance(self.created_by, str)
             or any(value is not None and not isinstance(value, str) for value in (
                 self.source_ref, self.source_payload_hash, self.import_batch_id, self.external_task_id, self.assigned_to,
             ))

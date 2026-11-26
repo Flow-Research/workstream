@@ -47,7 +47,7 @@ from tests.test_tasks import (
 COMMON = {"task_id", "project_id", "title", "description", "task_type", "difficulty", "skill_tags",
           "estimated_time_minutes", "status", "acceptance_criteria", "rejection_criteria",
           "deadline_at", "created_at", "updated_at", "pending_submission_operation"}
-MANAGEMENT = {"source_type", "source_ref", "source_payload_hash", "import_batch_id", "external_task_id",
+MANAGEMENT = {"can_edit", "source_type", "source_ref", "source_payload_hash", "import_batch_id", "external_task_id",
               "created_by", "assigned_to"}
 CONTRIBUTOR = COMMON | {"compensation"}
 CONTEXT = {"task", "project", "guide", "review_policy", "revision_policy", "contribution_policy_version_id"}
@@ -67,7 +67,7 @@ def context_values():
                   review_policy=selection, revision_policy=selection, contribution_policy_version_id=new_record_id())
     task_values = asdict(task)
     task_values.pop("compensation")
-    manager = ManagementTaskDetail(**task_values, source_type="manual", source_ref="private",
+    manager = ManagementTaskDetail(**task_values, can_edit=False, source_type="manual", source_ref="private",
                                    source_payload_hash=None, import_batch_id=None, external_task_id=None,
                                    created_by="creator", assigned_to="owner")
     return task, manager, values

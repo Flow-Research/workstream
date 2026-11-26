@@ -136,14 +136,8 @@ async def get_task_import_batch_commands(
             error_message="Task import batch not found" if concealed else "Task import authority denied",
         ) from exc
     except TaskImportSourceError as exc:
-        message = (
-            "Retry with the original JSON file and key to finish its interrupted upload."
-            if exc.code == "task_import_original_upload_required" else exc.code.replace("_", " ")
-        )
-        raise StructuredHTTPException(
-            status_code=exc.status_code, detail=exc.code, error_code=exc.code,
-            error_message=message, retryable=exc.status_code == 503,
-        ) from exc
+        from app.api.task_import import task_import_source_error
+        raise task_import_source_error(exc) from exc
     except (AuthorizationEvidenceUnavailable, SQLAlchemyError) as exc:
         await session.rollback()
         raise StructuredHTTPException(

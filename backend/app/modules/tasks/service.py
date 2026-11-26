@@ -27,6 +27,7 @@ from app.modules.tasks.lifecycle import (
     ensure_allowed_transition,
 )
 from app.modules.tasks.models import (
+    LOCKED_CONTEXT_REQUIRED_FIELDS,
     WorkstreamTask,
 )
 from app.modules.tasks.api.task_detail import ContributorTaskDetailRequest
@@ -42,27 +43,6 @@ from app.modules.tasks.schemas import (
     SubmissionPackagingRequirements,
     ManagementTaskLockedContext,
     TaskResponse,
-)
-
-LOCKED_CONTEXT_REQUIRED_FIELDS = (
-    "locked_guide_version",
-    "locked_post_submit_checker_policy_id",
-    "locked_post_submit_checker_policy_version",
-    "locked_post_submit_checker_policy_hash",
-    "locked_post_submit_checker_policy_body",
-    "locked_review_policy_id",
-    "locked_review_policy_generation",
-    "locked_review_policy_hash",
-    "locked_revision_policy_id",
-    "locked_revision_policy_generation",
-    "locked_revision_policy_hash",
-    "locked_contribution_policy_version_id",
-    "locked_guide_source_snapshot_id",
-    "locked_guide_source_snapshot_hash",
-    "locked_effective_project_submission_artifact_policy_id",
-    "locked_effective_project_submission_artifact_policy_hash",
-    "locked_pre_submit_checker_policy_id",
-    "locked_pre_submit_checker_bundle_hash",
 )
 
 
@@ -88,6 +68,18 @@ class TaskProjectNotReady(TaskServiceError):
     status_code = 422
     code = "task_project_not_ready"
     message = "An active guide with approved policies is required. Ask the project manager to complete guide activation."
+
+
+class EmptyTaskDraftEdit(TaskServiceError):
+    status_code = 422
+    code = "empty_task_edit"
+    message = "Supply at least one task instruction or metadata field to edit."
+
+
+class TaskDraftChanged(TaskServiceError):
+    status_code = 412
+    code = "task_draft_changed"
+    message = "This draft changed. Read the task again and use its latest ETag before editing."
 
 
 class TaskTransitionBlocked(TaskServiceError):

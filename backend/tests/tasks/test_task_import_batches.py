@@ -177,15 +177,17 @@ async def test_existing_manual_external_id_rejects_every_row_without_partial_eff
     client = import_source_client
     project = await _project(client)
     payload = complete_task_payload() | {"external_task_id": "source-2"}
-    existing = await client.post(f"/api/v1/projects/{project}/tasks", headers=auth_headers(), json=payload)
-    assert existing.status_code == 201, existing.text
+    for external_id in ("source-0", "source-2"):
+        existing = await client.post(f"/api/v1/projects/{project}/tasks", headers=auth_headers(),
+                                     json=payload | {"external_task_id": external_id})
+        assert existing.status_code == 201, existing.text
     rejected = await client.post(_batch_path(project), headers=auth_headers(), json=document(3))
     assert rejected.status_code == 409 and rejected.json()["error"]["code"] == "task_import_external_id_conflict", rejected.text
     assert rejected.json()["error"]["violations"] == [{
-        "path": ["body", "tasks", 2, "external_task_id"], "code": "external_task_id_conflict",
+        "path": ["body", "tasks", index, "external_task_id"], "code": "external_task_id_conflict",
         "message": "Choose an external identifier not already used in this project.",
-    }]
-    assert await _counts(project) == (0, 0, 1, 1, 1, 1)
+    } for index in (0, 2)]
+    assert await _counts(project) == (0, 0, 1, 2, 2, 2)
     again = await client.post(f"/api/v1/projects/{project}/tasks", headers=auth_headers(), json=payload)
     assert again.status_code == 409, again.text
     other = await _project(client)
@@ -452,7 +454,12 @@ async def test_distinct_covered_actors_with_reversed_ids_wait_then_roll_back_one
         outcomes = await asyncio.wait_for(asyncio.gather(first, second, return_exceptions=True), timeout=30)
         assert isinstance(outcomes[0], TaskImportBatchResponse), outcomes
         assert isinstance(outcomes[1], TaskImportBatchError) and outcomes[1].code == "task_import_external_id_conflict", outcomes
-        assert await _counts(project) == (1, 2, 1, 2, 2, 2)
+        assert await _counts(project) == (1, 2, 2, 2, 2, 2)
+        async with db_session.get_session_factory()() as session:
+            commands = dict((await session.execute(select(
+                TaskImportBatchCommandReceipt.actor_profile_id, TaskImportBatchCommandReceipt.status,
+            ).where(TaskImportBatchCommandReceipt.project_id == project))).all())
+            assert commands == {str(first_context.actor_profile_id): "committed", str(second_actor): "pending"}
     finally:
         release.set()
         for pending in (first, second):

@@ -15,9 +15,10 @@ from app.modules.tasks.task_batch_transition_router import router as batch_trans
 from app.modules.tasks.authorized_commands import AuthorizedTaskCommands
 from app.modules.tasks.api import TaskAuthorityOperation, ContributorTaskDetail, ManagementTaskDetail
 from typing import Annotated
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.responses import StreamingResponse
+from app.modules.tasks.api.task_input import TaskDraftChanges
 from app.modules.tasks.api.guide_documents import TaskGuideUnavailable, VerifiedTaskGuideRead
 
 from app.core.api_controls import StructuredHTTPException, error_response, parse_idempotency_key
@@ -236,14 +237,39 @@ async def get_task(
     openapi_extra={"x-workstream-action-id": TaskAuthorityOperation.MANAGEMENT_READ.value},
 )
 async def get_management_task(
-    request: Request, project_id: UUID, task_id: UUID,
+    request: Request, response: Response, project_id: UUID, task_id: UUID,
     commands: Annotated[AuthorizedTaskCommands, Depends(get_task_commands)],
 ):
     """Read management instructions without requiring policy locks on drafts."""
     try:
-        return await commands.management_detail(project_id, task_id)
+        detail = await commands.management_detail(project_id, task_id)
+        response.headers["ETag"] = commands.edit_etag(task_id, detail.updated_at)
+        return detail
     except TaskServiceError as exc:
         return task_read_error(request, exc)
+
+
+@router.patch(
+    "/projects/{project_id}/tasks/{task_id}", response_model=TaskResponse,
+    openapi_extra={"x-workstream-action-id": TaskAuthorityOperation.EDIT_DRAFT.value,
+                   "parameters": [TASK_IDEMPOTENCY_PARAMETER]},
+)
+async def edit_draft_task(
+    project_id: UUID, task_id: UUID, changes: TaskDraftChanges, request: Request, response: Response,
+    if_match: Annotated[str, Header(alias="If-Match", min_length=1, max_length=128, description="Exact ETag from the manager task read.")],
+    key: Annotated[UUID, Depends(require_task_command_key)],
+    commands: Annotated[AuthorizedTaskCommands, Depends(get_task_commands)],
+) -> TaskResponse:
+    """Update the supplied instructions of an unlocked draft under current manager authority."""
+    if len(request.headers.getlist("If-Match")) != 1:
+        raise StructuredHTTPException(status_code=422, detail="Invalid If-Match", error_code="invalid_if_match",
+                                      error_message="Send one If-Match header containing the ETag from the task read.")
+    try:
+        result = await commands.edit_draft(project_id, task_id, changes, if_match=if_match, idempotency_key=key)
+        response.headers["ETag"] = commands.edit_etag(task_id, result.updated_at)
+        return result
+    except TaskServiceError as exc:
+        raise task_http_error(exc) from exc
 
 
 @router.get(

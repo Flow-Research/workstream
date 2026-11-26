@@ -871,3 +871,17 @@ membership uses its fixed nine-field instruction projection. Individual creation
 and the import parser share task instruction validation. Forty focused input and
 schema tests passed, including explicit source-field rejection and UTC deadline
 validation. Bulk upload now accepts a JSON object containing only the tasks array. A server-owned reservation and verified source feed the existing atomic draft creation. All 45 focused schema/input tests passed. Ten PostgreSQL/MinIO cases passed with cleanup, covering late transaction rollback, semantic conflicts before provider effects, exact file recovery with optional IDs and deadlines, unauthorized replay, concealed foreign reads and indexed validation. Concurrent requests and recovery after a lost provider acknowledgement remain under verification. The public guide-to-claim drill passed on the prior working tree. ZIP through final acceptance and contribution remains pending.
+
+Draft editing now shares validated field types with creation and import. The
+manager read advertises edit eligibility and an ETag. PATCH binds the edit and
+precondition to the current manager decision and command receipt. Verification
+caught a PostgreSQL constraint replacement that grouped two actions as a record:
+a valid manual creation failed before the draft edit could run. The revised
+migration extends the array with two scalar actions. The HTTP regression covers
+creation as its control, editing, stale rejection and original receipt recovery.
+
+The full source-storage group passed 15 of 16 cases on its first run, including
+lost acknowledgement and byte integrity. A concurrent duplicate upload observed
+another worker's unfinished verification and returned a retryable 503. The repair
+waits briefly for committed progress without resending bytes. Both fixes still
+require fresh PostgreSQL evidence.

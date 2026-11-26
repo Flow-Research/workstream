@@ -320,3 +320,33 @@ async def test_successor_guide_preserves_screen_replay_but_task_advance_conflict
             )
         )
         assert events == ["TaskCreated", "TaskScreened", "TaskReleased"]
+
+
+async def test_edit_draft_requires_current_etag_and_preserves_creation_receipt(task_client):
+    project = await task_client.post("/api/v1/projects", headers=auth_headers(),
+                                     json={"name": "Draft edit", "slug": f"edit-{uuid4().hex}"})
+    assert project.status_code == 201, project.text
+    collection = f"/api/v1/projects/{project.json()['id']}/tasks"
+    key, payload = auth_headers(), complete_task_payload()
+    created = await task_client.post(collection, headers=key, json=payload)
+    assert created.status_code == 201, created.text
+    path = collection + "/" + created.json()["id"]
+    original = await task_client.get(path, headers=auth_headers())
+    assert original.status_code == 200, original.text
+    assert original.json()["can_edit"] is True
+    headers = auth_headers() | {"If-Match": original.headers["etag"]}
+    changes = {"title": "Updated instructions", "acceptance_criteria": None}
+    edited = await task_client.patch(path, headers=headers, json=changes)
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["title"] == changes["title"] and edited.json()["acceptance_criteria"] is None
+    assert edited.headers["etag"] != headers["If-Match"]
+    replay = await task_client.patch(path, headers=headers, json=changes)
+    assert replay.status_code == 200 and replay.json() == edited.json(), replay.text
+    stale = await task_client.patch(path, headers=auth_headers() | {"If-Match": headers["If-Match"]},
+                                   json={"title": "Another manager's edit"})
+    assert stale.status_code == 412 and stale.json()["error"]["code"] == "task_draft_changed", stale.text
+    reread = await task_client.get(path, headers=auth_headers())
+    assert reread.json()["title"] == changes["title"]
+    assert reread.headers["etag"] == edited.headers["etag"]
+    replay_create = await task_client.post(collection, headers=key, json=payload)
+    assert replay_create.status_code == 201 and replay_create.json() == created.json(), replay_create.text

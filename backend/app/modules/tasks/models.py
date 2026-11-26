@@ -29,6 +29,28 @@ from sqlalchemy.sql import func
 from app.db.base import Base
 
 
+LOCKED_CONTEXT_REQUIRED_FIELDS = (
+    "locked_guide_version",
+    "locked_post_submit_checker_policy_id",
+    "locked_post_submit_checker_policy_version",
+    "locked_post_submit_checker_policy_hash",
+    "locked_post_submit_checker_policy_body",
+    "locked_review_policy_id",
+    "locked_review_policy_generation",
+    "locked_review_policy_hash",
+    "locked_revision_policy_id",
+    "locked_revision_policy_generation",
+    "locked_revision_policy_hash",
+    "locked_contribution_policy_version_id",
+    "locked_guide_source_snapshot_id",
+    "locked_guide_source_snapshot_hash",
+    "locked_effective_project_submission_artifact_policy_id",
+    "locked_effective_project_submission_artifact_policy_hash",
+    "locked_pre_submit_checker_policy_id",
+    "locked_pre_submit_checker_bundle_hash",
+)
+
+
 class TaskCommandReceipt(Base):
     """TASK-owned immutable success and actor/action-scoped retry reservation."""
 
@@ -44,7 +66,7 @@ class TaskCommandReceipt(Base):
         ),
         CheckConstraint(
             "action_id in ('task.claim','task.start','operations.task.start_override',"
-            "'project.task.create','project.task.screen','project.task.release')",
+            "'project.task.create','project.task.edit_draft','project.task.screen','project.task.release')",
             name="task_command_action",
         ),
         CheckConstraint("request_digest ~ '^sha256:[0-9a-f]{64}$'", name="task_command_request_digest"),
@@ -55,14 +77,14 @@ class TaskCommandReceipt(Base):
             "and locked_context_hash is null and response is null and committed_at is null) or "
             "(status='committed' and ((action_id in ('task.claim','task.start','operations.task.start_override') "
             "and assignment_id is not null and contributor_id is not null) or "
-            "(action_id in ('project.task.create','project.task.screen','project.task.release') "
+            "(action_id in ('project.task.create','project.task.edit_draft','project.task.screen','project.task.release') "
             "and assignment_id is null and contributor_id is null)) "
             "and locked_context_hash is not null and locked_context_hash ~ '^sha256:[0-9a-f]{64}$' "
             "and response is not null and jsonb_typeof(response)='object' and committed_at is not null)",
             name="task_command_state_shape",
         ),
         CheckConstraint(
-            "status='pending' or action_id in ('project.task.create','project.task.screen','project.task.release') "
+            "status='pending' or action_id in ('project.task.create','project.task.edit_draft','project.task.screen','project.task.release') "
             "or (action_id='operations.task.start_override' and actor_profile_id<>contributor_id) "
             "or (action_id in ('task.claim','task.start') and actor_profile_id=contributor_id)",
             name="task_command_contributor",

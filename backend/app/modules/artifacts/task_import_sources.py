@@ -1,5 +1,6 @@
 """Declared JSON sources using ART's existing admission and byte lifecycle."""
 
+import asyncio
 from collections.abc import AsyncIterable, AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
@@ -134,6 +135,13 @@ class ArtifactTaskImportSourceCommands:
             state = await self.upload(facts.project_id, facts.source_id, stream())
         except ArtifactInputMismatchError as exc:
             raise TaskImportSourceError("task_import_original_upload_required", 409) from exc
+        # Another request may own the put or verification claim. Observe its
+        # committed result without holding a transaction or repeating provider I/O.
+        for delay in (0.1, 0.2, 0.4, 0.8, 1.6, 2.0):
+            if state.status not in {"prepared", "put_in_flight", "object_confirmed"}:
+                break
+            await asyncio.sleep(delay)
+            state = await self.status(facts.project_id, facts.source_id)
         if state.status != "verified":
             raise TaskImportSourceError("task_import_source_unavailable", 503)
 

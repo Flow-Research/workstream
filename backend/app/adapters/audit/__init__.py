@@ -41,6 +41,7 @@ class _TaskTransitionAudit:
         ):
             raise ValueError("task authority evidence mismatch")
         event_type = {
+            TaskAuthorityOperation.EDIT_DRAFT: LifecycleAuditEventType.TASK_DRAFT_EDITED,
             TaskAuthorityOperation.CREATE: LifecycleAuditEventType.TASK_CREATED,
             TaskAuthorityOperation.SCREEN: LifecycleAuditEventType.TASK_SCREENED,
             TaskAuthorityOperation.RELEASE: LifecycleAuditEventType.TASK_RELEASED,
@@ -48,8 +49,12 @@ class _TaskTransitionAudit:
         }[facts.operation]
         await self._participant.add_event(LifecycleAuditEventInput(
             event_id=new_record_id(), entity_type=LifecycleAuditEntityType.TASK, entity_id=facts.task_id,
-            event_type=event_type, from_status=facts.from_status, to_status=facts.to_status,
-            actor_id=facts.actor_profile_id, reason=LifecycleAuditReason.STATE_CHANGED,
+            event_type=event_type,
+            from_status=None if facts.operation is TaskAuthorityOperation.EDIT_DRAFT else facts.from_status,
+            to_status=None if facts.operation is TaskAuthorityOperation.EDIT_DRAFT else facts.to_status,
+            actor_id=facts.actor_profile_id,
+            reason=(LifecycleAuditReason.FACT_RECORDED if facts.operation is TaskAuthorityOperation.EDIT_DRAFT
+                    else LifecycleAuditReason.STATE_CHANGED),
             task_reason=facts.reason if facts.reason and facts.reason.strip() else None,
             source_type=facts.source_type,
             manager_authority_facts=authority_facts,

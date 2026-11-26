@@ -51,6 +51,7 @@ from app.modules.tasks.api.assignment_invalidation import (
     AssignmentInvalidationTargetsPage,
 )
 from app.modules.tasks.models import (
+    LOCKED_CONTEXT_REQUIRED_FIELDS,
     AuditEvent,
     Submission,
     TaskAssignment,
@@ -457,6 +458,12 @@ class TaskRepository:
             task.external_task_id,
             task.created_by,
             task.assigned_to,
+            and_(
+                task.status == "draft", task.assigned_to.is_(None),
+                *(getattr(task, field).is_(None) for field in LOCKED_CONTEXT_REQUIRED_FIELDS
+                  if field != "locked_post_submit_checker_policy_body"),
+                func.coalesce(func.json_typeof(task.locked_post_submit_checker_policy_body), "null") == "null",
+            ).label("can_edit"),
         )
         values = await self._read_task_detail_values(request, statement)
         if values is None:
@@ -468,6 +475,7 @@ class TaskRepository:
                 TaskAssignment.task_id == str(request.task_id),
                 TaskAssignment.status == "active",
             ))
+            values["can_edit"] = values["can_edit"] and assignment_id is None
             return ManagementTaskDetail(
                 **values, revision_context=await read_task_revision(
                     self._session, task_id=str(request.task_id), status=values["status"],
@@ -533,7 +541,7 @@ class TaskRepository:
         assignment_id = decision_id = None
         try:
             if row.event_type in {
-                "TaskCreated",
+                "TaskDraftEdited", "TaskCreated",
                 "TaskScreened",
                 "TaskReleased",
                 "TaskClaimed",
@@ -546,7 +554,7 @@ class TaskRepository:
                     or UUID(row.reference_task_id) != request.task_id
                 ):
                     raise ValueError("scope")
-                if row.event_type in {"TaskCreated", "TaskScreened", "TaskReleased"}:
+                if row.event_type in {"TaskDraftEdited", "TaskCreated", "TaskScreened", "TaskReleased"}:
                     if row.assignment_id is not None:
                         raise ValueError("manager assignment")
                 else:

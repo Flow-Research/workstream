@@ -31,6 +31,7 @@ from app.modules.tasks.api.authorization import (
 from app.modules.tasks.api.task_detail import (
     ContributorTaskDetail, ContributorTaskDetailRequest, ManagementTaskDetail, ManagementTaskDetailRequest,
 )
+from app.modules.tasks.api.task_input import TaskDraftChanges
 from app.modules.tasks.api.guide_documents import (
     TaskGuideDocumentsPort, TaskGuideDocumentNotFound, VerifiedTaskGuideRead, TaskGuideSelection,
 )
@@ -69,6 +70,9 @@ from app.modules.tasks.service import (
     LOCKED_CONTEXT_REQUIRED_FIELDS,
     LockedTaskContext,
     TaskAssignmentConflict,
+    TaskDraftChanged,
+    EmptyTaskDraftEdit,
+    TaskTransitionBlocked,
     TaskNotFound,
     TaskProjectNotReady,
     TaskServiceError,
@@ -302,6 +306,48 @@ class AuthorizedTaskCommands:
         self._replay.complete(prepared.receipt, None, self._facts(task, None, TaskAuthorityOperation.CREATE, None), response)
         await self._session.flush()
         return response
+
+    @staticmethod
+    def edit_etag(task_id: UUID, updated_at: datetime) -> str:
+        return f'"{task_id}.{updated_at.astimezone(UTC).isoformat(timespec="microseconds")}"'
+
+    async def edit_draft(
+        self, project_id: UUID, task_id: UUID, changes: TaskDraftChanges, *,
+        if_match: str, idempotency_key: UUID,
+    ) -> TaskResponse:
+        operation = TaskAuthorityOperation.EDIT_DRAFT
+        async with self._session.begin():
+            adapter = TypeAdapter(TaskDraftChanges)
+            changes = adapter.validate_python(changes)
+            if not changes:
+                raise EmptyTaskDraftEdit()
+            receipt, digest, reserved = await self._replay.reserve(
+                self._actor_id, operation, idempotency_key, task_id, None,
+                request_value={"project_id": str(project_id), "task_id": str(task_id),
+                               "if_match": if_match, "changes": adapter.dump_python(changes, mode="json")},
+            )
+            task, assignment, decision = await self._locked_task(
+                task_id, operation, project_id=project_id, idempotency_key=idempotency_key,
+                receipt=receipt, request_digest=digest,
+            )
+            facts = self._facts(task, assignment, operation, None)
+            recovered = self._replay.recover(receipt, digest, facts, task, assignment, reserved=reserved)
+            if recovered is not None:
+                return recovered
+            if task.status != "draft" or assignment is not None or any(
+                getattr(task, field) is not None for field in LOCKED_CONTEXT_REQUIRED_FIELDS
+            ):
+                raise TaskTransitionBlocked("Only an unlocked draft can be edited")
+            if if_match != self.edit_etag(task_id, task.updated_at):
+                raise TaskDraftChanged()
+            for field, value in changes.items():
+                setattr(task, field, value)
+            await self._session.flush()
+            await self._session.refresh(task)
+            await self._record_management(task, operation, decision, "draft", None)
+            response = self._contexts.task_response_for_authority(task, can_manage=True)
+            self._replay.complete(receipt, None, facts, response)
+            return response
 
     async def screen(self, task_id: UUID, reason: str | None, *, idempotency_key: UUID) -> TaskResponse:
         return await self._manage_transition(task_id, TaskAuthorityOperation.SCREEN, reason, idempotency_key)
@@ -778,7 +824,7 @@ class AuthorizedTaskCommands:
             locked_lineage=TaskPolicyLineage.model_validate_json(json.dumps({
                 field: str(getattr(task, field)) if isinstance(getattr(task, field), UUID) else getattr(task, field)
                 for field in TaskPolicyLineage.model_fields}))
-            if operation is not TaskAuthorityOperation.CREATE else None,
+            if operation in {TaskAuthorityOperation.SCREEN, TaskAuthorityOperation.RELEASE} else None,
         ))
 
     async def claim(

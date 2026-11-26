@@ -75,6 +75,18 @@ with `Content-Type: application/zip` and an idempotency key. After an interrupte
 response, the contributor can recover the operation using that key. See the
 [submission command and progress contract](spec_submission_execution.md).
 
+### Editing a draft
+
+Read `GET /api/v1/projects/{project_id}/tasks/{task_id}` as a Project Manager.
+The response includes `can_edit` and an `ETag` header. When the draft is
+editable, send changed instruction fields to `PATCH` at the same URL with
+that value in `If-Match` and a fresh UUID in `Idempotency-Key`. Omitted fields
+retain their values. For example, `{"acceptance_criteria":null}` clears optional
+task-local criteria. A stale ETag returns 412. Read the draft again before
+applying your edit. For a lost response, retry the original payload and both
+original headers. The upload, external task ID and original creation receipt
+remain available with their original values.
+
 ## Bulk draft creation
 
 A Project Manager sends a JSON file to

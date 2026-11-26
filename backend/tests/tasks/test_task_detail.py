@@ -37,7 +37,7 @@ COMMON = {
     "estimated_time_minutes", "status", "acceptance_criteria", "rejection_criteria",
     "deadline_at", "created_at", "updated_at",
 }
-MANAGEMENT = {"source_type", "source_ref", "source_payload_hash", "import_batch_id", "external_task_id", "created_by", "assigned_to"}
+MANAGEMENT = {"can_edit", "source_type", "source_ref", "source_payload_hash", "import_batch_id", "external_task_id", "created_by", "assigned_to"}
 TERMINAL = {"assignment_id", "submission_id", "status", "status_reason", "closed_at"}
 
 
@@ -101,7 +101,7 @@ def test_task_detail_contracts():
                   acceptance_criteria=None, rejection_criteria=None, deadline_at=None, created_at=now, updated_at=now)
     compensation = TaskCompensationTerms(new_record_id(), "unpaid", "unpaid")
     for item in (ContributorTaskDetail(**values, compensation=compensation), ManagementTaskDetail(
-        **values, source_type="manual", source_ref=None, source_payload_hash=None, import_batch_id=None,
+        **values, can_edit=False, source_type="manual", source_ref=None, source_payload_hash=None, import_batch_id=None,
         external_task_id=None, created_by="creator", assigned_to=None,
     )):
         method = READS[1] if type(item) is ManagementTaskDetail else READS[0]
@@ -277,7 +277,8 @@ async def test_task_detail_projection(task_client, method):
         expected["last_assignment_outcome"] = None
         expected["pending_submission_operation"] = None
         if method == READS[1]:
-            expected |= {name: getattr(row, name) for name in MANAGEMENT}
+            expected |= {name: getattr(row, name) for name in MANAGEMENT - {"can_edit"}}
+            expected["can_edit"] = False
             expected["revision_context"] = None
         else:
             expected["compensation"] = asdict(
