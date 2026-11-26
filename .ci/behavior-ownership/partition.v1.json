@@ -270,10 +270,6 @@
     },
     {
       "group": "lifecycle",
-      "target": "backend/app/api/deps/project_preparation_reads.py"
-    },
-    {
-      "group": "lifecycle",
       "target": "backend/app/api/deps/project_work_reads.py"
     },
     {
@@ -339,10 +335,6 @@
     {
       "group": "lifecycle",
       "target": "backend/app/api/routes/project_guide_reads.py"
-    },
-    {
-      "group": "lifecycle",
-      "target": "backend/app/api/routes/project_preparation_reads.py"
     },
     {
       "group": "lifecycle",
@@ -574,6 +566,10 @@
     },
     {
       "group": "artifacts",
+      "target": "backend/app/modules/artifacts/api/submission_feedback.py"
+    },
+    {
+      "group": "artifacts",
       "target": "backend/app/modules/artifacts/api/submission_finalization.py"
     },
     {
@@ -583,10 +579,6 @@
     {
       "group": "artifacts",
       "target": "backend/app/modules/artifacts/api/submission_manifest.py"
-    },
-    {
-      "group": "artifacts",
-      "target": "backend/app/modules/artifacts/api/submission_preparation.py"
     },
     {
       "group": "artifacts",
@@ -719,10 +711,6 @@
     {
       "group": "artifacts",
       "target": "backend/app/modules/artifacts/preparation.py"
-    },
-    {
-      "group": "artifacts",
-      "target": "backend/app/modules/artifacts/preparation_reads.py"
     },
     {
       "group": "artifacts",
@@ -2761,7 +2749,7 @@
       "target": "backend/scripts/validate_test_lane_evidence.py"
     }
   ],
-  "authority_digest": "50266fb372abd495b53e56d22c13017ab4dbf6202e5498f1b0c4963410373c09",
+  "authority_digest": "c90d174f47de70f74dfd20677d1380673200ef1d08422d594b69fc6e11cf4e9e",
   "protected_base_commit": "7676ce4347db0c9694962a9b587a20765e16eac6",
   "schema": "workstream.behavior-ownership-partition.v1"
 }

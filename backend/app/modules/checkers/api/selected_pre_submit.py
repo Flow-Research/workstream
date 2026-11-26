@@ -1498,23 +1498,6 @@ class SelectedPreSubmitRunView:
     terminal: SelectedPreSubmitTerminalFacts | HistoricalSourcePreSubmitTerminal | HistoricalSelectedPreSubmitTerminal | None
 
 
-class SelectedPreSubmitRunReadPort(Protocol):
-    """Read retained runs newest first; the caller authorizes."""
-
-    async def read_contributor_runs(
-        self, *, actor_profile_id: UUID, task_id: UUID, run_id: UUID | None,
-        limit: int, before: tuple[datetime, UUID] | None,
-    ) -> tuple[tuple[SelectedPreSubmitRunView, ...], bool]:
-        """One contributor's runs for one task, optionally one exact run."""
-        ...
-
-    async def read_project_runs(
-        self, *, project_id: UUID, statuses: tuple[SelectedPreSubmitRunStatus, ...] | None,
-        eligible: bool | None, limit: int, before: tuple[datetime, UUID] | None,
-    ) -> tuple[tuple[SelectedPreSubmitRunView, ...], bool]:
-        """Every contributor's runs in one project, by stored status and eligibility."""
-        ...
-
 
 __all__ = (
     "derive_selected_pre_submit_default_input",
@@ -1542,7 +1525,6 @@ __all__ = (
     "SelectedPreSubmitLeaseFacts",
     "SelectedPreSubmitReservationFacts",
     "SelectedPreSubmitRequestConflict",
-    "SelectedPreSubmitRunReadPort",
     "SelectedPreSubmitRunStatus",
     "SelectedPreSubmitRunView",
     "SelectedPreSubmitTerminalFacts",

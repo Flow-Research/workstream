@@ -263,39 +263,25 @@ async def test_source_binding_cutover_preserves_history_and_closes_old_consumpti
                     isolated_database_env, snapshots['consumed']['tables']['submission_bundle_admissions'][0],
                 )
             else:
-                from app.adapters.artifacts import submission_bundle_preparation_reader
-                from app.core.identifiers import new_record_id
+                from app.adapters.artifacts import selected_pre_submit_source_contracts
+                from app.modules.artifacts.api.submission_feedback import public_pre_submission_results
+                from app.modules.checkers.models import SelectedPreSubmitRun
+                from app.modules.checkers.selected_pre_submit_reads import _view
 
                 run = snapshot['tables']['selected_pre_submit_runs'][0]
-                admission = snapshot['tables']['submission_bundle_admissions'][0]
                 async with db_session.get_session_factory()() as session:
-                    reader = submission_bundle_preparation_reader(session)
-                    (detail,), more = await reader.read(
-                        actor_profile_id=UUID(run['actor_profile_id']), task_id=UUID(run['task_id']),
-                        preparation_id=UUID(run['id']), limit=2, before=None,
-                    )
-                    (project_item,), project_more = await reader.read_project(
-                        project_id=UUID(run['project_id']), outcome='passed', limit=2, before=None,
-                    )
-                    foreign, foreign_more = await reader.read(
-                        actor_profile_id=new_record_id(), task_id=UUID(run['task_id']),
-                        preparation_id=UUID(run['id']), limit=2, before=None,
-                    )
-                assert not more and not project_more
-                assert foreign == () and not foreign_more
-                assert detail.preparation_id == UUID(run['id'])
-                assert (detail.outcome, detail.state, detail.submission_id) == (
-                    'passed', 'submitted', UUID(admission['consumed_by_submission_id']),
-                )
-                assert detail.archive_sha256 == run['archive_sha256']
-                assert detail.archive_byte_count == run['archive_byte_count']
-                assert detail.findings and {item['source'] for item in detail.findings} >= {'workstream_default'}
-                assert project_item.preparation_id == detail.preparation_id
-                assert project_item.actor_profile_id == UUID(run['actor_profile_id'])
-                assert (project_item.outcome, project_item.state, project_item.submission_id) == (
-                    detail.outcome, detail.state, detail.submission_id,
-                )
-                assert 'findings' not in project_item.model_dump()
+                    stored = await session.get(SelectedPreSubmitRun, run['id'])
+                    assert stored is not None
+                    view = _view(stored, source_contracts=selected_pre_submit_source_contracts())
+                assert view.run_id == UUID(run['id'])
+                assert view.actor_profile_id == UUID(run['actor_profile_id'])
+                assert view.task_id == UUID(run['task_id'])
+                assert view.archive_sha256 == run['archive_sha256']
+                assert view.archive_byte_count == run['archive_byte_count']
+                assert view.terminal is not None
+                assert view.terminal.canonical_body() == stored.terminal_json
+                findings = public_pre_submission_results(view.terminal.execution)
+                assert findings and {item['source'] for item in findings} >= {'workstream_default'}
         finally:
             await _drop_test_database_schema(isolated_database_env)
             await asyncio.to_thread(command.upgrade, _config(), current_schema_revision())

@@ -134,3 +134,22 @@ async def test_swagger_browser_oauth_preserves_bearer_api_authority() -> None:
     assert "swaggerUIRedirectOauth2" in callback.text
     assert callback.headers["referrer-policy"] == "no-referrer"
     assert denied.status_code == 401
+
+
+async def test_retired_preparation_reads_are_absent_from_http_and_openapi() -> None:
+    """Removed history routes must not survive as hidden or compatibility handlers."""
+    app = create_app()
+    paths = _application_paths(app)
+    retired = (
+        "/api/v1/projects/{project_id}/submission-bundle-preparations",
+        "/api/v1/tasks/{task_id}/submission-bundle-preparations",
+        "/api/v1/tasks/{task_id}/submission-bundle-preparations/{preparation_id}",
+    )
+    identifier = "01900000-0000-7000-8000-000000000001"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
+        for template in retired:
+            assert template not in paths
+            response = await client.get(template.format(
+                project_id=identifier, task_id=identifier, preparation_id=identifier,
+            ))
+            assert response.status_code == 404

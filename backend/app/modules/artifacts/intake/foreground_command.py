@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.cancellation import await_cancellation_resistant
 from app.interfaces.artifacts import ArtifactInputMismatchError, ArtifactLimitExceededError
 from app.modules.artifacts.api.submission_intake import SubmissionIntakeFailure, SubmissionIntakeMetadata
-from app.modules.artifacts.api.submission_preparation import public_pre_submission_results
+from app.modules.artifacts.api.submission_feedback import public_pre_submission_results
 from app.modules.artifacts.intake.foreground_admission import (
     ForegroundIntakeAdmission, IntakeCommitUnknown, IntakeReplay, IntakeReservationOwner,
 )

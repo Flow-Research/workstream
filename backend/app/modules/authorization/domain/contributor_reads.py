@@ -31,7 +31,6 @@ class ActorProjectListResourceContext(BaseModel):
 
 ContributorWorkResourceType = Literal[
     "actor_assignment_collection", "actor_submission_collection", "actor_work_summary",
-    "task_submission_bundle_preparation_collection", "submission_bundle_preparation_read",
     "task_assignment_read", "project_contributor_guide",
 ]
 _ACTOR_WIDE = frozenset({
@@ -43,8 +42,6 @@ WORK_RESOURCE_BY_ACTION = {
     ActionId.PROJECT_CONTRIBUTOR_GUIDE_READ: "project_contributor_guide",
     ActionId.ACTOR_SUBMISSION_LIST: "actor_submission_collection",
     ActionId.ACTOR_WORK_SUMMARY_READ: "actor_work_summary",
-    ActionId.TASK_SUBMISSION_BUNDLE_PREPARATION_LIST: "task_submission_bundle_preparation_collection",
-    ActionId.TASK_SUBMISSION_BUNDLE_PREPARATION_READ: "submission_bundle_preparation_read",
 }
 
 

@@ -212,7 +212,7 @@ def test_partition_accepts_only_exact_02d_behavior_targets() -> None:
     retained = "backend/app/core/config.py"
     additions = {
         "backend/app/api/routes/artifact_submissions.py",
-        "backend/app/modules/artifacts/api/submission_preparation.py",
+        "backend/app/modules/artifacts/api/submission_feedback.py",
     }
     trusted = _partition([retained])
     current = _partition(sorted({retained, *additions}))
@@ -2841,3 +2841,22 @@ def test_submission_replay_retirement_requires_accepted_finalization_owners() ->
             ownership._validate_additive_partition_transition(
                 _partition(sorted(owners - {missing})), trusted,
             )
+
+
+def test_preparation_read_retirement_preserves_live_feedback_ownership() -> None:
+    """Only the retired paths leave the partition; live feedback remains registered."""
+    retired = {
+        "backend/app/api/routes/project_preparation_reads.py",
+        "backend/app/api/deps/project_preparation_reads.py",
+        "backend/app/modules/artifacts/preparation_reads.py",
+        "backend/app/modules/artifacts/api/submission_preparation.py",
+    }
+    retained = "backend/app/core/config.py"
+    feedback = "backend/app/modules/artifacts/api/submission_feedback.py"
+    trusted = _partition(sorted({retained, *retired}))
+    current = _partition(sorted({retained, feedback}))
+    ownership._validate_additive_partition_transition(current, trusted)
+    with pytest.raises(ownership.BehaviorOwnershipError, match="untrusted_partition_change"):
+        ownership._validate_additive_partition_transition(_partition([retained]), trusted)
+    with pytest.raises(ownership.BehaviorOwnershipError, match="untrusted_partition_change"):
+        ownership._validate_additive_partition_transition(_partition([feedback]), trusted)

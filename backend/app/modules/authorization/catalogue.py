@@ -308,8 +308,6 @@ class ActionId(StrEnum):
     PROJECT_CONTRIBUTOR_GUIDE_READ = "project.contributor_guide.read"
     ACTOR_SUBMISSION_LIST = "actor.submission.list"
     ACTOR_WORK_SUMMARY_READ = "actor.work_summary.read"
-    TASK_SUBMISSION_BUNDLE_PREPARATION_LIST = "task.submission_bundle_preparation.list"
-    TASK_SUBMISSION_BUNDLE_PREPARATION_READ = "task.submission_bundle_preparation.read"
     PROJECT_GUIDE_LIST = "project.guide.list"
     PROJECT_GUIDE_READ = "project.guide.read"
     PROJECT_GUIDE_ACTIVATION_READINESS_READ = "project.guide.activation_readiness.read"
@@ -318,7 +316,6 @@ class ActionId(StrEnum):
     PROJECT_ASSIGNMENT_LIST = "project.assignment.list"
     PROJECT_SUMMARY_READ = "project.summary.read"
     PROJECT_TASK_IMPORT_BATCH_LIST = "project.task.import_batch.list"
-    PROJECT_SUBMISSION_BUNDLE_PREPARATION_LIST = "project.submission_bundle_preparation.list"
     CONTRIBUTION_POLICY_LIST = "contribution.policy.list"
 
 
@@ -333,8 +330,6 @@ CONTRIBUTOR_WORK_READ_ACTIONS = frozenset(
         ActionId.PROJECT_CONTRIBUTOR_GUIDE_READ,
         ActionId.ACTOR_SUBMISSION_LIST,
         ActionId.ACTOR_WORK_SUMMARY_READ,
-        ActionId.TASK_SUBMISSION_BUNDLE_PREPARATION_LIST,
-        ActionId.TASK_SUBMISSION_BUNDLE_PREPARATION_READ,
     }
 )
 CONTRIBUTOR_READ_ACTIONS = CONTRIBUTOR_WORK_READ_ACTIONS | {ActionId.ACTOR_PROJECT_LIST}
@@ -353,7 +348,6 @@ PROJECT_WORK_READ_ACTIONS = frozenset(
         ActionId.PROJECT_ASSIGNMENT_LIST,
         ActionId.PROJECT_SUMMARY_READ,
         ActionId.PROJECT_TASK_IMPORT_BATCH_LIST,
-        ActionId.PROJECT_SUBMISSION_BUNDLE_PREPARATION_LIST,
     }
 )
 PROJECT_MANAGEMENT_READ_ACTIONS = (
@@ -577,7 +571,7 @@ HISTORICAL_PERMISSION_IDS = PERMISSION_IDS - NEW_PERMISSION_IDS
 
 def _require_catalogue_counts() -> None:
     """Keep the closed action inventory and permission boundary exact."""
-    if len(PERMISSION_IDS) != 95 or len(ACTION_IDS) != 197:
+    if len(PERMISSION_IDS) != 95 or len(ACTION_IDS) != 194:
         raise RuntimeError("authorization catalogue count mismatch")
     if len(HISTORICAL_PERMISSION_IDS) != 49 or len(NEW_PERMISSION_IDS) != 46:
         raise RuntimeError("authorization permission boundary mismatch")

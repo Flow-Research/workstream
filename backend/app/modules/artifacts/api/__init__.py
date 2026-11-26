@@ -1,8 +1,5 @@
 """Dependency-safe public API for the ARTIFACTS business module."""
 
-from app.modules.artifacts.api.submission_preparation import (
-    SubmissionBundlePreparationStatus,
-)
 from app.modules.artifacts.api.submission_admission import (
     SubmissionAdmissionConsumptionError,
     SubmissionAdmissionConsumptionPort,
@@ -29,7 +26,6 @@ __all__ = (
     "ReviewPacketMembershipRequest",
     "ReviewPacketMembershipUnavailable",
     "ReviewSubmissionMember",
-    "SubmissionBundlePreparationStatus",
     "SubmissionAdmissionConsumptionError",
     "SubmissionAdmissionConsumptionPort",
     "SubmissionAdmissionConsumptionRequest",

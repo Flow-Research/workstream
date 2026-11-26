@@ -131,16 +131,16 @@ affect either read.
 exact-project grant, with the caller's effective admin and contributor roles
 and the active guide identity. `GET /api/v1/actors/me/assignments`,
 `/submissions` and `/summary`, and the contributor's
-`GET /api/v1/tasks/{task_id}/submission-bundle-preparations[/{preparation_id}]`,
+`GET /api/v1/tasks/{task_id}/submission-operations?operation_id=...`,
 return only the caller's own records in projects where the caller holds a
 current Submitter grant. A project filter or task without that grant, and
-another contributor's preparation, receive the concealed not-found response.
+another contributor's operation, receive the concealed not-found response.
 Administrative grants add no contributor records to these reads.
 
 The Project Manager reads under `/api/v1/projects/{project_id}` (`guides`,
 `guides/{guide_id}`, its `activation-readiness` and
 `documents/{document_id}/content`, `submissions`, `assignments`, `summary`,
-`task-import-batches` and `submission-bundle-preparations`) require a current
+`task-import-batches`) require a current
 Project Manager grant covering the project, system or exact. The summary
 always includes the project's award totals per instrument and unit, because
 the Project Manager role holds `compensation.award.read`; no Finance grant is

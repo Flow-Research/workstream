@@ -15,7 +15,7 @@ from workstream_external_services import ExternalServiceAdapterIdentity
 from app.adapters.artifacts import selected_pre_submit_source_contracts
 from app.core.identifiers import new_record_id
 from app.modules.artifacts.api.submission_manifest import build_submission_manifest
-from app.modules.artifacts.api.submission_preparation import public_pre_submission_results
+from app.modules.artifacts.api.submission_feedback import public_pre_submission_results
 from app.modules.artifacts.submission_archive import SubmissionArchiveInspector
 from app.modules.checkers.api.default_checker import workstream_default_input_sha256
 from app.modules.checkers.api.external import make_external_checker_execution_result

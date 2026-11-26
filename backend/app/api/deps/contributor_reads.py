@@ -19,10 +19,6 @@ from app.db.session import get_db_session
 from app.modules.artifacts.api.submission_command import (
     AssignmentIntakeAttempt, AssignmentIntakeQuery, AssignmentIntakeReadPort, AssignmentIntakeUnavailable,
 )
-from app.modules.artifacts.api.submission_preparation import (
-    SubmissionBundlePreparationDetail, SubmissionBundlePreparationPage, SubmissionBundlePreparationReadPort,
-    SubmissionBundlePreparationSummary,
-)
 from app.modules.authorization.api import ActorIdentityFacts
 from app.modules.authorization.api.contributor_reads import (
     ActorProjectRoles, ContributorReadAuthorizationPort, ContributorReadCursorInvalid, ContributorReadPosition,
@@ -172,7 +168,7 @@ class ContributorReadOperation:
 
     def __init__(
         self, session: AsyncSession, actor_id: UUID, authority: ContributorReadAuthorizationPort, *,
-        work: ContributorWorkReadPort, preparations: SubmissionBundlePreparationReadPort,
+        work: ContributorWorkReadPort,
         projects: ProjectSummaryReadPort, awards: ContributorAwardTotalsPort,
         guides: ProjectGuideReadPort, guide_documents: ProjectGuideDocumentContentPort,
         intake: AssignmentIntakeReadPort, checker_history: CheckerHistoryReadPort,
@@ -180,7 +176,7 @@ class ContributorReadOperation:
     ) -> None:
         """Compose the AUTH decision port and the owner read ports for one request."""
         self._session, self._actor_id, self._authority = session, actor_id, authority
-        self._work, self._preparations = work, preparations
+        self._work = work
         self._projects, self._awards = projects, awards
         self._guides, self._guide_documents = guides, guide_documents
         self._intake, self._checker_history, self._accepted_evidence = intake, checker_history, accepted_evidence
@@ -408,57 +404,6 @@ class ContributorReadOperation:
 
         return await self._run(request, read)
 
-    async def _task_project(self, task_id: UUID) -> UUID:
-        """Resolve the task inside the response snapshot that the authorized read then uses."""
-        try:
-            await start_read_snapshot(self._session)
-            project_id = await self._work.resolve_contributor_task(task_id, self._actor_id)
-        except SQLAlchemyError as exc:
-            await self._session.rollback()
-            raise _unavailable() from exc
-        if project_id is None:
-            await self._session.rollback()
-            raise _missing()
-        return project_id
-
-    async def preparations(self, *, task_id: UUID, limit: int, cursor: str | None):
-        project_id = await self._task_project(task_id)
-        request = self._request("task.submission_bundle_preparation.list", {
-            "limit": limit, "order": "created_at_id_desc",
-        }, cursor=cursor, resource_id=task_id, project_id=project_id)
-
-        async def read(grant):
-            items, more = await self._preparations.read(
-                actor_profile_id=self._actor_id, task_id=task_id, preparation_id=None, limit=limit,
-                before=None if grant.position is None else (grant.position.timestamp, grant.position.record_id),
-            )
-            summaries = tuple(
-                SubmissionBundlePreparationSummary(**item.model_dump(exclude={"findings"})) for item in items
-            )
-            return SubmissionBundlePreparationPage(items=summaries, next_cursor=self._next(
-                request, more, items[-1].created_at if items else None, items[-1].preparation_id if items else None,
-            ))
-
-        return await self._run(request, read, in_snapshot=True)
-
-    async def preparation(self, *, task_id: UUID, preparation_id: UUID) -> SubmissionBundlePreparationDetail:
-        project_id = await self._task_project(task_id)
-        request = self._request(
-            "task.submission_bundle_preparation.read", {"task_id": str(task_id)},
-            resource_id=preparation_id, project_id=project_id,
-        )
-
-        async def read(grant):
-            items, _ = await self._preparations.read(
-                actor_profile_id=self._actor_id, task_id=task_id, preparation_id=preparation_id,
-                limit=1, before=None,
-            )
-            if len(items) != 1:
-                await self._session.commit()
-                raise _missing()
-            return items[0]
-
-        return await self._run(request, read, in_snapshot=True)
 
 
 async def get_contributor_reads(
@@ -469,7 +414,7 @@ async def get_contributor_reads(
 ) -> ContributorReadOperation:
     """Build the contributor read operation from request-scoped owner adapters."""
     from app.adapters.artifacts import (
-        project_guide_documents_port, submission_bundle_preparation_reader, submission_operation_read_service,
+        project_guide_documents_port, submission_operation_read_service,
     )
     from app.adapters.auth import contributor_read_authorization
     from app.adapters.checkers import checker_history_repository
@@ -481,7 +426,7 @@ async def get_contributor_reads(
     return ContributorReadOperation(
         session, actor.actor_profile_id,
         contributor_read_authorization(authority, session, request.app.state.settings.pagination_cursor_hmac_secret),
-        work=contributor_work_reader(session), preparations=submission_bundle_preparation_reader(session),
+        work=contributor_work_reader(session),
         projects=project_summary_reader(session), awards=contributor_award_totals_port(session),
         guides=project_guide_reader(session), guide_documents=project_guide_documents_port(session, request.app.state.settings),
         intake=submission_operation_read_service(session, None), checker_history=checker_history_repository(session),

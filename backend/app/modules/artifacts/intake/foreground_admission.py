@@ -20,7 +20,7 @@ from app.db.errors import integrity_constraint_name
 from app.interfaces.artifacts import ArtifactLimitExceededError
 from app.modules.artifacts.api.submission_archive import MAXIMUM_SUBMISSION_ZIP_BYTES
 from app.modules.artifacts.api.submission_intake import SealedSubmissionSource, SubmissionIntakeFailure, SubmissionIntakeMetadata, SubmissionSourceCapacityLimits
-from app.modules.artifacts.api.submission_preparation import public_pre_submission_results
+from app.modules.artifacts.api.submission_feedback import public_pre_submission_results
 from app.modules.artifacts.intake.repository import (
     ForegroundDeadline, IntakeCustodyConflict, SubmissionIntakeRepository, clamped_foreground_deadline,
 )

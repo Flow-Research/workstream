@@ -131,7 +131,9 @@ Exact source generations stay protected while accepted work awaits finalization.
 Indexed cleanup reconciles known operation writes and releases charges only after
 confirmed settlement; genuinely absent-operation inventory is optional.
 
-Superseded preparation writers are removed; authorized historical reads remain.
+Superseded preparation writers and history reads are removed. Current intake
+status and PRE feedback are exposed by exact submission-operation and assignment
+reads; retained preparation evidence is not deleted.
 New policies require exactly one project image per phase, separate from the
 Workstream PRE default. Locked `human_review_required=false` lets passing required
 POST invoke shared automatic acceptance and contribution/award creation. Default
@@ -513,9 +515,9 @@ own cross-project reads with their own AUTH actions: the projects where the
 caller holds an exact grant, and, limited to projects where the caller holds a
 current Submitter grant, claimed assignments with a server-computed next
 action and the work-context revision context, attempts with finding counts,
-intake preparations, and a summary with award totals; plus filtered manager
-task lists; the CLI `me`,
-`task preparations` and `project tasks` filter commands consume them.
+a summary with award totals, and exact submission-operation progress; plus
+filtered manager task lists. CLI preparation-command reconciliation follows
+the API contract phase; removed routes must not be treated as available.
 PILOT-READ-3 adds the Project Manager's project-wide reads, each with its own
 AUTH action: guide versions, one guide with its documents and selected
 policies, a side-effect-free activation readiness dry run that reports the
@@ -523,11 +525,11 @@ unmet activation conditions it evaluates (a check whose inputs are missing is
 not evaluated) with activation's own refusal code, verified
 read-back of an uploaded guide original, every attempt and claim, a project
 summary with award totals,
-task import batches and ZIP preparations with finding counts; plus the Finance
+task import batches; plus the Finance
 list of every ContributionPolicy version. The CLI `project guide
 list|show|readiness|document`, `project submissions|assignments|summary|import-batches`,
-`project preparations` and `project contribution-policy list` commands consume
-them. Historical preparation reads remain available. The current raw-ZIP command
+`project contribution-policy list` commands consume them. Historical preparation
+reads are removed; their stale client commands await the subsequent client phase. The current raw-ZIP command
 returns accepted custody before durable finalization creates the Submission;
 selector-bound GETs observe progress and exact same-key POST resolves replay. PILOT-08 exposes frozen revision-change summaries through
 contributor task context and requires the exact preparation acknowledgement for

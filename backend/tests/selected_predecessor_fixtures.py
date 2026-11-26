@@ -44,7 +44,7 @@ async def _snapshot(h) -> tuple[tuple[str, int], ...]:
 async def assert_public_revision_rejection(h, response, key, data, before, code):
     """Keep rejected source custody without changing retained submission facts."""
     from app.modules.artifacts.intake.models import SubmissionIntakeOperation, SubmissionSourceCharge
-    from app.modules.artifacts.api.submission_preparation import public_pre_submission_results
+    from app.modules.artifacts.api.submission_feedback import public_pre_submission_results
     assert response.status_code == 422, response.text
     error = response.json()['error']
     assert error['code'] == 'pre_submission_checker_failed'

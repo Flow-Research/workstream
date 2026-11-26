@@ -528,3 +528,28 @@ updating only those inventory expectations for removal of `GET /health`, that
 test passed separately. Authenticated route count/digest remain unchanged.
 Markdown links, Commitrail validation, stale-review wording and whitespace checks
 passed. This establishes the health edit only, not completion of the API plan.
+
+## Preparation removal implementation boundary
+
+Allowed: the two preparation routes and their dependency composition, contributor
+read composition, ART preparation projection/DTOs and adapter, CHECKERS historical
+list adapter/port, current AUTH action/resource mappings, affected backend tests,
+scoped ownership/lane inventories and current documentation. No migrations or
+stored-row deletion. Keep the existing PRE feedback projection (move it to
+`artifacts/api/submission_feedback.py`) and retained CHECKERS row decoding: the
+latter has explicit historical integrity proofs required by #708. Remove only
+the exclusive pagination reader from that CHECKERS module, not the decoder.
+
+Required proof: all three routes absent from HTTP/OpenAPI; current operation reads
+retain feedback/ownership; retained decoding tests pass; no executable old AUTH
+actions or unused projection remain. Remove tests of retired preparation lists
+and projections; retain assignment snapshot, locked-term, submission concurrency,
+PRE feedback, and historical custody checks. Security and QA/test-delta reviews
+are required for this boundary before readiness. Client adaptations stay deferred.
+
+The retained audit resource-type vocabulary deliberately still recognizes old
+preparation evidence. Current ActionId entries, request types and dispatch maps
+are removed, so these strings cannot authorize a new old-style read. They are
+storage evidence identifiers, not compatibility APIs. Contributor foreign-owner
+and revoked-grant HTTP assertions now target submission-operation reads, with
+an owning-caller success control; they do not merely assert removed-route 404s.

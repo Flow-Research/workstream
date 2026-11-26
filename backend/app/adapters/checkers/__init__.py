@@ -677,14 +677,6 @@ def post_submit_delivery_reconciliation_handler(*, sessions, materialization):
     )
 
 
-def selected_pre_submit_run_reader(session):
-    """Read retained selected PRE runs for their own contributor; the caller authorizes."""
-    from app.adapters.artifacts import selected_pre_submit_source_contracts
-    from app.modules.checkers.selected_pre_submit_reads import SelectedPreSubmitRunReader
-
-    return SelectedPreSubmitRunReader(session, source_contracts=selected_pre_submit_source_contracts())
-
-
 def trial_evidence_reservations(session, request, profiles):
     """Bind trial evidence to the exact current external execution and trusted profile."""
     from app.adapters.auth import post_submit_execution_authority

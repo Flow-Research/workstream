@@ -39,10 +39,6 @@ async def status_of(client, path, **params):
     return (await client.get(path, params=params, headers=auth_headers())).status_code
 
 
-def preparations_path(task):
-    return f"/api/v1/tasks/{task}/submission-bundle-preparations"
-
-
 async def start_another(client, monkeypatch, project, subject=OWNER):
     """Claim one more ready task for an already granted contributor."""
     from tests.test_tasks import create_ready_task

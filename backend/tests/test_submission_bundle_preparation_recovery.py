@@ -14,7 +14,7 @@ from httpx import ASGITransport, AsyncClient
 from app.api.deps.authorization import get_authorization_actor_identity
 from app.adapters.artifacts import get_submission_intake_command
 from app.modules.artifacts.api.submission_intake import SubmissionIntakeFailure
-from app.modules.artifacts.api.submission_preparation import public_pre_submission_results
+from app.modules.artifacts.api.submission_feedback import public_pre_submission_results
 from app.main import create_app
 from app.modules.checkers.api.default_checker import (
     WORKSTREAM_DEFAULT_BEHAVIOR_SHA256, WORKSTREAM_DEFAULT_CHECK_IDS,

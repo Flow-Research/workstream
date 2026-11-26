@@ -723,14 +723,6 @@ def task_import_source_commands(session: AsyncSession, *, settings, context):
     )
 
 
-def submission_bundle_preparation_reader(session: AsyncSession):
-    """Compose ART's preparation projection over CHECKERS' retained selected runs."""
-    from app.adapters.checkers import selected_pre_submit_run_reader
-    from app.modules.artifacts.preparation_reads import SubmissionBundlePreparationReader
-
-    return SubmissionBundlePreparationReader(session, runs=selected_pre_submit_run_reader(session))
-
-
 def submission_intake_assignment_release_port(session):
     """Bind ART cancellation to the authorized TASK release transaction."""
     from app.adapters.tasks import intake_task_custody_port

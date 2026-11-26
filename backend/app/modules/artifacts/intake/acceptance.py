@@ -3,7 +3,7 @@ from datetime import datetime
 from uuid import UUID
 
 from app.core.hashing import canonical_json_hash
-from app.modules.artifacts.api.submission_preparation import public_pre_submission_results
+from app.modules.artifacts.api.submission_feedback import public_pre_submission_results
 from app.modules.authorization.api.submission_intake import IntakeAcceptanceAuthorityFacts
 from app.modules.checkers.api.selected_pre_submit import SelectedPreSubmitTerminalFacts
 from app.modules.outbox.api import OutboxAppendInput

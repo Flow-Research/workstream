@@ -1,34 +1,19 @@
-"""A Submitter reads their own claim, attempt, preparation and totals through public routes."""
+"""A Submitter reads their own claim, attempt, intake operation and totals through public routes."""
 
-from app.adapters.artifacts import selected_pre_submit_source_contracts
 
-from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
-from uuid import uuid4
 
-import pytest
 
 from sqlalchemy import select
 
 from app.db import session as db_session
-from app.modules.artifacts.preparation_reads import SubmissionBundlePreparationReader
-from app.modules.checkers.api.default_checker import (
-    WORKSTREAM_DEFAULT_BEHAVIOR_SHA256, WORKSTREAM_DEFAULT_CHECK_IDS, WorkstreamDefaultCheckerResult,
-)
-from app.modules.checkers.api.selected_pre_submit import SelectedPreSubmitRunView
 from app.modules.checkers.models import SelectedPreSubmitRun
 from app.modules.compensation.api.award_reads import ContributorAwardTotal
 from app.modules.compensation.awards.read_repository import ContributionAwardReadRepository
 from tests.submission_fixtures import route_retained_checker_remediation, seed_retained_checker_run
-from tests.test_tasks import auth_headers, set_dev_actor
-from .support import ME, OWNER, as_actor, get_ok, preparations_path, submitted_case
-from tests.checkers.external.test_selected_pre_submit_coordination import (
-    _source_completed_execution,
-    _source_reservation,
-)
+from tests.test_tasks import set_dev_actor
+from .support import ME, OWNER, as_actor, get_ok, submitted_case
 
 
 def _present(view):
@@ -103,11 +88,6 @@ async def test_current_source_run_uses_operation_progress_not_historical_prepara
         run = await session.scalar(select(SelectedPreSubmitRun).where(SelectedPreSubmitRun.task_id == task))
     assert run is not None and run.source_operation_id is not None
     await as_actor(task_client, monkeypatch, OWNER)
-    assert (await get_ok(task_client, preparations_path(task)))["items"] == []
-    hidden = await task_client.get(
-        f"{preparations_path(task)}/{run.id}", headers=auth_headers(),
-    )
-    assert hidden.status_code == 404
     current = await get_ok(task_client, f"/api/v1/tasks/{task}/submission-operations",
                            operation_id=run.source_operation_id)
     assert current["operation_state"] == "finalized"
@@ -141,67 +121,3 @@ async def test_summary_reports_nonempty_award_totals_as_exact_decimal_strings(ta
         {"instrument": "money", "unit": "USD", "quantity": "12.50"},
         {"instrument": "project_points", "unit": "points", "quantity": "1000"},
     ]
-
-
-def _execution(eligible):
-    current = _source_completed_execution(_source_reservation())
-    if eligible:
-        return current
-    checks = tuple({
-        "check_id": check_id,
-        "status": "passed" if index < 2 else "failed" if index == 2 else "not_run",
-        "failure_code": "high_confidence_secret_detected" if index == 2 else None,
-        "finding_count": 1 if index == 2 else 0,
-    } for index, check_id in enumerate(WORKSTREAM_DEFAULT_CHECK_IDS))
-    return replace(
-        current, external_members=(), eligible=False,
-        workstream_default=WorkstreamDefaultCheckerResult(
-            behavior_sha256=WORKSTREAM_DEFAULT_BEHAVIOR_SHA256, eligible=False, checks=checks, warnings=(),
-        ),
-        source_contracts=selected_pre_submit_source_contracts(),
-    )
-
-
-_ADMISSION, _SUBMISSION = uuid4(), uuid4()
-
-
-@pytest.mark.parametrize("status,terminal,custody,expected", [
-    ("queued", None, None, ("pending", "checking", None, None, None)),
-    ("running", None, ("put_in_flight", None, None, None), ("pending", "checking", "put_in_flight", None, None)),
-    ("infrastructure_failed", SimpleNamespace(execution=None, infrastructure_failure_code="deadline_exceeded"),
-     None, ("infrastructure_failed", "infrastructure_failed", None, None, None)),
-    ("completed", False, None, ("failed", "checks_failed", None, None, None)),
-    ("completed", True, None, ("passed", "storing", None, None, None)),
-    ("completed", True, ("put_in_flight", None, None, None), ("passed", "storing", "put_in_flight", None, None)),
-    ("completed", True, ("observed_confirmed", _ADMISSION, "ready", None),
-     ("passed", "ready", "observed_confirmed", _ADMISSION, None)),
-    ("completed", True, ("observed_confirmed", _ADMISSION, "consumed", _SUBMISSION),
-     ("passed", "submitted", "observed_confirmed", None, _SUBMISSION)),
-    ("completed", True, ("observed_confirmed", _ADMISSION, "stale", None),
-     ("passed", "stale", "observed_confirmed", None, None)),
-])
-async def test_preparation_projection_maps_every_check_and_custody_state(status, terminal, custody, expected):
-    if isinstance(terminal, bool):
-        terminal = SimpleNamespace(execution=_execution(terminal), infrastructure_failure_code=None)
-    now = datetime.now(UTC)
-    view = SelectedPreSubmitRunView(
-        run_id=uuid4(), actor_profile_id=uuid4(), task_id=uuid4(), assignment_id=uuid4(), status=status,
-        archive_sha256="sha256:" + "a" * 64, archive_byte_count=10, queued_at=now,
-        completed_at=None if terminal is None else now, terminal=terminal,
-    )
-    runs = SimpleNamespace(read_contributor_runs=AsyncMock(return_value=((view,), False)))
-    rows = [] if custody is None else [(str(view.run_id), *custody)]
-    session = SimpleNamespace(execute=AsyncMock(return_value=SimpleNamespace(all=lambda: rows)))
-    (item,), more = await SubmissionBundlePreparationReader(session, runs=runs).read(
-        actor_profile_id=uuid4(), task_id=view.task_id, preparation_id=None, limit=1, before=None,
-    )
-    storage = None if item.storage_status is None else item.storage_status.value
-    assert (item.outcome, item.state, storage, item.admission_id, item.submission_id) == expected
-    assert more is False and item.preparation_id == view.run_id
-    execution = None if terminal is None else terminal.execution
-    assert (item.finding_counts is None) == (execution is None)
-    assert bool(item.findings) == (execution is not None)
-    if status == "infrastructure_failed":
-        assert item.infrastructure_failure_code == "deadline_exceeded"
-    if expected[1] == "checks_failed":
-        assert item.finding_counts.blocking >= 1

@@ -1,4 +1,4 @@
-"""The caller's own projects, claims, attempts, intake preparations and totals."""
+"""The caller's own projects, claims, attempts and totals."""
 
 from collections.abc import AsyncIterator
 from typing import Annotated
@@ -14,9 +14,6 @@ from app.api.deps.contributor_reads import (
 )
 from app.api.routes.project_guide_reads import _ORIGINAL_TYPES, guide_original_response
 from app.core.api_controls import ApiErrorResponse
-from app.modules.artifacts.api.submission_preparation import (
-    SubmissionBundlePreparationDetail, SubmissionBundlePreparationPage,
-)
 from app.modules.projects.api.guide_reads import ApprovedContributorGuide, VerifiedGuideDocumentRead
 from app.modules.tasks.api.contributor_reads import (
     AssignmentState, ContributorAssignmentPage, ContributorSubmissionPage,
@@ -88,30 +85,6 @@ async def list_my_submissions(
 async def read_my_summary(reads: Reads, project_id: UUID | None = None) -> ContributorWorkSummary:
     """Counts of your claims and attempts, and your award totals per instrument and unit."""
     return await reads.summary(project_id=project_id)
-
-
-@router.get(
-    "/tasks/{task_id}/submission-bundle-preparations", response_model=SubmissionBundlePreparationPage,
-    tags=["tasks"], responses=_ERRORS,
-    openapi_extra={"x-workstream-action-id": "task.submission_bundle_preparation.list"},
-)
-async def list_my_preparations(
-    task_id: UUID, reads: Reads, limit: PageLimit = 25, cursor: PageCursor = None,
-) -> SubmissionBundlePreparationPage:
-    """Your historical ZIP preparations for one task, newest first."""
-    return await reads.preparations(task_id=task_id, limit=limit, cursor=cursor)
-
-
-@router.get(
-    "/tasks/{task_id}/submission-bundle-preparations/{preparation_id}",
-    response_model=SubmissionBundlePreparationDetail, tags=["tasks"], responses=_ERRORS,
-    openapi_extra={"x-workstream-action-id": "task.submission_bundle_preparation.read"},
-)
-async def read_my_preparation(
-    task_id: UUID, preparation_id: UUID, reads: Reads,
-) -> SubmissionBundlePreparationDetail:
-    """One historical preparation with its intake findings; others are not found."""
-    return await reads.preparation(task_id=task_id, preparation_id=preparation_id)
 
 
 @router.get(

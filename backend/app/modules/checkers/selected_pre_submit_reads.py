@@ -1,14 +1,12 @@
-"""Read retained selected PRE runs without leasing or finalizing; the caller owns authority."""
+"""Decode retained selected PRE rows without issuing execution authority."""
 
 from app.modules.checkers.api.source_contracts import SelectedPreSubmitSourceContracts
 
 from uuid import UUID
 
-from sqlalchemy import select, tuple_
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.checkers.api.selected_pre_submit import (
-    SelectedPreSubmitRunStatus, SelectedPreSubmitRunView,
+    SelectedPreSubmitRunView,
     SelectedPreSubmitUnavailable, SelectedPreSubmitReservationFacts,
     SelectedPreSubmitTerminalFacts, HistoricalSourcePreSubmitTerminal,
 )
@@ -69,49 +67,3 @@ def _view(row: SelectedPreSubmitRun, *, source_contracts: SelectedPreSubmitSourc
         archive_sha256=request.archive_sha256, archive_byte_count=request.archive_byte_count,
         queued_at=row.queued_at, completed_at=row.completed_at, terminal=terminal,
     )
-
-
-class SelectedPreSubmitRunReader:
-    """Retained preparation history, newest first by ``(queued_at, id)``."""
-
-    def __init__(self, session: AsyncSession, *, source_contracts: SelectedPreSubmitSourceContracts) -> None:
-        """Read in the caller's response transaction."""
-        self._source_contracts = source_contracts
-        self._session = session
-
-    async def _page(self, statement, limit, before):
-        """Apply the descending keyset boundary and return one page plus whether more exist."""
-        run = SelectedPreSubmitRun
-        if before is not None:
-            statement = statement.where(tuple_(run.queued_at, run.id) < (before[0], str(before[1])))
-        rows = (await self._session.scalars(
-            statement.order_by(run.queued_at.desc(), run.id.desc()).limit(limit + 1),
-        )).all()
-        return tuple(_view(row, source_contracts=self._source_contracts) for row in rows[:limit]), len(rows) > limit
-
-    async def read_contributor_runs(self, *, actor_profile_id, task_id, run_id, limit, before):
-        """One contributor's retained v1 runs; source-v2 uses operation progress."""
-        run = SelectedPreSubmitRun
-        # A v1 body on a source-linked row is excluded; _view validates the
-        # remaining body's schema and indexed identity before disclosure.
-        statement = select(run).where(
-            run.actor_profile_id == str(actor_profile_id), run.task_id == str(task_id),
-            run.source_operation_id.is_(None),
-        )
-        if run_id is not None:
-            statement = statement.where(run.id == str(run_id))
-        return await self._page(statement, limit, before)
-
-    async def read_project_runs(
-        self, *, project_id: UUID, statuses: tuple[SelectedPreSubmitRunStatus, ...] | None,
-        eligible: bool | None, limit: int, before,
-    ):
-        """Retained v1 runs in one project, filtered by stored outcome facts."""
-        run = SelectedPreSubmitRun
-        statement = select(run).where(run.project_id == str(project_id))
-        statement = statement.where(run.source_operation_id.is_(None))
-        if statuses is not None:
-            statement = statement.where(run.status.in_(statuses))
-        if eligible is not None:
-            statement = statement.where(run.eligible.is_(eligible))
-        return await self._page(statement, limit, before)

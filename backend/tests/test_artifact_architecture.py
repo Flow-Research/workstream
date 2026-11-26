@@ -174,23 +174,7 @@ def test_only_canonical_admission_backed_contributor_intake_routes_are_composed(
         "submission_bundle",
     )
     assert not {path for path in paths if any(fragment in path for fragment in forbidden_fragments)}
-    preparation_path = "/api/v1/tasks/{task_id}/submission-bundle-preparations"
-    project_preparations = "/api/v1/projects/{project_id}/submission-bundle-preparations"
-    # Retained preparations remain read-only; new ZIP intake uses task submissions.
-    assert {path for path in paths if "submission-bundle" in path} == {
-        preparation_path,
-        f"{preparation_path}/{{preparation_id}}",
-        project_preparations,
-    }
-    assert set(paths[project_preparations]) - {"parameters"} == {"get"}
-    assert {
-        method
-        for path, operations in paths.items()
-        if "submission-bundle" in path
-        for method in operations
-        if method != "parameters"
-    } == {"get"}
-    assert paths[preparation_path]["get"]["security"]
+    assert not {path for path in paths if "submission-bundle-preparations" in path}
 
     creation_path = "/api/v1/tasks/{task_id}/submissions"
     assert {

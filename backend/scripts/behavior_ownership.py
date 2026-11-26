@@ -185,7 +185,6 @@ PILOT_READ_1_TARGETS = frozenset({
 PILOT_READ_2_TARGETS = frozenset({
     "backend/app/api/deps/contributor_reads.py",
     "backend/app/api/routes/contributor_reads.py",
-    "backend/app/modules/artifacts/preparation_reads.py",
     "backend/app/modules/authorization/api/contributor_reads.py",
     "backend/app/modules/authorization/contributor_read.py",
     "backend/app/modules/authorization/domain/contributor_reads.py",
@@ -199,11 +198,9 @@ PILOT_READ_3_TARGETS = frozenset({
     "backend/app/api/deps/contribution_policy_list.py",
     "backend/app/api/deps/project_guide_reads.py",
     "backend/app/api/deps/project_management_reads.py",
-    "backend/app/api/deps/project_preparation_reads.py",
     "backend/app/api/deps/project_work_reads.py",
     "backend/app/api/deps/snapshot_reads.py",
     "backend/app/api/routes/project_guide_reads.py",
-    "backend/app/api/routes/project_preparation_reads.py",
     "backend/app/api/routes/project_work_reads.py",
     "backend/app/modules/authorization/api/management_reads.py",
     "backend/app/modules/authorization/domain/management_reads.py",
@@ -392,7 +389,7 @@ MODULE_PUBLIC_API_FOUNDATION_TARGETS = frozenset(
         "backend/app/api/routes/artifact_submissions.py",
         "backend/app/modules/artifacts/api/review_packet.py",
         "backend/app/modules/artifacts/api/submission_admission.py",
-        "backend/app/modules/artifacts/api/submission_preparation.py",
+        "backend/app/modules/artifacts/api/submission_feedback.py",
         "backend/app/modules/artifacts/submission_bindings.py",
         "backend/app/modules/checkers/api/pre_submit.py",
         "backend/app/modules/projects/api/locked_policy.py",
@@ -568,6 +565,10 @@ ARCH_04B_SEAM_REMOVED_TARGETS = frozenset({
     "backend/app/modules/artifacts/api/submission_materialization.py",
 })
 SUBMISSION_PREPARATION_RETIRED_TARGETS = frozenset({
+    "backend/app/api/routes/project_preparation_reads.py",
+    "backend/app/api/deps/project_preparation_reads.py",
+    "backend/app/modules/artifacts/preparation_reads.py",
+    "backend/app/modules/artifacts/api/submission_preparation.py",
     "backend/app/modules/artifacts/submission_authorization.py",
     "backend/app/modules/artifacts/submission_custody.py",
     "backend/app/modules/artifacts/submission_materialization.py",
@@ -1189,6 +1190,10 @@ def _validate_additive_partition_transition(
     if removed & AWS_ARTIFACT_PROOF_REMOVED_TARGETS and not AWS_DIRECT_USER_TARGETS.issubset(current_by_target):
         raise BehaviorOwnershipError("untrusted_partition_change")
     if removed & SUBMISSION_INTAKE_REMOVED_TARGETS and not SUBMISSION_INTAKE_FINALIZATION_TARGETS.issubset(current_by_target):
+        raise BehaviorOwnershipError("untrusted_partition_change")
+    if "backend/app/modules/artifacts/api/submission_preparation.py" in removed and (
+        "backend/app/modules/artifacts/api/submission_feedback.py" not in current_by_target
+    ):
         raise BehaviorOwnershipError("untrusted_partition_change")
     retained_trusted = [
         item for item in trusted_assignments if item["target"] not in removed

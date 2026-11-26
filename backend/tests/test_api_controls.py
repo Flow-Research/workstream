@@ -519,7 +519,6 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         assert route in protected_inventory
         method, path = route.split(" ", 1)
         assert schema["paths"][path][method.lower()]["x-workstream-action-id"] == action
-    preparations = "/api/v1/tasks/{task_id}/submission-bundle-preparations"
     contributor_reads = {
         "GET /api/v1/actors/me/projects": "actor.project.list",
         "GET /api/v1/actors/me/assignments": "actor.assignment.list",
@@ -529,8 +528,6 @@ def test_openapi_documents_request_error_and_response_context() -> None:
             "project.contributor_guide.read",
         "GET /api/v1/actors/me/submissions": "actor.submission.list",
         "GET /api/v1/actors/me/summary": "actor.work_summary.read",
-        f"GET {preparations}": "task.submission_bundle_preparation.list",
-        f"GET {preparations}/{{preparation_id}}": "task.submission_bundle_preparation.read",
     }
     for route, action in contributor_reads.items():
         assert route in protected_inventory
@@ -550,7 +547,6 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         f"GET {project}/assignments": "project.assignment.list",
         f"GET {project}/summary": "project.summary.read",
         f"GET {project}/task-import-batches": "project.task.import_batch.list",
-        f"GET {project}/submission-bundle-preparations": "project.submission_bundle_preparation.list",
         f"GET {project}/contribution-policies": "contribution.policy.list",
     }
     for route, action in project_reads.items():
@@ -668,7 +664,7 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         operation = schema["paths"][path][method.lower()]
         assert operation["x-workstream-action-id"] == action
         assert operation["security"]
-    assert len(route_inventory) == 136
+    assert len(route_inventory) == 133
     contributor_journey_routes = {
         "GET /api/v1/actors/me/assignments/{assignment_id}",
         "GET /api/v1/projects/{project_id}/contributor-guide",
@@ -679,7 +675,7 @@ def test_openapi_documents_request_error_and_response_context() -> None:
     assert sha256("\n".join(retained_routes).encode()).hexdigest() == (
         "b5aa9e724fc57420f7229b452b92efabef765df06282792548c62bfd7170b361"
     )
-    assert len(protected_inventory) == 135
+    assert len(protected_inventory) == 132
     assert sha256("\n".join(retained_protected).encode()).hexdigest() == (
         "8aa0828260680a7bccdb055ebb3f21fcd06d4e37a808b4a0a37dcbf77ffa0732"
     )

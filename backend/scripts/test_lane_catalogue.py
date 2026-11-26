@@ -672,8 +672,6 @@ TASK_MODULES = (
     "tests/project_reads/test_work_authority.py",
     "tests/project_reads/test_work_pagination.py",
     "tests/project_reads/test_work_scale.py",
-    "tests/project_reads/test_preparations_projection.py",
-    "tests/project_reads/test_preparations_reads.py",
     "tests/project_reads/test_contribution_policies_list.py",
     "tests/project_reads/test_consistency.py",
     "tests/tasks/test_task_detail.py",

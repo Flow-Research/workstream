@@ -243,7 +243,7 @@ class SubmissionOperationReadService:
             raise AssignmentIntakeUnavailable("assignment operation unavailable") from exc
 
     async def _feedback(self, row, repository):
-        from app.modules.artifacts.api.submission_preparation import public_pre_submission_results
+        from app.modules.artifacts.api.submission_feedback import public_pre_submission_results
         terminal = await self._prechecks.read_source_terminal(source_operation_id=UUID(row.id))
         if terminal is None or terminal.execution is None:
             return []
