@@ -39,7 +39,7 @@ async def test_actors_me_returns_contributor_without_token_role_authority(
     assert body["actor_kind"] == "human"
     assert body["domains"] == ["contributor"]
     assert body["admin_roles"] == []
-    assert body["project_role_grants"] == []
+    assert "project_role_grants" not in body
     assert "issuer" not in body and "subject" not in body and "roles" not in body
 
 

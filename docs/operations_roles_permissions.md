@@ -127,6 +127,10 @@ actions, or unrelated system authority. A caller without local authority for
 the project receives the concealed not-found response. Token roles do not
 affect either read.
 
+Self-profile GET/PATCH responses do not include a placeholder project-grant
+list. Use the project membership and authorization-context reads for actual
+project authority.
+
 `GET /api/v1/actors/me/projects` lists only projects where the caller holds an
 exact-project grant, with the caller's effective admin and contributor roles
 and the active guide identity. `GET /api/v1/actors/me/assignments`,

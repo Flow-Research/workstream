@@ -50,7 +50,6 @@ class ActorProfileSelfResponse(BaseModel):
     status: Literal["active", "suspended", "deactivated"]
     domains: tuple[Literal["contributor"], ...] = ("contributor",)
     admin_roles: tuple[str, ...] = ()
-    project_role_grants: tuple[str, ...] = ()
     display_name: str | None
     contact_email: str | None
     created_at: datetime

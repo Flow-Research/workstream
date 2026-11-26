@@ -15,6 +15,10 @@ Implementation claims require merged code, migrations, tests, and review
 evidence. A plan or open pull request is not implemented behavior. Open pull
 requests are the transient view of work currently under review.
 
+The self-profile response omits the never-populated `project_role_grants` field;
+project membership and scoped authorization-context reads expose actual grants
+and effective permissions under their existing authorization.
+
 The public API has one process-response check, `GET /api/v1/health`. It does not
 claim PostgreSQL, storage or worker readiness. The duplicate `/health` route is
 removed; hosted probes use the canonical versioned URL.

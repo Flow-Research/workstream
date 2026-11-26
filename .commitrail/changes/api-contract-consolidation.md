@@ -566,3 +566,16 @@ PostgreSQL isolation/revocation/migration execution remains pending, so this
 boundary is not yet marked fully verified. Older POST-preparation paragraphs
 in the linked operating manual, artifact spec, data model and ADR 0011 need
 reconciliation in this delivery's canonical submission documentation pass.
+
+## Self-profile field cleanup
+
+Allowed files: `backend/app/modules/actors/schemas.py`,
+`backend/tests/actors/test_self_api.py`,
+`backend/tests/actors/test_issuer_profile.py`, `backend/tests/test_app.py`,
+`docs/operations_roles_permissions.md`, `docs/roadmap_status.md` and this record.
+Remove only the never-populated `project_role_grants` response field. Do not
+change persisted grants, issuer email, editable display names, admin-role
+projection, profile authorization or membership reads. Existing HTTP GET/PATCH
+proof must assert absence; OpenAPI must omit the field. Project membership and
+project-scoped authorization-context reads retain their existing truth. Risk is
+low response-contract cleanup; QA/docs review joins the remaining removal batch.

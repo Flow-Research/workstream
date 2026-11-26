@@ -153,3 +153,12 @@ async def test_retired_preparation_reads_are_absent_from_http_and_openapi() -> N
                 project_id=identifier, task_id=identifier, preparation_id=identifier,
             ))
             assert response.status_code == 404
+
+
+def test_self_profile_schema_does_not_advertise_empty_project_grants() -> None:
+    """Membership lives in authorized project reads, not a never-populated profile field."""
+    schema = create_app().openapi()
+    profile = schema["components"]["schemas"]["ActorProfileSelfResponse"]
+    assert "project_role_grants" not in profile["properties"]
+    assert "/api/v1/actors/me/projects" in schema["paths"]
+    assert "/api/v1/actors/me/authorization-context" in schema["paths"]

@@ -269,7 +269,7 @@ async def test_signed_flow_token_authorizes_actor_self_read_and_update(
     assert updated.json()["display_name"] == "Signed Contributor"
     assert updated.json()["contact_email"] == "signed@example.test"
     assert updated.json()["admin_roles"] == []
-    assert updated.json()["project_role_grants"] == []
+    assert "project_role_grants" not in updated.json()
     async with db_session.get_session_factory()() as session:
         events = (
             await session.scalars(
