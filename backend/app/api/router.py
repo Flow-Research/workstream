@@ -29,7 +29,6 @@ from app.modules.projects.policy_mutation_router import router as policy_mutatio
 from app.modules.tasks.router import router as tasks_router
 
 api_router = APIRouter()
-api_router.include_router(health_router)
 api_router.include_router(health_router, prefix="/api/v1")
 api_router.include_router(actors_router, prefix="/api/v1")
 api_router.include_router(contributor_reads_router, prefix="/api/v1")

@@ -319,8 +319,8 @@ needed. Do not implement unrelated foundations while waiting for a dependency.
 | Order | Work | Exit condition |
 |---|---|---|
 | 0 | Fetch #708’s current head, base the separate delivery branch on it, regenerate method/path inventory and compare changed owners; reconcile with main after merge | Every old finding rechecked; no already-fixed work repeated; all removals mapped to consumers |
-| 1 | Shared API input/error/OpenAPI contract, proven on representative read, mutation and bulk validation paths | Safe field/item explanations and accurate contract through actual HTTP requests |
-| 2 | Remove duplicate health, preparation reads, false readiness and misleading self-profile field | No obsolete API route or output remains; supported evidence and health consumers work |
+| 1 | Remove duplicate health, preparation reads, false readiness and misleading self-profile field | No obsolete API route or output remains; supported evidence and health consumers work |
+| 2 | Shared API input/error/OpenAPI contract, proven on representative read, mutation and bulk validation paths | Safe field/item explanations and accurate contract through actual HTTP requests |
 | 3 | Canonical manual/assisted guide configuration, removal of parallel writes, PM published contribution-policy selection | Both no-agent and assisted guide activation succeed; Finance authority remains separate |
 | 4 | Single/bulk creation contract and authorized draft editing | One bulk request; all-or-none creation; actionable indexed failures; stale/forbidden edits rejected |
 | 5 | Single/bulk publish and state/AUTH/SQL reconciliation | Validation+policy locking+ready transition atomic, with real race/rollback proof |
@@ -487,3 +487,37 @@ not certify a later changed baseline.
   removal inventory and safe migration of already-screened records must be resolved
   within the approved semantics before their implementation group. Seek user
   direction only if source reconciliation exposes a genuinely new product choice.
+
+## First implementation group: health consolidation
+
+Baseline: PR #708 at `5394c694c23e11ebbfe3822c712906fff2f499d3`.
+The separate delivery branch incorporates that head; #708 remains untouched.
+
+Allowed files for this low-risk group: `backend/app/api/router.py`,
+`backend/app/api/routes/health.py`, `backend/app/core/api_controls.py`,
+`backend/tests/test_app.py`, `backend/tests/test_api_controls.py`,
+`backend/scripts/api_contract_e2e.py`, `docs/roadmap_status.md`,
+`docs/engineering/external-api-drill.md`, and this record.
+Remove only the duplicate health registration and its special OpenAPI handling;
+retain `/api/v1/health` and its unauthenticated process-response semantics.
+No dependency probes, authentication changes, or client changes. Hosted Compose
+and developer instructions already use the canonical URL. HTTP tests must prove
+the surviving response, removed-route 404 and OpenAPI absence; existing request
+control tests retain their assertions using the canonical URL. Review focus is
+consumer completeness and avoiding claims of dependency readiness. Consolidated
+QA/docs review follows the bounded removal group before delivery readiness.
+
+Expected later client adaptation: the MCP inventory test
+`mcp_server/tests/test_task_operation_contract_drift.py` currently requires both
+health aliases. It remains unchanged during this API phase; update it in the MCP
+phase. This is not permission to skip that test or call assembled CI green.
+
+Preparation-read removal discovery: the three obsolete routes are composed in
+`api/routes/{contributor_reads,project_preparation_reads}.py` and corresponding
+`api/deps/` modules. Their exclusive ART `preparation_reads.py` and CHECKERS
+`selected_pre_submit_reads.py` adapters must be removed with their ports, current
+AUTH catalogue entries and exclusive tests. Preserve retained SQL rows and
+historical migration decoding. `public_pre_submission_results` is still used by
+four current intake modules and must remain as the canonical PRE feedback
+projection; do not delete its module blindly. Existing HTTP operation/assignment
+reads are the supported replacement and must retain isolation/feedback proof.

@@ -310,7 +310,7 @@ def install_api_control_openapi(app: FastAPI) -> None:
                     if identity not in present:
                         parameters.append(parameter)
                 responses = operation.get("responses", {})
-                if path not in {"/health", "/api/v1/health"}:
+                if path != "/api/v1/health":
                     applicable_errors = {
                         "401": "Authentication failed.",
                         "403": "Permission denied.",

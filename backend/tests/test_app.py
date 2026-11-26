@@ -24,7 +24,7 @@ async def test_create_app() -> None:
     assert app.title == "Workstream API"
 
 
-async def test_health_endpoint() -> None:
+async def test_removed_health_alias_is_not_routed_or_documented() -> None:
     app = create_app()
 
     async with AsyncClient(
@@ -33,8 +33,8 @@ async def test_health_endpoint() -> None:
     ) as client:
         response = await client.get("/health")
 
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.status_code == 404
+    assert "/health" not in _application_paths(app)
 
 
 async def test_versioned_health_endpoint() -> None:

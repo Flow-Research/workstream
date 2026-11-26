@@ -1132,7 +1132,6 @@ async def exercise_api_contract(base_url: str, env: dict[str, str]) -> None:
     )
 
     async with httpx.AsyncClient(base_url=base_url, timeout=10) as client:
-        await request_json(client, "GET", "/health")
         await request_json(client, "GET", "/api/v1/health")
         # Cold schema generation also exceeds 10s on the unchanged base locally.
         openapi = await request_json(client, "GET", "/openapi.json", timeout_seconds=60)

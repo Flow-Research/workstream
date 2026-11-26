@@ -41,7 +41,7 @@ def test_error_response_fallback_ids_remain_consistent() -> None:
     assert f'"correlation_id":"{correlation_id}"'.encode() in response.body
 
 
-async def _get(app, path: str = "/health", **kwargs):
+async def _get(app, path: str = "/api/v1/health", **kwargs):
     async with AsyncClient(
         transport=ASGITransport(app=app, raise_app_exceptions=False),
         base_url="http://testserver",
@@ -292,7 +292,7 @@ async def test_not_found_method_not_allowed_and_unhandled_errors_are_private(
         transport=ASGITransport(app=app, raise_app_exceptions=False),
         base_url="http://testserver",
     ) as client:
-        method_not_allowed = await client.post("/health")
+        method_not_allowed = await client.post("/api/v1/health")
     failed = await _get(app, "/_test/boom")
 
     for response, status_code, detail, code, message in [
@@ -694,7 +694,7 @@ def test_openapi_documents_request_error_and_response_context() -> None:
     assert "POST /api/v1/operations/tasks/{task_id}/start" not in protected_inventory
     assert "POST /api/v1/tasks/{task_id}/start" not in protected_inventory
     assert "GET /api/v1/projects/{project_id}/tasks/{task_id}/work-context" in protected_inventory
-    assert set(schema["paths"]["/health"]["get"]["responses"]) == {"200", "400", "500"}
+    assert set(schema["paths"]["/api/v1/health"]["get"]["responses"]) == {"200", "400", "500"}
     assert {"401", "403", "503"} <= set(schema["paths"]["/api/v1/actors/me"]["get"]["responses"])
     service_actor_responses = schema["paths"]["/api/v1/service-actors"]["post"]["responses"]
     assert "409" in service_actor_responses

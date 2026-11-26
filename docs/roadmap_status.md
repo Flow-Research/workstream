@@ -15,6 +15,10 @@ Implementation claims require merged code, migrations, tests, and review
 evidence. A plan or open pull request is not implemented behavior. Open pull
 requests are the transient view of work currently under review.
 
+The public API has one process-response check, `GET /api/v1/health`. It does not
+claim PostgreSQL, storage or worker readiness. The duplicate `/health` route is
+removed; hosted probes use the canonical versioned URL.
+
 The former PILOT-04 execution harness and simulated hosted issuer are retired.
 Past drill reports remain historical evidence, not runnable current tooling.
 Use the [current Flow Identity deployment](../deploy/identity/README.md#verification-scope)
