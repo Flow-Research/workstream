@@ -521,3 +521,10 @@ historical migration decoding. `public_pre_submission_results` is still used by
 four current intake modules and must remain as the canonical PRE feedback
 projection; do not delete its module blindly. Existing HTTP operation/assignment
 reads are the supported replacement and must retain isolation/feedback proof.
+
+Health group verification: the focused app/request-control run passed 61 tests;
+its inventory test detected the expected route-count and digest change. After
+updating only those inventory expectations for removal of `GET /health`, that
+test passed separately. Authenticated route count/digest remain unchanged.
+Markdown links, Commitrail validation, stale-review wording and whitespace checks
+passed. This establishes the health edit only, not completion of the API plan.

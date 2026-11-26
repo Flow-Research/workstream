@@ -668,7 +668,7 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         operation = schema["paths"][path][method.lower()]
         assert operation["x-workstream-action-id"] == action
         assert operation["security"]
-    assert len(route_inventory) == 137
+    assert len(route_inventory) == 136
     contributor_journey_routes = {
         "GET /api/v1/actors/me/assignments/{assignment_id}",
         "GET /api/v1/projects/{project_id}/contributor-guide",
@@ -677,7 +677,7 @@ def test_openapi_documents_request_error_and_response_context() -> None:
     retained_routes = sorted(set(route_inventory) - proposal_routes - post_policy_routes - queue_routes - new_manager_reads - guide_read - contribution_reads.keys() - public_entry_actions.keys() - registry_actions.keys() - recovery_actions.keys() - model_actions.keys() - contributor_journey_routes)
     retained_protected = sorted(set(protected_inventory) - proposal_routes - post_policy_routes - queue_routes - new_manager_reads - guide_read - contribution_reads.keys() - public_entry_actions.keys() - registry_actions.keys() - recovery_actions.keys() - model_actions.keys() - contributor_journey_routes)
     assert sha256("\n".join(retained_routes).encode()).hexdigest() == (
-        "9a495b21b504f27997a26c233e7dc4b814133038a063376b760147118bd44b7e"
+        "b5aa9e724fc57420f7229b452b92efabef765df06282792548c62bfd7170b361"
     )
     assert len(protected_inventory) == 135
     assert sha256("\n".join(retained_protected).encode()).hexdigest() == (
