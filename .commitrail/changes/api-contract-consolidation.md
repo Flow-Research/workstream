@@ -603,3 +603,16 @@ migration function from current contributor/Operator/profile HTTP proofs, with
 the same bound, explicit verbose nodes and cleanup metadata. No test is skipped
 and no CI timeout is changed. Readiness pure checks passed 32 cases; exact route
 and protected-route fingerprints are updated only for that removed GET.
+
+
+The two changed source-cutover PostgreSQL cases (ready and consumed) passed on
+`a1a123cb9`; isolated database cleanup completed. They preserve retained row
+facts and reject old admission consumption. The contributor read group is run
+separately so untouched historical migration cases do not obscure its result.
+The current operating manual's Submission Intake Checklist now describes the
+raw-ZIP POST, durable 202 acknowledgement and exact operation read, rather than
+the removed two-request preparation/admission workflow. Its wording is traced
+to `artifact_submissions.py` and `SubmissionAcceptedResponse`/
+`SubmissionOperationResponse`; it does not equate intake acceptance with final
+contribution acceptance. Remaining deep storage/data-model chronology still
+requires the planned reconciliation.

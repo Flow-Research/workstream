@@ -697,39 +697,45 @@ If the ready gate fails, the task remains `DRAFT`.
 
 ## Submission Intake Checklist
 
-Public ZIP preparation and canonical admission-backed Submission creation
-are available for initial work and exact checker remediation. A contributor
-uploads one ZIP to `POST /api/v1/tasks/{task_id}/submission-bundle-preparations`;
-after ART returns a ready admission,
-`POST /api/v1/tasks/{task_id}/submissions` consumes it through the canonical
-atomic writer and creates the immutable Submission and initial evaluation
-request event. The bounded local public API and Celery service drill passed;
-live human-review revision is separate. The obsolete client-owned packet POST
-is removed.
+A contributor uploads the ZIP directly to
+`POST /api/v1/tasks/{task_id}/submissions` with `Content-Type: application/zip`,
+a UUID `Idempotency-Key` and the exact `X-Task-Assignment-Id`. Optional project
+feedback uses `X-Submission-Feedback`. There is no preparation POST or subsequent
+client-side admission-consumption step.
 
-Before locking a submission packet:
+The request performs bounded intake and required PRE checks. A failed required
+check returns HTTP 422 `pre_submission_checker_failed`, with ordered bounded
+results in `error.details.results`; no Submission is created. Archive, capacity
+and infrastructure failures have distinct error codes. A checker-remediation
+replacement must satisfy the assignment's exact governed predecessor and terms;
+live human-review revision remains a separate capability.
 
-- task is assigned to submitter
-- summary is optional; missing text produces a default-check warning
-- exactly one outer ZIP is uploaded through submission-bundle preparation
-- every project-required output/evidence file exists inside that ZIP
-- contributor attestation is optional; missing text produces a default-check warning
-- checker-remediation replacement binds the exact authorized predecessor; human-review revision remains separate
-- effective project submission artifact policy is loaded
-- generated project pre-submit checker policy runs
-- failed preparation returns `pre_submission_checker_failed` with ART's exact
-  ordered bounded results through the public ZIP preparation route published in OpenAPI
-- POL-07B removes the standalone JSON precheck; the preparation
-  flow uses one internal pre-submit phase command with ART-owned evidence.
-- ARCH-02I-B exposes the public Submission operation, which consumes only a fresh ready admission
-- no submission row is created until blocking pre-submit checks pass
-- ARCH-04C implements durable post-submit execution with exact ARCH-04D2 service
-  authority. B6 commits the initial reservation and request event with each
-  Submission; selected request and completion handlers are registered in the
-  production composition
-- the obsolete `/submissions/{submission_id}/finalize` repair and manual
-  `POST /submissions/{submission_id}/checker-runs` routes are removed. Planned
-  exact-authority recovery must not use them.
+HTTP 202 acknowledges durable intake acceptance. Its `operation_id` and
+`processing_stage_at_acceptance=finalization_pending` do **not** claim that POST
+has passed or that the task has reached FinalAcceptance. The immutable Submission
+and evaluation identifiers appear after durable finalization. Read
+`GET /api/v1/tasks/{task_id}/submission-operations?operation_id=...` for current
+progress, retained PRE feedback, identifiers and the governed outcome. The
+alternative `idempotency_key` selector is scoped to the authenticated requester;
+supply exactly one selector. An exact operation-ID read also supports a covering
+Project Manager under fresh authority.
+
+Before submitting:
+
+- the task must be assigned to the caller under current project authority;
+- the ZIP must satisfy the task's locked artifact requirements and archive limits;
+- every project-required output/evidence file belongs inside that ZIP;
+- Workstream default intake checks and the selected project PRE image must pass;
+- an uncertain response must be reconciled through the original operation or an
+  exact same-key retry, not a fresh submission that could duplicate effects.
+
+Durable workers finalize accepted intake and dispatch POST against the exact
+stored bytes and locked policy. POST findings provide evidence for governed
+routing. Passing required checks reaches shared FinalAcceptance when the locked
+policy does not require human review; otherwise the task waits for review.
+Neither the upload acknowledgement nor an external checker owns that decision.
+The removed standalone JSON precheck, manual checker-run dispatch and Submission
+finalize-repair routes are not recovery interfaces.
 
 Retained submission/checker inspection is available independently of execution.
 The original contributor needs a current exact-project Submitter grant. A manager
