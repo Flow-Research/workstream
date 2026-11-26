@@ -1,6 +1,5 @@
 """One async post-submit execution path over reserved CHECKERS custody."""
 
-import asyncio
 import json
 import math
 from dataclasses import asdict
@@ -33,6 +32,7 @@ from app.modules.checkers.api.evaluation_contract import (
 from app.modules.checkers.api.external import PostSubmitExternalCheckerIdentity
 from app.modules.checkers.api.evaluation_context import PostSubmitInputContextCustody
 from app.modules.checkers.api.external_policy import (
+    MAXIMUM_SELECTED_POST_EXECUTION_BUDGET_MS,
     SELECTED_POST_FINALIZATION_MARGIN_MS,
     selected_post_submit_execution_budget_ms,
 )
@@ -58,7 +58,8 @@ from app.modules.checkers.api.materialization import (
     PostSubmissionMaterializationFailure,
 )
 from app.modules.outbox.api import OutboxAppendPort
-from app.modules.checkers.api.execution import ReviewModePort
+from app.modules.checkers.api.execution import EvaluationTaskGuard, ReviewModePort
+from app.modules.checkers.execution_coordination import EvaluationCoordinator
 
 def _lease(run):
     """Recover the exact persisted lease, including its database expiry."""
@@ -151,6 +152,7 @@ class PostSubmissionExecutor:
         forge_facts: ForgeFactsResolver | None = None,
         outbox: Callable[[AsyncSession], OutboxAppendPort],
         review_modes: Callable[[AsyncSession], ReviewModePort],
+        retry_tasks: Callable[[AsyncSession], EvaluationTaskGuard],
     ):
         """Receive explicit session, authority, materialization and publication ports."""
         self._sessions = sessions
@@ -159,10 +161,13 @@ class PostSubmissionExecutor:
         self._materialization, self._outbox = materialization, outbox
         self._selected_execution = selected_execution
         self._forge_facts = forge_facts
+        self._retry_tasks = retry_tasks
 
     @staticmethod
     def _execution_budget_seconds(request: PostSubmissionExecutionRequest) -> int:
-        return math.ceil(selected_post_submit_execution_budget_ms(request.policy) / 1000)
+        """Reserve the durable worker envelope, not a short whole-POST cutoff."""
+        selected_post_submit_execution_budget_ms(request.policy)
+        return math.ceil(MAXIMUM_SELECTED_POST_EXECUTION_BUDGET_MS / 1000)
 
     def _consumer(self, request, lease):
         if self._selected_execution is None:
@@ -237,11 +242,13 @@ class PostSubmissionExecutor:
         input_materialization_evidence_id = None
         input_context_custody = None
         try:
-            async with asyncio.timeout(self._execution_budget_seconds(request)):
-                materialized = await self._materialization.materialize(
-                    ExecuteFacts(request=request, lease=lease),
-                    self._consumer(request, lease),
-                )
+            # ART owns material/transport bounds; each registered checker owns
+            # its execution limit. Their foreground estimate is not a deadline
+            # for this background workflow.
+            materialized = await self._materialization.materialize(
+                ExecuteFacts(request=request, lease=lease),
+                self._consumer(request, lease),
+            )
             material = VerifiedMaterialFacts(
                 **{
                     k: v
@@ -311,6 +318,11 @@ class PostSubmissionExecutor:
         ):
             raise CheckerExecutionUnavailable("checker_material_custody_unavailable")
         async with self._sessions() as session, session.begin():
+            retry_tasks = self._retry_tasks(session)
+            if result.outcome == "infrastructure_failed":
+                # Retain TASK before acquiring the current CHECKERS run. This
+                # historical scope still permits exact terminal replay.
+                await retry_tasks.lock_retry_replay_scope(request)
             human = await self._review_modes(session).observe_review_mode(
                 request.project_id, request.expected_context.review_policy_id,
             )
@@ -391,4 +403,7 @@ class PostSubmissionExecutor:
                 run.outcome_source = "auto_checker"
                 run.status = result.outcome
                 await session.flush()
+                if result.outcome == "infrastructure_failed":
+                    coordinator = EvaluationCoordinator(session, tasks=retry_tasks, events=self._outbox(session))
+                    await coordinator.schedule_automatic_retry(run)
                 return result

@@ -14,6 +14,8 @@ import shutil
 import ssl
 import stat
 import struct
+import sys
+import time
 from typing import Any
 import uuid
 
@@ -123,6 +125,12 @@ class ExecutionChannel:
             return await future
         finally:
             self._pending.pop(channel_id, None)
+
+    async def report_pending(self) -> None:
+        async with self._write_lock:
+            await _write_frame(self.writer, json.dumps({
+                "protocol_version": PROTOCOL, "operation": "native_pending",
+            }, separators=(",", ":")).encode())
 
     async def result(self, response: bytes) -> None:
         async with self._write_lock:
@@ -468,7 +476,7 @@ class RemoteNode:
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
-            async with asyncio.timeout(self.timeout):
+            async with asyncio.timeout(self.timeout) as transport_watchdog:
                 if self.client_name not in _peer_name(writer):
                     raise ProtocolError("client identity differs")
                 control = _decode_object(await _read_frame(reader, MAXIMUM_CONTROL_BYTES))
@@ -491,7 +499,7 @@ class RemoteNode:
                 elif operation == "execute":
                     if capability != CHECKER_CAPABILITY:
                         raise ProtocolError("execute capability differs")
-                    await self._execute(control, reader, writer)
+                    await self._execute(control, reader, writer, transport_watchdog)
                 else:
                     raise ProtocolError("remote operation is invalid")
         except (ProtocolError, TimeoutError, OSError, ssl.SSLError, asyncio.IncompleteReadError):
@@ -550,12 +558,15 @@ class RemoteNode:
         control: dict[str, Any],
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
+        transport_watchdog: asyncio.Timeout,
     ) -> None:
         expected = {
             "protocol_version", "operation", "capability", "service_request",
             "manifest_byte_count", "file_count", "total_byte_count", "epoch", "config_sha256",
+            "start_confirmation_required",
         }
-        if set(control) != expected or type(control["service_request"]) is not dict:
+        if (set(control) != expected or type(control["service_request"]) is not dict
+                or control["start_confirmation_required"] is not True):
             raise ProtocolError("execute request is invalid")
         binding_frame = _epoch_binding(control)
         request = control["service_request"]
@@ -602,7 +613,7 @@ class RemoteNode:
             raise ProtocolError("material bounds differ")
         async with self._execution:
             await self._stage_and_execute(
-                grant_id, raw_manifest, manifest, files, request, reader, writer, binding_frame
+                grant_id, raw_manifest, manifest, files, request, reader, writer, binding_frame, transport_watchdog
             )
 
     async def _stage_and_execute(
@@ -615,6 +626,7 @@ class RemoteNode:
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
         binding_frame: bytes,
+        transport_watchdog: asyncio.Timeout,
     ) -> None:
         target = self.workspaces / grant_id
         incoming = self.workspaces / f".incoming-{uuid.uuid4().hex}"
@@ -624,6 +636,24 @@ class RemoteNode:
         if target.exists():
             raise ProtocolError("grant is already active")
         incoming.mkdir(mode=0o700)
+        started = time.monotonic()
+        transferred = 0
+        stage = "material_transfer"
+
+        def record(event: str, **facts: Any) -> None:
+            # Only owner-generated stages, validated grant identity and counters;
+            # never material paths, contents, credentials or exception messages.
+            try:
+                print(json.dumps({
+                    "event": "checker_remote_stage", "grant_id": grant_id,
+                    "stage": stage, "disposition": event,
+                    "elapsed_ms": round((time.monotonic() - started) * 1000),
+                    "transferred_bytes": transferred, **facts,
+                }, separators=(",", ":")), file=sys.stderr, flush=True)
+            except (OSError, ValueError):
+                pass  # Diagnostic output never changes execution or cleanup custody.
+
+        record("started", expected_bytes=sum(item[1] for item in files))
         try:
             _mkdir_inventory(incoming, manifest)
             for relative, expected_count, expected_digest, executable in files:
@@ -638,6 +668,8 @@ class RemoteNode:
                             raise ProtocolError("material file is too large")
                         digest.update(chunk)
                         _write_descriptor(descriptor, chunk)
+                        transferred += len(chunk)
+                        transport_watchdog.reschedule(asyncio.get_running_loop().time() + self.timeout)
                     if count != expected_count or "sha256:" + digest.hexdigest() != expected_digest:
                         raise ProtocolError("material file content differs")
                     os.fsync(descriptor)
@@ -654,6 +686,24 @@ class RemoteNode:
             _seal_directories(incoming)
             os.chmod(incoming, 0o700, follow_symlinks=False)
             os.rename(incoming, target)
+            record("completed")
+            stage = "awaiting_execution_start"
+            ready = {
+                "protocol_version": PROTOCOL, "operation": "material_ready",
+                "grant_id": grant_id, "binding_digest": manifest["binding_digest"],
+            }
+            await _write_frame(writer, json.dumps(ready, separators=(",", ":")).encode())
+            start = _decode_object(await _read_frame(reader, 16_384))
+            idle_ms = start.pop("idle_ms", None)
+            if type(idle_ms) is not int or not 100 <= idle_ms <= 3_700_000:
+                raise ProtocolError("execution transport idle interval is invalid")
+            if start != dict(ready, operation="start_execution"):
+                raise ProtocolError("execution start binding differs")
+            # Native execution enforces its registered limits. Give the result
+            # exchange a fresh transport window after material staging.
+            transport_watchdog.reschedule(asyncio.get_running_loop().time() + self.timeout)
+            stage = "native_execution"
+            record("started")
             native_reader, native_writer = await asyncio.open_unix_connection(self.socket_path)
             encoded = json.dumps(
                 request, ensure_ascii=False, allow_nan=False, separators=(",", ":")
@@ -667,13 +717,27 @@ class RemoteNode:
             response_task = asyncio.create_task(_read_frame(native_reader, MAXIMUM_FRAME_BYTES))
             disconnect_task = asyncio.create_task(channel.closed.wait())
             wait_tasks = {response_task, disconnect_task}
-            done, _ = await asyncio.wait(
-                wait_tasks, return_when=asyncio.FIRST_COMPLETED
-            )
+            # The native service owns the checker deadline. An open request
+            # can span multiple transport idle intervals.
+            interval = min(self.timeout / 3, idle_ms / 3000, 600)
+            while True:
+                done, _ = await asyncio.wait(
+                    wait_tasks, timeout=interval, return_when=asyncio.FIRST_COMPLETED
+                )
+                if done:
+                    break
+                await channel.report_pending()
+                transport_watchdog.reschedule(asyncio.get_running_loop().time() + self.timeout)
             if disconnect_task in done:
                 raise ProtocolError("remote client disconnected")
             response = await response_task
+            record("completed")
+            stage = "result_delivery"
             await channel.result(response)
+            record("completed")
+        except BaseException as exc:
+            record("interrupted", error_type=type(exc).__name__)
+            raise
         finally:
             for task in wait_tasks:
                 if not task.done():
@@ -691,6 +755,8 @@ class RemoteNode:
                     pass
             _remove_tree(target)
             _remove_tree(incoming)
+            stage = "material_cleanup"
+            record("completed")
 
 
 async def _main(config_path: Path) -> None:

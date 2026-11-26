@@ -35,7 +35,6 @@ from workstream_external_services import (
     ExternalServiceUnavailableError,
 )
 from app.modules.checkers.api.external import (
-    EXTERNAL_CHECKER_EXECUTION_CLEANUP_MARGIN_MS,
     MAX_RESULT_BYTES,
     ExternalCheckerExecutionRequest,
     ExternalCheckerExecutionResult,
@@ -59,7 +58,6 @@ EXTERNAL_CHECKER_PROVIDER_KEY = "remote_tls"
 _PROTOCOL = "external_checker_service.v1"
 _REMOTE_PROTOCOL = "workstream.remote_runner.v1"
 _MAXIMUM_RESPONSE_BYTES = MAX_RESULT_BYTES + 16_384
-_EXECUTION_OVERHEAD_SECONDS = EXTERNAL_CHECKER_EXECUTION_CLEANUP_MARGIN_MS / 1000
 _CHANNEL_ID = re.compile(r"[0-9a-f]{32}")
 
 
@@ -332,12 +330,8 @@ class RemoteTlsExternalCheckerAdapter:
             ).encode("utf-8")
             if len(payload) > 2 * 1024 * 1024:
                 raise ExternalServiceProtocolError(self._identity)
-            required_timeout = (
-                checked.registry.resources.deadline_ms / 1000 + _EXECUTION_OVERHEAD_SECONDS
-            )
-            if self._timeout_seconds < required_timeout:
-                raise ExternalServiceUnavailableError(self._identity)
-            async with asyncio.timeout(self._timeout_seconds):
+            loop = asyncio.get_running_loop()
+            async with asyncio.timeout(self._timeout_seconds) as transport_watchdog:
                 placement = await self._place_post(checked, with_model_grant=model_grant is not None)
                 reader, writer = await self._open(placement)
                 try:
@@ -357,6 +351,7 @@ class RemoteTlsExternalCheckerAdapter:
                             "protocol_version": _REMOTE_PROTOCOL,
                             "operation": "execute",
                             "capability": EXTERNAL_CHECKER_CAPABILITY_KEY,
+                            "start_confirmation_required": True,
                             "service_request": json.loads(payload),
                             "manifest_byte_count": len(manifest),
                             "file_count": len(files),
@@ -367,9 +362,6 @@ class RemoteTlsExternalCheckerAdapter:
                         allow_nan=False,
                         separators=(",", ":"),
                     ).encode()
-                    # A failed drain can follow successful transmission. Treat
-                    # this call as possibly invoked before its first write.
-                    possibly_invoked = True
                     await self._send_frame(writer, control)
                     await self._send_frame(writer, manifest)
                     for item in files:
@@ -379,10 +371,28 @@ class RemoteTlsExternalCheckerAdapter:
                                 if type(chunk) is not bytes or not 0 < len(chunk) <= 64 * 1024:
                                     raise ValueError("external material export chunk is invalid")
                                 await self._send_frame(writer, chunk)
+                                transport_watchdog.reschedule(loop.time() + self._timeout_seconds)
                         finally:
                             await await_cancellation_resistant(stream.aclose())
                         writer.write(struct.pack(">I", 0))
                         await writer.drain()
+                    ready = {
+                        "protocol_version": _REMOTE_PROTOCOL,
+                        "operation": "material_ready",
+                        "grant_id": grant.grant_id,
+                        "binding_digest": grant.binding_digest,
+                    }
+                    if json.loads(await self._read_frame(reader, 16_384)) != ready:
+                        raise ValueError("remote material readiness differs")
+                    # The remote owner cannot invoke native execution before
+                    # this explicit start. A failed drain of this write may
+                    # still follow successful transmission, so retain uncertainty.
+                    transport_watchdog.reschedule(loop.time() + self._timeout_seconds)
+                    possibly_invoked = True
+                    await self._send_frame(writer, json.dumps(
+                        dict(ready, operation="start_execution", idle_ms=int(self._timeout_seconds * 1000)),
+                        separators=(",", ":"),
+                    ).encode())
                     while True:
                         header = json.loads(await self._read_frame(reader, 16_384))
                         if (
@@ -391,6 +401,9 @@ class RemoteTlsExternalCheckerAdapter:
                         ):
                             raise ValueError("remote runner response header is invalid")
                         operation = header.get("operation")
+                        if operation == "native_pending" and set(header) == {"protocol_version", "operation"}:
+                            transport_watchdog.reschedule(loop.time() + self._timeout_seconds)
+                            continue
                         if operation == "callback_request":
                             if (
                                 set(header)
