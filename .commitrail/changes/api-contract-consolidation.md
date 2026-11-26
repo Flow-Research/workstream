@@ -11,10 +11,13 @@ contributor or operator should not need to guess fields, interpret opaque errors
 or coordinate implementation bookkeeping. Every public operation must serve a
 current workflow. This is the implementation handoff, not evidence of completion.
 
-Implementation starts **after PR #708 is merged**. Work proceeds in order:
+Implementation starts from **PR #708's latest verified head on a separate
+delivery branch**, as authorized by the user. Do not modify #708's branch.
+Reconcile subsequent upstream changes and rebase onto main after #708 merges;
+repeat affected verification on the reconciled tree. Work proceeds in order:
 **API implementation and proof -> MCP adaptation and proof -> CLI adaptation and
-proof**. Do not edit MCP or CLI while completing the API phase. Plan now; do not
-start application changes merely because this record exists.
+proof**. Do not edit MCP or CLI while completing the API phase. Implementation
+is authorized; the existing ordered steps and acceptance checklist govern scope.
 
 Use one coordinated delivery branch and reviewable commits. Do not open additional
 implementation PRs automatically. Keep any delivery PR draft while required
@@ -315,7 +318,7 @@ needed. Do not implement unrelated foundations while waiting for a dependency.
 
 | Order | Work | Exit condition |
 |---|---|---|
-| 0 | After #708 merges, fetch main, rebase this plan, regenerate method/path inventory and compare changed owners | Every old finding rechecked; no already-fixed work repeated; all removals mapped to consumers |
+| 0 | Fetch #708’s current head, base the separate delivery branch on it, regenerate method/path inventory and compare changed owners; reconcile with main after merge | Every old finding rechecked; no already-fixed work repeated; all removals mapped to consumers |
 | 1 | Shared API input/error/OpenAPI contract, proven on representative read, mutation and bulk validation paths | Safe field/item explanations and accurate contract through actual HTTP requests |
 | 2 | Remove duplicate health, preparation reads, false readiness and misleading self-profile field | No obsolete API route or output remains; supported evidence and health consumers work |
 | 3 | Canonical manual/assisted guide configuration, removal of parallel writes, PM published contribution-policy selection | Both no-agent and assisted guide activation succeed; Finance authority remains separate |
