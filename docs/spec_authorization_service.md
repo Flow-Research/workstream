@@ -138,10 +138,8 @@ lists no project. `actor.assignment.list`, `actor.submission.list`,
 preparation-read actions are retired; their audit evidence remains stored. Without
 a project filter the actor-wide reads are self decisions, and the response then
 locks and selects only projects where the actor holds a current Submitter grant.
-A project filter, or the project TASK resolves for a task the caller holds or
-held, requires that exact Submitter grant; the kernel locks actor, grant and
-Project in that order. Denials and unheld tasks use the concealed not-found
-response. Each decision digest binds the caller, resource, normalized filters,
+A project filter requires that exact Submitter grant; the kernel locks actor,
+grant and Project in that order. Denials use the concealed not-found response. Each decision digest binds the caller, resource, normalized filters,
 limit, order and a hash of any presented cursor; signed cursors bind the same
 query.
 
