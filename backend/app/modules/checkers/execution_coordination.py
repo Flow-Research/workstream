@@ -18,7 +18,7 @@ from app.modules.checkers.api.execution import (
     EvaluationProgress,
     ReservedEvaluation,
     EvaluationCompletion,
-    EvaluationTaskGuard, POST_SUBMISSION_RETRY_OPTIONS,
+    EvaluationTaskGuard, POST_SUBMISSION_ATTEMPT_LIMIT,
     VerifiedMaterialFacts,
     VerifiedEvaluationCompletion,
 )
@@ -41,10 +41,14 @@ from app.modules.checkers.execution_repository import (
     stored_request,
 )
 from app.modules.outbox.api import (
+    DeliveryOptions,
     OutboxAppendInput, OutboxAppendPort, OutboxIdempotencyConflict, OutboxInputError, OutboxPersistenceError,
 )
 from app.modules.checkers.execution_results import evaluation_completion_event
 from app.modules.checkers.models import CheckerRun, CheckerSubmissionFence, CheckerRetryReceipt
+
+
+POST_SUBMISSION_RETRY_OPTIONS = DeliveryOptions(max_attempts=POST_SUBMISSION_ATTEMPT_LIMIT)
 
 
 class EvaluationCoordinator:
@@ -86,7 +90,8 @@ class EvaluationCoordinator:
         repo = ExecutionRepository(self._session)
         run = await repo.lock_current(request)
         if (run.status != "running" or run.worker_lease_id is None or run.worker_lease_expires_at is None
-                or run.worker_lease_expires_at > await repo.now() or run.result_json is not None):
+                or run.worker_lease_live_until is None or run.worker_lease_live_until > await repo.now()
+                or run.result_json is not None):
             raise CheckerRetrySourceUnavailable("checker_abandonment_source_unavailable")
         return PostSubmitExpiredLease(lease_id=UUID(run.worker_lease_id), lease_generation=run.worker_lease_generation,
                                       expires_at=run.worker_lease_expires_at)
@@ -316,8 +321,8 @@ class EvaluationCoordinator:
             raise CheckerExecutionUnavailable(unavailable)
         now = await self._session.scalar(select(func.clock_timestamp()))
         live = (run.status == "running" and run.worker_lease_id is not None
-                and run.worker_lease_generation > 0 and run.worker_lease_expires_at is not None
-                and run.worker_lease_expires_at > now)
+                and run.worker_lease_generation > 0 and run.worker_lease_live_until is not None
+                and run.worker_lease_live_until > now)
         return EvaluationProgress(
             current=current, status=run.status, live_worker_lease=live, failure_code=failure_code,
             previous_failure_code=previous_failure_code,

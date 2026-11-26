@@ -151,6 +151,7 @@ def do_run_migrations(connection: Connection) -> None:
             ("0093_verified_email_observation",),
             ("0094_project_archive_limits",),
             ("0095_post_infrastructure_retry",),
+            ("0096_post_renewable_lifetimes",),
             ("0096_task_bulk_input",),
             ("0097_task_draft_edit",),
             (_CURRENT_HEAD_REVISION,),

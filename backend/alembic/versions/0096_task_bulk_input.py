@@ -3,7 +3,7 @@
 from alembic import op
 
 revision = "0096_task_bulk_input"
-down_revision = "0095_post_infrastructure_retry"
+down_revision = "0096_post_renewable_lifetimes"
 branch_labels = None
 depends_on = None
 
