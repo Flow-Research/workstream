@@ -789,3 +789,16 @@ PRE-timeout HTTP/replay/operation-read regression plus the shared API controls,
 error-schema/privacy and TASK conflict instructions. PostgreSQL and MinIO cleanup
 were confirmed. This verifies the affected intake/error composition, not the
 remaining guide, Finance-selection, bulk publication or full journey work.
+
+## Guide consolidation: manual-path proof before removals
+
+Allowed first proof change: extend the existing manager-authored live-worker
+case in `backend/tests/projects/guide_compilation/test_live_cutover_postgresql.py`
+to request compilation and perform PRE approval, POST derivation/approval and
+activation through existing public routes. Reuse existing real AUTH, image
+registration and Finance publication fixtures. Preserve the malformed-rules
+negative case. Document access and broker delivery remain explicitly controlled
+in this focused test; the full API journey later must supply real artifact I/O.
+This verifies that deleting standalone manual sufficiency/policy writes will not
+remove the provider-free approval path. No lifecycle or authorization guard is
+relaxed to obtain this proof.
