@@ -106,5 +106,5 @@ async def test_invalid_reference_is_sanitized(admin_access):
         assert await session.scalar(select(type(row).id).where(type(row).id == row.id)) == row.id
     response = await admin_access.signed.client.get(path(project, task), headers=admin_access.target.headers)
     assert response.status_code == 422, response.text
-    assert response.json()["detail"] == "task audit evidence is invalid"
+    assert response.json()["error"]["code"] == "task_validation_failed"
     assert "private-invalid" not in response.text

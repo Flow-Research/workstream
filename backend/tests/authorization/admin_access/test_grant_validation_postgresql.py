@@ -178,6 +178,15 @@ async def test_invalid_admin_request_is_bounded(
         )
     assert response.status_code == status, response.text
     assert response.json()["error"]["code"] == code
+    if case in {"system_with_project", "missing_project"}:
+        assert response.json()["error"]["violations"] == [{
+            "path": ["query", "scope_project_id"],
+            "code": "scope_project_id_mismatch",
+            "message": "Supply scope_project_id for project scope; omit it for system scope.",
+        }]
+        assert response.json()["error"]["violations_truncated"] is False
+        if "scope_project_id" in params:
+            assert params["scope_project_id"] not in response.text
     after = await authority_snapshot()
     assert after["admin_role_grants"] == before["admin_role_grants"]
     assert after["authority_idempotency_records"] == before["authority_idempotency_records"]

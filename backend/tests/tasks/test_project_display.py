@@ -152,7 +152,7 @@ async def test_task_creation_before_guide_and_missing_project_atomicity(task_cli
             json=complete_task_payload(),
         )
         assert response.status_code == 422, response.text
-        assert response.json()["detail"] == "project not found"
+        assert response.json()["error"]["code"] == "task_project_not_ready"
         assert await _task_audit_counts() == before
     set_dev_actor(monkeypatch, roles="worker", subject="draft-denial")
     # Resolve the actor before measuring product/audit writes for the denial.

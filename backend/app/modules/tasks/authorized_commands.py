@@ -124,6 +124,7 @@ class TaskRevisionRepairError(TaskServiceError):
     """A stale or ineligible revision source cannot produce a repair child."""
 
     status_code = 409
+    message = "The revision source is no longer eligible for repair. Read its current status before requesting another repair."
 
     def __init__(self, code: str) -> None:
         self.code = code
@@ -737,7 +738,7 @@ class AuthorizedTaskCommands:
             self._contexts._stamp_locked_context(task, context)
         else:
             if not reason or not reason.strip():
-                raise TaskValidationError("release decision reason is required")
+                raise TaskValidationError("release decision reason is required", fields=("reason",))
             self._contexts._ensure_locked_context(task)
             context = (
                 await self._contexts._load_locked_task_context(task)

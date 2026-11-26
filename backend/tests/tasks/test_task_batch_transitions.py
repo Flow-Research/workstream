@@ -310,8 +310,8 @@ async def test_missing_active_guide_refuses_whole_batch_without_success_effects(
     assert imported.status_code == 201, imported.text
     before = await _success_facts(project)
     refused = await client.post(_path(project, imported.json(), "screen"), headers=auth_headers(), json={"reason": "No approved guide"})
-    assert refused.status_code == 422 and refused.json()["error"]["code"] == "task_batch_transition_invalid", refused.text
-    assert "active guide" in refused.json()["detail"]
+    assert refused.status_code == 422 and refused.json()["error"]["code"] == "task_project_not_ready", refused.text
+    assert "active guide" in refused.json()["error"]["message"]
     assert await _success_facts(project) == before
 
 
@@ -341,7 +341,7 @@ async def test_late_staging_failure_and_partial_advance_replay_roll_back_whole_b
     before = await _success_facts(project)
     for reason in (None, " \n"):
         refused = await client.post(_path(project, batch, "release"), headers=auth_headers(), json={"reason": reason})
-        assert refused.status_code == 422 and refused.json()["error"]["code"] == "task_batch_transition_invalid", refused.text
+        assert refused.status_code == 422 and refused.json()["error"]["code"] == "task_validation_failed", refused.text
         assert await _success_facts(project) == before
     changed = await client.post(_path(project, batch, "screen"), headers=key, json={"reason": "Changed reason"})
     assert changed.status_code == 409 and changed.json()["error"]["code"] == "idempotency_mismatch", changed.text

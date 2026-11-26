@@ -148,7 +148,7 @@ async def _assert_operator_concealment(
         f"/api/v1/operator/artifacts/contents/{uuid4()}/replicas"
     )
     assert cross_project.status_code == missing.status_code == 404
-    assert cross_project.json()["detail"] == missing.json()["detail"]
+    assert cross_project.json()["error"]["message"] == missing.json()["error"]["message"]
     assert cross_project.json()["error"]["code"] == missing.json()["error"]["code"]
 
     app.dependency_overrides[get_artifact_operator_authority] = _DenyOperatorAuthority
@@ -171,7 +171,7 @@ async def _assert_operator_concealment(
         json=_retry_payload(project_id, task_id, None, "probe", "denied-probe", 0),
     )
     assert cross_project_retry.status_code == denied_retry.status_code == 404
-    assert cross_project_retry.json()["detail"] == denied_retry.json()["detail"]
+    assert cross_project_retry.json()["error"]["message"] == denied_retry.json()["error"]["message"]
 
 
 @pytest.mark.asyncio
@@ -466,7 +466,7 @@ async def test_real_http_operator_path_returns_redacted_lineage_and_recovery(
                 )
                 assert missing_project_usage.status_code == wrong_project_usage.status_code == 404
                 assert (
-                    missing_project_usage.json()["detail"] == wrong_project_usage.json()["detail"]
+                    missing_project_usage.json()["error"]["message"] == wrong_project_usage.json()["error"]["message"]
                 )
 
                 deferred_review_lookup = await client.get(

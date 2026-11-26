@@ -1273,7 +1273,8 @@ async def test_task_router_service_errors_use_canonical_request_context(
         )
 
         assert response.status_code == 400
-        assert response.json()["detail"] == "bounded task failure"
+        assert response.json()["error"]["message"] == "The task request could not be completed. Check its inputs and current task state."
+        assert "bounded task failure" not in response.text
         assert response.json()["error"]["code"] == "invalid_request"
         assert response.json()["error"]["correlation_id"] == response.headers["x-correlation-id"]
 
@@ -1368,7 +1369,7 @@ async def test_screening_requires_active_guide_context(task_client: AsyncClient)
     )
 
     assert response.status_code == 422
-    assert "active guide" in response.json()["detail"]
+    assert "active guide" in response.json()["error"]["message"]
 
 
 async def test_screening_maps_unavailable_active_policy_context_to_controlled_error(
@@ -1407,7 +1408,10 @@ async def test_screening_rejects_missing_task_contract_fields(task_client: Async
     )
 
     assert response.status_code == 422
-    assert field in response.json()["detail"]
+    assert response.json()["error"]["violations"] == [{
+        "path": ["body", field], "code": "required_nonempty",
+        "message": "Provide a non-empty value for this field.",
+    }]
     async with db_session.get_session_factory()() as session:
         stored = await session.get(WorkstreamTask, task["id"])
         assert stored.status == "draft"
@@ -1516,7 +1520,7 @@ async def test_release_rejects_crossed_post_submit_policy_sidecar(
 
     assert release.status_code == 422, release.text
     assert release.json()["error"]["code"] == "task_locked_context_invalid"
-    assert "task locked policy custody is invalid" in release.json()["detail"]
+    assert release.json()["error"]["code"] == "task_locked_context_invalid"
     async with db_session.get_session_factory()() as session:
         persisted_task = await session.get(WorkstreamTask, task["id"])
         assert sorted(await session.scalars(select(AuditEvent.id))) == audit_ids
@@ -1893,7 +1897,7 @@ async def test_release_requires_decision_reason(task_client: AsyncClient) -> Non
     )
 
     assert response.status_code == 422
-    assert "release decision reason" in response.json()["detail"]
+    assert response.json()["error"]["violations"][0]["path"] == ["body", "reason"]
 
 
 async def stored_task_audit_events(task_id: str) -> list[dict]:
@@ -2098,7 +2102,7 @@ async def test_stored_role_metadata_does_not_authorize_task_creation(
     )
 
     assert response.status_code == 403
-    assert response.json()["detail"] == "Task authority denied"
+    assert response.json()["error"]["message"] == "Task authority denied"
 
 
 async def test_registered_claim_route_rejects_identity_spoof_fields(
@@ -2226,7 +2230,7 @@ async def test_release_rejects_detached_effective_policy_not_matching_approval(
     )
 
     assert response.status_code == 422, response.text
-    assert response.json()["detail"] == "task locked policy custody is invalid"
+    assert response.json()["error"]["code"] == "task_locked_context_invalid"
 
     async with db_session.get_session_factory()() as session:
         submissions = (
@@ -2260,7 +2264,7 @@ async def test_submission_pre_submit_rejects_hash_consistent_malformed_packaging
     )
 
     assert response.status_code == 422, response.text
-    assert response.json()["detail"] == "task locked policy custody is invalid"
+    assert response.json()["error"]["code"] == "task_locked_context_invalid"
 
     async with db_session.get_session_factory()() as session:
         submissions = (
@@ -2294,7 +2298,7 @@ async def test_submission_pre_submit_rejects_hash_consistent_incomplete_checker_
     )
 
     assert response.status_code == 422, response.text
-    assert response.json()["detail"] == "task locked policy custody is invalid"
+    assert response.json()["error"]["code"] == "task_locked_context_invalid"
 
     async with db_session.get_session_factory()() as session:
         submissions = (

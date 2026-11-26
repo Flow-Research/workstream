@@ -19,6 +19,7 @@ class TaskReplayConflict(TaskServiceError):
     """A currently authorized retry conflicts with its durable command receipt."""
 
     status_code = 409
+    message = "This key belongs to a different task request or the task state has changed. Recover the original operation before starting another."
 
     def __init__(self, code: str):
         self.code = code

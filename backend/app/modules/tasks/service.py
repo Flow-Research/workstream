@@ -70,36 +70,52 @@ class TaskServiceError(Exception):
     """Base error for task service failures mapped to API responses."""
 
     status_code = 400
+    code = "invalid_request"
+    message = "The task request could not be completed. Check its inputs and current task state."
 
 
 class TaskNotFound(TaskServiceError):
     """Raised when a task id does not match a stored task."""
 
     status_code = 404
+    code = "task_not_found"
+    message = "Task unavailable."
 
 
 class TaskProjectNotReady(TaskServiceError):
     """Raised when a project does not have active guide and policy context."""
 
     status_code = 422
+    code = "task_project_not_ready"
+    message = "An active guide with approved policies is required. Ask the project manager to complete guide activation."
 
 
 class TaskTransitionBlocked(TaskServiceError):
     """Raised when a task lifecycle transition is blocked by policy."""
 
     status_code = 409
+    code = "task_transition_blocked"
+    message = "This operation is not allowed in the current task state. Read the task status before choosing the next operation."
 
 
 class TaskValidationError(TaskServiceError):
     """Raised when a task is missing fields required by its guide."""
 
     status_code = 422
+    code = "task_validation_failed"
+    message = "Correct the indicated task fields, or reload the task before retrying the operation."
+
+    def __init__(self, message: str, *, fields: tuple[str, ...] = ()) -> None:
+        super().__init__(message)
+        self.fields = fields
 
 
 class TaskAssignmentConflict(TaskServiceError):
     """Raised when a task already has an active Contributor assignment."""
 
     status_code = 409
+    code = "task_assignment_conflict"
+    message = "This task already has an active assignment. Choose another available task."
 
 
 class TaskLockedContextInvalid(TaskServiceError):
@@ -107,6 +123,7 @@ class TaskLockedContextInvalid(TaskServiceError):
 
     status_code = 422
     code = "task_locked_context_invalid"
+    message = "Task locked policy custody is invalid. Ask an operator to investigate; do not change the locked rules."
 
     def __init__(self, message: str, details: dict[str, Any] | None = None) -> None:
         """Create a locked-context error with machine-readable details.
@@ -622,7 +639,7 @@ class TaskService:
             if not self._field_has_value(field_values.get(field))
         ]
         if missing:
-            raise TaskValidationError(f"task missing required fields: {', '.join(missing)}")
+            raise TaskValidationError(f"task missing required fields: {', '.join(missing)}", fields=tuple(missing))
 
     @staticmethod
     def _field_has_value(value: object) -> bool:

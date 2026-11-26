@@ -29,7 +29,7 @@ def _error(exc: TaskImportBatchError | TaskServiceError) -> StructuredHTTPExcept
     code = getattr(exc, "code", None) or "task_batch_transition_invalid"
     return StructuredHTTPException(
         status_code=exc.status_code, detail=str(exc), error_code=code,
-        error_message=str(exc), retryable=getattr(exc, "retryable", False),
+        error_message=exc.message if isinstance(exc, TaskServiceError) else str(exc), retryable=getattr(exc, "retryable", False),
     )
 
 

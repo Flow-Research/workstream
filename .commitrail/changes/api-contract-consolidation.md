@@ -739,3 +739,17 @@ projects TASK's existing document errors for both ART ingress and TASK import;
 it contains no storage or business logic. Its exact ownership registration and
 the existing duplicate-ID upload regression cover the repair. The regression
 must assert the exact field, code and safe guidance without reflecting the ID.
+
+The error batch also permits TASK's existing service exception declarations and
+raising call sites to carry closed public messages and declared missing-field
+names. This is diagnostic-only: transition predicates, ordering, locks, audit,
+replay and storage remain unchanged. Unknown exception text stays private.
+Concealment tests now compare the canonical message/code rather than removed
+secondary detail; their missing/foreign/denied requests and status checks remain.
+
+The first-parser repeated-ID regression, three concealed ineligible-target
+variants and conditional admin-grant negative/positive control all passed against
+PostgreSQL/MinIO (five cases), with database and object cleanup confirmed. The
+query scope variants now also assert the exact correction and no reflected UUID.
+TASK diagnostic changes still require their focused storage/HTTP replay before
+this batch can be considered verified.

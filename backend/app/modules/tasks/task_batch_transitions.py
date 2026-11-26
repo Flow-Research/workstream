@@ -166,7 +166,7 @@ class TaskBatchTransitionCommands:
             raise ValueError("task batch transition selectors are invalid")
         reason = TaskBatchTransitionRequest(reason=reason).reason
         if operation is TaskAuthorityOperation.RELEASE and (not reason or not reason.strip()):
-            raise TaskValidationError("release decision reason is required")
+            raise TaskValidationError("release decision reason is required", fields=("reason",))
         digest = canonical_json_hash({"project_id": str(project_id), "batch_id": str(batch_id),
                                       "operation": operation.value, "reason": reason})
         async with self._session.begin():

@@ -15,7 +15,7 @@ from app.modules.tasks.task_batch_transition_router import router as batch_trans
 from app.modules.tasks.authorized_commands import AuthorizedTaskCommands
 from app.modules.tasks.api import TaskAuthorityOperation, ContributorTaskDetail, ManagementTaskDetail
 from typing import Annotated
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from fastapi.responses import StreamingResponse
 from app.modules.tasks.api.guide_documents import TaskGuideUnavailable, VerifiedTaskGuideRead
@@ -32,7 +32,7 @@ from app.modules.tasks.schemas import (
     TaskClaimResponse,
 )
 from app.modules.tasks.api.revision import ContributorRevisionContext
-from app.modules.tasks.service import TaskProjectNotReady, TaskServiceError, TaskNotFound
+from app.modules.tasks.service import TaskProjectNotReady, TaskServiceError, TaskNotFound, TaskLockedContextInvalid
 from app.modules.tasks.task_import_batches import TaskImportBatchCommands
 from app.modules.tasks.api.task_import_membership import TaskImportBatchError
 from app.modules.tasks.api.task_import import TaskImportBatchAction
@@ -144,26 +144,17 @@ TASK_LOCKED_CONTEXT_RESPONSES = {
 }
 
 
-def task_http_error(exc: TaskServiceError) -> HTTPException:
-    """Convert a service-layer task error into an HTTP error.
-
-    Args:
-        exc: Task service exception with an API status code.
-
-    Returns:
-        HTTP exception carrying the service error details.
-    """
-    code = getattr(exc, "code", None)
-    if code is not None:
-        message = getattr(exc, "message", str(exc))
-        return StructuredHTTPException(
-            status_code=exc.status_code,
-            detail=message,
-            error_code=code,
-            error_message=message,
-            retryable=getattr(exc, "retryable", False),
-        )
-    return HTTPException(status_code=exc.status_code, detail=str(exc))
+def task_http_error(exc: TaskServiceError) -> StructuredHTTPException:
+    """Expose owner-declared classifications, never arbitrary exception text."""
+    violations = tuple(ApiViolation(
+        path=("body", field), code="required_nonempty",
+        message="Provide a non-empty value for this field.",
+    ) for field in getattr(exc, "fields", ()) if field in {"title", "description", "reason"})
+    return StructuredHTTPException(
+        status_code=exc.status_code, detail=exc.code,
+        error_code=exc.code, error_message=exc.message,
+        violations=violations, retryable=getattr(exc, "retryable", False),
+    )
 
 
 def task_domain_error_response(request: Request, exc: TaskServiceError) -> JSONResponse:
@@ -217,7 +208,7 @@ def task_read_error(request: Request, exc: TaskServiceError):
             error_code="project_authorization_resource_not_found",
             error_message="Project authorization resource not found",
         ) from exc
-    if getattr(exc, "code", None) is not None:
+    if isinstance(exc, TaskLockedContextInvalid):
         return task_domain_error_response(request, exc)
     raise task_http_error(exc) from exc
 
@@ -425,7 +416,12 @@ def task_evidence_request(
                                        datetime.fromisoformat(values["created_at"]), UUID(values["event_id"]))
         return AuditTaskEvidenceRequest(project_id, task_id, limit, after)
     except (ValueError, TypeError, RecursionError):
-        raise HTTPException(status_code=422, detail="task evidence request is invalid") from None
+        message = "Use the cursor returned by this task's previous evidence page without changing it."
+        raise StructuredHTTPException(
+            status_code=422, detail="task_evidence_cursor_invalid",
+            error_code="task_evidence_cursor_invalid", error_message=message,
+            violations=(ApiViolation(path=("query", "cursor"), code="invalid_cursor", message=message),),
+        ) from None
 
 
 @router.get(
@@ -479,7 +475,7 @@ async def get_task_work_context(
     except TaskGuideUnavailable as exc:
         raise guide_integrity_error() from exc
     except TaskServiceError as exc:
-        if getattr(exc, "code", None) is not None:
+        if isinstance(exc, TaskLockedContextInvalid):
             return task_domain_error_response(request, exc)
         raise task_http_error(exc) from exc
 
@@ -540,7 +536,7 @@ async def get_management_task_work_context(
     try:
         return await commands.management_work_context(project_id, task_id)
     except TaskServiceError as exc:
-        if getattr(exc, "code", None) is not None:
+        if isinstance(exc, TaskLockedContextInvalid):
             return task_domain_error_response(request, exc)
         raise task_http_error(exc) from exc
 
