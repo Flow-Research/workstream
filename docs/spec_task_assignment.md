@@ -65,12 +65,15 @@ Audit Authority task history and removes the old unbounded task-only audit route
 
 There is no self-activation endpoint. A contributor cannot acquire permission
 through profile creation, skill tags or identity-token claims.
-There is no public JSON-packet submission creation route. Contributors upload
-one ZIP through the public submission-bundle preparation route, then the public
-`POST /api/v1/tasks/{task_id}/submissions` operation consumes a fresh ready
-admission through the canonical writer for initial work or exact checker
-remediation. The corresponding GET remains a history
-read, not creation authority.
+A manager creates a draft by supplying a nonblank title and description.
+The task can also include type, difficulty, skills, estimated minutes, an
+external task ID, acceptance or rejection criteria, and a deadline with a UTC
+offset. Workstream assigns the source identity and records the deadline in UTC.
+
+A contributor sends the ZIP directly to `POST /api/v1/tasks/{task_id}/submissions`
+with `Content-Type: application/zip` and an idempotency key. After an interrupted
+response, the contributor can recover the operation using that key. See the
+[submission command and progress contract](spec_submission_execution.md).
 
 ## Canonical Task-Import Sources
 
