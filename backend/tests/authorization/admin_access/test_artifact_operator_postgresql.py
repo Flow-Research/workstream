@@ -165,9 +165,20 @@ async def test_signed_artifact_read_late_response_failure_rolls_back_allow(
     assert code == 0, bootstrap
     await signed_access.grant(admin, operator)
     original = ArtifactOperatorService.admission_usage
+    observed_allow = False
 
     async def invalid_response(self, **kwargs):
+        nonlocal observed_allow
         await original(self, **kwargs)
+        await self._session.flush()
+        event = await self._session.scalar(select(AuditEvent).where(
+            AuditEvent.action_id == "operations.artifact_storage_admission.read",
+            AuditEvent.actor_id == str(operator.id),
+        ))
+        assert event is not None
+        assert event.event_type == "SensitiveAuthorizationAllowed"
+        assert event.denial_code is None
+        observed_allow = True
         return ArtifactPage(items=({"scope_type": "invalid"},), next_cursor=None)
 
     monkeypatch.setattr(ArtifactOperatorService, "admission_usage", invalid_response)
@@ -177,6 +188,7 @@ async def test_signed_artifact_read_late_response_failure_rolls_back_allow(
         f"/api/v1/operator/artifacts/admission-usage?project_id={project_id}", headers=operator.headers
     )
     assert response.status_code == 503, response.text
+    assert observed_allow, "the real authorized read must reach response validation"
     assert await _events("operations.artifact_storage_admission.read", operator.id) == []
 
 
@@ -185,8 +197,20 @@ async def test_signed_artifact_denial_evidence_failure_is_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     operator = await signed_access.actor("artifact-denial-fault-operator")
+    original_restage = ArtifactOperatorReadAuthorization.restage_denial
+    observed_denial = False
 
     async def fail_restage(self: ArtifactOperatorReadAuthorization) -> bool:
+        nonlocal observed_denial
+        assert await original_restage(self) is True
+        await self._kernel._session.flush()
+        event = await self._kernel._session.scalar(select(AuditEvent).where(
+            AuditEvent.action_id == "operations.artifact_storage_admission.read",
+            AuditEvent.actor_id == str(operator.id),
+        ))
+        assert event is not None
+        assert event.denial_code == "permission_not_granted"
+        observed_denial = True
         raise RuntimeError("injected audit persistence failure")
 
     monkeypatch.setattr(ArtifactOperatorReadAuthorization, "restage_denial", fail_restage)
@@ -195,6 +219,7 @@ async def test_signed_artifact_denial_evidence_failure_is_unavailable(
         f"/api/v1/operator/artifacts/admission-usage?project_id={project_id}", headers=operator.headers
     )
     assert response.status_code == 503, response.text
+    assert observed_denial, "the actual denial must be restaged before the injected failure"
     assert await _events("operations.artifact_storage_admission.read", operator.id) == []
 
 

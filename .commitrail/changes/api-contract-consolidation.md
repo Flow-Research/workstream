@@ -616,3 +616,47 @@ to `artifact_submissions.py` and `SubmissionAcceptedResponse`/
 `SubmissionOperationResponse`; it does not equate intake acceptance with final
 contribution acceptance. Remaining deep storage/data-model chronology still
 requires the planned reconciliation.
+
+Focused removal review found that two Operator HTTP tests could accept an early
+503 without reaching the intended failure. The repaired tests observe the real
+staged allow/denial audit event in the request transaction, assert their injection
+was reached, then check independent-session absence after rollback. The denial
+case exercises real restaging before injecting failure. Its claim is rollback
+before commit, not a failed SQL INSERT. Real PostgreSQL replay is required.
+
+## Next batch: canonical error contract
+
+Existing owners are `backend/app/core/api_controls.py` and `backend/app/main.py`;
+retain their envelope and request/correlation handling. No application or backend
+drill-script consumer reads the redundant top-level `detail`; the trace found 64
+lookups in 16 backend test files. Those assertions protect distinct authorization,
+validation, and transaction outcomes and must be replaced, not deleted wholesale.
+MCP/CLI consumers remain a subsequent explicitly tracked contract dependency.
+
+Allowed files for this batch: those two core owners, affected API dependencies
+and routers that raise public errors, their existing schema classes and focused
+HTTP tests (including the 16 direct consumers), the API documentation and this
+record. No authorization order, policy evaluation, persistence or transaction
+change is justified by an error-message repair.
+
+Use typed bounded violations on the existing canonical error object, each with
+an input path, stable code and plain corrective message. Preserve domain details
+for their existing closed public projections. Standard validation messages come
+from trusted error classifications, not arbitrary validator exception strings.
+Paths may identify declared fields and bounded item positions; dictionary keys,
+unknown field names and union diagnostic labels are not automatically trusted
+schema fields. Tests must cover hostile field names as well as values, validator
+exception text, non-finite values, deeply nested/many errors and secret headers.
+Conditional rules need explicit owner-authored safe explanations. Concealed
+resource/authorization responses stay indistinguishable.
+
+Remove the secondary `detail` output and its compatibility parameters together,
+including the hand-built OpenAPI validation schema. Known domain failure codes
+must be surfaced by their owner through the canonical classification before old
+secondary detail is removed; do not globally turn arbitrary exception strings
+into public messages. Keep header/status/retry semantics and same-key uncertainty
+guidance intact. Validate representative real HTTP read, mutation and bulk inputs,
+not helper serialization alone. Security/architecture plan review precedes this
+shared change; QA/test-delta checks cover migrated assertions and adversarial
+input privacy. This section records the next bounded implementation, not a claim
+that the error contract is already repaired.
