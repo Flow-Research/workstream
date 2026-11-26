@@ -358,39 +358,20 @@ async def get_audit_task_locked_context(
 
 
 @router.post(
-    "/tasks/{task_id}/screen",
-    openapi_extra={"x-workstream-action-id": TaskAuthorityOperation.SCREEN.value,
+    "/projects/{project_id}/tasks/{task_id}/publish",
+    openapi_extra={"x-workstream-action-id": TaskAuthorityOperation.PUBLISH.value,
                    "parameters": [TASK_IDEMPOTENCY_PARAMETER]},
     response_model=TaskResponse,
 )
-async def screen_task(
-    task_id: UUID,
+async def publish_task(
+    project_id: UUID, task_id: UUID,
     idempotency_key: Annotated[UUID, Depends(require_task_command_key)],
     commands: Annotated[AuthorizedTaskCommands, Depends(get_task_commands)],
     payload: TaskTransitionRequest | None = None,
 ) -> TaskResponse:
-    """Apply the exact manager screen command atomically."""
+    """Check the draft, lock its approved policies and make it available to claim."""
     try:
-        return await commands.screen(task_id, payload.reason if payload else None, idempotency_key=idempotency_key)
-    except TaskServiceError as exc:
-        raise task_http_error(exc) from exc
-
-
-@router.post(
-    "/tasks/{task_id}/release",
-    openapi_extra={"x-workstream-action-id": TaskAuthorityOperation.RELEASE.value,
-                   "parameters": [TASK_IDEMPOTENCY_PARAMETER]},
-    response_model=TaskResponse,
-)
-async def release_task(
-    task_id: UUID,
-    idempotency_key: Annotated[UUID, Depends(require_task_command_key)],
-    commands: Annotated[AuthorizedTaskCommands, Depends(get_task_commands)],
-    payload: TaskTransitionRequest | None = None,
-) -> TaskResponse:
-    """Apply the exact manager release command atomically."""
-    try:
-        return await commands.release(task_id, payload.reason if payload else None, idempotency_key=idempotency_key)
+        return await commands.publish(project_id, task_id, payload.reason if payload else None, idempotency_key=idempotency_key)
     except TaskServiceError as exc:
         raise task_http_error(exc) from exc
 

@@ -21,7 +21,7 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 _BASELINE_REVISION = "0001_uuid7_v01"
-_CURRENT_HEAD_REVISION = "0097_task_draft_edit"
+_CURRENT_HEAD_REVISION = "0098_task_publication"
 _RECREATE_GUIDANCE = (
     "Workstream v0.1 requires a fresh database; recreate this database before "
     "running the 0001_uuid7_v01 migration"
@@ -152,6 +152,7 @@ def do_run_migrations(connection: Connection) -> None:
             ("0094_project_archive_limits",),
             ("0095_post_infrastructure_retry",),
             ("0096_task_bulk_input",),
+            ("0097_task_draft_edit",),
             (_CURRENT_HEAD_REVISION,),
         ):
             raise RuntimeError(_RECREATE_GUIDANCE)

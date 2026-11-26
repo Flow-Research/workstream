@@ -132,8 +132,7 @@ class ActionId(StrEnum):
     PROJECT_TASK_IMPORT = "project.task.import"
     PROJECT_TASK_IMPORT_BATCH_READ = "project.task.import_batch.read"
     PROJECT_TASK_EDIT_DRAFT = "project.task.edit_draft"
-    PROJECT_TASK_SCREEN = "project.task.screen"
-    PROJECT_TASK_RELEASE = "project.task.release"
+    PROJECT_TASK_PUBLISH = "project.task.publish"
     PROJECT_TASK_REVISION_REPAIR = "project.task.revision.repair"
     TASK_CLAIM = "task.claim"
     TASK_READ = "task.read"
@@ -565,7 +564,7 @@ HISTORICAL_PERMISSION_IDS = PERMISSION_IDS - NEW_PERMISSION_IDS
 
 def _require_catalogue_counts() -> None:
     """Keep the closed action inventory and permission boundary exact."""
-    if len(PERMISSION_IDS) != 95 or len(ACTION_IDS) != 191:
+    if len(PERMISSION_IDS) != 95 or len(ACTION_IDS) != 190:
         raise RuntimeError("authorization catalogue count mismatch")
     if len(HISTORICAL_PERMISSION_IDS) != 49 or len(NEW_PERMISSION_IDS) != 46:
         raise RuntimeError("authorization permission boundary mismatch")
@@ -749,8 +748,7 @@ def _index_actions(
         ActionId.PROJECT_TASK_WORK_CONTEXT_READ,
         ActionId.PROJECT_TASK_CREATE,
         ActionId.PROJECT_TASK_EDIT_DRAFT,
-        ActionId.PROJECT_TASK_SCREEN,
-        ActionId.PROJECT_TASK_RELEASE,
+        ActionId.PROJECT_TASK_PUBLISH,
         ActionId.PROJECT_TASK_REVISION_REPAIR,
         ActionId.PROJECT_TASK_IMPORT,
         ActionId.PROJECT_TASK_IMPORT_BATCH_READ,

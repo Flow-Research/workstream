@@ -763,19 +763,11 @@ async def create_ready_task(
     payload: dict | None = None,
 ) -> dict:
     task = await create_draft_task(client, project_id, payload)
-    screen = await client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
-        headers=auth_headers(),
-        json={"reason": "screening checklist passed"},
+    published = await client.post(
+        f"/api/v1/projects/{project_id}/tasks/{task['id']}/publish", headers=auth_headers(),
     )
-    assert screen.status_code == 200, screen.text
-    release = await client.post(
-        f"/api/v1/tasks/{task['id']}/release",
-        headers=auth_headers(),
-        json={"reason": "release decision recorded"},
-    )
-    assert release.status_code == 200, release.text
-    return release.json()
+    assert published.status_code == 200, published.text
+    return published.json()
 
 
 async def create_started_task(

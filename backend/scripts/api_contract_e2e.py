@@ -1567,28 +1567,21 @@ async def exercise_api_contract(base_url: str, env: dict[str, str]) -> None:
         )
         manager_detail = await request_json(client, "GET", f"/api/v1/projects/{project['id']}/tasks/{task['id']}", project_reader_token)
         assert manager_detail["task_id"] == task["id"]
-        screened = await request_json(
+        published = await request_json(
             client,
             "POST",
-            f"/api/v1/tasks/{task['id']}/screen",
+            f"/api/v1/projects/{project['id']}/tasks/{task['id']}/publish",
             project_reader_token,
-            {"reason": "real API screening passed"},
+            {"reason": "Publish this benchmark task"},
             idempotency_key=str(uuid4()),
         )
-        assert screened["locked_guide_version"] == "v1"
-        assert screened["locked_review_policy_generation"] == 1
-        assert screened["locked_review_policy_hash"].startswith("sha256:")
-        assert screened["locked_revision_policy_generation"] == 1
-        assert screened["locked_revision_policy_hash"].startswith("sha256:")
-        assert screened["locked_contribution_policy_version_id"] == active["guide"]["contribution_policy_version_id"]
-        await request_json(
-            client,
-            "POST",
-            f"/api/v1/tasks/{task['id']}/release",
-            project_reader_token,
-            {"reason": "real API release"},
-            idempotency_key=str(uuid4()),
-        )
+        assert published["status"] == "ready"
+        assert published["locked_guide_version"] == "v1"
+        assert published["locked_review_policy_generation"] == 1
+        assert published["locked_review_policy_hash"].startswith("sha256:")
+        assert published["locked_revision_policy_generation"] == 1
+        assert published["locked_revision_policy_hash"].startswith("sha256:")
+        assert published["locked_contribution_policy_version_id"] == active["guide"]["contribution_policy_version_id"]
 
         canonical_actor = await request_json(
             client,
@@ -1988,7 +1981,7 @@ async def exercise_api_contract(base_url: str, env: dict[str, str]) -> None:
         after_claim = await request_json(client, "GET", queue_paths["ready"], worker_token)
         assert task["id"] not in {item["task_id"] for item in after_claim["items"]}
         assert claim["task"]["locked_contribution_policy_version_id"] == active["guide"]["contribution_policy_version_id"]
-        assert claim["assignment"]["submitter_contribution_policy_version_id"] == screened[
+        assert claim["assignment"]["submitter_contribution_policy_version_id"] == published[
             "locked_contribution_policy_version_id"
         ]
         ensure(

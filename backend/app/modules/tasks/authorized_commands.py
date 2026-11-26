@@ -349,12 +349,6 @@ class AuthorizedTaskCommands:
             self._replay.complete(receipt, None, facts, response)
             return response
 
-    async def screen(self, task_id: UUID, reason: str | None, *, idempotency_key: UUID) -> TaskResponse:
-        return await self._manage_transition(task_id, TaskAuthorityOperation.SCREEN, reason, idempotency_key)
-
-    async def release(self, task_id: UUID, reason: str | None, *, idempotency_key: UUID) -> TaskResponse:
-        return await self._manage_transition(task_id, TaskAuthorityOperation.RELEASE, reason, idempotency_key)
-
     async def repair_revision_context(
         self, project_id: UUID, task_id: UUID, request: TaskRevisionRepairRequest,
         *, idempotency_key: UUID,
@@ -648,11 +642,12 @@ class AuthorizedTaskCommands:
             await self._session.flush()
             return await project_current_revision(self._session, child)
 
-    async def _manage_transition(
-        self, task_id: UUID, operation: TaskAuthorityOperation, reason: str | None, key: UUID,
+    async def publish(
+        self, project_id: UUID, task_id: UUID, reason: str | None, *, idempotency_key: UUID,
     ) -> TaskResponse:
         async with self._session.begin():
-            prepared = await self.prepare_transition(task_id, operation, reason, idempotency_key=key)
+            prepared = await self.prepare_transition(task_id, TaskAuthorityOperation.PUBLISH, reason,
+                                                     project_id=project_id, idempotency_key=idempotency_key)
             decision = await self.authorize_transition(prepared)
             response = await self.stage_transition(prepared, decision)
         return response
@@ -663,8 +658,8 @@ class AuthorizedTaskCommands:
         batch_transition_receipt_id: UUID | None = None,
     ) -> TaskTransitionPreparation:
         """Reserve canonical retry custody and lock TASK before the caller takes AUTH."""
-        if operation not in {TaskAuthorityOperation.SCREEN, TaskAuthorityOperation.RELEASE}:
-            raise ValueError("task transition participant supports SCREEN/RELEASE only")
+        if operation is not TaskAuthorityOperation.PUBLISH:
+            raise ValueError("task transition participant requires task publication")
         transaction = self._session.get_transaction()
         if transaction is None or not transaction.is_active:
             raise RuntimeError("task transition preparation requires the caller transaction")
@@ -707,7 +702,18 @@ class AuthorizedTaskCommands:
     async def authorize_transition(self, prepared: TaskTransitionPreparation) -> TaskAuthorityDecision:
         """Consume fresh exact per-Task authority after all caller preparation locks."""
         self._validate_transition_preparation(prepared)
-        return await self._authorize_facts(prepared.facts)
+        if prepared.facts.replay_command_id is None and (
+            prepared.task.status != "draft" or prepared.assignment is not None or prepared.task.assigned_to is not None
+        ):
+            # State-specific guidance is visible only after a live, scoped manager read.
+            await self._authorize_facts(self._facts(
+                prepared.task, prepared.assignment, TaskAuthorityOperation.MANAGEMENT_READ, None,
+            ))
+            raise TaskTransitionBlocked()
+        decision = await self._authorize_facts(prepared.facts)
+        if prepared.reserved:
+            self._contexts._validate_task_contract_fields(prepared.task)
+        return decision
 
     async def prepare_transition_context(
         self, prepared: TaskTransitionPreparation,
@@ -722,7 +728,7 @@ class AuthorizedTaskCommands:
             or not prepared.transaction.is_active
         ):
             raise RuntimeError("task transition context requires the caller transaction")
-        if prepared.operation is TaskAuthorityOperation.SCREEN:
+        if not any(getattr(prepared.task, field) is not None for field in LOCKED_CONTEXT_REQUIRED_FIELDS):
             facts = await self._contexts._load_active_policy_context(str(project_id))
         else:
             self._contexts._ensure_locked_context(prepared.task)
@@ -779,29 +785,16 @@ class AuthorizedTaskCommands:
         if replayed is not None:
             return replayed
         before = task.status
-        target = "screening" if operation is TaskAuthorityOperation.SCREEN else "ready"
-        self._contexts._ensure_transition_allowed(before, target)
-        if operation is TaskAuthorityOperation.SCREEN:
-            context = (
-                await self._contexts._load_active_policy_context(task.project_id)
-                if transition_context is None
-                else self._transition_context(prepared, transition_context)
-            )
-            self._contexts._validate_task_contract_fields(task)
-            self._contexts._stamp_locked_context(task, context)
+        self._contexts._ensure_transition_allowed(before, "ready")
+        if transition_context is None:
+            transition_context = await self.prepare_transition_context(prepared)
+        context = self._transition_context(prepared, transition_context)
+        self._contexts._validate_installed_plans(context)
+        if any(getattr(task, field) is not None for field in LOCKED_CONTEXT_REQUIRED_FIELDS):
+            self._contexts._validate_locked_task_context(task, context)
         else:
-            if not reason or not reason.strip():
-                raise TaskValidationError("release decision reason is required", fields=("reason",))
-            self._contexts._ensure_locked_context(task)
-            context = (
-                await self._contexts._load_locked_task_context(task)
-                if transition_context is None
-                else self._contexts._validate_locked_task_context(
-                    task, self._transition_context(prepared, transition_context)
-                )
-            )
-            self._contexts._validate_installed_plans(context.facts)
-        task.status = target
+            self._contexts._stamp_locked_context(task, context)
+        task.status = "ready"
         await self._session.flush()
         await self._record_management(task, operation, decision, before, reason)
         await self._session.flush()
@@ -824,7 +817,7 @@ class AuthorizedTaskCommands:
             locked_lineage=TaskPolicyLineage.model_validate_json(json.dumps({
                 field: str(getattr(task, field)) if isinstance(getattr(task, field), UUID) else getattr(task, field)
                 for field in TaskPolicyLineage.model_fields}))
-            if operation in {TaskAuthorityOperation.SCREEN, TaskAuthorityOperation.RELEASE} else None,
+            if operation is TaskAuthorityOperation.PUBLISH else None,
         ))
 
     async def claim(

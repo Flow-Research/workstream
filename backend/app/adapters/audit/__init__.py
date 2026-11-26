@@ -43,8 +43,7 @@ class _TaskTransitionAudit:
         event_type = {
             TaskAuthorityOperation.EDIT_DRAFT: LifecycleAuditEventType.TASK_DRAFT_EDITED,
             TaskAuthorityOperation.CREATE: LifecycleAuditEventType.TASK_CREATED,
-            TaskAuthorityOperation.SCREEN: LifecycleAuditEventType.TASK_SCREENED,
-            TaskAuthorityOperation.RELEASE: LifecycleAuditEventType.TASK_RELEASED,
+            TaskAuthorityOperation.PUBLISH: LifecycleAuditEventType.TASK_PUBLISHED,
             TaskAuthorityOperation.CLAIM: LifecycleAuditEventType.TASK_CLAIMED,
         }[facts.operation]
         await self._participant.add_event(LifecycleAuditEventInput(

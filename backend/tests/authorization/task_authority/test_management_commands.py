@@ -105,40 +105,30 @@ async def test_creation_preparation_cannot_move_to_a_later_root(task_client, pha
             assert await session.get(AuditEvent, str(decision.decision_id)) is None
 
 
-async def test_screen_and_release_lock_approved_context(task_client):
+async def test_publish_locks_approved_context(task_client):
     project = await create_active_project(task_client)
     task = await create_draft_task(task_client, project["id"])
-    responses = []
-    for operation in ("screen", "release"):
-        headers = auth_headers()
-        path = f"/api/v1/tasks/{task['id']}/{operation}"
-        response = await task_client.post(
-            path, headers=headers, json={"reason": "Manager decision"}
-        )
-        assert response.status_code == 200, response.text
-        assert {"base_amount", "currency", "payout_type", "locked_payment_policy_version"}.isdisjoint(response.json())
-        replay = await task_client.post(path, headers=headers, json={"reason": "Manager decision"})
-        assert replay.status_code == 200, replay.text
-        assert replay.json() == response.json()
-        different_key = await task_client.post(
-            path, headers=auth_headers(), json={"reason": "Manager decision"}
-        )
-        assert different_key.status_code == 403, different_key.text
-        responses.append(response.json())
-    assert (
-        responses[0]["locked_contribution_policy_version_id"]
-        == responses[1]["locked_contribution_policy_version_id"]
-    )
+    path = f"/api/v1/projects/{project['id']}/tasks/{task['id']}/publish"
+    headers = auth_headers()
+    published = await task_client.post(path, headers=headers)
+    assert published.status_code == 200, published.text
+    result = published.json()
+    assert result["status"] == "ready" and result["locked_contribution_policy_version_id"]
+    assert {"base_amount", "currency", "payout_type", "locked_payment_policy_version"}.isdisjoint(result)
+    replay = await task_client.post(path, headers=headers)
+    assert replay.status_code == 200 and replay.json() == result, replay.text
+    again = await task_client.post(path, headers=auth_headers())
+    assert again.status_code == 409, again.text
     async with db_session.get_session_factory()() as session:
         events = list(
             await session.scalars(
                 select(AuditEvent).where(
                     AuditEvent.entity_id == task["id"],
-                    AuditEvent.event_type.in_(["TaskScreened", "TaskReleased"]),
+                    AuditEvent.event_type == "TaskPublished",
                 )
             )
         )
-        assert len(events) == 2
+        assert len(events) == 1
         from app.modules.tasks.api.audit_evidence import AuditTaskEvidenceRequest
         from app.modules.tasks.repository import TaskRepository
 
@@ -147,8 +137,7 @@ async def test_screen_and_release_lock_approved_context(task_client):
         )
         assert [item.event_type for item in page.items] == [
             "TaskCreated",
-            "TaskScreened",
-            "TaskReleased",
+            "TaskPublished",
         ]
         assert all(
             item.assignment_id is None and item.authorization_decision_id is not None
@@ -158,14 +147,14 @@ async def test_screen_and_release_lock_approved_context(task_client):
             assert "assignment_id" not in event.event_payload["references"]
             assert (
                 event.event_payload["locked_contribution_policy_version_id"]
-                == responses[0]["locked_contribution_policy_version_id"]
+                == result["locked_contribution_policy_version_id"]
             )
             assert (
-                event.event_payload["locked_guide_version"] == responses[0]["locked_guide_version"]
+                event.event_payload["locked_guide_version"] == result["locked_guide_version"]
             )
 
 
-@pytest.mark.parametrize("operation", ["create", "screen", "release"])
+@pytest.mark.parametrize("operation", ["create", "publish"])
 async def test_role_claim_without_project_grant_cannot_manage(task_client, monkeypatch, operation):
     project = await create_active_project(task_client)
     task = await create_draft_task(task_client, project["id"])
@@ -173,7 +162,7 @@ async def test_role_claim_without_project_grant_cannot_manage(task_client, monke
     path = (
         f"/api/v1/projects/{project['id']}/tasks"
         if operation == "create"
-        else f"/api/v1/tasks/{task['id']}/{operation}"
+        else f"/api/v1/projects/{project['id']}/tasks/{task['id']}/{operation}"
     )
     response = await task_client.post(
         path, headers=auth_headers(), json=complete_task_payload() if operation == "create" else {}
@@ -191,12 +180,12 @@ async def test_manager_mutations_reject_bad_keys(task_client):
 
     app.dependency_overrides[get_task_commands] = forbidden
     try:
-        for operation in ("create", "screen", "release"):
+        for operation in ("create", "publish"):
             for header_values in ([], ["bad"], [str(uuid4()), str(uuid4())]):
                 path = (
                     f"/api/v1/projects/{uuid4()}/tasks"
                     if operation == "create"
-                    else f"/api/v1/tasks/{uuid4()}/{operation}"
+                    else f"/api/v1/projects/{uuid4()}/tasks/{uuid4()}/{operation}"
                 )
                 headers = [("Authorization", "Bearer task-token")] + [
                     ("Idempotency-Key", value) for value in header_values
@@ -218,21 +207,16 @@ async def test_unknown_project_create_is_controlled(task_client):
     assert response.status_code == 422, response.text
 
 
-@pytest.mark.parametrize("operation", ["create", "screen", "release"])
+@pytest.mark.parametrize("operation", ["create", "publish"])
 async def test_manager_command_rolls_back_all_staged_success(task_client, monkeypatch, operation):
     from app.modules.tasks.command_replay import TaskCommandReplay
 
     project = await create_active_project(task_client)
     task = await create_draft_task(task_client, project["id"])
-    if operation == "release":
-        response = await task_client.post(
-            f"/api/v1/tasks/{task['id']}/screen", headers=auth_headers()
-        )
-        assert response.status_code == 200, response.text
     path = (
         f"/api/v1/projects/{project['id']}/tasks"
         if operation == "create"
-        else f"/api/v1/tasks/{task['id']}/{operation}"
+        else f"/api/v1/projects/{project['id']}/tasks/{task['id']}/{operation}"
     )
     payload = complete_task_payload() if operation == "create" else {"reason": "Release decision"}
     headers = auth_headers()
@@ -275,7 +259,7 @@ async def test_manager_command_rolls_back_all_staged_success(task_client, monkey
     assert retry.status_code == (201 if operation == "create" else 200), retry.text
 
 
-async def test_successor_guide_preserves_screen_replay_but_task_advance_conflicts(task_client):
+async def test_publish_receipt_keeps_original_rules_after_guide_change_and_claim(task_client, monkeypatch):
     from tests.test_tasks import (
         complete_guide_payload,
         create_policy_bundle_for_guide,
@@ -284,7 +268,7 @@ async def test_successor_guide_preserves_screen_replay_but_task_advance_conflict
 
     project = await create_active_project(task_client)
     task = await create_draft_task(task_client, project["id"])
-    path = f"/api/v1/tasks/{task['id']}/screen"
+    path = f"/api/v1/projects/{project['id']}/tasks/{task['id']}/publish"
     headers = auth_headers()
     first = await task_client.post(path, headers=headers)
     assert first.status_code == 200, first.text
@@ -301,16 +285,14 @@ async def test_successor_guide_preserves_screen_replay_but_task_advance_conflict
     replay = await task_client.post(path, headers=headers)
     assert replay.status_code == 200, replay.text
     assert replay.json() == first.json()
-    released = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/release",
-        headers=auth_headers(),
-        json={"reason": "Release frozen rules"},
-    )
-    assert released.status_code == 200, released.text
-    assert released.json()["locked_guide_version"] == first.json()["locked_guide_version"] == "v1"
-    stale = await task_client.post(path, headers=headers)
-    assert stale.status_code == 409, stale.text
-    assert stale.json()["error"]["code"] == "task_replay_state_changed"
+    assert replay.json()["locked_guide_version"] == "v1"
+    from tests.test_tasks import admit_and_grant_project_submitter
+    await admit_and_grant_project_submitter(task_client, monkeypatch, project["id"], "published-task-worker")
+    claim = await task_client.post(f"/api/v1/tasks/{task['id']}/claim", headers=auth_headers())
+    assert claim.status_code == 200 and claim.json()["task"]["status"] == "in_progress", claim.text
+    set_dev_actor(monkeypatch, roles="project_manager", subject="project-manager-subject")
+    after_claim = await task_client.post(path, headers=headers)
+    assert after_claim.status_code == 200 and after_claim.json() == first.json(), after_claim.text
     async with db_session.get_session_factory()() as session:
         events = list(
             await session.scalars(
@@ -319,7 +301,7 @@ async def test_successor_guide_preserves_screen_replay_but_task_advance_conflict
                 .order_by(AuditEvent.created_at)
             )
         )
-        assert events == ["TaskCreated", "TaskScreened", "TaskReleased"]
+        assert events == ["TaskCreated", "TaskPublished", "TaskClaimed"]
 
 
 async def test_edit_draft_requires_current_etag_and_preserves_creation_receipt(task_client):

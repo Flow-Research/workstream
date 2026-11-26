@@ -45,10 +45,10 @@ class TaskCommandReplay:
         if not isinstance(key, UUID):
             raise ValueError("task command requires an idempotency UUID")
         if batch_transition_receipt_id is not None and (
-            operation not in {TaskAuthorityOperation.SCREEN, TaskAuthorityOperation.RELEASE}
+            operation is not TaskAuthorityOperation.PUBLISH
             or request_value is not None or not isinstance(batch_transition_receipt_id, UUID)
         ):
-            raise ValueError("batch receipt binding requires a canonical SCREEN/RELEASE participant")
+            raise ValueError("batch receipt binding requires a canonical publication participant")
         values = request_value if request_value is not None else {"task_id": str(task_id), "reason": reason}
         if batch_transition_receipt_id is not None:
             values = {**values, "batch_transition_receipt_id": str(batch_transition_receipt_id)}
@@ -103,7 +103,7 @@ class TaskCommandReplay:
             raise TaskReplayConflict("idempotency_pending")
         if facts.operation in {
             TaskAuthorityOperation.CREATE, TaskAuthorityOperation.EDIT_DRAFT,
-            TaskAuthorityOperation.SCREEN, TaskAuthorityOperation.RELEASE,
+            TaskAuthorityOperation.PUBLISH,
         }:
             try:
                 response = TaskResponse.model_validate(receipt.response)
@@ -115,8 +115,8 @@ class TaskCommandReplay:
             if facts.operation in {TaskAuthorityOperation.CREATE, TaskAuthorityOperation.EDIT_DRAFT}:
                 if response.status != "draft" or response.assigned_to is not None:
                     raise TaskReplayConflict("task_replay_state_changed")
-            elif (receipt.locked_context_hash != facts.locked_context_hash
-                  or response.status != task.status or assignment is not None or task.assigned_to is not None):
+            elif (response.status != "ready" or response.assigned_to is not None
+                  or response.locked_contribution_policy_version_id is None or receipt.locked_context_hash is None):
                 raise TaskReplayConflict("task_replay_state_changed")
             return response
         if (

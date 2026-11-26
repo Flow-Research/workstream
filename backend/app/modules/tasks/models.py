@@ -66,25 +66,25 @@ class TaskCommandReceipt(Base):
         ),
         CheckConstraint(
             "action_id in ('task.claim','task.start','operations.task.start_override',"
-            "'project.task.create','project.task.edit_draft','project.task.screen','project.task.release')",
+            "'project.task.create','project.task.edit_draft','project.task.screen','project.task.release','project.task.publish')",
             name="task_command_action",
         ),
         CheckConstraint("request_digest ~ '^sha256:[0-9a-f]{64}$'", name="task_command_request_digest"),
-        CheckConstraint("batch_transition_receipt_id is null or action_id in ('project.task.screen','project.task.release')",
+        CheckConstraint("batch_transition_receipt_id is null or action_id in ('project.task.screen','project.task.release','project.task.publish')",
                         name="task_command_batch_transition_action"),
         CheckConstraint(
             "(status='pending' and assignment_id is null and contributor_id is null "
             "and locked_context_hash is null and response is null and committed_at is null) or "
             "(status='committed' and ((action_id in ('task.claim','task.start','operations.task.start_override') "
             "and assignment_id is not null and contributor_id is not null) or "
-            "(action_id in ('project.task.create','project.task.edit_draft','project.task.screen','project.task.release') "
+            "(action_id in ('project.task.create','project.task.edit_draft','project.task.screen','project.task.release','project.task.publish') "
             "and assignment_id is null and contributor_id is null)) "
             "and locked_context_hash is not null and locked_context_hash ~ '^sha256:[0-9a-f]{64}$' "
             "and response is not null and jsonb_typeof(response)='object' and committed_at is not null)",
             name="task_command_state_shape",
         ),
         CheckConstraint(
-            "status='pending' or action_id in ('project.task.create','project.task.edit_draft','project.task.screen','project.task.release') "
+            "status='pending' or action_id in ('project.task.create','project.task.edit_draft','project.task.screen','project.task.release','project.task.publish') "
             "or (action_id='operations.task.start_override' and actor_profile_id<>contributor_id) "
             "or (action_id in ('task.claim','task.start') and actor_profile_id=contributor_id)",
             name="task_command_contributor",
@@ -132,7 +132,7 @@ class WorkstreamTask(Base):
         ),
         CheckConstraint("(get_byte(uuid_send(id), 6) >> 4) = 7 and (get_byte(uuid_send(id), 8) & 192) = 128", name="id_uuid7"),
         CheckConstraint(
-            "status in ('draft','screening','ready','in_progress','submitted','evaluation_pending','review_pending','needs_revision','accepted')",
+            "status in ('draft','ready','in_progress','submitted','evaluation_pending','review_pending','needs_revision','accepted')",
             name="status",
         ),
         CheckConstraint(

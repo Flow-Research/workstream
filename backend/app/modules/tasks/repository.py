@@ -541,7 +541,7 @@ class TaskRepository:
         assignment_id = decision_id = None
         try:
             if row.event_type in {
-                "TaskDraftEdited", "TaskCreated",
+                "TaskPublished", "TaskDraftEdited", "TaskCreated",
                 "TaskScreened",
                 "TaskReleased",
                 "TaskClaimed",
@@ -554,7 +554,7 @@ class TaskRepository:
                     or UUID(row.reference_task_id) != request.task_id
                 ):
                     raise ValueError("scope")
-                if row.event_type in {"TaskDraftEdited", "TaskCreated", "TaskScreened", "TaskReleased"}:
+                if row.event_type in {"TaskPublished", "TaskDraftEdited", "TaskCreated", "TaskScreened", "TaskReleased"}:
                     if row.assignment_id is not None:
                         raise ValueError("manager assignment")
                 else:

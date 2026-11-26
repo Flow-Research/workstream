@@ -165,6 +165,7 @@ class AuditRepository:
             event.event_type.in_((
                 LifecycleAuditEventType.TASK_CREATED.value,
                 LifecycleAuditEventType.TASK_DRAFT_EDITED.value,
+                LifecycleAuditEventType.TASK_PUBLISHED.value,
                 LifecycleAuditEventType.TASK_SCREENED.value,
                 LifecycleAuditEventType.TASK_RELEASED.value,
                 LifecycleAuditEventType.TASK_CLAIMED.value,

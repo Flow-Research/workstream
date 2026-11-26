@@ -1,4 +1,4 @@
-"""Explicit project-scoped all-member SCREEN and RELEASE delivery."""
+"""Atomic project-scoped batch publication."""
 
 from typing import Annotated
 from uuid import UUID
@@ -12,6 +12,8 @@ from app.modules.tasks.api.task_batch_transition import (
     TaskBatchTransitionPort, TaskBatchTransitionRequest, TaskBatchTransitionResponse,
 )
 from app.modules.tasks.api.task_import_membership import TaskImportBatchError
+from app.core.api_validation import ApiViolation, MAX_VIOLATIONS
+from app.modules.tasks.task_batch_transitions import TaskBatchPublicationError
 from app.modules.tasks.http_errors import task_http_error
 from app.modules.tasks.service import TaskServiceError
 
@@ -27,6 +29,16 @@ def require_batch_transition_key(request: Request) -> UUID:
 
 
 def _error(exc: TaskImportBatchError | TaskServiceError) -> StructuredHTTPException:
+    if isinstance(exc, TaskBatchPublicationError):
+        violations = [
+            ApiViolation(path=("batch", "tasks", index, field), code=failure.code,
+                         message="Only unassigned draft tasks can be published." if field == "status"
+                         else "Edit this field on the draft before publishing.")
+            for index, failure in exc.failures for field in (getattr(failure, "fields", ()) or ("status",))
+        ]
+        return StructuredHTTPException(status_code=exc.status_code, detail=exc.code, error_code=exc.code,
+            error_message=exc.message, violations=tuple(violations[:MAX_VIOLATIONS]),
+            violations_truncated=len(violations) > MAX_VIOLATIONS)
     if isinstance(exc, TaskServiceError):
         return task_http_error(exc)
     code = exc.code
@@ -37,36 +49,19 @@ def _error(exc: TaskImportBatchError | TaskServiceError) -> StructuredHTTPExcept
 
 
 @router.post(
-    "/projects/{project_id}/task-import-batches/{batch_id}/screen",
+    "/projects/{project_id}/task-import-batches/{batch_id}/publish",
     response_model=TaskBatchTransitionResponse,
-    openapi_extra={"x-workstream-action-id": TaskAuthorityOperation.SCREEN.value,
+    openapi_extra={"x-workstream-action-id": TaskAuthorityOperation.PUBLISH.value,
                    "parameters": [_KEY_PARAMETER]},
 )
-async def screen_task_batch(
-    project_id: UUID, batch_id: UUID, payload: TaskBatchTransitionRequest,
+async def publish_task_batch(
+    project_id: UUID, batch_id: UUID,
     key: Annotated[UUID, Depends(require_batch_transition_key)],
     commands: Annotated[TaskBatchTransitionPort, Depends(get_task_batch_transition_commands)],
+    payload: TaskBatchTransitionRequest | None = None,
 ) -> TaskBatchTransitionResponse:
-    """Screen the complete native batch or recover its still-current exact result."""
+    """Validate and publish every draft in this batch in a single transaction."""
     try:
-        return await commands.screen(project_id, batch_id, payload.reason, idempotency_key=key)
-    except (TaskImportBatchError, TaskServiceError) as exc:
-        raise _error(exc) from exc
-
-
-@router.post(
-    "/projects/{project_id}/task-import-batches/{batch_id}/release",
-    response_model=TaskBatchTransitionResponse,
-    openapi_extra={"x-workstream-action-id": TaskAuthorityOperation.RELEASE.value,
-                   "parameters": [_KEY_PARAMETER]},
-)
-async def release_task_batch(
-    project_id: UUID, batch_id: UUID, payload: TaskBatchTransitionRequest,
-    key: Annotated[UUID, Depends(require_batch_transition_key)],
-    commands: Annotated[TaskBatchTransitionPort, Depends(get_task_batch_transition_commands)],
-) -> TaskBatchTransitionResponse:
-    """Release all members with normal reason and locked prerequisites, or none."""
-    try:
-        return await commands.release(project_id, batch_id, payload.reason, idempotency_key=key)
+        return await commands.publish(project_id, batch_id, payload.reason if payload else None, idempotency_key=key)
     except (TaskImportBatchError, TaskServiceError) as exc:
         raise _error(exc) from exc
