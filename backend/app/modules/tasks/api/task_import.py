@@ -6,17 +6,18 @@ from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal, Protocol
+from typing import Protocol
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from pydantic_core import PydanticCustomError
 
-from app.modules.tasks.api.task_input import TaskInstructions
+from app.modules.tasks.api.task_input import TaskCreate
 
 
 TASK_IMPORT_MAXIMUM_BYTES = 8 * 1024 * 1024
-TASK_IMPORT_MAPPING_VERSION = "workstream.task_import.draft_mapping.v1"
+TASK_IMPORT_SCHEMA_VERSION = "workstream.task_import.v2"
+TASK_IMPORT_MAPPING_VERSION = "workstream.task_import.draft_mapping.v2"
 
 
 class TaskImportBatchAction(StrEnum):
@@ -107,6 +108,14 @@ class TaskImportSourceByteRead(Protocol):
 class TaskImportSourceConsumerPort(Protocol):
     """TASK's required source capability, implemented only by the existing ART owner."""
 
+    async def reserve_source(self, project_id: UUID, sha256: str, byte_count: int) -> TaskImportSourceCommitment:
+        """Authorize and stage an exact stored declaration within the caller transaction."""
+        ...
+
+    async def ensure_uploaded(self, facts: TaskImportSourceCommitment, raw: bytes) -> None:
+        """Finish or recover verification of the originally reserved bytes."""
+        ...
+
     async def source_commitment(self, project_id: UUID, source_id: UUID) -> TaskImportSourceCommitment:
         """Read actual immutable preparation facts without granting authority."""
         ...
@@ -131,35 +140,12 @@ class TaskImportSourceConsumerPort(Protocol):
         ...
 
 
-class TaskImportRow(TaskInstructions):
-    """Task instructions only; source custody and record IDs are server-owned."""
-
-    external_task_id: str = Field(min_length=1, max_length=200)
-
-
-class TaskImportMetadata(BaseModel):
-    """Optional display label; provenance commitments remain server-owned."""
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
-
-    label: str | None = Field(default=None, min_length=1, max_length=255)
-
-    @field_validator("label")
-    @classmethod
-    def valid_label(cls, value: str | None) -> str | None:
-        """Reject labels that cannot be retained as PostgreSQL UTF-8 text."""
-        if value is not None:
-            TaskImportRow.valid_text(value)
-        return value
-
-
 class TaskImportDocument(BaseModel):
-    """One bounded, canonical input format for future atomic DRAFT import."""
+    """A bounded list of task creation requests in input order."""
 
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
-    schema_version: Literal["workstream.task_import.v1"]
-    metadata: TaskImportMetadata = Field(default_factory=TaskImportMetadata)
-    tasks: list[TaskImportRow] = Field(min_length=1, max_length=500)
+    tasks: list[TaskCreate] = Field(min_length=1, max_length=500)
 
 
 @dataclass(frozen=True)
@@ -196,6 +182,8 @@ def parse_task_import(raw: bytes) -> ParsedTaskImport:
     seen = {}
     errors = []
     for index, row in enumerate(document.tasks):
+        if row.external_task_id is None:
+            continue
         if row.external_task_id in seen:
             errors.append({
                 "type": PydanticCustomError("duplicate_external_task_id", "external_task_id duplicates row {first_row}",
@@ -215,7 +203,7 @@ def task_import_json_schema() -> dict:
     schema["$schema"] = "https://json-schema.org/draft/2020-12/schema"
     schema["description"] = (
         "UTF-8 JSON source, maximum 8388608 bytes. Object member names must be unique. "
-        "external_task_id is required, case-sensitive, with no surrounding whitespace/control characters; "
+        "external_task_id is optional and case-sensitive, with no surrounding whitespace/control characters; "
         "IDs must be unique across rows. Atomic TASK import additionally rejects external_task_id values "
         "that already exist in the target project. "
         "Client conversions map category to task_type, languages/tools to skill_tags, and source ID to external_task_id. "

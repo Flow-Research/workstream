@@ -52,7 +52,7 @@ async def test_create_draft_without_guide(task_client):
         assert receipt.assignment_id is None and receipt.contributor_id is None
         assert event.event_type == "TaskCreated"
         assert {key: value for key, value in event.event_payload.items() if key not in {'manager_authority_facts', 'authorization_resource_digest'}} == {
-            "source_type": payload["source_type"],
+            "source_type": "manual",
             "references": {
                 "project_id": task.project_id,
                 "task_id": task.id,

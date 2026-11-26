@@ -796,8 +796,10 @@ class TaskImportBatch(Base):
         CheckConstraint("source_operation_identity ~ '^sha256:[0-9a-f]{64}$'", name="source_operation"),
         CheckConstraint("manifest_digest ~ '^sha256:[0-9a-f]{64}$'", name="manifest_hash"),
         CheckConstraint("byte_count between 1 and 8388608 and row_count between 1 and 500", name="bounds"),
-        CheckConstraint("media_type='application/json' and schema_version='workstream.task_import.v1' "
-                        "and mapping_version='workstream.task_import.draft_mapping.v1'", name="format"),
+        CheckConstraint("media_type='application/json' and ((schema_version='workstream.task_import.v1' "
+                        "and mapping_version='workstream.task_import.draft_mapping.v1') or "
+                        "(schema_version='workstream.task_import.v2' and metadata_label is null "
+                        "and mapping_version='workstream.task_import.draft_mapping.v2'))", name="format"),
         CheckConstraint(
             "(status='pending' and response is null and authorization_decision_id is null and committed_at is null) or "
             "(status='committed' and response is not null and jsonb_typeof(response)='object' "
@@ -866,7 +868,7 @@ class TaskImportBatchMember(Base):
     project_id: Mapped[str] = mapped_column(Uuid(as_uuid=False))
     task_id: Mapped[str] = mapped_column(Uuid(as_uuid=False))
     row_index: Mapped[int] = mapped_column(Integer)
-    external_task_id: Mapped[str] = mapped_column(String(200))
+    external_task_id: Mapped[str | None] = mapped_column(String(200))
     row_digest: Mapped[str] = mapped_column(String(71))
     create_idempotency_key: Mapped[UUID] = mapped_column(Uuid())
     task_command_receipt_id: Mapped[UUID] = mapped_column(ForeignKey("task_command_receipts.id", ondelete="RESTRICT", deferrable=True, initially="DEFERRED"))

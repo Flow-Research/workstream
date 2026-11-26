@@ -3,17 +3,17 @@
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.hashing import canonical_json_hash
 from app.core.identifiers import new_record_id
 from app.modules.tasks.api.task_import import (
-    ParsedTaskImport, TASK_IMPORT_MAPPING_VERSION, TASK_IMPORT_MAXIMUM_BYTES,
+    ParsedTaskImport, TASK_IMPORT_SCHEMA_VERSION, TASK_IMPORT_MAPPING_VERSION, TASK_IMPORT_MAXIMUM_BYTES,
     TaskImportSourceCommitment, TaskImportSourceConsumerPort, VerifiedTaskImportSourceBinding,
     TaskImportBatchAction, TaskImportBatchAuthorityFacts, TaskImportBatchAuthorizationPort,
-    TaskImportRow, parse_task_import,
+    parse_task_import,
 )
 from app.modules.tasks.api.task_import_membership import TaskImportBatchError
 from app.modules.tasks.task_import_membership import TaskImportMembership
@@ -23,11 +23,11 @@ from app.modules.tasks.models import (
     TaskImportBatch, TaskImportBatchCommandReceipt, TaskImportBatchMember, WorkstreamTask,
 )
 from app.modules.tasks.schemas import (
-    ImportedTaskCreate, TaskImportBatchResponse, TaskImportBatchCurrentTask, TaskImportBatchStatus,
+    TaskCreate, ImportedTaskCreate, TaskImportBatchResponse, TaskImportBatchCurrentTask, TaskImportBatchStatus,
 )
 
 
-def imported_task_payload(row: TaskImportRow, source: TaskImportSourceCommitment, batch_id: UUID) -> ImportedTaskCreate:
+def imported_task_payload(row: TaskCreate, source: TaskImportSourceCommitment, batch_id: UUID) -> ImportedTaskCreate:
     """Map instructions directly and stamp provenance solely from actual native custody."""
     return ImportedTaskCreate(
         **row.model_dump(), source_type="json_import", source_ref=f"task-import-source:{source.source_id}",
@@ -69,10 +69,6 @@ class TaskImportBatchCommands:
         self._authorization, self._tasks = authorization, tasks
         self._source = source
 
-    @staticmethod
-    def _request_digest(project_id: UUID, source_id: UUID) -> str:
-        return canonical_json_hash({"project_id": str(project_id), "source_id": str(source_id)})
-
     async def _command(self, key: UUID, *, lock: bool = False) -> TaskImportBatchCommandReceipt | None:
         query = select(TaskImportBatchCommandReceipt).where(
             TaskImportBatchCommandReceipt.actor_profile_id == str(self._actor_id),
@@ -95,7 +91,7 @@ class TaskImportBatchCommands:
             if command is not None:
                 facts = await self._source.source_commitment(UUID(command.project_id), UUID(command.source_id))
                 await self._source.authorize_commitment(facts)
-                return facts, True
+                return facts, command.status == "committed" or await self._file_batch(facts) is not None
             facts = await self._source.source_commitment(project_id, source_id)
             await self._source.authorize_commitment(facts)
             batch = await self._file_batch(facts)
@@ -137,10 +133,10 @@ class TaskImportBatchCommands:
                 id=str(new_record_id()), project_id=str(facts.project_id), source_id=str(facts.source_id),
                 creation_command_receipt_id=command.id,
                 sha256=facts.sha256, byte_count=facts.byte_count, media_type="application/json",
-                schema_version=parsed.document.schema_version, mapping_version=TASK_IMPORT_MAPPING_VERSION,
+                schema_version=TASK_IMPORT_SCHEMA_VERSION, mapping_version=TASK_IMPORT_MAPPING_VERSION,
                 manifest_digest=canonical_json_hash(parsed.document.model_dump(mode="json")),
                 row_count=len(parsed.document.tasks), actor_profile_id=str(self._actor_id), identity_link_id=str(self._link_id),
-                metadata_label=parsed.document.metadata.label,
+                metadata_label=None,
                 source_operation_identity=facts.operation_identity, status="pending",
             ).on_conflict_do_nothing(constraint="uq_task_import_batch_file"))
         batch = await self._file_batch(facts, lock=True)
@@ -162,7 +158,7 @@ class TaskImportBatchCommands:
     ) -> list[tuple[int, TaskCreationPreparation]]:
         """Prepare every canonical Task retry identity before any ART/AUTH lock."""
         prepared = []
-        rows = sorted(enumerate(parsed.document.tasks), key=lambda item: item[1].external_task_id.encode("utf-8"))
+        rows = sorted(enumerate(parsed.document.tasks), key=lambda item: (item[1].external_task_id or "", item[0]))
         for index, row in rows:
             values = imported_task_payload(row, facts, UUID(batch.id))
             prepared.append((index, await self._tasks.prepare_creation(
@@ -231,11 +227,32 @@ class TaskImportBatchCommands:
             tasks=tuple(originals[index] for index in range(batch.row_count)),
         )
 
-    async def import_source(self, project_id: UUID, source_id: UUID, *, idempotency_key: UUID) -> TaskImportBatchResponse:
-        """Create all rows atomically or freshly authorize immutable exact-file recovery."""
+    async def import_upload(self, project_id: UUID, raw: bytes, *, idempotency_key: UUID) -> TaskImportBatchResponse:
+        """Reserve the caller's semantic request and original source before provider I/O."""
+        parsed = parse_task_import(raw)
+        digest = canonical_json_hash({"project_id": str(project_id), "tasks": parsed.document.model_dump(mode="json")["tasks"]})
+        async with self._session.begin():
+            namespace = f"task-import:{self._actor_id}:{idempotency_key}"
+            await self._session.execute(text("select pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": namespace})
+            command = await self._command(idempotency_key, lock=True)
+            committed = command is not None and command.status == "committed"
+            if command is None:
+                facts = await self._source.reserve_source(project_id, parsed.sha256, parsed.byte_count)
+                await self._reserve_command(facts, idempotency_key, digest)
+            else:
+                facts = await self._source.source_commitment(project_id, UUID(command.source_id))
+                await self._source.authorize_commitment(facts)
+                if command.request_digest != digest:
+                    raise TaskImportBatchError("task_import_idempotency_mismatch", 409)
+        if not committed:
+            await self._source.ensure_uploaded(facts, raw)
+        return await self._import_reserved_source(project_id, facts.source_id, idempotency_key, digest)
+
+    async def _import_reserved_source(
+        self, project_id: UUID, source_id: UUID, idempotency_key: UUID, digest: str,
+    ) -> TaskImportBatchResponse:
         facts, recoverable = await self._preflight(project_id, source_id, idempotency_key)
         parsed = None if recoverable else await self._read_first_import(facts)
-        digest = self._request_digest(project_id, source_id)
         async with self._session.begin():
             command = await self._reserve_command(facts, idempotency_key, digest)
             # Namespace custody may now point at the original selector from a competing commit.

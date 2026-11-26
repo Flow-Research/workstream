@@ -1,14 +1,13 @@
 {
   "$defs": {
-    "TaskImportMetadata": {
+    "TaskCreate": {
       "additionalProperties": false,
-      "description": "Optional display label; provenance commitments remain server-owned.",
+      "description": "Task instructions only; source custody and record IDs are server-owned.",
       "properties": {
-        "label": {
+        "acceptance_criteria": {
           "anyOf": [
             {
-              "maxLength": 255,
-              "minLength": 1,
+              "maxLength": 50000,
               "type": "string"
             },
             {
@@ -16,46 +15,26 @@
             }
           ],
           "default": null,
-          "title": "Label"
-        }
-      },
-      "title": "TaskImportMetadata",
-      "type": "object"
-    },
-    "TaskImportRow": {
-      "additionalProperties": false,
-      "description": "Task instructions only; source custody and record IDs are server-owned.",
-      "properties": {
-        "external_task_id": {
-          "maxLength": 200,
-          "minLength": 1,
-          "title": "External Task Id",
-          "type": "string"
+          "title": "Acceptance Criteria"
         },
-        "title": {
-          "maxLength": 255,
-          "minLength": 1,
-          "title": "Title",
-          "type": "string"
+        "deadline_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deadline At"
         },
         "description": {
           "maxLength": 50000,
           "minLength": 1,
           "title": "Description",
           "type": "string"
-        },
-        "task_type": {
-          "anyOf": [
-            {
-              "maxLength": 80,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Task Type"
         },
         "difficulty": {
           "anyOf": [
@@ -69,16 +48,6 @@
           ],
           "default": null,
           "title": "Difficulty"
-        },
-        "skill_tags": {
-          "items": {
-            "maxLength": 200,
-            "minLength": 1,
-            "type": "string"
-          },
-          "maxItems": 100,
-          "title": "Skill Tags",
-          "type": "array"
         },
         "estimated_time_minutes": {
           "anyOf": [
@@ -94,10 +63,11 @@
           "default": null,
           "title": "Estimated Time Minutes"
         },
-        "acceptance_criteria": {
+        "external_task_id": {
           "anyOf": [
             {
-              "maxLength": 50000,
+              "maxLength": 200,
+              "minLength": 1,
               "type": "string"
             },
             {
@@ -105,7 +75,7 @@
             }
           ],
           "default": null,
-          "title": "Acceptance Criteria"
+          "title": "External Task Id"
         },
         "rejection_criteria": {
           "anyOf": [
@@ -119,31 +89,52 @@
           ],
           "default": null,
           "title": "Rejection Criteria"
+        },
+        "skill_tags": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Skill Tags",
+          "type": "array"
+        },
+        "task_type": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Task Type"
+        },
+        "title": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
         }
       },
       "required": [
-        "external_task_id",
         "title",
         "description"
       ],
-      "title": "TaskImportRow",
+      "title": "TaskCreate",
       "type": "object"
     }
   },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "UTF-8 JSON source, maximum 8388608 bytes. Object member names must be unique. external_task_id is required, case-sensitive, with no surrounding whitespace/control characters; IDs must be unique across rows. Atomic TASK import additionally rejects external_task_id values that already exist in the target project. Client conversions map category to task_type, languages/tools to skill_tags, and source ID to external_task_id. The received JSON is the retained server source, not the original CSV.",
+  "description": "UTF-8 JSON source, maximum 8388608 bytes. Object member names must be unique. external_task_id is optional and case-sensitive, with no surrounding whitespace/control characters; IDs must be unique across rows. Atomic TASK import additionally rejects external_task_id values that already exist in the target project. Client conversions map category to task_type, languages/tools to skill_tags, and source ID to external_task_id. The received JSON is the retained server source, not the original CSV.",
   "properties": {
-    "schema_version": {
-      "const": "workstream.task_import.v1",
-      "title": "Schema Version",
-      "type": "string"
-    },
-    "metadata": {
-      "$ref": "#/$defs/TaskImportMetadata"
-    },
     "tasks": {
       "items": {
-        "$ref": "#/$defs/TaskImportRow"
+        "$ref": "#/$defs/TaskCreate"
       },
       "maxItems": 500,
       "minItems": 1,
@@ -152,10 +143,8 @@
     }
   },
   "required": [
-    "schema_version",
     "tasks"
   ],
   "title": "TaskImportDocument",
-  "type": "object",
-  "$schema": "https://json-schema.org/draft/2020-12/schema"
+  "type": "object"
 }

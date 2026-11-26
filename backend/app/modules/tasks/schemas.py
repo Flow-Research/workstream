@@ -6,15 +6,15 @@ from app.modules.tasks.api.transition_audit import TaskPolicyLineage
 from app.modules.tasks.api.revision import ContributorRevisionContext
 from app.modules.tasks.api import ReadyTaskSummary, ManagementTaskSummary, OperationalTaskSummary
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.modules.projects.api.guide_activation_context import GuidePolicySelection
 from app.modules.projects.api.locked_policy import GuideDisplayFacts, ProjectDisplayFacts
-from app.modules.tasks.api.task_input import TaskInstructions
+from app.modules.tasks.api.task_input import TaskCreate
 from app.modules.tasks.api.task_detail import ContributorTaskDetail, ManagementTaskDetail
 from app.modules.projects.api.guide_reads import ContributorGuideDocument
 
@@ -74,27 +74,6 @@ class ManagementTaskWorkContext(_TaskWorkContext):
         if type(self.task) is not ManagementTaskDetail or self.task.project_id != self.project.id:
             raise ValueError("management work context task is invalid")
         return self
-
-
-class TaskCreate(TaskInstructions):
-    """Caller-owned draft instructions and an optional offset-qualified deadline."""
-
-    deadline_at: AwareDatetime | None = None
-
-    @field_validator("deadline_at", mode="before")
-    @classmethod
-    def parse_deadline(cls, value):
-        if isinstance(value, str):
-            try:
-                return datetime.fromisoformat(value)
-            except ValueError as exc:
-                raise ValueError("use an ISO timestamp with a UTC offset") from exc
-        return value
-
-    @field_validator("deadline_at")
-    @classmethod
-    def normalize_deadline(cls, value: datetime | None) -> datetime | None:
-        return value.astimezone(UTC) if value is not None else None
 
 
 class ImportedTaskCreate(TaskCreate):
@@ -211,14 +190,6 @@ class ContributorClaimTaskResponse(BaseModel):
     updated_at: datetime
 
 
-class TaskImportBatchRequest(BaseModel):
-    """Select one native verified source; all Task provenance is server-stamped."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    source_id: UUID
-
-
 class TaskImportBatchResponse(BaseModel):
     """Immutable original ordered creation facts, also returned after Tasks advance."""
 
@@ -229,8 +200,8 @@ class TaskImportBatchResponse(BaseModel):
     source_id: UUID
     sha256: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
     byte_count: int = Field(ge=1, le=8388608)
-    schema_version: Literal["workstream.task_import.v1"]
-    mapping_version: Literal["workstream.task_import.draft_mapping.v1"]
+    schema_version: Literal["workstream.task_import.v1", "workstream.task_import.v2"]
+    mapping_version: Literal["workstream.task_import.draft_mapping.v1", "workstream.task_import.draft_mapping.v2"]
     label: str | None = Field(default=None, min_length=1, max_length=255)
     row_count: int = Field(ge=1, le=500)
     created_at: datetime
@@ -239,10 +210,17 @@ class TaskImportBatchResponse(BaseModel):
     @model_validator(mode="after")
     def original_creation_custody(self):
         """Reject foreign, duplicate or relabelled original Task creation responses."""
+        v1 = self.schema_version == "workstream.task_import.v1"
+        if v1 != (self.mapping_version == "workstream.task_import.draft_mapping.v1") or (
+            not v1 and self.label is not None
+        ):
+            raise ValueError("batch creation result has inconsistent format")
         if len(self.tasks) != self.row_count or len({task.id for task in self.tasks}) != self.row_count:
             raise ValueError("batch creation result has invalid membership")
-        external_ids = {task.external_task_id for task in self.tasks}
-        if None in external_ids or len(external_ids) != self.row_count:
+        external_ids = [task.external_task_id for task in self.tasks if task.external_task_id is not None]
+        if len(external_ids) != len(set(external_ids)) or (
+            v1 and len(external_ids) != self.row_count
+        ):
             raise ValueError("batch creation result has invalid external IDs")
         for task in self.tasks:
             if (task.project_id != str(self.project_id) or task.status != "draft"

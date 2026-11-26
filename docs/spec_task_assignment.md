@@ -75,68 +75,39 @@ with `Content-Type: application/zip` and an idempotency key. After an interrupte
 response, the contributor can recover the operation using that key. See the
 [submission command and progress contract](spec_submission_execution.md).
 
-## Canonical Task-Import Sources
+## Bulk draft creation
 
-The [published JSON schema](../contracts/task-import.schema.json) defines
-`workstream.task_import.v1`: optional display metadata and 1..500 task rows.
-Each row has a required case-sensitive `external_task_id` (1..200 characters,
-no surrounding whitespace or control characters), nonblank `title` and
-`description`, and optional `task_type`, `difficulty`, `skill_tags`,
-`estimated_time_minutes`, `acceptance_criteria` and `rejection_criteria`. Text and collection bounds
-are part of the schema. Omitted or null task-local acceptance criteria remain
-optional through single and bulk SCREEN/RELEASE; the locked project guide
-supplies the governed requirements. Screening still requires nonblank title
-and description, active-guide custody and exact policy locks. Supplied criteria
-retain their schema type/length checks and exact text.
-External IDs must be unique inside the document;
-duplicate errors identify the zero-based row and the first duplicate's row.
-The parser accepts only strict UTF-8 JSON. It rejects a BOM, duplicate object
-members, non-finite numbers, NUL and unpaired surrogates. The source ceiling is 8 MiB.
+A Project Manager sends a JSON file to
+`POST /api/v1/projects/{project_id}/task-import-batches` with
+`Content-Type: application/json` and a UUID `Idempotency-Key`.
+Each entry follows the single-task creation contract. For example:
 
-Client conversions map category to `task_type`, languages/tools to `skill_tags`
-and the external source ID to `external_task_id`. ART retains the exact received
-JSON bytes and server-computed SHA-256/count, including formatting; a converted
-CSV is not claimed to be the original CSV. Callers cannot supply task state,
-locked guide/policy identities, creator identity or server provenance fields.
+```json
+{
+  "tasks": [
+    {"title": "Review the example", "description": "Check the supplied example."},
+    {"title": "Verify the setup", "description": "Run the setup steps.", "external_task_id": "setup-2"}
+  ]
+}
+```
 
-PILOT-02A supplies usable authorized declaration, upload, status and verified
-download through the [ART source custody contract](spec_artifact_storage_service.md#task-import-source-custody).
-These operations create no Tasks. Failed or abandoned declarations remain
-retained source records with no batch/task success claim. The separate atomic JSON-to-DRAFT import contract is below. Source custody alone
-still supplies no batch screen/release or CLI conversion.
+Send 1–500 tasks in up to 8 MiB of UTF-8 JSON. Supplied external identifiers
+are case-sensitive and unique within the project. Omission and null both mean
+the task has no external identifier. Workstream returns validation errors with
+zero-based paths such as `body.tasks.1.external_task_id`. The exact input
+limits are in the [published JSON schema](../contracts/task-import.schema.json).
 
-### Atomic JSON-to-DRAFT import contract
+Workstream records the original source identity, hashes the actual bytes,
+and verifies the stored source. All drafts and their creation evidence commit
+in one transaction. A failure on any row leaves zero drafts from that command.
+Retry an interrupted upload with its original file and idempotency key.
+After commit, a request with the same key and instructions returns the original
+receipt even if the file formatting changes. Reusing the key with changed
+instructions returns a conflict after authorization.
 
-`POST /api/v1/projects/{project_id}/task-import-batches` accepts only a native
-`source_id` and the shared UUID `Idempotency-Key`. A covered Project Manager's
-first import reads and verifies actual provider bytes, parses the retained JSON,
-then creates one immutable native batch and every DRAFT Task in one root. Each
-row uses the normal authorized Task creation and `TaskCreated` evidence; a
-later row, audit, binding or uniqueness failure rolls back the complete batch.
-Case-sensitive project/external-ID uniqueness covers all non-NULL Task external
-IDs, including normal creation. Existing arbitrary `import_batch_id` strings
-remain metadata; only immutable native membership supplies batch custody.
-
-The server stamps `json_import`, `task-import-source:<source UUID>`, the actual
-received-file SHA and the native batch UUID spelling. Normal manual TaskCreate
-cannot select `json_import`; row input cannot supply these labels or other
-provenance. Published difficulty values through 80 characters are preserved.
-The response retains original document order, optional display label and original
-Task creation facts; it does not transition or assign any Task.
-
-After commit, same-key replay and a new key selecting the same actual project/
-SHA/byte-count recover the original batch and Task IDs after fresh batch/source
-authority, even after Tasks advance. This recovery uses immutable native
-source/verification/acknowledgement receipts and performs no provider read or
-reparsing. A different source needs its own actual verified receipt; a claimed
-SHA alone cannot recover. Reusing the original key with a changed source selector
-conflicts even if both verified sources contain identical bytes.
-
-`GET /api/v1/projects/{project_id}/task-import-batches/{batch_id}` returns original
-creation facts separately from current states selected by ordered native
-membership. Missing, foreign and revoked status access is concealed. The bounded
-implementation and required native proof are recorded in the
-[atomic-import change record](../.commitrail/changes/pilot02-atomic-json-draft-import.md).
+`GET /api/v1/projects/{project_id}/task-import-batches/{batch_id}` returns the
+original draft creation receipt and the current state of each member in input
+order. The native batch membership remains authoritative after a task advances.
 
 ### Explicit whole-batch screening and release contract
 

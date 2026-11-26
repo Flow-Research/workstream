@@ -4,18 +4,18 @@ from collections.abc import AsyncIterable, AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from typing import BinaryIO
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.hashing import canonical_json_hash
 from app.core.identifiers import new_record_id
-from app.interfaces.artifacts import ArtifactStore, ArtifactStoreError
+from app.interfaces.artifacts import ArtifactInputMismatchError, ArtifactStore, ArtifactStoreError
 from app.modules.artifacts.api.task_import_source import (
     TaskImportSourceError,
     TaskImportSourceAction, TaskImportSourceAuthorityDenied, TaskImportSourceAuthorityFacts,
-    TaskImportSourceAuthorizationPort, TaskImportSourceDeclare, TaskImportSourceResponse,
+    TaskImportSourceAuthorizationPort, TaskImportSourceResponse,
     VerifiedTaskImportSourceRead,
 )
 from app.modules.artifacts.models import (
@@ -106,35 +106,36 @@ class ArtifactTaskImportSourceCommands:
             byte_count=source.byte_count, status=status, created_at=source.created_at,
         )
 
-    async def declare(self, project_id: UUID, payload: TaskImportSourceDeclare, key: UUID) -> TaskImportSourceResponse:
-        """Retain one immutable project/key declaration with exact fresh AUTH custody."""
-        async with self._operation_boundary():
-            async with self._session.begin():
-                # Serialize only this source replay namespace before source/AUTH
-                # locks; no row or authority is derived from the lock token.
-                token = int(canonical_json_hash({"task_import_source_project": str(project_id), "key": str(key)})[7:23], 16)
-                token = token if token < 2**63 else token - 2**64
-                await self._session.execute(text("select pg_advisory_xact_lock(:token)"), {"token": token})
-                source = await self._session.scalar(select(ArtifactTaskImportSource).where(
-                    ArtifactTaskImportSource.project_id == str(project_id), ArtifactTaskImportSource.idempotency_key == str(key),
-                ).with_for_update())
-                created = source is None
-                if source is None:
-                    source_id = new_record_id()
-                    source = ArtifactTaskImportSource(
-                        id=str(source_id), project_id=str(project_id), actor_profile_id=str(self._actor_id),
-                        identity_link_id=str(self._identity_link_id), idempotency_key=str(key),
-                        sha256=payload.sha256, byte_count=payload.byte_count, media_type="application/json",
-                        operation_identity=canonical_json_hash({"request_type": "task_import_source", "source_id": str(source_id)}),
-                    )
-                decision_id = await self._authorization.authorize(TaskImportSourceAction.DECLARE, self._facts(source))
-                if (source.sha256, source.byte_count) != (payload.sha256, payload.byte_count):
-                    raise TaskImportSourceError("task_import_source_idempotency_mismatch", 409)
-                if created:
-                    source.authorization_decision_id = str(decision_id)
-                    self._session.add(source)
-                    await self._session.flush()
-                return self._response(source, await self._status(source))
+    async def reserve_source(self, project_id: UUID, sha256: str, byte_count: int) -> TaskImportSourceCommitment:
+        """Authorize and stage the original bytes' identity in the TASK reservation transaction."""
+        if not self._session.in_transaction():
+            raise RuntimeError("source reservation requires the caller transaction")
+        source_id = new_record_id()
+        source = ArtifactTaskImportSource(
+            id=str(source_id), project_id=str(project_id), actor_profile_id=str(self._actor_id),
+            identity_link_id=str(self._identity_link_id), idempotency_key=str(uuid4()),
+            sha256=sha256, byte_count=byte_count, media_type="application/json",
+            operation_identity=canonical_json_hash({"request_type": "task_import_source", "source_id": str(source_id)}),
+        )
+        decision = await self._authorization.authorize(TaskImportSourceAction.DECLARE, self._facts(source))
+        source.authorization_decision_id = str(decision)
+        self._session.add(source)
+        await self._session.flush()
+        return self._commitment(source)
+
+    async def ensure_uploaded(self, facts: TaskImportSourceCommitment, raw: bytes) -> None:
+        """Reuse verified bytes and recover an unfinished put through ART's existing owner."""
+        state = await self.status(facts.project_id, facts.source_id)
+        if state.status == "verified":
+            return
+        async def stream():
+            yield raw
+        try:
+            state = await self.upload(facts.project_id, facts.source_id, stream())
+        except ArtifactInputMismatchError as exc:
+            raise TaskImportSourceError("task_import_original_upload_required", 409) from exc
+        if state.status != "verified":
+            raise TaskImportSourceError("task_import_source_unavailable", 503)
 
     async def status(self, project_id: UUID, source_id: UUID) -> TaskImportSourceResponse:
         """Authorize exact source metadata and resolve its retained ART lifecycle state."""

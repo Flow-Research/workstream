@@ -313,7 +313,7 @@ configuration -> PM activates the guide.**
 ## Implementation queue and exit conditions
 
 Current checklist (API implementation only):
-- [x] Incorporate #708 through `9db17ab89` (merge commit `b9e035548`), including POST infrastructure retry and submission progress. The earlier raw-ZIP timeout/error proof covered `bbe144620`.
+- [x] Incorporate #708 through `b1ac8af18` (merge commit `61b4b1bb4`). The latest increment updates submission evidence, CLI documentation and the external checker test image. The prior reconciliation included POST infrastructure retry and submission progress. The earlier raw-ZIP timeout/error proof covered `bbe144620`.
 - [x] Implement health/preparation/readiness/profile removals and focused regressions.
 - [x] Implement shared safe validation/error foundation and focused TASK/AUTH proofs.
 - [ ] Finish guide removals, canonical fixture/drill callers, inventories and docs (in progress).
@@ -870,4 +870,4 @@ manual creation digests retain their original source defaults and v1 import
 membership uses its fixed nine-field instruction projection. Individual creation
 and the import parser share task instruction validation. Forty focused input and
 schema tests passed, including explicit source-field rejection and UTC deadline
-validation. The new bulk wire contract and its reservation still need implementation.
+validation. Bulk upload now accepts a JSON object containing only the tasks array. A server-owned reservation and verified source feed the existing atomic draft creation. All 45 focused schema/input tests passed. Ten PostgreSQL/MinIO cases passed with cleanup, covering late transaction rollback, semantic conflicts before provider effects, exact file recovery with optional IDs and deadlines, unauthorized replay, concealed foreign reads and indexed validation. Concurrent requests and recovery after a lost provider acknowledgement remain under verification. The public guide-to-claim drill passed on the prior working tree. ZIP through final acceptance and contribution remains pending.

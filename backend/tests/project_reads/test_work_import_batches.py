@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from tests.tasks.test_task_import_contract import document
 from tests.test_task_import_sources import (
-    _declare, _path, _project, import_source_client as import_source_client,
+    _project, import_source_client as import_source_client,
 )
 from tests.test_tasks import auth_headers, create_active_project, set_dev_actor, task_database_env as task_database_env
 from .support import EXACT_MANAGER, OWNER, as_admin, as_manager, get_ok, project_path
@@ -18,12 +18,8 @@ async def _import(client, project, rows, prefix):
         task.update(external_task_id=f"{prefix}-{index}", acceptance_criteria="Accurate, complete work",
                     rejection_criteria="Incomplete work")
     raw = (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode()
-    source = await _declare(client, project, raw)
-    uploaded = await client.put(_path(project, source) + "/content", content=raw,
-                                headers=auth_headers() | {"Content-Type": "application/json"})
-    assert uploaded.status_code == 200, uploaded.text
-    response = await client.post(project_path(project, "/task-import-batches"), headers=auth_headers(),
-                                 json={"source_id": source["source_id"]})
+    response = await client.post(project_path(project, "/task-import-batches"), content=raw,
+                                 headers=auth_headers() | {"Content-Type": "application/json"})
     assert response.status_code == 201, response.text
     return response.json()
 

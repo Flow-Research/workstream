@@ -16,7 +16,7 @@ from app.modules.authorization.runtime import (
 )
 from app.modules.authorization.task_import_sources import PreparedTaskImportSourceAuthorization
 from tests.test_task_import_sources import (
-    import_source_client as import_source_client, _declare, _path, _project,
+    import_source_client as import_source_client, _project,
 )
 from tests.test_tasks import auth_headers, task_database_env as task_database_env
 from tests.tasks.test_task_import_contract import document
@@ -31,10 +31,10 @@ async def test_native_binding_survives_operational_health_and_rejects_substituti
     client = import_source_client
     project = await _project(client)
     raw = json.dumps(document()).encode()
-    source = await _declare(client, project, raw)
-    uploaded = await client.put(_path(project, source) + "/content",
-                                headers=auth_headers() | {"Content-Type": "application/json"}, content=raw)
-    assert uploaded.status_code == 200 and uploaded.json()["status"] == "verified", uploaded.text
+    imported = await client.post(f"/api/v1/projects/{project}/task-import-batches", content=raw,
+                                 headers=auth_headers() | {"Content-Type": "application/json"})
+    assert imported.status_code == 201, imported.text
+    source = imported.json()
     async with db_session.get_session_factory()() as session:
         async with session.begin():
             link = (await session.scalars(select(ActorIdentityLink).join(

@@ -1,6 +1,6 @@
 """Project-bound canonical JSON source capabilities, without provider coordinates."""
 
-from collections.abc import AsyncIterable, AsyncIterator
+from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
@@ -24,15 +24,6 @@ class TaskImportSourceAction(StrEnum):
     DECLARE = "artifact.task_import_source.declare"
     UPLOAD = "artifact.task_import_source.upload"
     READ = "artifact.task_import_source.read"
-
-
-class TaskImportSourceDeclare(BaseModel):
-    """Exact caller byte commitment retained before any upload is admitted."""
-
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
-
-    sha256: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
-    byte_count: int = Field(ge=1, le=8388608)
 
 
 class TaskImportSourceResponse(BaseModel):
@@ -87,16 +78,8 @@ class VerifiedTaskImportSourceRead:
     stream: AsyncIterator[bytes]
 
 
-class TaskImportSourceCommandPort(Protocol):
-    """Manage source custody only; these operations never create or transition Tasks."""
-
-    async def declare(self, project_id: UUID, payload: TaskImportSourceDeclare, key: UUID) -> TaskImportSourceResponse:
-        """Create or freshly authorize exact replay of the retained project/key source."""
-        ...
-
-    async def upload(self, project_id: UUID, source_id: UUID, byte_source: AsyncIterable[bytes]) -> TaskImportSourceResponse:
-        """Validate exact declared JSON bytes before existing ART durable admission."""
-        ...
+class TaskImportSourceReadPort(Protocol):
+    """Read the retained source metadata or exact verified JSON bytes."""
 
     async def status(self, project_id: UUID, source_id: UUID) -> TaskImportSourceResponse:
         """Return retained source/attempt state under current exact read authority."""

@@ -1327,63 +1327,34 @@ provider internals.
 
 ## Task-Import Source Custody
 
-PILOT-02A exposes project-bound JSON source custody through the existing ART
-admission, put, independent verification and automatic recovery owners:
+A Project Manager sends a single JSON document to
+`POST /api/v1/projects/{project_id}/task-import-batches` with a UUID
+`Idempotency-Key`. Its `tasks` array uses the single-task creation fields.
+Workstream computes the SHA-256 digest and byte count from the original upload.
+Input is bounded to 8 MiB and 500 tasks. Malformed JSON, duplicate object keys,
+duplicate supplied external IDs and invalid task fields fail before storage.
+See the [task JSON contract](../contracts/task-import.schema.json).
+
+TASK reserves the request and ART retains its project, source ID, original byte
+commitment and authorization decision. ART uses its existing admission, put,
+verification and recovery operations. A lost acknowledgement can be reconciled
+against the original put attempt. Retry with the original key and document.
+TASK creates all drafts in one database transaction. A stored source alone does
+not establish that any draft was created.
+
+The batch receipt includes the source ID. Project Managers with current
+`project.task.manage` authority can inspect the original upload through:
 
 ```text
-POST /api/v1/projects/{project_id}/task-import-sources
-PUT  /api/v1/projects/{project_id}/task-import-sources/{source_id}/content
-GET  /api/v1/projects/{project_id}/task-import-sources/{source_id}
-GET  /api/v1/projects/{project_id}/task-import-sources/{source_id}/content
+GET /api/v1/projects/{project_id}/task-import-sources/{source_id}
+GET /api/v1/projects/{project_id}/task-import-sources/{source_id}/content
 ```
 
-Declaration requires a UUID `Idempotency-Key`, canonical lowercase SHA-256
-commitment and a byte count from 1 through 8 MiB. ART creates one immutable,
-UUIDv7 source record per project/key, retaining the declaring actor, identity
-link and exact declaration AUTH decision. Media type is `application/json`.
-Same-key replay requires fresh current authority; changed hash or byte count
-conflicts. The key selects the original record and never determines its ID.
-
-Upload receives exact UTF-8 bytes with `application/json` and validates the
-published [TASK JSON contract](../contracts/task-import.schema.json) through
-bounded ART scratch before durable admission. It rejects malformed JSON,
-duplicate object members, invalid or duplicate external IDs, invalid rows and
-more than 500 tasks. The full bytes must match the declaration. Invalid input
-creates no put attempt, capacity charge or stored source content. Final admission
-locks the exact source and consumes fresh `artifact.task_import_source.upload`
-authority in the same transaction as the single source-linked put intent and
-its project, original producer and deployment charges.
-
-The closed `task_import_source` producer role references that declaration with
-an exact project/hash/count/media composite foreign key. Repeated upload uses
-the same attempt and existing replay/recovery rules, including lost provider
-acknowledgement. Verification belongs to the existing fixed verifier; the source
-does not acquire a separate artifact binding or lifecycle. Provider and capacity
-failures are infrastructure outcomes, not task-validation decisions.
-
-Status returns the declaration or its retained attempt/verification state with
-the original byte commitment. `verified` denotes retained full-read evidence;
-download additionally checks exact source/attempt/receipt/job/content/replica
-ancestry and independently reads and verifies every byte into bounded scratch
-before successful response headers. Downloads expose source facts and exact
-JSON bytes, never provider coordinates. A corrupt or unavailable provider read
-fails without delivering content or committing a successful read decision.
-
-All four routes require an active human covered Project Manager through existing
-`project.task.manage`. Source selector denials are concealed as 404. Declaration,
-upload and read use distinct closed actions and exact typed resource commitments;
-revoked authority cannot replay a prior success.
-
-A declaration is the durable parent of every admitted source attempt. Failed or
-abandoned declarations and admitted sources remain retained immutable ART facts.
-They do not claim that a batch or any Tasks were created. There is no source
-deletion API or retention scheduler, and automatic recovery cannot create Tasks.
-Atomic DRAFT import, project/external-ID conflicts and explicit screen/release
-are implemented by the [TASK batch owner](spec_task_assignment.md#explicit-whole-batch-screening-and-release-contract),
-with separate [CLI conversion and batch commands](../cli/README.md#prepare-a-task-import-json-source).
-They are not ART operations; source storage alone never invokes them.
-When a client converts CSV, the retained source is the received JSON, not the
-original CSV.
+Status includes the original byte commitment and verification state. Download
+validates the source and its stored replica, then verifies every byte into bounded
+scratch before returning response headers. A failed read returns no file.
+Requests for inaccessible sources return 404. These reads preserve the original
+document even as tasks advance.
 
 ## Guide And Checker Binding
 

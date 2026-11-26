@@ -1,12 +1,13 @@
 """Task instructions shared by individual and bulk creation."""
 
+from datetime import UTC, datetime
 import unicodedata
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 
-class TaskInstructions(BaseModel):
+class TaskCreate(BaseModel):
     """Task instructions only; source custody and record IDs are server-owned."""
 
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
@@ -20,6 +21,8 @@ class TaskInstructions(BaseModel):
     estimated_time_minutes: int | None = Field(default=None, ge=1, le=525600)
     acceptance_criteria: str | None = Field(default=None, max_length=50000)
     rejection_criteria: str | None = Field(default=None, max_length=50000)
+
+    deadline_at: AwareDatetime | None = None
 
     @field_validator("*", mode="after")
     @classmethod
@@ -60,3 +63,18 @@ class TaskInstructions(BaseModel):
         if any(not value.strip() or len(value) > 200 for value in values):
             raise ValueError("skill_tags must contain nonblank strings of at most 200 characters")
         return values
+
+    @field_validator("deadline_at", mode="before")
+    @classmethod
+    def parse_deadline(cls, value):
+        if isinstance(value, str):
+            try:
+                return datetime.fromisoformat(value)
+            except ValueError as exc:
+                raise ValueError("use an ISO timestamp with a UTC offset") from exc
+        return value
+
+    @field_validator("deadline_at")
+    @classmethod
+    def normalize_deadline(cls, value: datetime | None) -> datetime | None:
+        return value.astimezone(UTC) if value is not None else None

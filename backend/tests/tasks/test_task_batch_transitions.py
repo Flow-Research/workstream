@@ -34,7 +34,7 @@ from tests.test_tasks import (
     create_policy_bundle_for_guide,
     seed_active_guide_for_downstream_test,
 )
-from tests.tasks.test_task_import_batches import _batch_path, _verified_source, _project
+from tests.tasks.test_task_import_batches import _batch_path, _project
 from tests.tasks.test_task_import_contract import document
 
 
@@ -44,8 +44,7 @@ async def _import(client, count=2):
     value = document(count)
     for row in value["tasks"]:
         row.update(acceptance_criteria="Accurate, complete work", rejection_criteria="Incomplete work")
-    source = await _verified_source(client, project, value)
-    imported = await client.post(_batch_path(project), headers=auth_headers(), json={"source_id": source["source_id"]})
+    imported = await client.post(_batch_path(project), headers=auth_headers(), json=value)
     assert imported.status_code == 201, imported.text
     return project, imported.json()
 
@@ -90,8 +89,7 @@ async def test_optional_criteria_survive_public_import_screen_release(import_sou
     value["tasks"][1]["acceptance_criteria"] = None
     supplied = "Preserve the documented billing rules."
     value["tasks"][2]["acceptance_criteria"] = supplied
-    source = await _verified_source(client, project, value)
-    imported = await client.post(_batch_path(project), headers=auth_headers(), json={"source_id": source["source_id"]})
+    imported = await client.post(_batch_path(project), headers=auth_headers(), json=value)
     assert imported.status_code == 201, imported.text
     batch = imported.json()
     task_ids = [row["id"] for row in batch["tasks"]]
@@ -305,8 +303,7 @@ async def test_missing_active_guide_refuses_whole_batch_without_success_effects(
     value = document(2)
     for row in value["tasks"]:
         row.update(acceptance_criteria="Accurate, complete work", rejection_criteria="Incomplete work")
-    source = await _verified_source(client, project, value)
-    imported = await client.post(_batch_path(project), headers=auth_headers(), json={"source_id": source["source_id"]})
+    imported = await client.post(_batch_path(project), headers=auth_headers(), json=value)
     assert imported.status_code == 201, imported.text
     before = await _success_facts(project)
     refused = await client.post(_path(project, imported.json(), "screen"), headers=auth_headers(), json={"reason": "No approved guide"})

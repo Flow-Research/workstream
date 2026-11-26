@@ -19,7 +19,7 @@ class TaskImportMemberIdentity:
     member_id: UUID
     task_id: UUID
     row_index: int
-    external_task_id: str
+    external_task_id: str | None
     row_digest: str
     create_idempotency_key: UUID
     task_command_receipt_id: UUID

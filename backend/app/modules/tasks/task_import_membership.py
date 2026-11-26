@@ -21,8 +21,11 @@ _V1_INSTRUCTION_FIELDS = (
 )
 
 
-def _v1_instructions(task: TaskResponse) -> dict:
-    return {field: getattr(task, field) for field in _V1_INSTRUCTION_FIELDS}
+def _instructions(task: TaskResponse, schema_version: str) -> dict:
+    fields = _V1_INSTRUCTION_FIELDS
+    if schema_version == "workstream.task_import.v2":
+        fields += ("deadline_at",)
+    return task.model_dump(mode="json", include=set(fields))
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,16 +71,17 @@ class TaskImportMembership:
         ).where(TaskImportBatchMember.batch_id == batch.id).order_by(TaskImportBatchMember.row_index))).all()
         if len(rows) != batch.row_count:
             raise TaskImportBatchError("task_import_batch_custody_invalid", 409)
-        manifest = {"schema_version": response.schema_version, "metadata": {"label": response.label},
-                    "tasks": [_v1_instructions(task) for task in response.tasks]}
+        instructions = [_instructions(task, response.schema_version) for task in response.tasks]
+        manifest = {"tasks": instructions}
+        if response.schema_version == "workstream.task_import.v1":
+            manifest.update(schema_version=response.schema_version, metadata={"label": response.label})
         if response.label != batch.metadata_label or canonical_json_hash(manifest) != batch.manifest_digest:
             raise TaskImportBatchError("task_import_batch_custody_invalid", 409)
         for index, (member, receipt) in enumerate(rows):
             original = response.tasks[index]
-            instructions = _v1_instructions(original)
             if (member.row_index != index or member.project_id != batch.project_id or member.task_id != original.id
                     or member.external_task_id != original.external_task_id
-                    or member.row_digest != canonical_json_hash(instructions)
+                    or member.row_digest != canonical_json_hash(instructions[index])
                     or member.response != original.model_dump(mode="json")
                     or receipt.response != member.response or receipt.status != "committed"
                     or receipt.action_id != "project.task.create" or receipt.task_id != member.task_id

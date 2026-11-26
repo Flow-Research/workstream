@@ -3,7 +3,7 @@
 from sqlalchemy import func, select, text
 
 from app.db import session as db_session
-from tests.tasks.test_task_import_batches import _batch_path, _verified_source
+from tests.tasks.test_task_import_batches import _batch_path
 from tests.tasks.test_task_import_contract import document
 from tests.test_task_import_sources import import_source_client as import_source_client, _project
 from tests.test_tasks import (
@@ -22,8 +22,7 @@ async def _ids(client, project, **params):
 async def test_import_batch_filter_selects_native_membership_only(import_source_client):
     client = import_source_client
     project = await _project(client)
-    source = await _verified_source(client, project, document())
-    imported = await client.post(_batch_path(project), headers=auth_headers(), json={"source_id": source["source_id"]})
+    imported = await client.post(_batch_path(project), headers=auth_headers(), json=document())
     assert imported.status_code == 201, imported.text
     batch = imported.json()
     spoofed = await client.post(f"/api/v1/projects/{project}/tasks", headers=auth_headers(),

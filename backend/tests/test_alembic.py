@@ -439,6 +439,7 @@ def test_v01_graph_has_one_root_and_head() -> None:
 
     assert [revision.revision for revision in revisions] == [
         HEAD_REVISION,
+        "0095_post_infrastructure_retry",
         "0094_project_archive_limits",
         "0093_verified_email_observation",
         "0092_submission_feedback",
@@ -538,7 +539,7 @@ def test_v01_graph_has_one_root_and_head() -> None:
     assert script.get_revision("0090_merge_direct_storage").down_revision == (
         "0089_observed_upload_cleanup", "0069_remove_artifact_proof",
     )
-    assert script.get_revision(HEAD_REVISION).down_revision == "0094_project_archive_limits"
+    assert script.get_revision(HEAD_REVISION).down_revision == "0095_post_infrastructure_retry"
     assert revisions[-1].down_revision is None
     assert script.get_heads() == [HEAD_REVISION]
 

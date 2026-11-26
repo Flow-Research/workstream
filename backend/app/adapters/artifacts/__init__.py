@@ -59,7 +59,7 @@ from app.modules.model_usage.api import (
     SetupModelOutputBindingPort,
     SetupModelUsageOwnerPort,
 )
-from app.modules.artifacts.api.task_import_source import TaskImportSourceCommandPort
+from app.modules.artifacts.api.task_import_source import TaskImportSourceReadPort
 from app.modules.checkers.api.materialization import PostSubmissionMaterializationPort
 from app.modules.checkers.api.materialization import (
     PostSubmissionMaterialConsumer,
@@ -643,12 +643,12 @@ def setup_model_evidence(session):
     return SetupModelEvidence(session)
 
 
-async def get_task_import_source_commands(
+async def get_task_import_source_reads(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
     context: Annotated[object, Depends(get_artifact_authorization_context)],
-) -> TaskImportSourceCommandPort:
-    """Capture actor facts, then compose the same source owner for public commands."""
+) -> TaskImportSourceReadPort:
+    """Capture actor facts and compose the source owner for authorized public reads."""
     await session.rollback()
     return task_import_source_commands(
         session, settings=request.app.state.settings, context=context

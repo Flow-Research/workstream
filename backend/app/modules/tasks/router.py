@@ -36,10 +36,10 @@ from app.modules.tasks.http_errors import task_http_error
 from app.modules.tasks.service import TaskProjectNotReady, TaskServiceError, TaskNotFound, TaskLockedContextInvalid
 from app.modules.tasks.task_import_batches import TaskImportBatchCommands
 from app.modules.tasks.api.task_import_membership import TaskImportBatchError
-from app.modules.tasks.api.task_import import TaskImportBatchAction
+from app.modules.tasks.api.task_import import TASK_IMPORT_MAXIMUM_BYTES, TaskImportBatchAction
 from app.api.task_import import task_import_violations
 from app.core.api_validation import ApiViolation, MAX_VIOLATIONS
-from app.modules.tasks.schemas import TaskImportBatchRequest, TaskImportBatchResponse, TaskImportBatchStatus
+from app.modules.tasks.schemas import TaskImportBatchResponse, TaskImportBatchStatus
 from app.interfaces.artifacts import ArtifactStoreError
 from pydantic import ValidationError
 from app.modules.tasks.api.audit_evidence import AuditTaskEvidenceRequest, AuditTaskEvidencePage, TaskEvidenceCursor
@@ -103,15 +103,28 @@ def task_import_error(exc: Exception) -> StructuredHTTPException:
 
 @router.post("/projects/{project_id}/task-import-batches", response_model=TaskImportBatchResponse, status_code=201,
              openapi_extra={"x-workstream-action-id": TaskImportBatchAction.IMPORT.value,
-                            "parameters": [TASK_IDEMPOTENCY_PARAMETER]})
+                            "parameters": [TASK_IDEMPOTENCY_PARAMETER],
+                            "requestBody": {"required": True, "content": {"application/json": {"schema": {
+                                "type": "object", "additionalProperties": False, "required": ["tasks"],
+                                "properties": {"tasks": {"type": "array", "minItems": 1, "maxItems": 500,
+                                    "items": {"$ref": "#/components/schemas/TaskCreate"}}},
+                            }}}}})
 async def import_task_batch(
-    project_id: UUID, payload: TaskImportBatchRequest,
+    request: Request, project_id: UUID,
     key: Annotated[UUID, Depends(require_task_command_key)],
     commands: Annotated[TaskImportBatchCommands, Depends(get_task_import_batch_commands)],
 ) -> TaskImportBatchResponse:
     """Import every JSON row into DRAFT or recover the original immutable result."""
+    if request.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/json":
+        raise StructuredHTTPException(status_code=415, detail="Expected application/json",
+            error_code="task_import_media_type_invalid", error_message="Send the task list as an application/json request.")
     try:
-        return await commands.import_source(project_id, payload.source_id, idempotency_key=key)
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > TASK_IMPORT_MAXIMUM_BYTES:
+                raise TaskImportBatchError("task_import_source_limit_exceeded", 413)
+            raw.extend(chunk)
+        return await commands.import_upload(project_id, bytes(raw), idempotency_key=key)
     except (TaskImportBatchError, ArtifactStoreError, ValidationError, ValueError) as exc:
         raise task_import_error(exc) from exc
 
