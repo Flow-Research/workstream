@@ -31,7 +31,10 @@ plain-language `message`, `correlation_id`, `retryable`, and any operation-speci
 `violations_truncated=true` means correct the reported mistakes and validate again.
 A path beginning with `task` identifies a stored draft field to edit; it is not
 a field to add to the current transition request.
-There is no second top-level `detail` response contract.
+If a page reports an invalid cursor, repeat the first request without the cursor.
+Continue with the cursor returned by that page and keep the filters, format and
+limit the same. A contribution export date range includes `recorded_from` and
+excludes `recorded_before`; the end must be later than the start.
 
 Paths name declared fields and item positions. Unknown keys, arbitrary map keys,
 input values and internal validator/provider messages are not echoed. An unknown

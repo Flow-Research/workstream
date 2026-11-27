@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps.authorization import get_authorization_actor_identity, get_authorization_service
 from app.api.deps.snapshot_reads import run_snapshot_read
-from app.core.api_controls import StructuredHTTPException
+from app.core.api_controls import invalid_page_cursor, StructuredHTTPException
 from app.db.session import get_db_session
 from app.modules.authorization.api import ActorIdentityFacts
 from app.modules.authorization.api.project_catalogue import (
@@ -44,12 +44,7 @@ class ProjectCataloguePage(BaseModel):
 
 def _cursor_invalid() -> StructuredHTTPException:
     """Expose one bounded error for malformed or substituted cursors."""
-    return StructuredHTTPException(
-        status_code=422,
-        detail="Invalid project catalogue cursor",
-        error_code="project_catalogue_cursor_invalid",
-        error_message="Invalid project catalogue cursor",
-    )
+    return invalid_page_cursor('project_catalogue_cursor_invalid')
 
 
 def _unavailable() -> StructuredHTTPException:

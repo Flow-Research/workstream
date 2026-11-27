@@ -435,10 +435,16 @@ def test_openapi_documents_request_error_and_response_context() -> None:
     for route in iter_route_contexts(app.routes):
         if isinstance(route.original_route, APIRoute) and route.include_in_schema:
             for method in route.methods:
-                responses = schema["paths"][route.path_format][method.lower()]["responses"]
+                operation = schema["paths"][route.path_format][method.lower()]
+                assert operation.get("description"), (method, route.path_format)
+                responses = operation["responses"]
                 assert ("429" in responses) == uses_limiter(route.dependant)
                 if "429" in responses:
                     assert responses["429"]["headers"]["Retry-After"]["schema"]["minimum"] == 1
+    for path in ("/api/v1/actors/me/contributions", "/api/v1/projects/{project_id}/contributions/export"):
+        cursor = next(p for p in schema["paths"][path]["get"]["parameters"] if p["name"] == "cursor")
+        assert cursor["required"] is False
+        assert cursor["schema"]["minLength"] == 1 and cursor["schema"]["maxLength"] == 512
     error_schema = schema["components"]["schemas"]["ApiError"]
     assert "HTTPValidationError" not in schema["components"]["schemas"]
     assert "ValidationError" not in schema["components"]["schemas"]
@@ -1355,3 +1361,30 @@ async def test_task_replay_errors_give_the_correct_recovery_instruction(kind, ex
     assert error["code"] == kind
     assert expected in error["message"]
     assert error["retryable"] is False
+
+
+@pytest.mark.asyncio
+async def test_duplicate_grant_key_is_rejected_before_grant_resolution():
+    from app.api.deps.api_controls import enforce_admin_mutation_rate_limit
+    from app.api.deps.authorization import get_authorization_actor
+
+    app = create_app()
+    app.dependency_overrides[enforce_admin_mutation_rate_limit] = lambda: None
+
+    def unexpected_actor_lookup():
+        pytest.fail("Duplicate grant key reached grant resolution")
+
+    app.dependency_overrides[get_authorization_actor] = unexpected_actor_lookup
+    keys = [str(uuid4()), str(uuid4())]
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            "/api/v1/admin-role-grants",
+            headers=[("Idempotency-Key", keys[0]), ("idempotency-key", keys[1])],
+            json={"target_actor_profile_id": str(uuid4()), "role": "project_manager",
+                  "scope_type": "project", "scope_project_id": str(uuid4()), "reason": "Manage project"},
+        )
+    assert response.status_code == 422, response.text
+    [violation] = response.json()["error"]["violations"]
+    assert violation["path"] == ["header", "Idempotency-Key"]
+    assert violation["code"] == "invalid_idempotency_key"
+    assert all(key not in response.text for key in keys)

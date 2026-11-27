@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps.auth import get_auth_verification_result
 from app.api.deps.authorization import prepared_authorization_service, resolve_authorization_actor
 from app.api.deps.rate_controls import get_rate_control_service
-from app.core.api_controls import StructuredHTTPException
+from app.core.api_controls import StructuredHTTPException, require_idempotency_key
 from app.db.session import get_db_session
 from app.modules.actors.service import ResolvedActor
 from app.modules.api_controls.service import RateControlService
@@ -34,23 +34,8 @@ from app.schemas.auth import AuthVerificationResult
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-def require_policy_mutation_key(
-    idempotency_key: Annotated[str, Header(alias="Idempotency-Key")],
-) -> UUID:
-    """Parse the required policy-mutation replay key."""
-    try:
-        return UUID(idempotency_key)
-    except ValueError as exc:
-        raise StructuredHTTPException(
-            status_code=422,
-            detail="Idempotency-Key must be a UUID",
-            error_code="validation_error",
-            error_message="Idempotency-Key must be a UUID",
-        ) from exc
-
-
 async def policy_authorization_actor(
-    key: Annotated[UUID, Depends(require_policy_mutation_key)],
+    key: Annotated[UUID, Depends(require_idempotency_key)],
     request: Request,
     result: Annotated[AuthVerificationResult, Depends(get_auth_verification_result)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
@@ -73,7 +58,7 @@ async def get_policy_prepared_authorization_service(
 
 
 async def policy_authorization(
-    key: Annotated[UUID, Depends(require_policy_mutation_key)],
+    key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(policy_authorization_actor)],
     prepared: Annotated[
         PreparedAuthorizationService,

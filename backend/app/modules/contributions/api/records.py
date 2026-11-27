@@ -7,8 +7,11 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from pydantic_core import PydanticCustomError
+
 MAX_EXPORT_CONTRIBUTIONS = 1_000
 MAX_EXPORT_MEMBERS = 100_000
+MAX_EXPORT_CURSOR_LENGTH = 512
 ContributionType = Literal["accepted_submission", "completed_review"]
 _STRICT = ConfigDict(extra="forbid", frozen=True, strict=True, revalidate_instances="always")
 
@@ -64,7 +67,7 @@ class ContributionReadRequest(BaseModel):
             raise ValueError("project contribution export requires one project")
         if self.recorded_from is not None and self.recorded_before is not None:
             if self.recorded_from >= self.recorded_before:
-                raise ValueError("recorded_from must precede recorded_before")
+                raise PydanticCustomError("invalid_interval", "recorded_from must precede recorded_before")
         return self
 
 
@@ -169,7 +172,7 @@ class ContributionExportResponse(BaseModel):
     model_config = _STRICT
     exported_at: AwareDatetime
     items: tuple[ContributionRecordView, ...] = Field(max_length=MAX_EXPORT_CONTRIBUTIONS)
-    next_cursor: str | None = Field(default=None, max_length=512)
+    next_cursor: str | None = Field(default=None, max_length=MAX_EXPORT_CURSOR_LENGTH)
 
     @model_validator(mode="after")
     def validate_unique_order(self) -> Self:

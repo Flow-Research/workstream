@@ -18,7 +18,7 @@ from app.api.deps.authorization import (
     _authorization_context,
     get_authorization_actor,
 )
-from app.core.api_controls import StructuredHTTPException, parse_idempotency_key, request_ids
+from app.core.api_controls import invalid_page_cursor, StructuredHTTPException, parse_idempotency_key, request_ids
 from app.db.session import get_db_session, get_session_factory
 from app.modules.checkers.api.delivery_reconciliation import (
     PostSubmitDeliveryAuthorityDenied,
@@ -284,12 +284,7 @@ async def get_checker_retry_reads(
         raise _concealed() from exc
     except CheckerRetryCursorInvalid as exc:
         await session.rollback()
-        raise StructuredHTTPException(
-            status_code=422,
-            detail="Invalid checker recovery cursor",
-            error_code="validation_error",
-            error_message="Invalid checker recovery cursor",
-        ) from exc
+        raise invalid_page_cursor('validation_error') from exc
     except (CheckerExecutionUnavailable, AuthorizationEvidenceUnavailable, SQLAlchemyError) as exc:
         await session.rollback()
         raise _unavailable() from exc
@@ -393,12 +388,7 @@ async def get_post_submit_delivery_reads(
         raise _delivery_concealed() from exc
     except PostSubmitDeliveryCursorInvalid as exc:
         await session.rollback()
-        raise StructuredHTTPException(
-            status_code=422,
-            detail="Invalid post-submit delivery cursor",
-            error_code="validation_error",
-            error_message="Invalid post-submit delivery cursor",
-        ) from exc
+        raise invalid_page_cursor('validation_error') from exc
     except (
         PostSubmitDeliveryOperationUnavailable,
         AuthorizationEvidenceUnavailable,

@@ -363,11 +363,11 @@ All boxes are future proof requirements, not completed work.
 - [ ] Both assisted and no-agent guide flows activate with exact human-approved PRE/POST images.
 - [ ] PM reads/selects eligible published contribution terms; PM cannot edit/publish Finance drafts.
 - [ ] Wrong-project, retired/unpublished and concurrently superseded selections reject safely.
-- [ ] Single and bulk items follow the same field rules; invalid bulk creates zero tasks.
-- [ ] Duplicate request delivery recovers the exact original task/batch, never creates duplicates.
+- [x] Single and bulk items follow the same field rules; invalid bulk creates zero tasks.
+- [x] Duplicate request delivery recovers the exact original task/batch, never creates duplicates.
 - [ ] Draft edits work; unauthorized, stale and locked-task edits change nothing.
-- [ ] Single publish locks exact policies and makes the task ready without a public screening call.
-- [ ] Failed bulk publish leaves all members unchanged; errors identify safely evaluable bad members.
+- [x] Single publish locks exact policies and makes the task ready without a public screening call.
+- [x] Failed bulk publish leaves all members unchanged; errors identify safely evaluable bad members.
 - [ ] Publication/guide-change, publication/edit, revocation and claim races preserve lock order, lineage and authority.
 - [ ] Existing locked work and historical transition evidence survive migration unchanged in meaning.
 - [ ] Every retained operation has accurate required/optional/header/body/success/error OpenAPI metadata.
@@ -905,3 +905,31 @@ repair. The remote runner answered the application's authenticated, pinned
 placement probe. The REST incident-summary drill uses the original upload key
 for recovery and checks the accepted ZIP hash and exact awards against the
 assignment terms. Its full run against the API candidate remains outstanding.
+
+A real PostgreSQL edit/publication race passed in both lock orders. When the edit
+wins, publication retains the edited title. When publication wins, the edit
+returns a fresh authority denial with safe instructions; the task stays ready
+with its original title. Concurrent identical publications also passed in the
+same run. PostgreSQL and MinIO cleanup completed.
+
+The HTTP journey verified missing-file PRE feedback, absence of a Submission,
+and the ability to submit again. The next ZIP finalized. POST materialization
+then failed, automatic retries ran, and the operation read reported
+`operationally_stalled` with `post_submission_material_unavailable`. This
+exercises the infrastructure-failure branch. Contributor remediation, accepted
+contribution and default human-review routing still require independent HTTP
+proof. The drill's database and object namespace were cleaned up.
+
+The generated API inventory contains 125 operations. All declared a success
+response and the shared request-error envelope. Twenty-eight lacked a purpose
+description, including administrative grant issuance. Their owner routes now
+explain when to use them; the OpenAPI inventory regression checks each route.
+
+Operator artifact lists validate the UUID portion of a page cursor before
+building the database predicate, after the authorized resource lookup. Malformed
+cursors return a correction at `query.cursor`. The five Operator HTTP tests
+passed, including valid continuations, invalid UUIDs, concealment and recovery.
+The contribution export tests verify that changed filters, scopes, callers and
+expired or malformed cursors retain their existing failure boundary. Invalid
+date intervals now identify `query.recorded_before`. Two real PostgreSQL HTTP
+tests for these filter and authorization cases passed.

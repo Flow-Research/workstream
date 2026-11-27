@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps.auth import get_auth_verification_result
+from app.core.api_controls import invalid_page_cursor
 from app.db.session import get_db_session
 from app.interfaces.artifact_operations import (
     ArtifactAuditResourceType,
@@ -32,6 +33,7 @@ from app.modules.artifacts.api.operator_authority import (
     ArtifactRecoveryAuthority,
 )
 from app.modules.artifacts.operator import (
+    ArtifactOperatorCursorInvalid,
     ArtifactOperatorEvidenceError,
     ArtifactOperatorInputError,
     ArtifactOperatorNotFound,
@@ -280,6 +282,9 @@ async def _read(
     except (ArtifactAuthorityDeniedError, ArtifactOperatorNotFound) as exc:
         await session.rollback()
         raise _concealed(exc) from exc
+    except ArtifactOperatorCursorInvalid as exc:
+        await session.rollback()
+        raise invalid_page_cursor('invalid_request') from exc
     except ArtifactOperatorInputError as exc:
         await session.rollback()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -306,6 +311,7 @@ async def list_artifact_bindings(
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict[str, object]:
+    """List artifact bindings visible to the operator using the supplied filters."""
     return await _read(
         session,
         authority,
@@ -334,6 +340,7 @@ async def list_artifact_replicas(
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict[str, object]:
+    """Inspect the stored replicas for one artifact content ID."""
     return await _read(
         session,
         authority,
@@ -359,6 +366,7 @@ async def list_artifact_receipts(
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict[str, object]:
+    """Read the receipts retained for one storage replica."""
     return await _read(
         session,
         authority,
@@ -381,6 +389,7 @@ async def get_artifact_verification_job(
     session: Annotated[AsyncSession, Depends(get_db_session)],
     authority: Annotated[ArtifactOperatorAuthority, Depends(get_artifact_operator_authority)],
 ) -> dict[str, object]:
+    """Inspect a verification job’s current state before deciding whether it needs recovery."""
     return await _read(
         session,
         authority,
@@ -404,6 +413,7 @@ async def retry_artifact_verification(
     session: Annotated[AsyncSession, Depends(get_db_session)],
     authority: Annotated[ArtifactRecoveryAuthority, Depends(get_artifact_recovery_authority)],
 ) -> ArtifactRecoveryCreateResponse:
+    """Request a retry of an eligible artifact verification job and receive its recovery receipt."""
     if type(context) is not HumanAuthorizationContext:
         raise _concealed(TypeError("artifact retry requires a human Operator"))
     try:
@@ -459,6 +469,7 @@ async def get_artifact_recovery_attempt(
     session: Annotated[AsyncSession, Depends(get_db_session)],
     authority: Annotated[ArtifactOperatorAuthority, Depends(get_artifact_operator_authority)],
 ) -> dict[str, object]:
+    """Look up the recorded outcome of one artifact recovery attempt."""
     return await _read(
         session,
         authority,
@@ -480,6 +491,7 @@ async def list_artifact_audit_events(
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict[str, object]:
+    """Page through retained artifact audit events for an operator investigation."""
     return await _read(
         session,
         authority,
@@ -509,6 +521,7 @@ async def get_artifact_admission_usage(
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict[str, object]:
+    """Inspect admission usage for a project, optionally narrowed to one task."""
     return await _read(
         session,
         authority,

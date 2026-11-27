@@ -11,7 +11,14 @@ from app.api.deps.contribution_exports import (
 )
 from app.api.deps.api_controls import enforce_authorization_read_rate_limit
 from app.core.api_controls import ApiErrorResponse, StructuredHTTPException
-from app.modules.contributions.api.records import ContributionExportResponse, ContributionReadRequest
+from app.core.api_validation import ApiViolation
+from app.modules.contributions.api.records import MAX_EXPORT_CURSOR_LENGTH, ContributionExportResponse, ContributionReadRequest
+
+# The repository validates the cursor after fresh authorization on every page.
+ExportCursor = Annotated[str | None, Query(
+    description="Use the next cursor from the previous page with the same filters, format and limit.",
+    json_schema_extra={"minLength": 1, "maxLength": MAX_EXPORT_CURSOR_LENGTH},
+)]
 
 router = APIRouter(tags=["contributions"])
 _ERRORS = {status: {"model": ApiErrorResponse} for status in (404, 422, 429, 503)}
@@ -41,6 +48,13 @@ def _selected(
             limit=limit, cursor=cursor,
         )
     except ValidationError as exc:
+        if any(error["type"] == "invalid_interval" for error in exc.errors(include_input=False)):
+            message = "Choose a recorded_before time later than recorded_from."
+            raise StructuredHTTPException(
+                status_code=422, detail="contribution_export_invalid", error_code="contribution_export_invalid",
+                error_message=message,
+                violations=(ApiViolation(path=("query", "recorded_before"), code="invalid_interval", message=message),),
+            ) from exc
         raise StructuredHTTPException(status_code=422, detail="contribution_export_invalid",
                                       error_code="contribution_export_invalid",
                                       error_message="Invalid contribution export filters") from exc
@@ -56,7 +70,7 @@ async def read_own_contributions(
     contribution_type: Literal["accepted_submission", "completed_review"] | None = None,
     recorded_from: AwareDatetime | None = None, recorded_before: AwareDatetime | None = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 1000,
-    cursor: str | None = None,
+    cursor: ExportCursor = None,
 ):
     """Return one freshly authorized fixed-membership page of own records."""
     return await contribution_export_response(context, _selected(
@@ -76,7 +90,7 @@ async def export_project_contributions(
     contribution_type: Literal["accepted_submission", "completed_review"] | None = None,
     recorded_from: AwareDatetime | None = None, recorded_before: AwareDatetime | None = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 1000,
-    cursor: str | None = None,
+    cursor: ExportCursor = None,
 ):
     """Export one project for covering PM or exact-project Finance authority."""
     return await contribution_export_response(context, _selected(

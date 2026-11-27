@@ -10,7 +10,7 @@ from collections.abc import Awaitable
 from typing import Annotated, Literal, TypeVar
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,7 +23,7 @@ from app.api.deps.authorization import (
     get_authorization_service,
     get_prepared_authorization_service,
 )
-from app.core.api_controls import ApiErrorResponse, StructuredHTTPException
+from app.core.api_controls import ApiErrorResponse, StructuredHTTPException, require_idempotency_key
 from app.core.api_validation import ApiViolation
 from app.core.config import decode_pagination_cursor_hmac_secret
 from app.db.session import get_db_session
@@ -510,12 +510,13 @@ async def _mutate_identity_link_lifecycle(
 )
 async def provision_service_actor(
     payload: ServiceActorProvisionBody,
-    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     verifier: Annotated[AuthVerifier, Depends(get_application_auth_verifier)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> ServiceActorProvisionResponse:
+    """Provision a Workstream service actor for the specified service identity and external subject."""
     issuer = _configured_issuer(verifier)
     canonical = _service_actor_request(payload, issuer)
     actor_profile_id = UUID(resolved.profile.id)
@@ -649,11 +650,12 @@ _LIFECYCLE_CONFLICT_RESPONSE = {
 async def suspend_actor_profile(
     actor_profile_id: UUID,
     payload: ActorLifecycleBody,
-    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> ActorLifecycleMutationResponse:
+    """Temporarily suspend an actor’s Workstream access and record the reason."""
     return await _mutate_actor_lifecycle(
         actor_profile_id=actor_profile_id,
         payload=payload,
@@ -677,11 +679,12 @@ async def suspend_actor_profile(
 async def reactivate_actor_profile(
     actor_profile_id: UUID,
     payload: ActorLifecycleBody,
-    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> ActorLifecycleMutationResponse:
+    """Restore a suspended actor’s Workstream access."""
     return await _mutate_actor_lifecycle(
         actor_profile_id=actor_profile_id,
         payload=payload,
@@ -705,11 +708,12 @@ async def reactivate_actor_profile(
 async def deactivate_actor_profile(
     actor_profile_id: UUID,
     payload: ActorLifecycleBody,
-    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> ActorLifecycleMutationResponse:
+    """Permanently deactivate an actor’s Workstream profile."""
     return await _mutate_actor_lifecycle(
         actor_profile_id=actor_profile_id,
         payload=payload,
@@ -733,11 +737,12 @@ async def deactivate_actor_profile(
 async def revoke_actor_identity_link(
     identity_link_id: UUID,
     payload: ActorLifecycleBody,
-    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> IdentityLinkLifecycleMutationResponse:
+    """Revoke the link between an external identity and its Workstream actor."""
     return await _mutate_identity_link_lifecycle(
         identity_link_id=identity_link_id,
         payload=payload,
@@ -761,11 +766,12 @@ async def revoke_actor_identity_link(
 async def reactivate_actor_identity_link(
     identity_link_id: UUID,
     payload: ActorLifecycleBody,
-    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> IdentityLinkLifecycleMutationResponse:
+    """Restore a revoked identity link for its existing Workstream actor."""
     return await _mutate_identity_link_lifecycle(
         identity_link_id=identity_link_id,
         payload=payload,
@@ -791,6 +797,7 @@ async def read_actor_profile(
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> ActorProfileAdminResponse:
+    """Read the administrative profile for one actor. Use GET /api/v1/actors/me for your own profile."""
     await _database_call(
         session,
         authorization.require(
@@ -833,6 +840,7 @@ async def read_actor_identity_link(
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> ActorIdentityLinkAdminResponse:
+    """Inspect an actor’s identity-link status. The issuer subject is withheld."""
     await _database_call(
         session,
         authorization.require(
@@ -872,6 +880,7 @@ async def read_permission_definitions(
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> PermissionDefinitionsResponse:
+    """Look up the permission identifiers and definitions used by Workstream authorization."""
     await _database_call(
         session,
         authorization.require(
@@ -900,6 +909,7 @@ async def read_admin_role_definitions(
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> AdminRoleDefinitionsResponse:
+    """Look up administrative role names and their definitions before issuing a grant."""
     await _database_call(
         session,
         authorization.require(
@@ -980,6 +990,7 @@ async def list_admin_role_grants(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     cursor: Annotated[str | None, Query(max_length=512)] = None,
 ) -> AdminRoleGrantCollectionResponse:
+    """List administrative grants in the requested system or project scope."""
     return await _grant_page(
         authorization=authorization,
         session=session,
@@ -1010,6 +1021,7 @@ async def read_actor_admin_role_grants(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     cursor: Annotated[str | None, Query(max_length=512)] = None,
 ) -> AdminRoleGrantCollectionResponse:
+    """Read one actor’s administrative grant history within the selected scope."""
     return await _grant_page(
         authorization=authorization,
         session=session,
@@ -1033,11 +1045,12 @@ async def read_actor_admin_role_grants(
 )
 async def issue_admin_role_grant(
     payload: AdminRoleGrantIssueBody,
-    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> AuthorityMutationResponse:
+    """Grant an administrative role to an existing actor. For project scope, supply scope_project_id. For system scope, omit it."""
     canonical = _issue_request(payload)
     actor_profile_id = UUID(resolved.profile.id)
     service = AdminRoleGrantService(session)
@@ -1138,11 +1151,12 @@ async def issue_admin_role_grant(
 async def revoke_admin_role_grant(
     grant_id: UUID,
     payload: AdminRoleGrantRevokeBody,
-    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> AuthorityMutationResponse:
+    """Revoke the specified administrative grant and record the reason."""
     canonical = _revoke_request(grant_id, payload.reason)
     actor_profile_id = UUID(resolved.profile.id)
     service = AdminRoleGrantService(session)
@@ -1246,11 +1260,12 @@ def _project_role_response(grant) -> ProjectRoleGrantMutationResponse:
 async def issue_project_role_grant(
     project_id: UUID,
     payload: ProjectRoleGrantIssueBody,
-    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     prepared: Annotated[PreparedAuthorizationService, Depends(get_prepared_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> ProjectRoleGrantMutationResponse:
+    """Grant an actor a project participation role using the qualifications supplied for this project."""
     canonical = ProjectRoleGrantIssueRequest(
         operation=AuthorityOperation.PROJECT_ROLE_GRANT_ISSUE, project_id=project_id,
         target_actor_id=payload.target_actor_profile_id,
@@ -1429,11 +1444,12 @@ async def revoke_project_role_grant(
     project_id: UUID,
     grant_id: UUID,
     payload: ProjectRoleGrantRevokeBody,
-    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     prepared: Annotated[PreparedAuthorizationService, Depends(get_prepared_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> ProjectRoleGrantMutationResponse:
+    """Revoke the specified participation grant within this project."""
     canonical = ProjectRoleGrantRevokeRequest(
         operation=AuthorityOperation.PROJECT_ROLE_GRANT_REVOKE,
         project_id=project_id, grant_id=grant_id,

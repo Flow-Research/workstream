@@ -332,11 +332,18 @@ async def test_real_http_operator_path_returns_redacted_lineage_and_recovery(
                     )
                     receipt_cursor = receipt_page.json().get("next_cursor")
                 assert receipt_types == ["put", "put_observation", "verification"]
-                malformed_receipt_cursor = await client.get(
-                    f"/api/v1/operator/artifacts/replicas/{replica_id}/receipts",
-                    params={"cursor": "invalid"},
-                )
-                assert malformed_receipt_cursor.status_code == 422
+                for link, bad_cursor in (
+                    (f"/api/v1/operator/artifacts/contents/{content_id}/replicas", "not-a-record-id"),
+                    (f"/api/v1/operator/artifacts/replicas/{replica_id}/receipts", "invalid"),
+                    (f"/api/v1/operator/artifacts/replicas/{replica_id}/receipts", "put:not-a-record-id"),
+                ):
+                    malformed = await client.get(link, params={"cursor": bad_cursor})
+                    assert malformed.status_code == 422, malformed.text
+                    error = malformed.json()["error"]
+                    assert error["violations"] == [{
+                        "path": ["query", "cursor"], "code": "invalid_cursor", "message": error["message"],
+                    }]
+                    assert bad_cursor not in error["message"]
                 for receipt_id in (observation_receipt_id, verification_receipt_id):
                     receipt_audit = await client.get(
                         "/api/v1/operator/artifacts/audit-events",

@@ -483,6 +483,7 @@ async def get_task_work_context(
     task_id: UUID,
     commands: Annotated[AuthorizedTaskCommands, Depends(get_task_commands)],
 ) -> ContributorTaskWorkContext | JSONResponse:
+    """Read the contributor’s task instructions, locked guide documents and applicable revision context."""
     try:
         return await commands.contributor_work_context(task_id)
     except TaskGuideUnavailable as exc:
@@ -546,6 +547,7 @@ async def get_management_task_work_context(
     task_id: UUID,
     commands: Annotated[AuthorizedTaskCommands, Depends(get_task_commands)],
 ) -> ManagementTaskWorkContext | JSONResponse:
+    """Read the manager’s view of the task instructions and the project guide and policies locked for it."""
     try:
         return await commands.management_work_context(project_id, task_id)
     except TaskServiceError as exc:

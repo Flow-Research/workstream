@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 import logging
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -72,6 +72,15 @@ class StructuredHTTPException(HTTPException):
         self.retryable = retryable
         self.violations = violations
         self.violations_truncated = violations_truncated
+
+
+def invalid_page_cursor(error_code: str) -> StructuredHTTPException:
+    """Offer one safe correction for an unreadable or inapplicable continuation."""
+    message = "Omit cursor to start again. For the next page, use the returned cursor with the same request options."
+    return StructuredHTTPException(
+        status_code=422, detail=error_code, error_code=error_code, error_message=message,
+        violations=(ApiViolation(path=("query", "cursor"), code="invalid_cursor", message=message),),
+    )
 
 
 def request_ids(request: Request) -> tuple[str, str]:
@@ -390,3 +399,11 @@ def parse_idempotency_key(idempotency_key: str) -> UUID:
                 ),
             ),
         ) from exc
+
+
+def require_idempotency_key(
+    request: Request, idempotency_key: Annotated[str, Header(alias="Idempotency-Key", json_schema_extra={"format": "uuid"})],
+) -> UUID:
+    """Expose one UUID header and reject repeated values before selecting a replay identity."""
+    values = request.headers.getlist("Idempotency-Key")
+    return parse_idempotency_key(idempotency_key if len(values) == 1 else "")

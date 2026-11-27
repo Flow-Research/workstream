@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps.auth import get_auth_verification_result
@@ -14,7 +14,7 @@ from app.api.deps.authorization import (
     resolve_authorization_actor,
 )
 from app.api.deps.rate_controls import get_rate_control_service
-from app.core.api_controls import StructuredHTTPException, parse_idempotency_key
+from app.core.api_controls import StructuredHTTPException, require_idempotency_key
 from app.db.session import get_db_session
 from app.modules.actors.service import ResolvedActor
 from app.modules.api_controls.service import RateControlService
@@ -36,15 +36,8 @@ from app.schemas.auth import AuthVerificationResult
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-def require_guide_mutation_key(
-    idempotency_key: Annotated[str, Header(alias="Idempotency-Key", json_schema_extra={"format": "uuid"})],
-) -> UUID:
-    """Validate replay custody before actor provisioning."""
-    return parse_idempotency_key(idempotency_key)
-
-
 async def guide_authorization_actor(
-    key: Annotated[UUID, Depends(require_guide_mutation_key)],
+    key: Annotated[UUID, Depends(require_idempotency_key)],
     request: Request,
     result: Annotated[AuthVerificationResult, Depends(get_auth_verification_result)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
@@ -66,7 +59,7 @@ async def get_guide_prepared_authorization_service(
 
 
 async def guide_authorization(
-    key: Annotated[UUID, Depends(require_guide_mutation_key)],
+    key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(guide_authorization_actor)],
     prepared: Annotated[
         PreparedAuthorizationService,
@@ -124,6 +117,7 @@ async def create_guide(
     authorization: Annotated[tuple, Depends(guide_authorization)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ):
+    """Create a guide version and declare its examples and documents. Use the returned document IDs to upload their contents."""
     key, resolved, prepared = authorization
     try:
         return await _finish(
@@ -148,6 +142,7 @@ async def update_guide(
     authorization: Annotated[tuple, Depends(guide_authorization)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ):
+    """Edit the change summary for a draft project guide."""
     key, resolved, prepared = authorization
     try:
         return await _finish(

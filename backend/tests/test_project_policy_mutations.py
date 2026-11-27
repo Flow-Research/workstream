@@ -35,7 +35,7 @@ from app.modules.projects.policy_mutation_service import (
     ProjectPolicyMutationService,
     policy_selector_etag,
 )
-from app.modules.projects.policy_mutation_router import require_policy_mutation_key
+from app.core.api_controls import parse_idempotency_key
 from app.modules.projects.schemas import ReviewPolicyInput, RevisionPolicyInput
 from app.modules.projects.service import GuideEditBlocked, ProjectNotFound
 
@@ -182,7 +182,7 @@ def test_policy_mutation_routes_declare_only_their_exact_primary_actions() -> No
         assert operation["x-workstream-action-id"] == action
         assert set(schema["paths"][path]) == {"put"}
     key = uuid4()
-    assert require_policy_mutation_key(str(key)) == key
+    assert parse_idempotency_key(str(key)) == key
 
 
 def test_policy_prepared_binding_rejects_every_changed_lineage_fact() -> None:
@@ -615,7 +615,7 @@ async def test_replay_repository_owns_claim_classification_and_completion() -> N
 async def test_policy_router_dependencies_errors_and_transaction_outcomes(monkeypatch) -> None:
     key = uuid4()
     with pytest.raises(HTTPException):
-        require_policy_mutation_key("not-a-uuid")
+        parse_idempotency_key("not-a-uuid")
 
     resolved = object()
 

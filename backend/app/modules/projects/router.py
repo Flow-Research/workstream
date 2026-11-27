@@ -18,7 +18,7 @@ from app.api.deps.authorization import (
     enforce_human_authorization_read,
     get_authorization_service,
 )
-from app.core.api_controls import ApiErrorResponse
+from app.core.api_controls import ApiErrorResponse, require_idempotency_key
 from app.db.session import get_db_session
 from app.interfaces.artifacts import ArtifactLimitExceededError, ArtifactInputMismatchError, ArtifactStoreError
 from app.interfaces.artifact_operations import (
@@ -40,7 +40,6 @@ from app.modules.projects.schemas import (
 )
 from app.modules.projects.service import ProjectService, ProjectServiceError
 from app.modules.projects.guide_mutation_router import (
-    require_guide_mutation_key,
     guide_authorization_actor,
 )
 from app.modules.actors.service import ResolvedActor
@@ -131,7 +130,7 @@ async def get_project(
 
 
 async def guide_upload_context(
-    key: Annotated[UUID, Depends(require_guide_mutation_key)],
+    key: Annotated[UUID, Depends(require_idempotency_key)],
     request: Request,
     resolved: Annotated[ResolvedActor, Depends(guide_authorization_actor)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
