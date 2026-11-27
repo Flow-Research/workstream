@@ -57,11 +57,9 @@ GUIDE_ARTIFACT_PIPELINE_SERVICE_IDENTITIES = (
 
 
 async def activate_guide_for_e2e(
-    client, manager_token, finance_token, project_id: str, guide_id: str,
+    client, manager_token, finance_token, project_id: str, guide_id: str, points_binding_id: str,
 ) -> dict:
     """Arrange scripted setup, then discover and activate through real public HTTP."""
-    from tests.contributions.public_policy.support import UNPAID
-
     sessions = db_session.get_session_factory()
     async with sessions() as session:
         database_name = await session.scalar(text("select current_database()"))
@@ -74,7 +72,13 @@ async def activate_guide_for_e2e(
     )
     version = (root + f"/contribution-policies/{policy['contribution_policy_id']}"
                f"/versions/{policy['contribution_policy_version_id']}")
-    await request_json(client, "PUT", version, finance_token, UNPAID,
+    rules = [
+        {"contribution_type": "accepted_submission", "compensation_mode": "compensated",
+         "definitions": [{"instrument_type": "project_points", "unit_code": "FLOW", "quantity": "10",
+                          "adapter_binding_id": points_binding_id}]},
+        {"contribution_type": "completed_review", "compensation_mode": "unpaid", "definitions": []},
+    ]
+    await request_json(client, "PUT", version, finance_token, {"rules": rules},
                        idempotency_key=str(uuid4()))
     await request_json(client, "POST", version + "/publication", finance_token, {},
                        idempotency_key=str(uuid4()))
@@ -1479,8 +1483,26 @@ async def exercise_api_contract(base_url: str, env: dict[str, str]) -> None:
              "reason": "Separate Finance authority for the public activation drill"},
             201, idempotency_key=str(uuid4()),
         )
+        adapter = await request_json(
+            client, "POST", "/api/v1/service-actors", manager_token,
+            {"service_identity": "workstream.compensation.adapter", "subject": f"points-{run_id}",
+             "reason": "Project points for the public contribution drill"}, 201, idempotency_key=str(uuid4()),
+        )
+        with TemporaryDirectory() as private:
+            token_file = Path(private) / "finance-token"
+            token_file.touch(mode=0o600)
+            token_file.write_text(finance_token)
+            process = await asyncio.to_thread(
+                subprocess.run, [
+                    sys.executable, str(project_root() / "scripts/provision_project_points.py"),
+                    "--project-id", project["id"], "--finance-token-file", str(token_file),
+                    "--adapter-actor-id", adapter["actor_profile_id"], "--route-key", "flow_points.recording",
+                ], env=env, capture_output=True, timeout=120, check=True,
+            )
+            provision = json.loads(process.stdout)
+            ensure(provision["result_code"] == "ready", "Finance points provisioning failed")
         active = await activate_guide_for_e2e(
-            client, project_reader_token, finance_token, project["id"], guide["id"]
+            client, project_reader_token, finance_token, project["id"], guide["id"], provision["adapter_binding_id"],
         )
         assert active["guide"]["version"] == "v1"
         assert active["guide"]["id"] == guide["id"] != live_guide_id
@@ -2012,6 +2034,9 @@ async def exercise_api_contract(base_url: str, env: dict[str, str]) -> None:
         assignment_view = await request_json(
             client, "GET", f"/api/v1/actors/me/assignments/{claim['assignment']['id']}", worker_token,
         )
+        assert assignment_view["assignment"]["compensation"]["accepted_submission"] == [
+            {"instrument": "project_points", "unit": "FLOW", "quantity": "10"},
+        ]
         ensure(
             assignment_view["current_status"] == "in_progress"
             and assignment_view["next_action"] == "submit"

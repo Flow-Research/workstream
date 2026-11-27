@@ -324,6 +324,7 @@ def install_api_control_openapi(app: FastAPI) -> None:
                     applicable_errors = {
                         "401": "Authentication failed.",
                         "403": "Permission denied.",
+                        "429": "Request rate limit reached.",
                         "503": "Identity verification unavailable.",
                     }
                     if "{" in path:
@@ -358,6 +359,11 @@ def install_api_control_openapi(app: FastAPI) -> None:
                                 "$ref": "#/components/schemas/ApiErrorResponse"
                             }
                     headers = response.setdefault("headers", {})
+                    if status == "429":
+                        headers.setdefault("Retry-After", {
+                            "description": "When supplied, wait this many seconds before retrying.",
+                            "schema": {"type": "integer", "minimum": 1},
+                        })
                     for name, header_schema in response_headers.items():
                         headers.setdefault(name, header_schema)
         app.openapi_schema = schema

@@ -318,7 +318,7 @@ Current checklist (API implementation only):
 - [x] Implement shared safe validation/error foundation and focused TASK/AUTH proofs.
 - [ ] Finish guide removals, canonical fixture/drill callers, inventories and docs (in progress).
 - [ ] Finish PM selection proof. Published terms are exposed through activation context. Four PostgreSQL workflow/concurrency tests passed before reconciliation. A separate real PostgreSQL manager-read test verified the exact compensated submission and unpaid review terms of the Finance-published version. Full journey verification remains open.
-- [ ] Implement atomic single/bulk task creation, draft editing and publication.
+- [x] Implement atomic single/bulk task creation, draft editing and publication. Remaining race and migration verification is tracked below.
 - [ ] Reconcile remaining reads/status/contracts and current documentation.
 - [ ] Complete public backend journey/failure/replay qualification and final reviews.
 
@@ -863,7 +863,7 @@ uses its existing exact project/version compensation reader to return the two
 participant-visible rule summaries. Activation takes only the policy and version
 IDs and revalidates them through the existing locked validation port. Tests
 exercise publication, display, activation, retirement and replay across separate
-Finance and manager sessions. Paid and unpaid display require verification.
+Finance and manager sessions. A public HTTP run verified that Finance published ten FLOW points per accepted submission and unpaid reviews, the PM selected that version, and the contributor saw the locked terms after claim. Award creation is verified separately at acceptance.
 
 Single-create source fields now come exclusively from the server. Historical
 manual creation digests retain their original source defaults and v1 import

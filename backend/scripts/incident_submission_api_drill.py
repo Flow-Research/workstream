@@ -59,8 +59,17 @@ def run(client, assignment_id, directory, expected):
         key = str(uuid4())
         headers = {"Content-Type": "application/zip", "X-Task-Assignment-Id": assignment_id, "Idempotency-Key": key}
         response = client.post(f"{task_path}/submissions", headers=headers, content=data)
+        expected_status = 422 if kind == "pre-missing" else 202
+        if response.status_code != expected_status:
+            error = response.json().get("error", {})
+            progress = client.get(status_path, params={"idempotency_key": key})
+            state = progress.json() if progress.is_success else {}
+            raise AssertionError(
+                f"{kind} expected HTTP {expected_status}, got {response.status_code} "
+                f"({error.get('code')}); operation stage={state.get('processing_stage')}, "
+                f"failure={state.get('failure_code')}"
+            )
         if kind == "pre-missing":
-            assert response.status_code == 422
             error = response.json()["error"]
             assert error["code"] == "pre_submission_checker_failed"
             findings = error["details"]["results"]
@@ -70,7 +79,6 @@ def run(client, assignment_id, directory, expected):
             assert read(client, detail_path)["next_action"] == "submit"
             assert not read(client, "/api/v1/actors/me/submissions", task_id=task_id)["items"]
             continue
-        assert response.status_code == 202, f"{kind} upload returned {response.status_code}"
         receipt = response.json()
         assert receipt["assignment_id"] == assignment_id and receipt["task_id"] == task_id
         assert receipt["replayed"] is False and "submission_id" not in receipt

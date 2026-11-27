@@ -424,7 +424,21 @@ async def test_validation_summary_redacts_unsupported_location_parts() -> None:
 
 
 def test_openapi_documents_request_error_and_response_context() -> None:
-    schema = create_app().openapi()
+    from fastapi.routing import APIRoute, iter_route_contexts
+    from app.api.deps.rate_controls import get_rate_control_service
+
+    app = create_app()
+    schema = app.openapi()
+    def uses_limiter(dependency):
+        return dependency.call is get_rate_control_service or any(uses_limiter(child) for child in dependency.dependencies)
+
+    for route in iter_route_contexts(app.routes):
+        if isinstance(route.original_route, APIRoute) and route.include_in_schema:
+            for method in route.methods:
+                responses = schema["paths"][route.path_format][method.lower()]["responses"]
+                assert ("429" in responses) == uses_limiter(route.dependant)
+                if "429" in responses:
+                    assert responses["429"]["headers"]["Retry-After"]["schema"]["minimum"] == 1
     error_schema = schema["components"]["schemas"]["ApiError"]
     assert "HTTPValidationError" not in schema["components"]["schemas"]
     assert "ValidationError" not in schema["components"]["schemas"]
