@@ -16,7 +16,6 @@ from app.modules.tasks.api.submission_history import (
 
 AssignmentStatus = Literal["active", "completed", "revision_expired", "revision_exhausted", "authority_revoked"]
 AssignmentState = Literal["active", "closed"]
-NextAction = Literal["prepare_submission", "awaiting_evaluation", "revise", "none"]
 RevisionDisposition = Literal[
     "ready", "context_blocked", "revision_limit_reached", "revision_deadline_expired",
 ]
@@ -54,7 +53,6 @@ class ContributorAssignment(BaseModel):
     compensation: TaskCompensationTerms
     latest_submission: ContributorLatestSubmission | None
     revision: ContributorRevisionContext | None
-    next_action: NextAction
     updated_at: AwareDatetime = Field(description=(
         "Activity time: the latest own assignment, submission or revision stamp, "
         "plus the task stamp while active. Orders the list and drives updated_since."
@@ -176,6 +174,6 @@ __all__ = (
     "ContributorAssignmentPage", "ContributorAssignmentQuery", "ContributorLatestSubmission",
     "ContributorSubmission", "ContributorSubmissionCounts",
     "ContributorSubmissionPage", "ContributorSubmissionQuery", "ContributorWorkCounts",
-    "ContributorWorkReadPort", "NextAction", "RevisionDisposition",
+    "ContributorWorkReadPort", "RevisionDisposition",
     "SubmissionFindingCountsPort", "TaskStatus",
 )

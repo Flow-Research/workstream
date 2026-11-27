@@ -181,7 +181,9 @@ async def test_fresh_blocked_failure_pauses_full_budget_and_is_visible_to_pm(
             [item] = mine.json()["items"]
             present = {name: value for name, value in item["revision"].items() if value is not None}
             assert present == {name: value for name, value in view.items() if value is not None}
-            assert item["next_action"] == "none"
+            detail = await client.get(f"/api/v1/actors/me/assignments/{item['assignment_id']}")
+            assert detail.status_code == 200, detail.text
+            assert detail.json()["assignment"] == item and detail.json()["next_action"] == "none"
 
 
 async def _fixture_historical_missing_root(

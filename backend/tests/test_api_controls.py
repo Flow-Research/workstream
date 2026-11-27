@@ -585,11 +585,11 @@ def test_openapi_documents_request_error_and_response_context() -> None:
     new_manager_reads |= project_reads.keys()
     source_prefix = "/api/v1/projects/{project_id}/task-import-sources"
     source_actions = {
-        f"POST {source_prefix}": "artifact.task_import_source.declare",
-        f"PUT {source_prefix}/{{source_id}}/content": "artifact.task_import_source.upload",
         f"GET {source_prefix}/{{source_id}}": "artifact.task_import_source.read",
         f"GET {source_prefix}/{{source_id}}/content": "artifact.task_import_source.read",
     }
+    assert f"POST {source_prefix}" not in route_inventory
+    assert f"PUT {source_prefix}/{{source_id}}/content" not in route_inventory
     assert source_actions.keys() <= set(protected_inventory)
     for route, action in source_actions.items():
         method, path = route.split(" ", 1)
@@ -676,6 +676,30 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         assert route in protected_inventory
         method, path = route.split(" ", 1)
         assert schema["paths"][path][method.lower()]["x-workstream-action-id"] == action
+    upload = schema["paths"][batch_prefix]["post"]
+    assert {"413", "415"} <= upload["responses"].keys()
+    example = upload["requestBody"]["content"]["application/json"]["schema"]["example"]
+    from app.modules.tasks.api.task_import import TaskImportDocument
+
+    TaskImportDocument.model_validate(example)
+    grant_body = schema["paths"]["/api/v1/admin-role-grants"]["post"]["requestBody"]
+    grant_ref = grant_body["content"]["application/json"]["schema"]["$ref"]
+    grant_schema = schema["components"]["schemas"][grant_ref.rsplit("/", 1)[1]]
+    assert grant_schema["additionalProperties"] is False
+    assert set(grant_schema["required"]) == {"target_actor_profile_id", "role", "scope_type", "reason"}
+    from app.modules.authorization.admin_schemas import AdminRoleGrantIssueBody
+    from app.modules.authorization.router import _issue_request
+
+    grant = _issue_request(AdminRoleGrantIssueBody.model_validate(grant_schema["examples"][0]))
+    assert grant.role.value == "project_manager" and grant.scope_project_id is not None
+    manager_task = schema["paths"]["/api/v1/projects/{project_id}/tasks/{task_id}"]
+    for method in ("get", "patch"):
+        assert manager_task[method]["responses"]["200"]["headers"]["ETag"]["schema"]["type"] == "string"
+    assert manager_task["patch"]["responses"]["412"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/ApiErrorResponse",
+    }
+    assert any(p["name"] == "If-Match" and p["in"] == "header" and p["required"]
+               for p in manager_task["patch"]["parameters"])
     new_manager_reads |= batch_actions.keys()
     revision_repair = "POST /api/v1/projects/{project_id}/tasks/{task_id}/revision-context/repair"
     assert revision_repair in protected_inventory
@@ -695,7 +719,7 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         operation = schema["paths"][path][method.lower()]
         assert operation["x-workstream-action-id"] == action
         assert operation["security"]
-    assert len(route_inventory) == 128
+    assert len(route_inventory) == 125
     contributor_journey_routes = {
         "GET /api/v1/actors/me/assignments/{assignment_id}",
         "GET /api/v1/projects/{project_id}/contributor-guide",
@@ -730,11 +754,11 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         - contributor_journey_routes
     )
     assert sha256("\n".join(retained_routes).encode()).hexdigest() == (
-        "b159c15d0af6d03a6893a729ea29e5275bf268c2ce30f8c1dd9dec263a6d3d25"
+        "4f9130c2c9ef58c4af8d48031e979cada99c338331081dc27996d91fc8830382"
     )
-    assert len(protected_inventory) == 127
+    assert len(protected_inventory) == 124
     assert sha256("\n".join(retained_protected).encode()).hexdigest() == (
-        "ca7b6156a055584a1432bfebf4c66dba9cb7858adb0e90ab9c80b5ba55b91cc9"
+        "014714771a9105fc7fbae73a27956cd98968c4068dc827027519db5d08714f97"
     )
     assert "/api/v1/tasks/{task_id}/submission-precheck" not in schema["paths"]
     assignment_route = schema["paths"]["/api/v1/actors/me/assignments/{assignment_id}"]["get"]
@@ -863,11 +887,6 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         "POST /api/v1/projects/{project_id}/guides/{guide_id}/documents/{document_id}/content": (
             "artifact.guide_source.ingest"
         ),
-        "POST /api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports": (
-            "project.guide_sufficiency_report.create"
-        ),
-        "POST /api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports/"
-        "{report_id}/acknowledge-warnings": ("project.guide_sufficiency.warnings.acknowledge"),
         "GET /api/v1/projects/{project_id}/guides/{guide_id}/setup-runs/latest": (
             "project.setup_run.read"
         ),
@@ -882,12 +901,6 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         ),
         "GET /api/v1/projects/{project_id}/guides/{guide_id}/submission-artifact-policies/{policy_id}": (
             "project.submission_artifact_policy.read"
-        ),
-        "POST /api/v1/projects/{project_id}/guides/{guide_id}/submission-artifact-policies": (
-            "project.submission_artifact_policy.create"
-        ),
-        "PATCH /api/v1/projects/{project_id}/guides/{guide_id}/submission-artifact-policies/{policy_id}": (
-            "project.submission_artifact_policy.update"
         ),
         "GET /api/v1/projects/{project_id}/guides/{guide_id}/effective-submission-artifact-policy": (
             "project.effective_submission_artifact_policy.read"
@@ -1041,6 +1054,8 @@ def test_raw_submission_headers_preserve_declared_limit_without_optional_feedbac
 @pytest.mark.parametrize("extra,omit,status,code", [
     ([], [b"idempotency-key"], 422, "submission_packet_invalid"),
     ([], [b"x-task-assignment-id"], 422, "submission_packet_invalid"),
+    ([(b"idempotency-key", b"private-input")], [b"idempotency-key"], 422, "submission_packet_invalid"),
+    ([(b"x-task-assignment-id", b"private-input")], [b"x-task-assignment-id"], 422, "submission_packet_invalid"),
     ([(b"content-type", b"multipart/form-data")], [b"content-type"], 415, "submission_media_type_unsupported"),
     ([(b"content-encoding", b"gzip")], [], 415, "submission_media_type_unsupported"),
     ([(b"content-length", b"12"), (b"transfer-encoding", b"chunked")], [], 422, "submission_packet_invalid"),
@@ -1060,6 +1075,10 @@ def test_raw_submission_invalid_headers_refuse_before_body(extra, omit, status, 
     with pytest.raises(StructuredHTTPException) as caught:
         submission_intake_headers(_raw_submission_request(extra, omit=omit), UUID(int=3))
     assert (caught.value.status_code, caught.value.error_code) == (status, code)
+    [violation] = caught.value.violations
+    header = extra[-1][0] if extra else omit[0]
+    assert violation.path == ("header", header.decode("ascii"))
+    assert violation.message and "private-input" not in violation.message
 
 
 def _casefold_packet_headers():
@@ -1147,6 +1166,7 @@ def test_raw_submission_mixed_case_duplicates_reject_valid_packet(header):
         submission_intake_headers(_casefold_request(headers + [(header.upper(), value)]), task)
     assert caught.value.status_code == 422
     assert caught.value.error_code == 'submission_packet_invalid'
+    assert caught.value.violations[0].path == ("header", header.decode("ascii"))
 
 
 def test_raw_submission_single_mixed_case_names_preserve_exact_values():
@@ -1238,6 +1258,19 @@ async def test_validation_paths_exclude_untrusted_keys_and_keep_indexed_correcti
     assert malformed.json()["error"]["violations"][0]["code"] == "json_invalid"
     assert valid.status_code == 200
     assert len(accepted) == 1 and accepted[0].rows[0].count == 2
+
+
+@pytest.mark.parametrize("query", [{}, {"operation_id": str(UUID(int=1)), "idempotency_key": str(UUID(int=2))}])
+def test_submission_progress_selector_explains_how_to_recover_a_receipt(query):
+    from pydantic import ValidationError
+    from app.core.api_validation import validation_violations
+    from app.modules.artifacts.api.submission_command import SubmissionOperationSelector
+
+    with pytest.raises(ValidationError) as caught:
+        SubmissionOperationSelector.model_validate(query)
+    [violation] = validation_violations(caught.value.errors())
+    assert violation.code == "submission_operation_selector"
+    assert "operation_id or idempotency_key" in violation.message
 
 
 def test_canonical_error_schema_covers_validation_locked_context_and_raw_zip() -> None:

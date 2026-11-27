@@ -20,6 +20,13 @@ amount, currency, payout type or separate guide-keyed compensation stamp.
 Compensation terms and lineage are governed solely by the locked
 ContributionPolicyVersion and resulting awards.
 
+Contributors list their claims at `GET /api/v1/actors/me/assignments`. Each
+entry includes its `assignment_id`, lifecycle state and latest submission.
+For the current action, read `GET /api/v1/actors/me/assignments/{assignment_id}`.
+Its top-level `next_action` accounts for intake already in progress, evaluation,
+revision and closure. A contributor can use the same detail read to see PRE
+feedback after a rejected ZIP and contribution evidence after acceptance.
+
 ## Records and ownership
 
 - `ActorProfile` and `ActorIdentityLink` are canonical actor and external
@@ -663,12 +670,14 @@ and public intake are delivered by PILOT-04 and ARCH-02I-B respectively.
 
 ### Checked packet custody at admission-backed creation
 
-ARCH-04E1B-B4 forwards the canonical summary/attestation commitment from the
-actual Submission request to ART. Consumption rejects a different packet before
-binding or consumed replay. PostgreSQL also checks the final bound Submission
-against retained pre-submit evidence at commit, permitting the existing atomic
-insert-then-bind sequence. B4 established this owner boundary; PILOT-04 and
-ARCH-02I-B subsequently supplied selected dispatch and public intake.
+The contributor uploads the raw ZIP to `POST /api/v1/tasks/{task_id}/submissions`
+with the assignment ID and an idempotency key. ART binds the verified source
+and PRE findings to the intake operation. A successful upload returns HTTP 202
+with the operation ID. The finalization worker creates the immutable Submission.
+If the upload response is lost, the contributor can read
+`GET /api/v1/tasks/{task_id}/submission-operations` with the original
+`idempotency_key`. A caller holding the receipt can use `operation_id` instead.
+The read returns the Submission ID once finalization commits.
 
 
 ### Submission evaluation input facts
@@ -686,10 +695,8 @@ Submission, both exact AUTH decisions, the generation-one evaluation reservation
 TASK evaluation_pending and one shared request event. Admission-scoped replay
 validates the original immutable owners under live authority without reserve or
 append calls; it cannot reset a later generation. Every new predecessor-linked
-Submission uses the same writer. ARCH-02I-B exposes public ZIP preparation
-and admission-backed Submission creation; PILOT-04 registers selected request
-and completion handlers. The bounded local public API/Celery drill starts from public guide
-inputs with recorded inference; hosted operation remains separate.
+Submission uses the same writer. Durable delivery invokes the selected POST
+checker and routes its completed result under the task's locked policies.
 
 ARCH-04F3 names the supported predecessor-linked creation kind
 `checker_remediation`. TASK locks its task, assignment and latest Submission,

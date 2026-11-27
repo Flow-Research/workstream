@@ -64,6 +64,12 @@ TASK_IDEMPOTENCY_PARAMETER = {
 }
 
 
+_EDIT_VERSION_RESPONSE = {"headers": {"ETag": {
+    "description": "Version of the returned task. Send this value in If-Match when editing the draft.",
+    "schema": {"type": "string"},
+}}}
+
+
 def require_task_command_key(request: Request) -> UUID:
     """Validate a single retry key before mutating actor resolution."""
     values = request.headers.getlist("Idempotency-Key")
@@ -97,12 +103,15 @@ def task_import_error(exc: Exception) -> StructuredHTTPException:
 
 
 @router.post("/projects/{project_id}/task-import-batches", response_model=TaskImportBatchResponse, status_code=201,
+             responses={413: {"description": "The JSON exceeds the 8 MiB upload limit."},
+                        415: {"description": "Send the task list with Content-Type application/json."}},
              openapi_extra={"x-workstream-action-id": TaskImportBatchAction.IMPORT.value,
                             "parameters": [TASK_IDEMPOTENCY_PARAMETER],
                             "requestBody": {"required": True, "content": {"application/json": {"schema": {
                                 "type": "object", "additionalProperties": False, "required": ["tasks"],
                                 "properties": {"tasks": {"type": "array", "minItems": 1, "maxItems": 500,
                                     "items": {"$ref": "#/components/schemas/TaskCreate"}}},
+                                "example": {"tasks": [{"title": "Verify the sample", "description": "Compare the supplied sample with the guide."}]},
                             }}}}})
 async def import_task_batch(
     request: Request, project_id: UUID,
@@ -227,6 +236,7 @@ async def get_task(
 
 @router.get(
     "/projects/{project_id}/tasks/{task_id}", response_model=ManagementTaskDetail,
+    responses={200: _EDIT_VERSION_RESPONSE},
     dependencies=[Depends(enforce_human_authorization_read)],
     openapi_extra={"x-workstream-action-id": TaskAuthorityOperation.MANAGEMENT_READ.value},
 )
@@ -245,6 +255,7 @@ async def get_management_task(
 
 @router.patch(
     "/projects/{project_id}/tasks/{task_id}", response_model=TaskResponse,
+    responses={200: _EDIT_VERSION_RESPONSE, 412: {"description": "Read the task again to obtain its current ETag."}},
     openapi_extra={"x-workstream-action-id": TaskAuthorityOperation.EDIT_DRAFT.value,
                    "parameters": [TASK_IDEMPOTENCY_PARAMETER]},
 )

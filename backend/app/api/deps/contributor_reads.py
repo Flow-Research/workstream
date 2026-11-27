@@ -357,8 +357,12 @@ class ContributorReadOperation:
         reason = intake.failure_code if intake is not None else None
         if reason is None and status == "needs_revision" and assignment.revision is not None:
             reason = (latest.status_reason if latest is not None else None) if assignment.revision.disposition == "ready" else assignment.revision.disposition
-        action = "submit" if assignment.next_action == "prepare_submission" else assignment.next_action
-        return status, reason, action
+        if status == "in_progress":
+            return status, reason, "submit"
+        if (status == "needs_revision" and latest is not None and latest.status == "needs_revision"
+                and assignment.revision is not None and assignment.revision.disposition == "ready"):
+            return status, reason, "revise"
+        return status, reason, "none"
 
     async def assignments(self, *, project_id, state: AssignmentState | None, updated_since, limit, cursor):
         request = self._request("actor.assignment.list", {

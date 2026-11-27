@@ -223,9 +223,10 @@ async def _history_rejects_source(h, client, source_id):
     assert mine.status_code == 200, mine.text
     # A closed claim projects only the contributor's own facts.
     [closed] = [item for item in mine.json()["items"] if item["assignment_id"] == receipt.assignment_id]
-    assert (closed["state"], closed["assignment_status"], closed["next_action"]) == (
-        "closed", "revision_exhausted", "none",
-    )
+    status = await client.get(f"/api/v1/actors/me/assignments/{receipt.assignment_id}")
+    assert status.status_code == 200, status.text
+    assert status.json()["assignment"] == closed and status.json()["next_action"] == "none"
+    assert (closed["state"], closed["assignment_status"]) == ("closed", "revision_exhausted")
     assert closed["task_status"] is None and closed["revision"] is None
     assert closed["latest_submission"]["submission_id"] == str(source_id)
     assert closed["latest_submission"]["status_reason"] == "revision_limit_reached"

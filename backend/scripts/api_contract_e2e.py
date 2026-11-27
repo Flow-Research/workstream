@@ -2009,8 +2009,36 @@ async def exercise_api_contract(base_url: str, env: dict[str, str]) -> None:
             active_work_context["lifecycle"]["next_actions"] == [],
             "in-progress context advertised an unavailable public command",
         )
-        # Public packet submission was retired. Do not simulate its success or
-        # expose the hidden admission-backed command to keep this drill running.
+        assignment_view = await request_json(
+            client, "GET", f"/api/v1/actors/me/assignments/{claim['assignment']['id']}", worker_token,
+        )
+        ensure(
+            assignment_view["current_status"] == "in_progress"
+            and assignment_view["next_action"] == "submit"
+            and assignment_view["assignment"]["task_id"] == task["id"],
+            "the claimed assignment did not direct its owner to submit",
+        )
+        upload = await client.post(
+            f"/api/v1/tasks/{task['id']}/submissions",
+            headers=auth_headers(worker_token) | {
+                "Content-Type": "application/zip", "Idempotency-Key": str(uuid4()),
+            },
+            content=b"invalid",
+        )
+        ensure(upload.status_code == 422, "upload without an assignment selector was accepted")
+        error = upload.json()["error"]
+        ensure(
+            error["code"] == "submission_packet_invalid"
+            and error["violations"][0]["path"] == ["header", "x-task-assignment-id"],
+            "upload rejection did not identify its missing assignment selector",
+        )
+        unchanged = await request_json(
+            client, "GET", f"/api/v1/actors/me/assignments/{claim['assignment']['id']}", worker_token,
+        )
+        ensure(
+            unchanged == assignment_view and unchanged["intake"] is None,
+            "a malformed upload changed the assignment or created an intake operation",
+        )
         await request_json(
             client, "GET", f"/api/v1/tasks/{task['id']}/submissions", worker_token,
             expected_status=404,

@@ -137,5 +137,5 @@ async def read_submission_operation(
         return await reader.read(task_id, selector)
     except SubmissionIntakeFailure as exc:
         return error_response(request, status_code=_failure_status(exc.code), code=exc.code,
-            message="Submission unavailable" if exc.code == "submission_unavailable" else exc.code,
+            message=_FAILURE_MESSAGES.get(exc.code, "Submission progress could not be read."),
             retryable=exc.code == "submission_infrastructure_unavailable")

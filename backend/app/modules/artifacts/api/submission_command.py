@@ -5,6 +5,7 @@ from typing import Annotated, Literal, Protocol, Self
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic_core import PydanticCustomError
 
 from app.modules.artifacts.api.submission_intake import SubmissionIntakeMetadata, SubmissionSourceCapacityLimits
 from app.modules.checkers.api.default_checker import (
@@ -145,14 +146,16 @@ class SubmissionOperationSelector(BaseModel):
     """Two selectors for one read; key scope is supplied by authenticated context."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
-    operation_id: UUID | None = None
-    idempotency_key: UUID | None = None
+    operation_id: UUID | None = Field(default=None, description="Operation ID from the upload receipt. Omit idempotency_key when using this selector.")
+    idempotency_key: UUID | None = Field(default=None, description="Original upload key. Use this selector by itself to recover a lost receipt.")
 
     @model_validator(mode="after")
     def exactly_one(self) -> Self:
         """Reject missing selectors and ambiguous operation/key combinations."""
         if (self.operation_id is None) == (self.idempotency_key is None):
-            raise ValueError("exactly one submission operation selector is required")
+            raise PydanticCustomError(
+                "submission_operation_selector", "Supply either operation_id or idempotency_key, exactly once.",
+            )
         return self
 
 

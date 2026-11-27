@@ -638,3 +638,30 @@ async def test_committed_aggregate_custody_refuses_direct_sql_mutation(
         assert list(await session.scalars(snapshot)) == before
     replay = await client.post(_path(project, batch, "publish"), headers=key, json=payload)
     assert replay.status_code == 200 and replay.json() == result.json(), replay.text
+
+
+async def test_competing_imported_draft_edits_preserve_original_batch(import_source_client):
+    client = import_source_client
+    project, batch = await _import(client, count=1)
+    task_id = batch["tasks"][0]["id"]
+    task_path = f"/api/v1/projects/{project}/tasks/{task_id}"
+    detail = await client.get(task_path, headers=auth_headers())
+    assert detail.status_code == 200 and detail.json()["can_edit"], detail.text
+    edits = [{"title": "First proposed title"}, {"title": "Second proposed title"}]
+    keys = [auth_headers() | {"If-Match": detail.headers["etag"]} for _ in edits]
+    responses = await asyncio.gather(*(
+        client.patch(task_path, headers=key, json=edit) for key, edit in zip(keys, edits, strict=True)
+    ))
+    assert sorted(row.status_code for row in responses) == [200, 412], [row.text for row in responses]
+    winner = next(i for i, response in enumerate(responses) if response.status_code == 200)
+    assert responses[1 - winner].json()["error"]["code"] == "task_draft_changed"
+    reread = await client.get(task_path, headers=auth_headers())
+    assert reread.json()["title"] == edits[winner]["title"]
+    published = await client.post(_path(project, batch, "publish"), headers=auth_headers())
+    assert published.status_code == 200, published.text
+    recovered = await client.patch(task_path, headers=keys[winner], json=edits[winner])
+    assert recovered.status_code == 200 and recovered.json() == responses[winner].json(), recovered.text
+    stored = await client.get(f"{_batch_path(project)}/{batch['batch_id']}", headers=auth_headers())
+    assert stored.status_code == 200, stored.text
+    assert stored.json()["creation"] == batch
+    assert stored.json()["current_tasks"] == [{"task_id": task_id, "row_index": 0, "status": "ready"}]

@@ -8,6 +8,7 @@ from starlette.datastructures import Headers
 from starlette.requests import Request
 
 from app.core.api_controls import StructuredHTTPException
+from app.core.api_validation import ApiViolation
 from app.modules.artifacts.api.submission_archive import MAXIMUM_SUBMISSION_ZIP_BYTES
 from app.modules.artifacts.api.submission_intake import (
     MAXIMUM_INGRESS_CHUNK_BYTES, MAXIMUM_SUBMISSION_FEEDBACK_BYTES, SubmissionIntakeMetadata,
@@ -27,10 +28,11 @@ _PACKET_HEADERS = (
 )
 
 
-def _reject(code: str, status_code: int, message: str) -> NoReturn:
+def _reject(code: str, status_code: int, header: str, message: str) -> NoReturn:
     """Raise a structured public intake error without reading request bytes."""
     raise StructuredHTTPException(status_code=status_code, detail=message,
-                                  error_code=code, error_message=message)
+                                  error_code=code, error_message=message,
+                                  violations=(ApiViolation(path=("header", header), code=code, message=message),))
 
 
 def submission_intake_headers(request: Request, task_id: UUID) -> SubmissionIntakeHeaders:
@@ -41,35 +43,41 @@ def submission_intake_headers(request: Request, task_id: UUID) -> SubmissionInta
     headers = Headers(raw=[(name.lower(), value) for name, value in request.scope["headers"]])
     for name in _PACKET_HEADERS:
         if len(headers.getlist(name)) > 1:
-            _reject("submission_packet_invalid", 422, "Submission headers are ambiguous")
-    if any(len(headers.getlist(name)) != 1 for name in ("idempotency-key", "x-task-assignment-id")):
-        _reject("submission_packet_invalid", 422, "Submission selectors are required")
-    if (headers.get("content-type", "").strip().lower() != "application/zip"
-            or headers.get("content-encoding", "identity").strip().lower() != "identity"):
-        _reject("submission_media_type_unsupported", 415, "Submission requires an unencoded ZIP body")
+            _reject("submission_packet_invalid", 422, name, f"Send exactly one {name} header.")
+
+    def required_uuid(name: str) -> UUID:
+        value = headers.get(name)
+        if value is None:
+            _reject("submission_packet_invalid", 422, name, f"Supply the required {name} header.")
+        try:
+            return UUID(value)
+        except ValueError:
+            _reject("submission_packet_invalid", 422, name, f"Use a UUID for {name}.")
+
+    assignment_id = required_uuid("x-task-assignment-id")
+    key = required_uuid("idempotency-key")
+    if headers.get("content-type", "").strip().lower() != "application/zip":
+        _reject("submission_media_type_unsupported", 415, "content-type", "Send the ZIP as application/zip.")
+    if headers.get("content-encoding", "identity").strip().lower() != "identity":
+        _reject("submission_media_type_unsupported", 415, "content-encoding", "Send the original ZIP without content encoding.")
     length, transfer = headers.get("content-length"), headers.get("transfer-encoding")
     if transfer is not None and (length is not None or transfer.strip().lower() != "chunked"):
-        _reject("submission_packet_invalid", 422, "Submission framing is invalid")
+        _reject("submission_packet_invalid", 422, "transfer-encoding", "Use chunked transfer without Content-Length, or supply Content-Length alone.")
     declared = None
     if length is not None:
         if not length or len(length) > 20 or any(char not in "0123456789" for char in length):
-            _reject("submission_packet_invalid", 422, "Submission length is invalid")
+            _reject("submission_packet_invalid", 422, "content-length", "Supply the ZIP byte count as a positive decimal integer.")
         declared = int(length)
         if declared > MAXIMUM_SUBMISSION_ZIP_BYTES:
-            _reject("submission_archive_limit_exceeded", 413, "Submission ZIP exceeds the raw limit")
+            _reject("submission_archive_limit_exceeded", 413, "content-length", f"Upload a ZIP of at most {MAXIMUM_SUBMISSION_ZIP_BYTES} bytes.")
         if declared == 0:
-            _reject("submission_packet_invalid", 422, "Submission ZIP must be nonempty")
-    try:
-        assignment_id = UUID(headers["x-task-assignment-id"])
-        key = UUID(headers["idempotency-key"])
-    except ValueError:
-        _reject("submission_packet_invalid", 422, "Task assignment and idempotency key must be UUIDs")
+            _reject("submission_packet_invalid", 422, "content-length", "Upload a nonempty ZIP.")
     try:
         metadata = SubmissionIntakeMetadata(
             task_id=task_id, assignment_id=assignment_id, feedback=headers.get("x-submission-feedback"),
         )
     except ValueError:
-        _reject("submission_packet_invalid", 422,
+        _reject("submission_packet_invalid", 422, "x-submission-feedback",
                 f"Feedback accepts up to {MAXIMUM_SUBMISSION_FEEDBACK_BYTES} printable ASCII bytes "
                 "without leading or trailing whitespace")
     return SubmissionIntakeHeaders(metadata, key, declared)

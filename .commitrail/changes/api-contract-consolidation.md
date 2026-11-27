@@ -313,7 +313,7 @@ configuration -> PM activates the guide.**
 ## Implementation queue and exit conditions
 
 Current checklist (API implementation only):
-- [x] Incorporate #708 through `b1ac8af18` (merge commit `61b4b1bb4`). The latest increment updates submission evidence, CLI documentation and the external checker test image. The prior reconciliation included POST infrastructure retry and submission progress. The earlier raw-ZIP timeout/error proof covered `bbe144620`.
+- [x] Incorporate #708 through `69436c8c9` (merge commit `63ee0b990`). This includes renewable POST lifetimes, the outbox inspection test and PRE qualification updates. The earlier raw-ZIP timeout/error proof covered `bbe144620`; the combined public HTTP journey still needs verification.
 - [x] Implement health/preparation/readiness/profile removals and focused regressions.
 - [x] Implement shared safe validation/error foundation and focused TASK/AUTH proofs.
 - [ ] Finish guide removals, canonical fixture/drill callers, inventories and docs (in progress).
@@ -886,3 +886,13 @@ another worker's unfinished verification and returned a retryable 503. The repai
 waits briefly for committed progress without resending bytes. A fresh PostgreSQL/MinIO run passed the concurrent duplicate upload, indexed conflict, cross-manager collision, and draft edit/replay cases with cleanup confirmed.
 
 PR #708 now supplies renewable POST lifetimes before the TASK bulk-input, draft-edit and publication migrations. Alembic resolves one head. A fresh PostgreSQL database upgraded through publication. Four PostgreSQL/MinIO HTTP cases passed with cleanup: single publication locks the approved context, both single and bulk retain optional criteria and exact replay, and a missing active guide leaves the entire batch unchanged. Eight receipt and response privacy cases passed. Four further PostgreSQL/MinIO tests passed with cleanup: invalid member indices preserve the entire batch, a late failure rolls back staged writes, exact publication replay survives a later claim under fresh authority, revocation denies replay, and concurrent identical requests serialize to one success. The shared request and manager contract suite passed 81 tests. Full public journey verification remains pending.
+
+The exact assignment detail now owns the contributor's next action. Assignment
+collection rows retain the assignment ID and status. Subsequent MCP/CLI work
+must read detail before offering a submission or revision action. A PostgreSQL
+HTTP regression verifies that a real failed first POST attempt routed to
+remediation exposes `revise`. A synthetic successor without retry custody was
+rejected by the reader during verification. Competing edits to an imported
+draft also preserved the original batch receipt. The OpenAPI contract now
+contains a validated project-manager grant example, and raw upload header
+errors identify the specific header and correction without returning its value.

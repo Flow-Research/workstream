@@ -58,6 +58,7 @@ _MESSAGES = {
     "datetime_parsing": "Provide a valid date and time in the documented format.",
     "datetime_from_date_parsing": "Provide a valid date and time in the documented format.",
     "timezone_aware": "Include the UTC offset in this date and time.",
+    "submission_operation_selector": "Supply either operation_id or idempotency_key. Use the original upload key to recover a lost receipt.",
 }
 
 
