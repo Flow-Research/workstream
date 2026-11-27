@@ -313,7 +313,7 @@ configuration -> PM activates the guide.**
 ## Implementation queue and exit conditions
 
 Current checklist (API implementation only):
-- [x] Incorporate #708 through `69436c8c9` (merge commit `63ee0b990`). This includes renewable POST lifetimes, the outbox inspection test and PRE qualification updates. The earlier raw-ZIP timeout/error proof covered `bbe144620`; the combined public HTTP journey still needs verification.
+- [x] Incorporate #708 through `7330ad3cb`, including its hosted recovery evidence. This includes renewable POST lifetimes, the outbox inspection test and PRE qualification updates. The earlier raw-ZIP timeout/error proof covered `bbe144620`; the combined public HTTP journey still needs verification.
 - [x] Implement health/preparation/readiness/profile removals and focused regressions.
 - [x] Implement shared safe validation/error foundation and focused TASK/AUTH proofs.
 - [ ] Finish guide removals, canonical fixture/drill callers, inventories and docs (in progress).
@@ -863,7 +863,7 @@ uses its existing exact project/version compensation reader to return the two
 participant-visible rule summaries. Activation takes only the policy and version
 IDs and revalidates them through the existing locked validation port. Tests
 exercise publication, display, activation, retirement and replay across separate
-Finance and manager sessions. A public HTTP run verified that Finance published ten FLOW points per accepted submission and unpaid reviews, the PM selected that version, and the contributor saw the locked terms after claim. Award creation is verified separately at acceptance.
+Finance and manager sessions. A public HTTP run verified that Finance published ten FLOW points per accepted submission and unpaid reviews, the PM selected that version, and the contributor saw the locked terms after claim. Verification of award creation at acceptance remains pending.
 
 Single-create source fields now come exclusively from the server. Historical
 manual creation digests retain their original source defaults and v1 import
