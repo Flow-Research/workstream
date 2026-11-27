@@ -896,3 +896,12 @@ rejected by the reader during verification. Competing edits to an imported
 draft also preserved the original batch receipt. The OpenAPI contract now
 contains a validated project-manager grant example, and raw upload header
 errors identify the specific header and correction without returning its value.
+
+The HTTP drill on the reconciled branch passed through claim and assignment
+detail with PostgreSQL/MinIO cleanup confirmed. The shared downstream artifact
+fixture now calls atomic publication. Three PostgreSQL paused/exhausted revision
+cases that previously stopped at the retired screening method passed after this
+repair. The remote runner answered the application's authenticated, pinned
+placement probe. The REST incident-summary drill uses the original upload key
+for recovery and checks the accepted ZIP hash and exact awards against the
+assignment terms. Its full run against the API candidate remains outstanding.
