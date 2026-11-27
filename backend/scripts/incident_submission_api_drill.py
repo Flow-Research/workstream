@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 import httpx
 
 
+SUBMIT_TIMEOUT_SECONDS = 660
 PACKAGE = Path(__file__).resolve().parents[2] / "examples/incident_summary/package.py"
 
 
@@ -58,7 +59,7 @@ def run(client, assignment_id, directory, expected):
         data = archive.read_bytes()
         key = str(uuid4())
         headers = {"Content-Type": "application/zip", "X-Task-Assignment-Id": assignment_id, "Idempotency-Key": key}
-        response = client.post(f"{task_path}/submissions", headers=headers, content=data)
+        response = client.post(f"{task_path}/submissions", headers=headers, content=data, timeout=SUBMIT_TIMEOUT_SECONDS)
         expected_status = 422 if kind == "pre-missing" else 202
         if response.status_code != expected_status:
             error = response.json().get("error", {})
@@ -78,11 +79,12 @@ def run(client, assignment_id, directory, expected):
             assert view["operation_state"] == "rejected" and view["submission_id"] is None
             assert read(client, detail_path)["next_action"] == "submit"
             assert not read(client, "/api/v1/actors/me/submissions", task_id=task_id)["items"]
+            print("PRE returned the missing-file finding and preserved the assignment with no Submission.", flush=True)
             continue
         receipt = response.json()
         assert receipt["assignment_id"] == assignment_id and receipt["task_id"] == task_id
         assert receipt["replayed"] is False and "submission_id" not in receipt
-        replay = client.post(f"{task_path}/submissions", headers=headers, content=data)
+        replay = client.post(f"{task_path}/submissions", headers=headers, content=data, timeout=SUBMIT_TIMEOUT_SECONDS)
         assert replay.status_code == 202 and replay.json() == receipt | {"replayed": True}
         stage = "needs_revision" if kind == "incorrect" else expected
         result = wait_for_outcome(client, status_path, key, stage)
@@ -99,6 +101,7 @@ def run(client, assignment_id, directory, expected):
             if kind == "incorrect":
                 assert view["next_action"] == "revise" and result["submission_version"] == 1
                 predecessor_id = result["submission_id"]
+            print(f"Submission version {result['submission_version']} reached {stage}.", flush=True)
             continue
         [record] = own
         digest = "sha256:" + hashlib.sha256(data).hexdigest()

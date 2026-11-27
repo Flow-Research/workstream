@@ -19,6 +19,7 @@ from app.modules.authorization.runtime import ActorKind, ActorStatus, HumanAutho
 from app.modules.projects.models import ProjectGuide
 from app.modules.tasks.authorized_commands import AuthorizedTaskCommands
 from app.modules.tasks.models import AuditEvent, TaskCommandReceipt, WorkstreamTask
+from app.modules.tasks.repository import TaskRepository
 from app.modules.tasks.service import TaskService, TaskValidationError
 from app.modules.tasks.task_batch_transition.models import TaskBatchTransitionMember, TaskBatchTransitionReceipt
 from app.modules.tasks.task_batch_transitions import TaskBatchTransitionCommands
@@ -378,6 +379,14 @@ async def test_revoked_manager_cannot_replay_a_successful_bulk_write(import_sour
         assert len(denials) == 1 and denials[0].denial_code == "permission_not_granted"
 
 
+async def _wait_for_blocker(holder, waiter):
+    async with asyncio.timeout(10), db_session.get_session_factory()() as observer:
+        while not await observer.scalar(
+            text("select :holder = any(pg_blocking_pids(:waiter))"), {"holder": holder, "waiter": waiter},
+        ):
+            await asyncio.sleep(0.05)
+
+
 async def test_same_key_concurrent_roots_observe_native_wait_then_one_success(
     import_source_client, monkeypatch,
 ):
@@ -410,12 +419,7 @@ async def test_same_key_concurrent_roots_observe_native_wait_then_one_success(
         await asyncio.wait_for(reserved.wait(), timeout=30)
         second = asyncio.create_task(client.post(_path(project, batch, "publish"), headers=key, json=payload))
         await asyncio.wait_for(entered.wait(), timeout=30)
-        deadline = asyncio.get_running_loop().time() + 10
-        async with db_session.get_session_factory()() as observer:
-            while not await observer.scalar(text("select :holder = any(pg_blocking_pids(:waiter))"),
-                                             {"holder": pids[0], "waiter": pids[1]}):
-                assert asyncio.get_running_loop().time() < deadline, "no aggregate holder/waiter was observed"
-                await asyncio.sleep(0.05)
+        await _wait_for_blocker(*pids)
         release.set()
         responses = await asyncio.wait_for(asyncio.gather(first, second), timeout=60)
         assert all(response.status_code == 200 for response in responses), [response.text for response in responses]
@@ -665,3 +669,58 @@ async def test_competing_imported_draft_edits_preserve_original_batch(import_sou
     assert stored.status_code == 200, stored.text
     assert stored.json()["creation"] == batch
     assert stored.json()["current_tasks"] == [{"task_id": task_id, "row_index": 0, "status": "ready"}]
+
+
+@pytest.mark.parametrize("publish_first", [True, False])
+async def test_publication_and_edit_serialize_on_the_draft(import_source_client, monkeypatch, publish_first):
+    client = import_source_client
+    project, batch = await _import(client, count=1)
+    draft = batch["tasks"][0]
+    path = f"/api/v1/projects/{project}/tasks/{draft['id']}"
+    detail = await client.get(path, headers=auth_headers())
+    assert detail.status_code == 200, detail.text
+    original_lock = TaskRepository.lock_project_task
+    locked, waiting, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    pids = []
+
+    async def observe_lock(repo, project_id, task_id):
+        first = not pids
+        pids.append(await repo._session.scalar(select(func.pg_backend_pid())))
+        if not first:
+            waiting.set()
+        row = await original_lock(repo, project_id, task_id)
+        if first:
+            locked.set()
+            await asyncio.wait_for(release.wait(), 30)
+        return row
+
+    async def edit():
+        return await client.patch(path, headers=auth_headers() | {"If-Match": detail.headers["etag"]},
+                                  json={"title": "Edited before publication"})
+
+    async def publish():
+        return await client.post(path + "/publish", headers=auth_headers(), json={"reason": "Publish draft"})
+
+    first, second = (publish, edit) if publish_first else (edit, publish)
+    with monkeypatch.context() as patch:
+        patch.setattr(TaskRepository, "lock_project_task", observe_lock)
+        async with asyncio.TaskGroup() as group:
+            first_result = group.create_task(first())
+            try:
+                await asyncio.wait_for(locked.wait(), 30)
+                second_result = group.create_task(second())
+                await asyncio.wait_for(waiting.wait(), 30)
+                await _wait_for_blocker(*pids)
+            finally:
+                release.set()
+    first_response, second_response = first_result.result(), second_result.result()
+    assert first_response.status_code == 200, first_response.text
+    assert second_response.status_code == (403 if publish_first else 200), second_response.text
+    if publish_first:
+        error = second_response.json()["error"]
+        assert error["code"] == "permission_not_granted"
+        assert "task status" in error["message"] and "project permissions" in error["message"]
+    current = await client.get(path, headers=auth_headers())
+    assert current.status_code == 200, current.text
+    assert current.json()["status"] == "ready"
+    assert current.json()["title"] == (detail.json()["title"] if publish_first else "Edited before publication")

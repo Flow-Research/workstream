@@ -2068,7 +2068,8 @@ async def test_stored_role_metadata_does_not_authorize_task_creation(
     )
 
     assert response.status_code == 403
-    assert response.json()["error"]["message"] == "Task authority denied"
+    assert response.json()["error"]["code"] == "permission_not_granted"
+    assert "project permissions" in response.json()["error"]["message"]
 
 
 async def test_registered_claim_route_rejects_identity_spoof_fields(

@@ -124,5 +124,5 @@ async def test_concealment_probe_detects_omitted_action(admin_access, monkeypatc
     from app.api.deps import authorization as owner
     from app.modules.authorization.catalogue import ActionId
     monkeypatch.setattr(owner, "TASK_CONCEALED_READ_ACTIONS", owner.TASK_CONCEALED_READ_ACTIONS - {ActionId(KINDS[kind][1])})
-    with pytest.raises(AssertionError, match="Task authority denied"):
+    with pytest.raises(AssertionError, match="permission_not_granted"):
         await test_locked_context_concealment_and_draft(admin_access, kind)

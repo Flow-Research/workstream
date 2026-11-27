@@ -196,7 +196,8 @@ async def get_task_commands(
             status_code=403,
             detail="Task authority denied",
             error_code="permission_not_granted",
-            error_message="Task authority denied",
+            error_message=("This task action is unavailable. Check the current task status and your "
+                           "project permissions before trying again."),
         ) from exc
     except (AuthorizationEvidenceUnavailable, SQLAlchemyError, PendingSubmissionOperationUnavailable) as exc:
         await session.rollback()
