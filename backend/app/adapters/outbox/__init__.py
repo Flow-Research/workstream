@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from typing import Literal
+from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.modules.authorization.api.outbox_dispatch import OutboxDispatchAuthorizationPort
@@ -178,14 +179,19 @@ def production_outbox_delivery(
     welcome_key = ("ProjectRoleGrantWelcomeEmailRequested", 1)
     admin_welcome_key = ("AdminRoleGrantWelcomeEmailRequested", 1)
     if settings.submission_feedback_email_enabled:
+        from app.adapters.auth import (
+            admin_role_welcome_email_handler,
+            project_role_welcome_email_handler,
+        )
+
         observer = CommittedInvocationReader(session_factory)
         entries.append((*feedback_key, submission_feedback_email_handler(
             session_factory, observer=observer, settings=settings,
         )))
-        entries.append((*welcome_key, _project_role_welcome_email_handler(
+        entries.append((*welcome_key, project_role_welcome_email_handler(
             session_factory, observer=observer, settings=settings,
         )))
-        entries.append((*admin_welcome_key, _admin_role_welcome_email_handler(
+        entries.append((*admin_welcome_key, admin_role_welcome_email_handler(
             session_factory, observer=observer, settings=settings,
         )))
     finalization_keys = frozenset({("SubmissionFinalizationRequested", 1), (FINALIZATION_RECOVERY_EVENT, 1)})
@@ -229,64 +235,6 @@ def outbox_append(session: AsyncSession) -> OutboxAppendPort:
     from app.modules.outbox.service import OutboxService
 
     return OutboxService(session)
-
-
-def _project_role_welcome_email_handler(sessions, *, observer, settings):
-    """Compose the project-role welcome email handler behind the shared Resend adapter."""
-    from workstream_external_services import ExternalServiceConfigurationError
-
-    from app.adapters.actors import verified_notification_email
-    from app.adapters.submission_feedback_email import submission_feedback_email_factory
-    from app.interfaces.submission_feedback_email import RESEND_PROVIDER
-    from app.modules.authorization.welcome_email import ProjectRoleGrantWelcomeEmailHandler
-    from app.modules.outbox.api import HandlerOutcome
-
-    issuer = settings.token_issuer
-
-    async def recipient(session, actor_id):
-        if issuer is None:
-            return None
-        return await verified_notification_email(session, actor_id, issuer)
-
-    async def handle(envelope):
-        try:
-            adapter = submission_feedback_email_factory(settings).create(RESEND_PROVIDER)
-        except ExternalServiceConfigurationError:
-            return HandlerOutcome.REJECT
-        return await ProjectRoleGrantWelcomeEmailHandler(
-            sessions, observer=observer, recipient=recipient, adapter=adapter,
-        )(envelope)
-
-    return handle
-
-
-def _admin_role_welcome_email_handler(sessions, *, observer, settings):
-    """Compose the project-scoped admin-role welcome email handler behind Resend."""
-    from workstream_external_services import ExternalServiceConfigurationError
-
-    from app.adapters.actors import verified_notification_email
-    from app.adapters.submission_feedback_email import submission_feedback_email_factory
-    from app.interfaces.submission_feedback_email import RESEND_PROVIDER
-    from app.modules.authorization.welcome_email import AdminRoleGrantWelcomeEmailHandler
-    from app.modules.outbox.api import HandlerOutcome
-
-    issuer = settings.token_issuer
-
-    async def recipient(session, actor_id):
-        if issuer is None:
-            return None
-        return await verified_notification_email(session, actor_id, issuer)
-
-    async def handle(envelope):
-        try:
-            adapter = submission_feedback_email_factory(settings).create(RESEND_PROVIDER)
-        except ExternalServiceConfigurationError:
-            return HandlerOutcome.REJECT
-        return await AdminRoleGrantWelcomeEmailHandler(
-            sessions, observer=observer, recipient=recipient, adapter=adapter,
-        )(envelope)
-
-    return handle
 
 
 def committed_invocation_reader(sessions):

@@ -656,7 +656,7 @@ prevent loading retained audit facts. Take a fresh backup after applying this
 migration. Earlier archives retain their earlier function definitions and need
 an operator-reviewed schema correction on the isolated restore target before
 data loading; the two-function correction is defined by
-[the migration](../../backend/alembic/versions/0060_audit_restore_path.py).
+[the v0.1 baseline migration](../../backend/alembic/versions/0001_v01_baseline.py).
 Do not disable validation or edit retained rows to force a restore to finish.
 
 Run the selected provider's documented backup and restore operations for the

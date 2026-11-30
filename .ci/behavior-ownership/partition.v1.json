@@ -1375,6 +1375,10 @@
       "target": "backend/app/modules/authorization/task_queue_read.py"
     },
     {
+      "group": "auth",
+      "target": "backend/app/modules/authorization/welcome_email.py"
+    },
+    {
       "group": "artifacts",
       "target": "backend/app/modules/checkers/api/artifact_paths.py"
     },
@@ -2755,5 +2759,5 @@
       "target": "backend/scripts/validate_test_lane_evidence.py"
     }
   ],
-  "authority_digest": "beb7c10494928eedf7000346c3faf621d78b4a131aa587fb94e7960d2ba91f72"
+  "authority_digest": "be4f556df21a2c7440cdfdee20ddb1bd31948510cc6b61d7642f847f54d4abfb"
 }

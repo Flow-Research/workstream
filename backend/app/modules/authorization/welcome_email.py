@@ -280,51 +280,6 @@ class AdminRoleGrantWelcomeEmailHandler:
         return HandlerOutcome.ACKNOWLEDGE
 
 
-async def send_system_admin_grant_welcome_email(
-    *,
-    grant_id: UUID,
-    actor_profile_id: UUID,
-    role: str,
-) -> None:
-    """Best-effort post-commit notification for a system-scoped admin role grant."""
-    from app.adapters.actors import verified_notification_email
-    from app.adapters.submission_feedback_email import submission_feedback_email_factory
-    from app.core.config import get_settings
-    from app.db.session import get_session_factory
-    from app.interfaces.submission_feedback_email import RESEND_PROVIDER
-
-    settings = get_settings()
-    if not settings.submission_feedback_email_enabled or settings.token_issuer is None:
-        return
-    if role not in _ADMIN_ROLE_META:
-        return
-    try:
-        adapter = submission_feedback_email_factory(settings).create(RESEND_PROVIDER)
-        async with get_session_factory()() as session:
-            grant = (
-                await session.execute(
-                    select(AdminRoleGrant.status, AdminRoleGrant.role, AdminRoleGrant.scope_type).where(
-                        AdminRoleGrant.id == str(grant_id)
-                    )
-                )
-            ).one_or_none()
-            if grant is None or grant.status != "active" or grant.role != role or grant.scope_type != "system":
-                return
-            mailbox = await verified_notification_email(session, actor_profile_id, settings.token_issuer)
-            if mailbox is None or not is_single_mailbox(mailbox):
-                return
-        await adapter.send(
-            build_admin_role_welcome_email(
-                event_id=grant_id,
-                recipient=mailbox,
-                role=role,
-                scope_type="system",
-            )
-        )
-    except Exception:
-        return
-
-
 def _render_html(
     *,
     badge: str,

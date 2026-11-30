@@ -1126,18 +1126,14 @@ async def issue_admin_role_grant(
         )
         from app.core.config import get_settings
         if get_settings().submission_feedback_email_enabled:
-            from app.modules.authorization.welcome_email import (
-                admin_role_grant_welcome_email_event,
-                send_system_admin_grant_welcome_email,
-            )
+            from app.adapters.auth import send_system_admin_grant_welcome_email
+            from app.adapters.outbox import outbox_append
+            from app.modules.authorization.welcome_email import admin_role_grant_welcome_email_event
 
             if payload.scope_type is AdminScope.PROJECT and payload.scope_project_id is not None:
-                from app.modules.outbox.service import OutboxService
-                from app.modules.projects.models import Project
-
-                project_row = await session.get(Project, str(payload.scope_project_id))
+                project_row = await ProjectRepository(session).get_project(str(payload.scope_project_id))
                 project_name = project_row.name if project_row is not None else "your assigned project"
-                await OutboxService(session).append(
+                await outbox_append(session).append(
                     admin_role_grant_welcome_email_event(
                         grant_id=response.resource_id,
                         project_id=payload.scope_project_id,
@@ -1441,12 +1437,12 @@ async def issue_project_role_grant(
         )
         from app.core.config import get_settings
         if get_settings().submission_feedback_email_enabled:
+            from app.adapters.outbox import outbox_append
             from app.modules.authorization.welcome_email import project_role_grant_welcome_email_event
-            from app.modules.outbox.service import OutboxService
 
             await _database_call(
                 session,
-                OutboxService(session).append(
+                outbox_append(session).append(
                     project_role_grant_welcome_email_event(
                         grant_id=response.grant.grant_id,
                         project_id=project_id,

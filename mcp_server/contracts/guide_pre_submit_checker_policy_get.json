@@ -152,7 +152,6 @@
             "type": "string"
           },
           "effective_policy_hash": {
-            "title": "Effective Policy Hash",
             "type": "string"
           },
           "effective_policy_id": {

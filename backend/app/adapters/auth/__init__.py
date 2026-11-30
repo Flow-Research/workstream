@@ -650,3 +650,108 @@ def submission_recovery_cause_authorization(session: AsyncSession):
     """Validate retained recovery cause; grants no fresh human authority."""
     from app.modules.authorization.submission_recovery import SubmissionRecoveryAuthorization
     return SubmissionRecoveryAuthorization(session, None, None)
+
+
+def project_role_welcome_email_handler(sessions, *, observer, settings):
+    """Compose the project-role welcome email handler through the AUTH composition root."""
+    from workstream_external_services import ExternalServiceConfigurationError
+
+    from app.adapters.actors import verified_notification_email
+    from app.adapters.submission_feedback_email import submission_feedback_email_factory
+    from app.interfaces.submission_feedback_email import RESEND_PROVIDER
+    from app.modules.authorization.welcome_email import ProjectRoleGrantWelcomeEmailHandler
+    from app.modules.outbox.api import HandlerOutcome
+
+    issuer = settings.token_issuer
+
+    async def recipient(session, actor_id):
+        if issuer is None:
+            return None
+        return await verified_notification_email(session, actor_id, issuer)
+
+    async def handle(envelope):
+        try:
+            adapter = submission_feedback_email_factory(settings).create(RESEND_PROVIDER)
+        except ExternalServiceConfigurationError:
+            return HandlerOutcome.REJECT
+        return await ProjectRoleGrantWelcomeEmailHandler(
+            sessions, observer=observer, recipient=recipient, adapter=adapter,
+        )(envelope)
+
+    return handle
+
+
+def admin_role_welcome_email_handler(sessions, *, observer, settings):
+    """Compose the project-scoped admin-role welcome email handler through AUTH."""
+    from workstream_external_services import ExternalServiceConfigurationError
+
+    from app.adapters.actors import verified_notification_email
+    from app.adapters.submission_feedback_email import submission_feedback_email_factory
+    from app.interfaces.submission_feedback_email import RESEND_PROVIDER
+    from app.modules.authorization.welcome_email import AdminRoleGrantWelcomeEmailHandler
+    from app.modules.outbox.api import HandlerOutcome
+
+    issuer = settings.token_issuer
+
+    async def recipient(session, actor_id):
+        if issuer is None:
+            return None
+        return await verified_notification_email(session, actor_id, issuer)
+
+    async def handle(envelope):
+        try:
+            adapter = submission_feedback_email_factory(settings).create(RESEND_PROVIDER)
+        except ExternalServiceConfigurationError:
+            return HandlerOutcome.REJECT
+        return await AdminRoleGrantWelcomeEmailHandler(
+            sessions, observer=observer, recipient=recipient, adapter=adapter,
+        )(envelope)
+
+    return handle
+
+
+async def send_system_admin_grant_welcome_email(
+    *,
+    grant_id: UUID,
+    actor_profile_id: UUID,
+    role: str,
+) -> None:
+    """Best-effort post-commit notification for a system-scoped admin role grant."""
+    from sqlalchemy import select
+
+    from app.adapters.actors import verified_notification_email
+    from app.adapters.submission_feedback_email import submission_feedback_email_factory
+    from app.core.config import get_settings
+    from app.db.session import get_session_factory
+    from app.interfaces.submission_feedback_email import RESEND_PROVIDER, is_single_mailbox
+    from app.modules.authorization.models import AdminRoleGrant
+    from app.modules.authorization.welcome_email import build_admin_role_welcome_email
+
+    settings = get_settings()
+    if not settings.submission_feedback_email_enabled or settings.token_issuer is None:
+        return
+    try:
+        adapter = submission_feedback_email_factory(settings).create(RESEND_PROVIDER)
+        async with get_session_factory()() as session:
+            grant = (
+                await session.execute(
+                    select(AdminRoleGrant.status, AdminRoleGrant.role, AdminRoleGrant.scope_type).where(
+                        AdminRoleGrant.id == str(grant_id)
+                    )
+                )
+            ).one_or_none()
+            if grant is None or grant.status != "active" or grant.role != role or grant.scope_type != "system":
+                return
+            mailbox = await verified_notification_email(session, actor_profile_id, settings.token_issuer)
+            if mailbox is None or not is_single_mailbox(mailbox):
+                return
+        await adapter.send(
+            build_admin_role_welcome_email(
+                event_id=grant_id,
+                recipient=mailbox,
+                role=role,
+                scope_type="system",
+            )
+        )
+    except Exception:
+        return
