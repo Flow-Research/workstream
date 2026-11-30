@@ -37,6 +37,7 @@ def test_finance_worker_profile_enforces_exact_queue_and_pool_isolation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Finance profile consumes only workstream.finance; general rejects it."""
+    monkeypatch.setenv("WORKSTREAM_ENVIRONMENT", "development")
     monkeypatch.setenv("WORKSTREAM_DATABASE_URL", "")
     monkeypatch.setenv("WORKSTREAM_WORKER_PROFILE", "finance")
     get_settings.cache_clear()
@@ -55,6 +56,12 @@ def test_finance_worker_profile_enforces_exact_queue_and_pool_isolation(
         finance_topology.validate_finance_worker(_fake_sender({"workstream.finance"}))
         assert finance_topology._validated_finance_parent == os.getpid()
 
+        monkeypatch.setenv("WORKSTREAM_ENVIRONMENT", "production")
+        get_settings.cache_clear()
+        with pytest.raises(WorkerShutdown, match="database URL is required"):
+            finance_topology.validate_finance_worker(_fake_sender({"workstream.finance"}))
+
+        monkeypatch.setenv("WORKSTREAM_ENVIRONMENT", "development")
         monkeypatch.setenv("WORKSTREAM_WORKER_PROFILE", "general")
         get_settings.cache_clear()
         with pytest.raises(WorkerShutdown, match="cannot consume workstream.finance"):
@@ -175,34 +182,59 @@ async def test_ready_endpoint_and_lifespan_verify_real_postgresql_schema(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Real PostgreSQL readiness returns 200 at shipped head and 503 on schema mismatch."""
+    from app import main as main_module
     from app.api.routes import health as health_routes
     from app.db import session as db_session_module
 
     monkeypatch.setenv("WORKSTREAM_DATABASE_URL", postgres_database_url)
     get_settings.cache_clear()
-    app = create_app(Settings(environment="development", database_url=postgres_database_url))
+    try:
+        finance_topology.verify_worker_schema_readiness()
 
-    async with app.router.lifespan_context(app):
+        prod_bad_auth = create_app(
+            Settings(
+                environment="production",
+                auth_provider="flow",
+                database_url=postgres_database_url,
+            )
+        )
         async with AsyncClient(
-            transport=ASGITransport(app=app),
+            transport=ASGITransport(app=prod_bad_auth),
             base_url="http://testserver",
         ) as client:
-            for path in ("/ready", "/api/v1/ready"):
-                ok_response = await client.get(path)
-                assert ok_response.status_code == 200
-                assert ok_response.json() == {"status": "ready"}
+            bad_auth_resp = await client.get("/api/v1/ready")
+            assert bad_auth_resp.status_code == 503
+            assert bad_auth_resp.json()["error"]["code"] == "service_unavailable"
 
-            async def _fail_schema(_conn):
-                raise SchemaReadinessError("schema_version_mismatch: secret-dsn-info")
+        app = create_app(Settings(environment="development", database_url=postgres_database_url))
+        async with app.router.lifespan_context(app):
+            async with AsyncClient(
+                transport=ASGITransport(app=app),
+                base_url="http://testserver",
+            ) as client:
+                for path in ("/ready", "/api/v1/ready"):
+                    ok_response = await client.get(path)
+                    assert ok_response.status_code == 200
+                    assert ok_response.json() == {"status": "ready"}
 
-            monkeypatch.setattr(health_routes, "verify_schema_readiness", _fail_schema)
-            fail_response = await client.get("/api/v1/ready")
-            assert fail_response.status_code == 503
-            assert fail_response.json()["error"]["code"] == "service_unavailable"
-            assert "secret-dsn-info" not in fail_response.text
-            assert "schema_version_mismatch" not in fail_response.text
+                async def _fail_schema(_conn):
+                    raise SchemaReadinessError("schema_version_mismatch: secret-dsn-info")
 
-    monkeypatch.setattr(finance_topology, "verify_schema_readiness", _fail_schema)
-    with pytest.raises(WorkerShutdown, match="database schema readiness check failed"):
-        finance_topology.verify_worker_schema_readiness()
-    await db_session_module.dispose_engine()
+                monkeypatch.setattr(health_routes, "verify_schema_readiness", _fail_schema)
+                fail_response = await client.get("/api/v1/ready")
+                assert fail_response.status_code == 503
+                assert fail_response.json()["error"]["code"] == "service_unavailable"
+                assert "secret-dsn-info" not in fail_response.text
+                assert "schema_version_mismatch" not in fail_response.text
+
+        monkeypatch.setattr(main_module, "verify_schema_readiness", _fail_schema)
+        with pytest.raises(SchemaReadinessError):
+            async with app.router.lifespan_context(app):
+                pass
+
+        monkeypatch.setattr(finance_topology, "verify_schema_readiness", _fail_schema)
+        with pytest.raises(WorkerShutdown, match="database schema readiness check failed"):
+            finance_topology.verify_worker_schema_readiness()
+    finally:
+        await db_session_module.dispose_engine()
+        get_settings.cache_clear()

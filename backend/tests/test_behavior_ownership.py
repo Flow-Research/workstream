@@ -2854,6 +2854,10 @@ def test_finance_storage_partition_additions_are_exact() -> None:
     retained = "backend/app/modules/tasks/revision/exhaustion.py"
     trusted = _partition([retained])
     ownership._validate_additive_partition_transition(_partition(sorted([retained, *targets])), trusted)
+    with pytest.raises(ownership.BehaviorOwnershipError, match="untrusted_partition_change"):
+        ownership._validate_additive_partition_transition(
+            _partition(sorted([retained, *targets, "backend/app/modules/finance/other.py"])), trusted,
+        )
 
 
 def test_finance_worker_partition_additions_are_exact() -> None:
@@ -2868,5 +2872,5 @@ def test_finance_worker_partition_additions_are_exact() -> None:
     ownership._validate_additive_partition_transition(_partition(sorted([retained, *targets])), trusted)
     with pytest.raises(ownership.BehaviorOwnershipError, match="untrusted_partition_change"):
         ownership._validate_additive_partition_transition(
-            _partition(sorted([retained, *targets, "backend/app/modules/finance/other.py"])), trusted,
+            _partition(sorted([retained, *targets, "backend/app/workers/other.py"])), trusted,
         )

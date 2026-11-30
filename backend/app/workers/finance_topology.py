@@ -10,7 +10,7 @@ from celery.exceptions import WorkerShutdown
 from celery.signals import worker_init
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from app.core.config import get_settings
+from app.core.config import PRODUCTION_LIKE_ENVIRONMENTS, get_settings
 from app.db.schema import verify_schema_readiness
 from app.workers.async_runner import run_async_task
 
@@ -38,8 +38,11 @@ async def _verify_database_schema(database_url: str) -> None:
 
 def verify_worker_schema_readiness() -> None:
     """Fail closed before worker/beat startup if database schema is not at shipped head."""
-    database_url = get_settings().database_url
+    settings = get_settings()
+    database_url = settings.database_url
     if not database_url:
+        if settings.environment in PRODUCTION_LIKE_ENVIRONMENTS:
+            raise WorkerShutdown("database URL is required for schema readiness")
         return
     try:
         run_async_task(lambda: _verify_database_schema(database_url))

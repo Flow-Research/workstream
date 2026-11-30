@@ -1264,6 +1264,62 @@ _SERVICE_ACTION_METADATA = {
         PermissionId.OPERATIONS_PROJECTION_REBUILD,
         ActionOwner.AUTH_REV_12,
     ),
+    ActionId.COMPENSATION_FULFILLMENT_DISPATCH: (
+        PermissionId.COMPENSATION_FULFILLMENT_DISPATCH,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    ActionId.COMPENSATION_FULFILLMENT_RECONCILE_EXECUTE: (
+        PermissionId.COMPENSATION_FULFILLMENT_RECONCILE_EXECUTE,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    ActionId.FINANCE_OBLIGATION_ADMIT: (
+        PermissionId.FINANCE_OBLIGATION_ADMIT,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    ActionId.FINANCE_OBLIGATION_READ: (
+        PermissionId.FINANCE_OBLIGATION_READ,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    ActionId.FINANCE_CAPABILITY_READ: (
+        PermissionId.FINANCE_CAPABILITY_READ,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    ActionId.FINANCE_EQUIVALENT_READ: (
+        PermissionId.FINANCE_EQUIVALENT_READ,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    ActionId.FINANCE_OBLIGATION_PLAN_EXECUTE: (
+        PermissionId.FINANCE_OBLIGATION_PLAN_EXECUTE,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    ActionId.FINANCE_DESTINATION_VERIFY: (
+        PermissionId.FINANCE_DESTINATION_VERIFY,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    ActionId.FINANCE_POINTS_CREDIT_EXECUTE: (
+        PermissionId.FINANCE_POINTS_CREDIT_EXECUTE,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    ActionId.FINANCE_TRANSFER_DISPATCH: (
+        PermissionId.FINANCE_TRANSFER_DISPATCH,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    ActionId.FINANCE_TRANSFER_OBSERVE: (
+        PermissionId.FINANCE_TRANSFER_OBSERVE,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    ActionId.FINANCE_TRANSFER_RECONCILE_EXECUTE: (
+        PermissionId.FINANCE_TRANSFER_RECONCILE_EXECUTE,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    ActionId.FINANCE_CALLBACK_DISPATCH: (
+        PermissionId.FINANCE_CALLBACK_DISPATCH,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    ActionId.FINANCE_PROVIDER_EVENT_ADMIT: (
+        PermissionId.FINANCE_PROVIDER_EVENT_ADMIT,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
 }
 
 
@@ -1283,6 +1339,8 @@ def _index_service_actions(
         action for actions in rows.values() for action in actions
     ):
         raise RuntimeError("future-intent action cannot enter the service matrix")
+    if set(_SERVICE_ACTION_METADATA) != {a for actions in rows.values() for a in actions}:
+        raise RuntimeError("service action metadata coverage mismatch")
     for action, (permission, owner) in _SERVICE_ACTION_METADATA.items():
         definition = ACTION_BY_ID[action]
         expected_availability = (
