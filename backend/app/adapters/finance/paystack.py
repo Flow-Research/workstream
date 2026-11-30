@@ -190,7 +190,7 @@ def verify_paystack_webhook_signature(
                     v1_sigs.append(sig.strip())
                 else:
                     v1_sigs.append(v)
-        if len(timestamps) != 1 or not timestamps[0].isdigit() or not v1_sigs:
+        if len(timestamps) != 1 or not re.fullmatch(r"[0-9]{1,12}", timestamps[0]) or not v1_sigs:
             raise PaystackWebhookAuthError("malformed_timestamped_signature")
         ts_int = int(timestamps[0])
         current = int(time.time()) if now_epoch is None else now_epoch

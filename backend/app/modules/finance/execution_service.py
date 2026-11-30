@@ -899,26 +899,34 @@ class FinanceExecutionService:
                 # Contradictory terminal observation after persisted success -> linked exception (§13.7)
                 attempt.status = "conflict"
                 obligation.operational_status = "exception"
-                exc_id = new_record_id()
-                body = {
-                    "contract_version": 1,
-                    "exception_event_id": str(exc_id),
-                    "original_fulfillment_event_id": str(existing_fulfilled.id),
-                    "kind": "provider_status_conflict",
-                    "occurred_at": now.isoformat(timespec="microseconds").replace("+00:00", "Z"),
-                }
-                emitted_event = FinanceFulfillmentEvent(
-                    id=exc_id,
-                    obligation_id=obligation.id,
-                    event_kind="fulfillment_exception",
-                    reported_status=None,
-                    exception_kind="provider_status_conflict",
-                    prerequisite_event_id=existing_fulfilled.id,
-                    event_body=body,
-                    event_digest=canonical_json_hash(body),
-                    created_at=now,
+                existing_exc = await self._session.scalar(
+                    select(FinanceFulfillmentEvent.id).where(
+                        FinanceFulfillmentEvent.obligation_id == obligation.id,
+                        FinanceFulfillmentEvent.event_kind == "fulfillment_exception",
+                        FinanceFulfillmentEvent.exception_kind == "provider_status_conflict",
+                    )
                 )
-                self._session.add(emitted_event)
+                if existing_exc is None:
+                    exc_id = new_record_id()
+                    body = {
+                        "contract_version": 1,
+                        "exception_event_id": str(exc_id),
+                        "original_fulfillment_event_id": str(existing_fulfilled.id),
+                        "kind": "provider_status_conflict",
+                        "occurred_at": now.isoformat(timespec="microseconds").replace("+00:00", "Z"),
+                    }
+                    emitted_event = FinanceFulfillmentEvent(
+                        id=exc_id,
+                        obligation_id=obligation.id,
+                        event_kind="fulfillment_exception",
+                        reported_status=None,
+                        exception_kind="provider_status_conflict",
+                        prerequisite_event_id=existing_fulfilled.id,
+                        event_body=body,
+                        event_digest=canonical_json_hash(body),
+                        created_at=now,
+                    )
+                    self._session.add(emitted_event)
             elif attempt.status not in ("failed", "reversed", "canceled_before_dispatch"):
                 attempt.status = "failed"
                 obligation.operational_status = "failed"
@@ -950,27 +958,35 @@ class FinanceExecutionService:
             attempt.status = "reversed"
             obligation.operational_status = "exception"
             if existing_fulfilled is not None:
-                # Never suppress/rewrite persisted fulfilled report; emit linked exception (§13.7)
-                exc_id = new_record_id()
-                body = {
-                    "contract_version": 1,
-                    "exception_event_id": str(exc_id),
-                    "original_fulfillment_event_id": str(existing_fulfilled.id),
-                    "kind": "provider_reversal",
-                    "occurred_at": now.isoformat(timespec="microseconds").replace("+00:00", "Z"),
-                }
-                emitted_event = FinanceFulfillmentEvent(
-                    id=exc_id,
-                    obligation_id=obligation.id,
-                    event_kind="fulfillment_exception",
-                    reported_status=None,
-                    exception_kind="provider_reversal",
-                    prerequisite_event_id=existing_fulfilled.id,
-                    event_body=body,
-                    event_digest=canonical_json_hash(body),
-                    created_at=now,
+                # Never suppress/rewrite persisted fulfilled report; emit linked exception once (§13.7)
+                existing_rev_exc = await self._session.scalar(
+                    select(FinanceFulfillmentEvent.id).where(
+                        FinanceFulfillmentEvent.obligation_id == obligation.id,
+                        FinanceFulfillmentEvent.event_kind == "fulfillment_exception",
+                        FinanceFulfillmentEvent.exception_kind == "provider_reversal",
+                    )
                 )
-                self._session.add(emitted_event)
+                if existing_rev_exc is None:
+                    exc_id = new_record_id()
+                    body = {
+                        "contract_version": 1,
+                        "exception_event_id": str(exc_id),
+                        "original_fulfillment_event_id": str(existing_fulfilled.id),
+                        "kind": "provider_reversal",
+                        "occurred_at": now.isoformat(timespec="microseconds").replace("+00:00", "Z"),
+                    }
+                    emitted_event = FinanceFulfillmentEvent(
+                        id=exc_id,
+                        obligation_id=obligation.id,
+                        event_kind="fulfillment_exception",
+                        reported_status=None,
+                        exception_kind="provider_reversal",
+                        prerequisite_event_id=existing_fulfilled.id,
+                        event_body=body,
+                        event_digest=canonical_json_hash(body),
+                        created_at=now,
+                    )
+                    self._session.add(emitted_event)
 
         attempt.updated_at = now
         obligation.updated_at = now

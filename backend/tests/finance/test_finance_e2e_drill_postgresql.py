@@ -42,10 +42,10 @@ class _StubCurrentness:
 
 
 async def test_finance_e2e_quote_paystack_unknown_recovery_and_ordered_callbacks_postgresql(
-    postgres_database_url: str,
+    clean_postgres_database: str,
 ) -> None:
     """Prove quote -> destination verify -> ambiguous initiate -> verify -> ordered callbacks."""
-    engine = create_async_engine(postgres_database_url, pool_pre_ping=True)
+    engine = create_async_engine(clean_postgres_database, pool_pre_ping=True)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     enc_key = os.urandom(32)
     src_id = new_record_id()

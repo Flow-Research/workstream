@@ -74,10 +74,10 @@ def _make_envelope(
 
 
 async def test_finance_config_points_credit_and_bank_transfer_lifecycle_postgresql(
-    postgres_database_url: str,
+    clean_postgres_database: str,
 ) -> None:
     """Exercise full Finance config, points_credit, bank transfer, cancel-before-dispatch, and reversal."""
-    engine = create_async_engine(postgres_database_url, pool_pre_ping=True)
+    engine = create_async_engine(clean_postgres_database, pool_pre_ping=True)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     enc_key = os.urandom(32)
     src_id = new_record_id()
@@ -436,6 +436,16 @@ async def test_finance_config_points_credit_and_bank_transfer_lifecycle_postgres
                 assert ev_rev.event_kind == "fulfillment_exception"
                 assert ev_rev.exception_kind == "provider_reversal"
                 assert ev_rev.prerequisite_event_id == ev_ok.id
+
+                # Repeated reversal observation (e.g., poll after webhook) must NOT emit duplicate exception
+                attempt2, ev_rev_dup = await exe.record_transfer_outcome(
+                    attempt_id=attempt2.id,
+                    normalized_status="reversed",
+                    provider_transfer_code="TRF_002",
+                    provider_transfer_id="999888",
+                    source_kind="verification_poll",
+                )
+                assert ev_rev_dup is None
 
                 # Webhook inbox deduplication (matched vs unmatched)
                 inbox1, matched1, is_new1 = await exe.admit_provider_webhook_event(

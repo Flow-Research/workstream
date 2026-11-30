@@ -99,11 +99,19 @@ if [ "$role" != "worker" ] && { [ -n "${WORKSTREAM_GITHUB_APP_ID:-}" ] \
     exit 1
 fi
 
+if [ "$role" != "api" ] && [ -n "${WORKSTREAM_FINANCE_PAYSTACK_SIGNING_KEYS_FILE:-}" ]; then
+    echo "Finance webhook signing keys are allowed only in the api release role" >&2
+    exit 1
+fi
 if [ "$role" != "api" ] && [ "$role" != "finance-worker" ] && { \
     [ -n "${WORKSTREAM_FINANCE_PAYSTACK_SECRET_KEY_FILE:-}" ] \
     || [ -n "${WORKSTREAM_FINANCE_ENCRYPTION_KEY_FILE:-}" ] \
-    || [ -n "${WORKSTREAM_FINANCE_PAYSTACK_SIGNING_KEYS_FILE:-}" ]; }; then
-    echo "Finance provider/encryption secrets are disallowed in release role: ${role}" >&2
+    || [ -n "${WORKSTREAM_FINANCE_REPORTER_CLIENT_SECRET_FILE:-}" ]; }; then
+    echo "Finance provider/encryption/reporter secrets are disallowed in release role: ${role}" >&2
+    exit 1
+fi
+if [ "$role" != "api" ] && [ "$role" != "worker" ] && [ -n "${WORKSTREAM_FINANCE_SENDER_CLIENT_SECRET_FILE:-}" ]; then
+    echo "Finance sender credentials are disallowed in release role: ${role}" >&2
     exit 1
 fi
 

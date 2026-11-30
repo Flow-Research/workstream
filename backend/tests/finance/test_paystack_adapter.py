@@ -249,6 +249,17 @@ def test_paystack_webhook_timestamped_and_legacy_modes_have_no_fallback() -> Non
             now_epoch=now,
         )
 
+    # Non-ASCII Unicode digits in timestamp must fail closed as PaystackWebhookAuthError (401)
+    for bad_ts in ("²", "١٧٥٠٠٠٠٠٠٠"):
+        with pytest.raises(PaystackWebhookAuthError, match="malformed_timestamped_signature"):
+            verify_paystack_webhook_signature(
+                raw_body=raw,
+                headers={"Paystack-Signature": f"t={bad_ts},v1=k2:{sig_new}"},
+                auth_mode="timestamped",
+                signing_keys=(k_old, k_new),
+                now_epoch=now,
+            )
+
     # Legacy mode accepts valid x-paystack-signature
     legacy_ok = verify_paystack_webhook_signature(
         raw_body=raw,
