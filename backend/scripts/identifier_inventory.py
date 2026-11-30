@@ -30,10 +30,6 @@ SEMANTIC_KEYS = {
         "packet-to-declared-source membership",
         ("packet_id", "source_item_id"),
     ),
-    "actor_profile_migration_state": (
-        "seeded schema-state singleton, not a record sequence",
-        ("id",),
-    ),
     "api_rate_control_counters": ("rate-limit scope and digest", ("control_scope", "key_digest")),
     "artifact_admission_scopes": ("artifact quota scope", ("scope_type", "scope_id")),
     "artifact_put_attempt_charges": ("attempt-to-charge association", ("attempt_id", "charge_id")),
@@ -42,7 +38,6 @@ SEMANTIC_KEYS = {
     "checker_submission_fences": ("submission-owned shared primary key", ("submission_id",)),
     "guide_source_extraction_retry_budgets": ("binding-owned shared primary key", ("binding_id",)),
     "iso_4217_currency_codes": ("ISO currency code", ("code",)),
-    "legacy_actor_identities": ("external legacy actor key", ("actor_id",)),
     "model_usage_budget_accounts": (
         "project-owned lifetime budget account",
         ("project_id",),

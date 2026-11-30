@@ -19,7 +19,6 @@ NATURAL_PRIMARY_KEYS = {
     "authority_control": ("id",),
     "checker_submission_fences": ("submission_id",),
     "artifact_storage_namespaces": ("id",),
-    "legacy_actor_identities": ("actor_id",),
     "iso_4217_currency_codes": ("code",),
     "api_rate_control_counters": ("control_scope", "key_digest"),
     "artifact_admission_scopes": ("scope_type", "scope_id"),

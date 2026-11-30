@@ -295,8 +295,7 @@ class SubmissionAdmissionConsumptionService:
         except (TypeError, ValueError):
             return False
         return bool(
-            admission.pre_submit_evidence_set_id is None
-            and admission.selected_pre_submit_run_id is not None
+            admission.selected_pre_submit_run_id is not None
             and policy.policy_sha256 == admission.selected_post_submit_policy_sha256
             and content.id == admission.artifact_content_id
             and content.sha256 == admission.archive_sha256

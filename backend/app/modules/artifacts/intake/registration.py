@@ -36,7 +36,7 @@ async def register_accepted_source(session, row, observation, terminal):
     lineage = terminal.lease.reservation.admission_lineage.canonical_body()
     admission = SubmissionBundleAdmission(
         id=str(new_record_id()), source_operation_id=row.id, durable_intent_id=None, put_attempt_id=None,
-        verification_receipt_id=None, pre_submit_evidence_set_id=None,
+        verification_receipt_id=None,
         selected_pre_submit_run_id=row.selected_pre_submit_run_id, artifact_content_id=content.id, verified_replica_id=replica.id,
         actor_profile_id=row.actor_profile_id, identity_link_id=row.identity_link_id,
         project_id=row.project_id, task_id=row.task_id, assignment_id=row.assignment_id,

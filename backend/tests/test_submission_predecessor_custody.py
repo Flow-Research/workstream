@@ -197,7 +197,6 @@ async def test_real_replacement_compares_consumed_predecessor_and_replays_exactl
             assert admission.predecessor_submission_id == str(predecessor_id)
             assert admission.predecessor_submission_version == 1
             assert admission.checker_remediation_manifest_id == source_id
-            assert admission.pre_submit_evidence_set_id is None
             assert selected is not None and selected.eligible
             assert selected.request_json["default_context"]["predecessor"] == {
                 "submission_id": str(predecessor_id), "submission_version": 1,
@@ -226,7 +225,7 @@ async def test_real_replacement_compares_consumed_predecessor_and_replays_exactl
         assert await _replacement_history(h, source_id, predecessor_id) == immutable_before
 
 
-@pytest.mark.parametrize("missing", ["admission", "run", "rules", "contradictory_evidence"])
+@pytest.mark.parametrize("missing", ["admission", "run", "rules"])
 async def test_public_replacement_requires_consumed_predecessor_rules(
     tmp_path, isolated_database_env, monkeypatch, missing,
 ):
@@ -255,8 +254,7 @@ async def test_public_replacement_requires_consumed_predecessor_rules(
                     return None
                 setattr(value, {
                     "run": "selected_pre_submit_run_id", "rules": "selected_rules_sha256",
-                    "contradictory_evidence": "pre_submit_evidence_set_id",
-                }[missing], new_record_id() if missing == "contradictory_evidence" else None)
+                }[missing], None)
             return value
 
         async with _client(h, monkeypatch, isolated_database_env) as client:
@@ -279,7 +277,7 @@ async def test_public_replacement_requires_consumed_predecessor_rules(
             assert charge.state == "sealed" and charge.accounted_bytes == len(data)
             retained = await session.get(SubmissionBundleAdmission, str(h.creation_request.admission_id))
             assert retained.selected_pre_submit_run_id is not None and retained.selected_rules_sha256 is not None
-            assert retained.pre_submit_evidence_set_id is None and retained.status == "consumed"
+            assert retained.status == "consumed"
             assert await session.scalar(text("SELECT count(*) FROM submissions")) == 1
             await no_economic_effects(session)
 
@@ -630,7 +628,7 @@ async def test_sql_selected_pre_reservation_and_admission_reject_foreign_routed_
                     SubmissionBundleAdmission.consumed_by_submission_id == submission_id))).one()
                 assert admission.status == "consumed" and admission.selected_pre_submit_run_id == selected.id
                 assert admission.checker_remediation_manifest_id == local_source
-                assert admission.source_operation_id == str(operation_id) and admission.pre_submit_evidence_set_id is None
+                assert admission.source_operation_id == str(operation_id)
                 assert await session.scalar(text("SELECT count(*) FROM submissions")) == 3
                 await no_economic_effects(session)
             before_invalid_insert = await _snapshot(local)

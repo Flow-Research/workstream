@@ -130,7 +130,7 @@ class SubmissionBundleAdmissionPublisher:
         )
         if intent is None:
             raise SubmissionBundleAdmissionPublicationError("durable intent is unavailable")
-        if intent.pre_submit_evidence_set_id is not None or intent.selected_pre_submit_run_id is None:
+        if intent.selected_pre_submit_run_id is None:
             raise SubmissionBundleAdmissionPublicationError("external PRE durable intent is unavailable")
         try:
             selected = HistoricalSelectedPreSubmitReservation.from_canonical_body(intent.selected_request_json)
@@ -215,7 +215,6 @@ class SubmissionBundleAdmissionPublisher:
         now = await self._session.scalar(select(func.now()))
         admission = SubmissionBundleAdmission(
             id=str(new_record_id()), durable_intent_id=intent.id,
-            pre_submit_evidence_set_id=None,
             selected_pre_submit_run_id=str(selected.attempt_id),
             put_attempt_id=attempt.id, artifact_content_id=content.id,
             verified_replica_id=replica.id, verification_receipt_id=receipt.id,

@@ -274,7 +274,6 @@ class ForegroundIntakeAdmission:
                     SubmissionBundleAdmission.status == "consumed",
                 ))
                 if (admission is None or admission.selected_pre_submit_run_id is None
-                        or admission.pre_submit_evidence_set_id is not None
                         or admission.selected_rules_sha256 is None):
                     raise IntakeCustodyConflict("submission_canonical_predecessor_unavailable")
                 predecessor = SubmissionCanonicalPredecessor(

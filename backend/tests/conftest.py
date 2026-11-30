@@ -23,9 +23,8 @@ from scripts.run_isolated_tests import LOOPBACK, NAME_RE, ROLE_RE
 DDL_LOCK_DIRECTORY = Path("/tmp")
 # Match the PostgreSQL 16 engine used by Backend CI. Catalog identity rendering
 # differs across major versions; regenerate only after comparing actual objects.
-EXPECTED_PUBLIC_SCHEMA_SHA256 = "826ae0d224fe9fe440daff50ee05a83403f9234cb9882026e17d751378f0b5a1"
+EXPECTED_PUBLIC_SCHEMA_SHA256 = "bc69626ca7ce4643ce0e94fa40d2409592992f3476f6bba2125906549f075ad6"
 PROTECTED_TEST_TABLES = (
-    "actor_profile_migration_state",
     "alembic_version",
     "iso_4217_currency_codes",
 )
@@ -100,15 +99,10 @@ RESETTABLE_TEST_TABLES = (
     "guide_sufficiency_reports",
     "guide_sufficiency_report_source_usages",
     "guide_sufficiency_mutation_idempotency_records",
-    "legacy_actor_identities",
-    "legacy_workflow_eligibility",
     "outbox_delivery_attempts",
     "outbox_events",
     "policy_mutation_idempotency_records",
     "pre_submit_checker_policies",
-    "pre_submit_evidence_results",
-    "pre_submit_evidence_sets",
-    "pre_submit_execution_attempts",
     "project_compensation_adapter_bindings",
     "project_compensation_units",
     "project_compensation_unit_creation_events",
@@ -228,9 +222,6 @@ TRUNCATE_GUARDED_TABLES = (
     "outbox_delivery_attempts",
     "outbox_events",
     "policy_mutation_idempotency_records",
-    "pre_submit_evidence_results",
-    "pre_submit_evidence_sets",
-    "pre_submit_execution_attempts",
     "contribution_award_definitions",
     "contribution_policies",
     "contribution_policy_versions",

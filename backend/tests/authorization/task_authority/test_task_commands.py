@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import OperationalError
 
 from app.db import session as db_session
-from app.modules.actors.models import ActorIdentityLink, ActorProfile, LegacyWorkflowEligibility
+from app.modules.actors.models import ActorIdentityLink, ActorProfile
 from app.modules.actors.service import ActorService, IdentityLinkRevoked
 from app.modules.authorization.models import ProjectRoleGrant
 from app.modules.projects.models import GuideSourceSnapshotItem
@@ -63,7 +63,7 @@ async def test_client_owned_packet_cannot_mutate_an_authorized_assignment(
 
 async def test_retired_worker_endpoint_cannot_admit_or_self_authorize(task_client, monkeypatch):
     """A removed route is not a hidden activation route, regardless of token roles."""
-    models = (ActorProfile, ActorIdentityLink, LegacyWorkflowEligibility, ProjectRoleGrant)
+    models = (ActorProfile, ActorIdentityLink, ProjectRoleGrant)
     async with db_session.get_session_factory()() as session:
         before = [await session.scalar(select(func.count()).select_from(model)) for model in models]
     for roles in ("viewer", "worker", "admin"):
@@ -162,14 +162,6 @@ async def test_project_grant_drives_claim_and_current_action_hints(task_client, 
     assert context.json()["lifecycle"] == {"assigned_to_current_actor": True, "next_actions": []}
 
     async with db_session.get_session_factory()() as session:
-        assert (
-            await session.scalar(
-                select(LegacyWorkflowEligibility).where(
-                    LegacyWorkflowEligibility.actor_id == actor_id,
-                )
-            )
-            is None
-        )
         assignments = list(
             await session.scalars(select(TaskAssignment).where(TaskAssignment.task_id == task_id))
         )

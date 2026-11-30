@@ -44,8 +44,6 @@ from app.main import create_app
 from app.modules.actors.models import (
     ActorIdentityLink,
     ActorProfile,
-    LegacyActorIdentity,
-    LegacyWorkflowEligibility,
 )
 from app.modules.projects.models import (
     EffectiveProjectSubmissionArtifactPolicy,
@@ -850,18 +848,6 @@ async def seed_task_test_actor(subject: str, *, stored_role: str = "worker") -> 
                     linked_by=worker_actor_id,
                     last_verified_at=datetime.now(UTC),
                 ),
-                LegacyActorIdentity(
-                    actor_id=worker_actor_id,
-                    external_subject=subject,
-                    external_issuer="flow-test",
-                    display_name=subject.replace("-", " ").title(),
-                    email=f"{subject}@example.test",
-                    last_seen_roles=[stored_role],
-                    last_claim_snapshot={"seeded_for_task_test": True},
-                    auth_source="dev_mock",
-                    is_dev_auth=True,
-                ),
-
             ]
         )
         await session.commit()
@@ -1072,8 +1058,6 @@ def test_task_models_are_registered_for_alembic_metadata() -> None:
     expected_tables = {
         "actor_profiles",
         "actor_identity_links",
-        "legacy_actor_identities",
-        "legacy_workflow_eligibility",
         "workstream_tasks",
         "task_assignments",
         "submissions",
@@ -1084,10 +1068,10 @@ def test_task_models_are_registered_for_alembic_metadata() -> None:
     assert expected_tables.issubset(Base.metadata.tables)
     assert "worker_profiles" not in Base.metadata.tables
     assert "reviewer_profiles" not in Base.metadata.tables
+    assert "legacy_actor_identities" not in Base.metadata.tables
+    assert "legacy_workflow_eligibility" not in Base.metadata.tables
     assert db_models.ActorProfile is ActorProfile
     assert db_models.ActorIdentityLink is ActorIdentityLink
-    assert db_models.LegacyActorIdentity is LegacyActorIdentity
-    assert db_models.LegacyWorkflowEligibility is LegacyWorkflowEligibility
     assert not hasattr(db_models, "WorkerProfile")
     assert not hasattr(db_models, "ReviewerProfile")
     assert db_models.WorkstreamTask is WorkstreamTask
@@ -1106,8 +1090,6 @@ async def test_chunk4_migration_creates_expected_tables(task_database_env: str) 
     assert {
         "actor_profiles",
         "actor_identity_links",
-        "legacy_actor_identities",
-        "legacy_workflow_eligibility",
         "workstream_tasks",
         "task_assignments",
         "submissions",

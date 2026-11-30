@@ -5,8 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 import json
-from pathlib import Path
-import runpy
 from uuid import UUID
 
 import pytest
@@ -163,17 +161,8 @@ def _isolated(statement: str, schema: str) -> str:
 @pytest.fixture
 async def grant_database(ledger_database_fixture: DatabaseFacts) -> GrantDatabase:
     ledger_database = ledger_database_fixture
-    async with ledger_database.engine.connect() as connection:
-        schema = str(await connection.scalar(text("select current_schema()")))
-    migration = runpy.run_path(
-        str(Path(__file__).resolve().parents[2] / "alembic/versions/0062_model_usage.py")
-    )
-    capture = _CaptureOperations()
-    migration["_upgrade_invocation_grants"].__globals__["op"] = capture
-    migration["_upgrade_invocation_grants"]()
     async with ledger_database.engine.begin() as connection:
-        for statement in capture.statements:
-            await connection.execute(text(_isolated(statement, schema)))
+        await connection.execute(text("select 1"))
 
     profile = await provision(
         ledger_database,

@@ -97,7 +97,6 @@ def test_checker_delivery_and_routing_preparation_partition_every_node_once() ->
         "tests/checkers/default/test_execution.py",
         "tests/checkers/external/test_contracts.py",
         "tests/checkers/external/test_remote_node.py",
-        "tests/checkers/external/test_migration.py",
         "tests/checkers/external/test_postgresql.py",
         "tests/checkers/external/test_public_api.py",
         "tests/checkers/external/test_registry.py",
@@ -115,14 +114,11 @@ def test_checker_delivery_and_routing_preparation_partition_every_node_once() ->
         "tests/checkers/execution/test_coordination.py",
         "tests/checkers/execution/test_concurrency.py",
         "tests/checkers/execution/test_storage.py",
-        "tests/checkers/execution/test_migration.py",
         "tests/checkers/execution/test_material_lineage.py",
-        "tests/checkers/execution/test_material_migration.py",
         "tests/checkers/execution/test_checker_retry.py",
         "tests/checkers/execution/test_checker_retry_authority.py",
         "tests/checkers/execution/test_checker_retry_history_replay.py",
         "tests/checkers/execution/test_checker_retry_http.py",
-        "tests/checkers/execution/test_checker_retry_migration.py",
         "tests/checkers/execution/test_delivery_reconciliation_concurrency.py",
         "tests/checkers/execution/test_delivery_reconciliation_contract.py",
         "tests/checkers/execution/test_delivery_reconciliation_custody.py",
@@ -263,20 +259,14 @@ def test_expanded_lane_families_keep_exact_semantic_owners() -> None:
     )
     assert {
         "tests/test_alembic.py",
-        "tests/test_checker_evidence_migrations.py",
-        "tests/migrations/test_project_catalogue_read.py",
-        "tests/migrations/test_guide_check_specification.py",
         "tests/migrations/test_contribution_export_snapshots.py",
-        "tests/migrations/test_contribution_read_audit.py",
         "tests/test_database_reset.py",
         "tests/reviews/lifecycle/test_contracts.py",
         "tests/reviews/lifecycle/test_storage.py",
         "tests/reviews/lifecycle/test_transition_storage.py",
         "tests/reviews/lifecycle/test_fence.py",
-        "tests/reviews/lifecycle/test_migration.py",
         "tests/reviews/acceptance/test_contracts.py",
         "tests/reviews/acceptance/test_storage.py",
-        "tests/reviews/acceptance/test_migration.py",
         runner.ADMIN_RUNNER_MODULE,
     } | schema_static_contracts | set(catalogue.OBSERVABILITY_MODULES) | set(
         catalogue.TASK_ROUTING_REQUEST_MODULES
@@ -286,7 +276,6 @@ def test_expanded_lane_families_keep_exact_semantic_owners() -> None:
 def test_post_submit_and_packet_custody_share_foundations_without_losing_nodes() -> None:
     modules = {
         "tests/authorization/post_submit/test_receipt_custody.py",
-        "tests/authorization/post_submit/test_migration.py",
         "tests/reviews/packet/test_storage.py",
     }
     for module in modules:
@@ -332,16 +321,16 @@ def test_semantic_family_membership_has_an_independent_fingerprint() -> None:
     """A catalogue-internal move across semantic families must fail this contract."""
     expected = {
         "shared": (
-            278,
-            "9d1befd63d191988bfc61640a3792d018eb1f992be8a2207a1ac256a5ba19bc5",
+            271,
+            "2707c2b64b225a1951d616268a4ea42dd5088474a7f846383ca9a6fe585814e3",
         ),
         "project": (
-            244,
-            "ccb862ebac9898fdf770e7b561249afb467e131cf189cbeee5f61d0eb3939261",
+            233,
+            "37e3d38324b0d5f02b0b305a26c1d4598537d92923dbbf1a8577b52daf8ab296",
         ),
         "task": (
-            95,
-            "835a9092f11a1c45377e57a5fde518737aadcde824368abbbfd4f8c24b3022e2",
+            89,
+            "dacb3215806e5016d51be5f540deeff5b6d65ab6e8f763f89e35a8da9c72ccc3",
         ),
     }
     actual = {
@@ -372,11 +361,6 @@ def test_project_module_lane_overrides_are_exact_and_bounded() -> None:
             "project_lifecycle_c",
         ),
         "tests/tasks/submission_dispatch/test_revision_clock_sql.py": ("project_lifecycle_f",),
-        "tests/tasks/submission_dispatch/test_revision_retained_pause.py": (
-            "project_lifecycle_a",
-            "project_lifecycle_c",
-            "project_lifecycle_g",
-        ),
         "tests/tasks/submission_dispatch/test_revision_pause_races.py": (
             "project_lifecycle_a",
             "project_lifecycle_c",
@@ -409,9 +393,9 @@ def test_project_lane_ownership_has_an_independent_fingerprint() -> None:
         )
         + "\n"
     )
-    assert len(catalogue.PROJECT_PARTITIONED_MODULES) == 244
+    assert len(catalogue.PROJECT_PARTITIONED_MODULES) == 233
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        "a252259dfaa4da93769df57d9a1cb64eee79e0df058d9f6754097d4e9198d4a4"
+        "0878a7c9171d6e96fe289b41ca10315c0c3e4c951706b26e642607fb9880c097"
     )
 
 
@@ -428,7 +412,6 @@ def test_project_lane_override_nodes_execute_exactly_once_in_owned_lanes() -> No
     for module, lane_names in catalogue.PROJECT_MODULE_LANE_OVERRIDES.items():
         assert {row["lane"] for row in rows if row["module"] == module} == set(lane_names)
     pause_module = "tests/tasks/submission_dispatch/test_revision_pause_races.py"
-    retained_module = "tests/tasks/submission_dispatch/test_revision_retained_pause.py"
     expected = {
         f"{pause_module}::test_due_old_timer_cannot_expire_paused_or_resumed_head[False]": (
             "project_lifecycle_e"
@@ -438,12 +421,6 @@ def test_project_lane_override_nodes_execute_exactly_once_in_owned_lanes() -> No
         ),
         f"{pause_module}::test_expiry_beats_real_pm_repair_waiting_for_task_past_deadline": (
             "project_lifecycle_f"
-        ),
-        f"{retained_module}::test_retained_blocked_clock_pauses_once_or_stays_due[False]": (
-            "project_lifecycle_a"
-        ),
-        f"{retained_module}::test_retained_blocked_clock_pauses_once_or_stays_due[True]": (
-            "project_lifecycle_g"
         ),
         "tests/tasks/submission_dispatch/test_revision_expiry.py::test_due_expiry_and_ready_final_submission_wait_for_task_lock": (
             "project_lifecycle_b"
@@ -790,7 +767,7 @@ def test_partition_rejects_inexact_ordered_owners(
 def test_partition_rejects_coordinated_duplicate_owners(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    module = "tests/tasks/submission_dispatch/test_revision_retained_pause.py"
+    module = "tests/tasks/submission_dispatch/test_revision_pause_races.py"
     duplicate_owners = (
         "project_lifecycle_a",
         "project_lifecycle_a",

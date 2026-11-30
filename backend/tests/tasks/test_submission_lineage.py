@@ -459,48 +459,6 @@ async def _assert_bound_packet_immutable(h, created):
 
 
 @pytest.mark.postgres_schema_contract
-async def test_packet_custody_upgrade_preserves_retained_submission(
-    isolated_database_env, tmp_path, migration_lock,
-):
-    import asyncpg
-    from alembic import command
-    from app.db import session as db_session
-    from tests.historical_submission_fixtures import historical_material_fixture
-    from tests.migration_fixtures import _config
-
-    with migration_lock():
-        await db_session.dispose_engine()
-        connection = await asyncpg.connect(isolated_database_env.replace("+asyncpg", ""))
-        try:
-            await connection.execute("drop schema public cascade; create schema public")
-        finally:
-            await connection.close()
-        await asyncio.to_thread(command.upgrade, _config(), "0021_submission_manifest")
-        async with historical_material_fixture(tmp_path, isolated_database_env) as h:
-            submission_id = h.request["submission_id"]
-            # The predecessor allowed this mismatch. Upgrade must neither invent
-            # evidence nor rewrite/delete retained text, even when inconsistent.
-            async with h.factory.begin() as session:
-                await session.execute(text(
-                    "UPDATE public.submissions SET summary = summary || ' Historical.' WHERE id=:id"
-                ), {"id": submission_id})
-                before = await session.scalar(text(
-                    "SELECT to_jsonb(s) FROM public.submissions s WHERE id=:id"
-                ), {"id": submission_id})
-            # Bind this preservation proof to the packet-custody migration.
-            await asyncio.to_thread(command.upgrade, _config(), "0022_submission_packet_custody")
-            async with h.factory() as session:
-                after = await session.scalar(text(
-                    "SELECT to_jsonb(s) FROM public.submissions s WHERE id=:id"
-                ), {"id": submission_id})
-                assert after == before
-                assert await session.scalar(text(
-                    "SELECT count(*) FROM pg_catalog.pg_trigger WHERE tgname='submission_packet_custody'"
-                )) == 1
-        await asyncio.to_thread(command.upgrade, _config(), "head")
-
-
-@pytest.mark.postgres_schema_contract
 async def test_retained_publication_failure_inserts_one_immutable_conflict(
     isolated_database_env, tmp_path, migration_lock, monkeypatch,
 ):

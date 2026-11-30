@@ -27,10 +27,6 @@ ACTOR_KINDS = ("human", "service")
 ACTOR_PROFILE_STATUSES = ("active", "suspended", "deactivated")
 ACTOR_PROVISIONING_METHODS = ("automatic_first_access", "manual_service_provisioning")
 IDENTITY_LINK_STATUSES = ("active", "revoked")
-LEGACY_PROFILE_TYPES = ("worker", "reviewer", "admin", "project_manager", "project_owner")
-LEGACY_PROFILE_STATUSES = ("observed", "active", "disabled")
-GLOBAL_PROFILE_SCOPE_TYPE = "global"
-GLOBAL_PROFILE_SCOPE_ID = "global"
 # PostgreSQL equivalent of str.strip() across the supported Python runtimes.
 _PYTHON_STRIP_CHARACTERS_SQL = (
     "(E' \\t\\n\\r\\f\\013'"
@@ -197,73 +193,3 @@ class ActorIdentityLink(Base):
     reactivation_reason: Mapped[str | None] = mapped_column(String(500))
 
     actor_profile: Mapped[ActorProfile] = relationship(back_populates="identity_link")
-
-
-class LegacyActorIdentity(Base):
-    """Historical token-observation evidence; no runtime writer or authority use."""
-
-    __tablename__ = "legacy_actor_identities"
-    __table_args__ = (
-        UniqueConstraint(
-            "external_issuer",
-            "external_subject",
-            name="uq_legacy_actor_identities_external_identity",
-        ),
-    )
-
-    actor_id: Mapped[str] = mapped_column(String(100), primary_key=True)
-    external_subject: Mapped[str] = mapped_column(String(200), nullable=False)
-    external_issuer: Mapped[str] = mapped_column(String(200), nullable=False)
-    display_name: Mapped[str | None] = mapped_column(String(200))
-    email: Mapped[str | None] = mapped_column(String(320))
-    last_seen_roles: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
-    last_claim_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
-    auth_source: Mapped[str] = mapped_column(String(50), nullable=False)
-    is_dev_auth: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-
-    workflow_eligibility: Mapped[list[LegacyWorkflowEligibility]] = relationship(
-        back_populates="identity",
-        cascade="all, delete-orphan",
-    )
-
-
-class LegacyWorkflowEligibility(Base):
-    """Classified workflow metadata that grants no Workstream permission."""
-
-    __tablename__ = "legacy_workflow_eligibility"
-    __table_args__ = (
-        CheckConstraint("(get_byte(uuid_send(id), 6) >> 4) = 7 and (get_byte(uuid_send(id), 8) & 192) = 128", name="id_uuid7"),
-        CheckConstraint(
-            f"profile_type in ({_sql_values(LEGACY_PROFILE_TYPES)})",
-            name="profile_type",
-        ),
-        CheckConstraint(
-            f"status in ({_sql_values(LEGACY_PROFILE_STATUSES)})",
-            name="status",
-        ),
-        UniqueConstraint(
-            "actor_id",
-            "profile_type",
-            "scope_type",
-            "scope_id",
-            name="actor_type_scope",
-        ),
-    )
-
-    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
-    actor_id: Mapped[str] = mapped_column(
-        ForeignKey("legacy_actor_identities.actor_id"), nullable=False, index=True
-    )
-    profile_type: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
-    status: Mapped[str] = mapped_column(String(30), nullable=False, default="observed", index=True)
-    skill_tags: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
-    scope_type: Mapped[str] = mapped_column(String(50), nullable=False, default=GLOBAL_PROFILE_SCOPE_TYPE)
-    scope_id: Mapped[str] = mapped_column(String(100), nullable=False, default=GLOBAL_PROFILE_SCOPE_ID)
-    profile_metadata: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-
-    identity: Mapped[LegacyActorIdentity] = relationship(back_populates="workflow_eligibility")

@@ -15,9 +15,6 @@ from app.modules.checkers.api.selected_pre_submit import (
 
 _PREPARATION_TABLES = (
     "selected_pre_submit_runs",
-    "pre_submit_execution_attempts",
-    "pre_submit_evidence_sets",
-    "pre_submit_evidence_results",
     "submission_bundle_durable_intents",
     "artifact_put_attempts",
     "artifact_put_attempt_charges",

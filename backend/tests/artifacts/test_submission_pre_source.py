@@ -325,32 +325,6 @@ async def test_selected_pre_sql_audit_digest_keeps_versioned_custody(isolated_da
         await engine.dispose()
 
 
-async def _assert_receipt_migration_refuses_inflight(intake, request, expected_status):
-    """Run the actual migration entry before its DDL over an existing live run."""
-    from pathlib import Path
-    import runpy
-    from alembic.migration import MigrationContext
-    from alembic.operations import Operations
-
-    def upgrade(connection):
-        migration = runpy.run_path(str(Path(__file__).resolve().parents[2] /
-                                      "alembic/versions/0072_pre_invocation_receipts.py"))
-        with Operations.context(MigrationContext.configure(connection)):
-            migration["upgrade"]()
-
-    async with intake.factory.begin() as session:
-        before = await session.scalar(text("SELECT to_jsonb(r) FROM selected_pre_submit_runs r WHERE id=:id"),
-                                      {"id": request.attempt_id})
-        assert before["status"] == expected_status
-        with pytest.raises(DBAPIError, match="drain source PRE runs"):
-            async with session.begin_nested():
-                connection = await session.connection()
-                await connection.run_sync(upgrade)
-        after = await session.scalar(text("SELECT to_jsonb(r) FROM selected_pre_submit_runs r WHERE id=:id"),
-                                     {"id": request.attempt_id})
-        assert after == before
-
-
 async def _assert_pre_terminal_guards(intake, request):
     """Claim with real AUTH, reject rebound terminal updates, then finalize once."""
     from app.modules.actors.api import ServiceIdentity
@@ -362,13 +336,11 @@ async def _assert_pre_terminal_guards(intake, request):
     from app.modules.checkers.models import SelectedPreSubmitRun
 
     await provision_post_submit_service(intake.factory, ServiceIdentity.CHECKER_PRE_SUBMIT)
-    await _assert_receipt_migration_refuses_inflight(intake, request, "queued")
     async with intake.factory.begin() as session:
         async with selected_pre_submit_authority(session).prepare_execution(request) as authority:
             lease = await selected_pre_submit_coordinator(session).claim(
                 run_id=request.attempt_id, facts=request, authority=authority,
             )
-    await _assert_receipt_migration_refuses_inflight(intake, request, "running")
     finalize = SelectedPreSubmitFinalizeFacts(
         lease=lease, execution=None, invocation_receipt=None, infrastructure_failure_code="capacity_exceeded",
      source_contracts=selected_pre_submit_source_contracts())

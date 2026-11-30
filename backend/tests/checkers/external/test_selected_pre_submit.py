@@ -148,7 +148,6 @@ def _selected_admission_publisher_fixture(selected):
     )
     intent = SimpleNamespace(
         id=str(new_record_id()),
-        pre_submit_evidence_set_id=None,
         selected_pre_submit_run_id=str(selected.attempt_id),
         selected_request_json=selected.canonical_body(),
         selected_request_digest=selected.request_digest,
@@ -335,7 +334,6 @@ async def test_selected_pre_terminal_publishes_self_contained_ready_admission(
     assert admission.checker_remediation_manifest_id == (
         str(lineage.checker_remediation_manifest_id) if replacement else None
     )
-    assert admission.pre_submit_evidence_set_id is None
     assert admission.selected_pre_submit_run_id == str(selected.attempt_id)
     assert admission.packet_sha256 == selected.admission_lineage.packet_sha256
     assert admission.semantic_manifest_body == manifest
