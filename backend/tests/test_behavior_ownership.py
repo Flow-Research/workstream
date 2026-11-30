@@ -2842,3 +2842,19 @@ def test_partition_allows_only_the_shared_adapter_package_relocation() -> None:
             current,
             _partition(sorted([retained, removed, "backend/app/interfaces/forge_facts.py"])),
         )
+
+
+def test_finance_storage_partition_additions_are_exact() -> None:
+    """Finance storage registration admits only db/schema.py and finance/models.py."""
+    targets = {
+        "backend/app/db/schema.py",
+        "backend/app/modules/finance/models.py",
+    }
+    assert ownership.FINANCE_STORAGE_TARGETS == targets
+    retained = "backend/app/modules/tasks/revision/exhaustion.py"
+    trusted = _partition([retained])
+    ownership._validate_additive_partition_transition(_partition(sorted([retained, *targets])), trusted)
+    with pytest.raises(ownership.BehaviorOwnershipError, match="untrusted_partition_change"):
+        ownership._validate_additive_partition_transition(
+            _partition(sorted([retained, *targets, "backend/app/modules/finance/other.py"])), trusted,
+        )

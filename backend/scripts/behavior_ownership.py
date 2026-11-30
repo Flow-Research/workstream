@@ -98,6 +98,10 @@ FULFILLMENT_EVIDENCE_TARGETS = frozenset({
     "backend/app/modules/compensation/fulfillment/evidence_service.py",
     "backend/app/modules/compensation/fulfillment/projection.py",
 })
+FINANCE_STORAGE_TARGETS = frozenset({
+    "backend/app/db/schema.py",
+    "backend/app/modules/finance/models.py",
+})
 PILOT_08_REVISION_TARGETS = frozenset({
     "backend/app/modules/tasks/api/assignment_outcome.py",
     "backend/app/modules/tasks/post_submit_routing/terminal_replay.py",
@@ -1162,6 +1166,7 @@ def _validate_additive_partition_transition(
         AUTH_BOUNDARY_FOUNDATION_TARGETS | TASK_CHECKER_CLEANUP_TARGETS
         | PILOT_08_REVISION_TARGETS | FINANCE_REWARD_TARGETS | FULFILLMENT_ROOT_TARGETS
         | FULFILLMENT_EVIDENCE_TARGETS
+        | FINANCE_STORAGE_TARGETS
         | PILOT_READ_1_TARGETS
         | AWS_DIRECT_USER_TARGETS
         | AUTH_ART_OPERATOR_TARGETS

@@ -425,6 +425,7 @@ def test_v01_graph_has_one_root_and_head() -> None:
 
     assert [revision.revision for revision in revisions] == [
         HEAD_REVISION,
+        "0074_fulfillment_evidence",
         "0073_fulfillment_roots",
         "0072_selected_task_reward",
         "0071_task_size",

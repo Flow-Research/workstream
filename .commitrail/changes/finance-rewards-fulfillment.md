@@ -2703,3 +2703,30 @@ and `backend/tests/outbox/{test_contracts.py,test_drain_postgresql.py}`:
   all-family diagnostic semantics.
 - No Finance handler activation, worker profile, schema, or authority catalogue
   change is included. The full combined Finance change remains `Planned`.
+
+
+### Chunk 4A: Finance storage foundation and runtime schema-readiness helper
+
+Reconciliation with merged `origin/main` (`5c47b9242`): `experiments/demo_identity`
+was retired on `main` in favor of Keycloak (`deploy/identity/`), which natively
+supports OAuth2 `client_credentials`, so the §8.4 Rust demo-issuer extension is
+superseded by Keycloak client configuration.
+
+Implemented Slice 4A (`workstream_finance_exec.md` §2.2, §11.1, §18.2):
+- `backend/app/modules/finance/models.py` (registered in `backend/app/db/models.py`):
+  declares all 19 `public.finance_*` SQLAlchemy models with strictly Finance-internal
+  composite foreign keys (zero cross-owner ORM relationships or cross-owner FKs),
+  UUIDv7 and SHA256 check constraints, singleton `finance_source_instances`, partial
+  unique indexes for published rules, active arrangements, single unresolved transfer
+  attempt (excluding `canceled_before_dispatch`), and single fulfilled event per obligation.
+- `backend/alembic/versions/0075_finance_storage.py`: creates all 19 `public.finance_*`
+  tables and partial unique indexes under `search_path=pg_catalog,public,pg_temp`;
+  updated `backend/alembic/env.py`, `backend/tests/conftest.py` (`RESETTABLE_TEST_TABLES`
+  and PostgreSQL 16 `EXPECTED_PUBLIC_SCHEMA_SHA256`), ownership partition, and lane catalogue.
+- `backend/app/db/schema.py`: host helper deriving the sole expected Alembic head and
+  failing closed (`SchemaReadinessError`) on missing, empty, multi-row, or mismatched
+  `public.alembic_version`.
+- `backend/tests/finance/test_finance_storage.py`: pure + real PostgreSQL 16 tests for
+  Finance-only FK isolation, `expected_schema_revision`, `verify_schema_readiness`, and
+  native singleton/attempt/event constraints. No Finance routes, actions, or workers are
+  activated in this slice; the full combined Finance change remains `Planned`.
