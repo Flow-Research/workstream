@@ -1674,6 +1674,10 @@
     },
     {
       "group": "shared",
+      "target": "backend/app/modules/finance/contributor_bank_service.py"
+    },
+    {
+      "group": "shared",
       "target": "backend/app/modules/finance/conversion.py"
     },
     {
@@ -2689,7 +2693,7 @@
       "target": "backend/scripts/validate_test_lane_evidence.py"
     }
   ],
-  "authority_digest": "45f01c213487d4749d2bae7b270a5d98d0bd5be7fddf48f028f534367dd3ed01",
+  "authority_digest": "542c8e58f9dcd8bb0bba1b0e5934cf19c59746b867f71fe8865217f137ac2268",
   "protected_base_commit": "7676ce4347db0c9694962a9b587a20765e16eac6",
   "schema": "workstream.behavior-ownership-partition.v1"
 }

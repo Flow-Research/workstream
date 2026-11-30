@@ -17,11 +17,14 @@ from workstream_external_services import ExternalServiceAdapterIdentity
 from app.interfaces.finance_payout import (
     FINANCE_PAYOUT_CAPABILITY_KEY,
     PAYSTACK_PROVIDER,
+    BankDirectoryEntry,
+    CreatedRecipientFact,
     FinancePayoutAmbiguousError,
     FinancePayoutProtocolError,
     FinancePayoutRejectedError,
     FinancePayoutUnavailableError,
     RecipientVerificationFact,
+    ResolvedBankAccountFact,
     TransferObservationFact,
 )
 
@@ -33,6 +36,8 @@ WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS = 300
 _HEX_SHA512_RE = re.compile(r"^[0-9a-f]{128}$")
 _SAFE_RECIPIENT_RE = re.compile(r"^[A-Za-z0-9_-]{4,128}$")
 _SAFE_REF_RE = re.compile(r"^fs_[0-9a-f]{32}$")
+_NUBAN_RE = re.compile(r"^[0-9]{10}$")
+_BANK_CODE_RE = re.compile(r"^[A-Za-z0-9_-]{2,20}$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -343,6 +348,146 @@ class PaystackPayoutAdapter:
             follow_redirects=False,
             trust_env=False,
             transport=self._transport,
+        )
+
+    async def list_banks(self, *, currency: str = "NGN") -> list[BankDirectoryEntry]:
+        """Fetch active supported NGN banks from Paystack GET /bank."""
+        if currency != "NGN":
+            raise FinancePayoutRejectedError("unsupported_currency")
+        try:
+            async with self._client() as client:
+                response = await client.get("/bank", params={"currency": currency})
+        except (httpx.TimeoutException, httpx.TransportError):
+            raise FinancePayoutUnavailableError("paystack_bank_list_unavailable") from None
+        if response.status_code >= 500 or response.status_code == 429:
+            raise FinancePayoutUnavailableError("paystack_bank_list_unavailable")
+        if response.status_code != 200:
+            raise FinancePayoutUnavailableError("paystack_bank_list_error")
+        try:
+            payload = response.json()
+        except Exception:
+            raise FinancePayoutProtocolError("invalid_provider_json") from None
+        if not isinstance(payload, dict) or payload.get("status") is not True or not isinstance(payload.get("data"), list):
+            raise FinancePayoutProtocolError("invalid_bank_list_payload")
+        banks: list[BankDirectoryEntry] = []
+        for item in payload["data"]:
+            if not isinstance(item, dict):
+                continue
+            code = _str_or_none(item.get("code"))
+            name = _str_or_none(item.get("name"))
+            if not code or not name or not bool(item.get("active", True)):
+                continue
+            banks.append(
+                BankDirectoryEntry(
+                    bank_code=code,
+                    bank_name=name,
+                    currency=_str_or_none(item.get("currency")) or currency,
+                    active=True,
+                )
+            )
+        return banks
+
+    async def resolve_bank_account(
+        self,
+        *,
+        account_number: str,
+        bank_code: str,
+    ) -> ResolvedBankAccountFact:
+        """Resolve a 10-digit NUBAN account number via Paystack GET /bank/resolve."""
+        if not _NUBAN_RE.fullmatch(account_number) or not _BANK_CODE_RE.fullmatch(bank_code):
+            raise FinancePayoutRejectedError("invalid_bank_account_input")
+        try:
+            async with self._client() as client:
+                response = await client.get(
+                    "/bank/resolve",
+                    params={"account_number": account_number, "bank_code": bank_code},
+                )
+        except (httpx.TimeoutException, httpx.TransportError):
+            raise FinancePayoutUnavailableError("paystack_resolve_unavailable") from None
+        if response.status_code >= 500 or response.status_code == 429:
+            raise FinancePayoutUnavailableError("paystack_resolve_unavailable")
+        try:
+            payload = response.json()
+        except Exception:
+            raise FinancePayoutProtocolError("invalid_provider_json") from None
+        if response.status_code != 200 or not isinstance(payload, dict) or payload.get("status") is not True:
+            raise FinancePayoutRejectedError("bank_account_resolution_failed")
+        data = payload.get("data")
+        if not isinstance(data, dict):
+            raise FinancePayoutProtocolError("missing_resolve_data")
+        account_name = _str_or_none(data.get("account_name"))
+        if not account_name:
+            raise FinancePayoutRejectedError("bank_account_name_missing")
+        return ResolvedBankAccountFact(
+            account_number_last4=account_number[-4:],
+            account_name=account_name,
+            bank_code=bank_code,
+        )
+
+    async def create_transfer_recipient(
+        self,
+        *,
+        name: str,
+        account_number: str,
+        bank_code: str,
+        currency: str = "NGN",
+    ) -> CreatedRecipientFact:
+        """Create a Paystack NUBAN transfer recipient via POST /transferrecipient."""
+        if not _NUBAN_RE.fullmatch(account_number) or not _BANK_CODE_RE.fullmatch(bank_code):
+            raise FinancePayoutRejectedError("invalid_bank_account_input")
+        if not name or not name.strip() or currency != "NGN":
+            raise FinancePayoutRejectedError("invalid_recipient_input")
+        try:
+            async with self._client() as client:
+                response = await client.post(
+                    "/transferrecipient",
+                    json={
+                        "type": "nuban",
+                        "name": name.strip()[:120],
+                        "account_number": account_number,
+                        "bank_code": bank_code,
+                        "currency": currency,
+                    },
+                )
+        except (httpx.TimeoutException, httpx.TransportError):
+            raise FinancePayoutUnavailableError("paystack_recipient_create_unavailable") from None
+        if response.status_code >= 500 or response.status_code == 429:
+            raise FinancePayoutUnavailableError("paystack_recipient_create_unavailable")
+        try:
+            payload = response.json()
+        except Exception:
+            raise FinancePayoutProtocolError("invalid_provider_json") from None
+        if (
+            response.status_code not in (200, 201)
+            or not isinstance(payload, dict)
+            or payload.get("status") is not True
+            or not isinstance(payload.get("data"), dict)
+        ):
+            raise FinancePayoutRejectedError("recipient_creation_rejected")
+        data = payload["data"]
+        domain = _str_or_none(data.get("domain"))
+        if domain is not None and domain != self._config.expected_domain:
+            raise FinancePayoutRejectedError("provider_domain_mismatch")
+        integration = _str_or_none(data.get("integration"))
+        if (
+            self._config.expected_integration_id is not None
+            and integration is not None
+            and integration != self._config.expected_integration_id
+        ):
+            raise FinancePayoutRejectedError("provider_integration_mismatch")
+        recipient_code = _str_or_none(data.get("recipient_code"))
+        if not recipient_code:
+            raise FinancePayoutProtocolError("missing_recipient_code")
+        details = data.get("details") if isinstance(data.get("details"), dict) else {}
+        return CreatedRecipientFact(
+            recipient_code=recipient_code,
+            provider_recipient_id=_str_or_none(data.get("id")),
+            account_name=_str_or_none(data.get("name")) or name.strip(),
+            bank_code=_str_or_none(details.get("bank_code")) or bank_code,
+            bank_name=_str_or_none(details.get("bank_name")) or bank_code,
+            currency=_str_or_none(data.get("currency")) or currency,
+            domain=domain,
+            provider_integration_id=integration,
         )
 
     async def verify_recipient(self, recipient_code: str) -> RecipientVerificationFact:

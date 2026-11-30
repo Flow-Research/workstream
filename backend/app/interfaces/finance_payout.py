@@ -36,6 +36,39 @@ class FinancePayoutProtocolError(FinancePayoutError):
 
 
 @dataclass(frozen=True, slots=True)
+class BankDirectoryEntry:
+    """One supported NGN bank entry from the payout provider directory."""
+
+    bank_code: str
+    bank_name: str
+    currency: str
+    active: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedBankAccountFact:
+    """Verified NUBAN account holder name resolved via provider."""
+
+    account_number_last4: str
+    account_name: str
+    bank_code: str
+
+
+@dataclass(frozen=True, slots=True)
+class CreatedRecipientFact:
+    """Provider recipient created from a verified NUBAN bank account."""
+
+    recipient_code: str
+    provider_recipient_id: str | None
+    account_name: str
+    bank_code: str
+    bank_name: str
+    currency: str
+    domain: str | None
+    provider_integration_id: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class RecipientVerificationFact:
     """Normalized active recipient identity verified with the provider."""
 
@@ -66,6 +99,30 @@ class TransferObservationFact:
 
 class FinancePayoutAdapter(ExternalServiceAdapter, Protocol):
     """Provider-neutral Finance payout capability port (§13.1)."""
+
+    async def list_banks(self, *, currency: str = "NGN") -> list[BankDirectoryEntry]:
+        """List active supported banks for the given currency."""
+        ...
+
+    async def resolve_bank_account(
+        self,
+        *,
+        account_number: str,
+        bank_code: str,
+    ) -> ResolvedBankAccountFact:
+        """Resolve a 10-digit NUBAN account number to its verified account holder name."""
+        ...
+
+    async def create_transfer_recipient(
+        self,
+        *,
+        name: str,
+        account_number: str,
+        bank_code: str,
+        currency: str = "NGN",
+    ) -> CreatedRecipientFact:
+        """Create a provider transfer recipient from a verified NUBAN bank account."""
+        ...
 
     async def verify_recipient(self, recipient_code: str) -> RecipientVerificationFact:
         """Fetch and validate an existing provider recipient by code."""

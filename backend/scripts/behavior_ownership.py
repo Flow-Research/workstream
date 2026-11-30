@@ -114,6 +114,7 @@ FINANCE_CORE_AND_PAYSTACK_TARGETS = frozenset({
     "backend/app/modules/compensation/api/currentness.py",
     "backend/app/modules/compensation/fulfillment/currentness.py",
     "backend/app/modules/finance/config_service.py",
+    "backend/app/modules/finance/contributor_bank_service.py",
     "backend/app/modules/finance/conversion.py",
     "backend/app/modules/finance/crypto.py",
     "backend/app/modules/finance/errors.py",

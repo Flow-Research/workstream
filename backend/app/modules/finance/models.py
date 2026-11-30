@@ -792,3 +792,53 @@ class FinanceAdminOperation(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("clock_timestamp()")
     )
+
+
+class FinanceContributorBankAccount(Base):
+    """Global per-contributor NGN bank payout account with at most one active default."""
+
+    __tablename__ = "finance_contributor_bank_accounts"
+    __table_args__ = (
+        _uuid7_check("id"),
+        _sha256_check("recipient_fingerprint"),
+        CheckConstraint("currency = 'NGN'", name="currency_ngn"),
+        CheckConstraint("provider_key = 'paystack'", name="provider_paystack"),
+        CheckConstraint("account_last4 ~ '^[0-9]{4}$'", name="account_last4_digits"),
+        CheckConstraint("status in ('active','revoked')", name="status"),
+        CheckConstraint("not (is_default = true and status <> 'active')", name="default_requires_active"),
+        Index(
+            "uq_finance_contributor_default_bank",
+            "source_instance_id",
+            "contributor_id",
+            unique=True,
+            postgresql_where=text("is_default = true and status = 'active'"),
+        ),
+        Index(
+            "ix_finance_contributor_banks_lookup",
+            "source_instance_id",
+            "contributor_id",
+            "status",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(), primary_key=True)
+    source_instance_id: Mapped[UUID] = mapped_column(Uuid(), nullable=False)
+    contributor_id: Mapped[UUID] = mapped_column(Uuid(), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False, server_default=text("'NGN'"))
+    provider_key: Mapped[str] = mapped_column(String(32), nullable=False, server_default=text("'paystack'"))
+    bank_code: Mapped[str] = mapped_column(String(20), nullable=False)
+    bank_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    account_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    account_last4: Mapped[str] = mapped_column(String(4), nullable=False)
+    encrypted_recipient_payload: Mapped[str] = mapped_column(Text, nullable=False)
+    masked_label: Mapped[str] = mapped_column(String(160), nullable=False)
+    recipient_fingerprint: Mapped[str] = mapped_column(String(71), nullable=False)
+    provider_recipient_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    status: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'active'"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("clock_timestamp()")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("clock_timestamp()")
+    )

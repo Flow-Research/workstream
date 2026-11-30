@@ -2886,6 +2886,7 @@ def test_finance_core_and_paystack_partition_additions_are_exact() -> None:
         "backend/app/modules/compensation/api/currentness.py",
         "backend/app/modules/compensation/fulfillment/currentness.py",
         "backend/app/modules/finance/config_service.py",
+        "backend/app/modules/finance/contributor_bank_service.py",
         "backend/app/modules/finance/conversion.py",
         "backend/app/modules/finance/crypto.py",
         "backend/app/modules/finance/errors.py",

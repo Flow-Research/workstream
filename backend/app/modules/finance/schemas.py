@@ -284,3 +284,39 @@ class FinanceEquivalentQuoteResponse(_ClosedModel):
     payout_ngn: str | None = None
     payout_kobo: int | None = None
     rule_version_id: UUID | None = None
+
+
+# --- Contributor Self-Service Bank Accounts (/api/v1/finance/me/*) ---
+
+
+class BankDirectoryItemResponse(_ClosedModel):
+    bank_code: str
+    bank_name: str
+    currency: str
+
+
+class BankDirectoryResponse(_ClosedModel):
+    items: list[BankDirectoryItemResponse]
+
+
+class ContributorBankAccountAddRequest(_ClosedModel):
+    bank_code: str = Field(min_length=2, max_length=20)
+    account_number: str = Field(min_length=10, max_length=10)
+    set_as_default: bool = True
+
+
+class ContributorBankAccountResponse(_ClosedModel):
+    bank_account_id: UUID
+    bank_code: str
+    bank_name: str
+    account_name: str
+    account_last4: str
+    masked_label: str
+    currency: str
+    is_default: bool
+    status: str
+    created_at: datetime
+
+
+class ContributorBankAccountListResponse(_ClosedModel):
+    items: list[ContributorBankAccountResponse]
