@@ -40,9 +40,14 @@ post-flush response rollback, lookup-miss authority and pre-provisioning/wire
 refusals. Additional signed PostgreSQL proof covers mixed report/exception
 ordering, link-revocation and lifecycle races, native source/authority/closure
 refusals, immutable evidence and post-wait receiver time. Rollback-contained
-guard-removal probes discriminate body and stale-snapshot defenses. These APIs
-record evidence; Finance execution,
-provider delivery and hosted financial operation remain unfinished.
+guard-removal probes discriminate body and stale-snapshot defenses. Dedicated
+Finance storage (`0075`–`0077`), closed AUTH catalogue, `finance-worker`
+profile and `/api/v1/ready`, contributor NGN bank accounts, exact conversion,
+planning, points credit, human bank-transfer authorization, ADR 0014 Paystack
+adapter/webhook verifier, OAuth2 HTTP clients, and `/api/v1/finance/*` REST
+routers are implemented and verified against PostgreSQL 16 and local HTTP stubs;
+live Paystack sandbox qualification and hosted deployment rollout remain pending
+sandbox credentials.
 
 External-checker registry preparation has a supported bearer-authenticated
 system Operator API for immutable registration, lost-response replay and exact
@@ -211,9 +216,13 @@ selected automatic awards, original-source roots/ordinals and selector-only
 outbox custody commit atomically under an activation-anchored source UUID.
 Four original-bound COMP evidence APIs and three request-bound AUTH actions are
 active, with bounded signed native replay, rollback, concurrency, revocation and
-guard proof. Finance obligation admission, durable callback delivery, execution
-and cutoff/drain qualification remain required before external fulfillment
-activation; final-head/full-suite and whole-journey proof remain unfinished.
+guard proof. Dedicated Finance storage, `finance-worker` topology/entrypoint,
+`/api/v1/ready`, contributor bank accounts, exact planning/credit/transfer
+execution, Paystack adapter/webhook inbox, OAuth2 HTTP clients, and
+`/api/v1/finance/*` REST surfaces are implemented and verified on PostgreSQL 16
+with local HTTP stubs; live Paystack sandbox qualification, hosted Compose
+rollout, and final full-suite release proof remain required before external
+fulfillment activation.
 
 The setting is configurable through the existing authorized policy writer;
 creation defaults true and omitted replacements inherit the predecessor.
