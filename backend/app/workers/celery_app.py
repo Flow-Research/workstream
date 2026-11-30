@@ -4,6 +4,13 @@ from __future__ import annotations
 
 from celery import Celery
 from kombu import Queue
+from app.workers.finance_topology import (
+    FINANCE_DELIVERY_TASK,
+    FINANCE_QUEUE,
+    FINANCE_RECOVER_TASK,
+    FINANCE_SCAN_TASK,
+    verify_worker_schema_readiness,
+)
 from app.workers.outbox_topology import OUTBOX_DELIVERY_TASK, OUTBOX_QUEUE
 from app.workers.project_setup_topology import (
     CELERY_VISIBILITY_TIMEOUT_SECONDS,
@@ -51,19 +58,25 @@ OBSERVED_TASK_NAMES = frozenset(
         ARTIFACT_PENDING_WORK_SCAN_TASK,
         GUIDE_SETUP_CONTINUATION_TASK,
         GUIDE_SETUP_CONTINUATION_SCAN_TASK,
+        FINANCE_DELIVERY_TASK,
+        FINANCE_SCAN_TASK,
+        FINANCE_RECOVER_TASK,
     }
 )
 
 
 @worker_process_init.connect
 def initialize_artifact_runtime_for_process(**_kwargs: object) -> None:
-    """Claim and initialize the artifact provider once per Celery child."""
+    """Claim and initialize the artifact provider once per general Celery child."""
+    if get_settings().worker_profile == "finance":
+        return
     run_async_task(initialize_artifact_internal_runtime)
 
 
 @beat_init.connect
 def validate_artifact_runtime_for_beat(**_kwargs: object) -> None:
-    """Validate the selected provider namespace before Beat schedules work."""
+    """Validate schema readiness and the selected provider namespace before Beat schedules work."""
+    verify_worker_schema_readiness()
     run_async_task(validate_artifact_internal_runtime_startup)
 
 
@@ -76,7 +89,9 @@ def initialize_observability_for_process(**_kwargs: object) -> None:
 @worker_process_shutdown.connect
 @worker_shutdown.connect
 def shutdown_artifact_runtime_for_process(**_kwargs: object) -> None:
-    """Close the artifact provider after any Celery execution pool drains."""
+    """Close the artifact provider after any general Celery execution pool drains."""
+    if get_settings().worker_profile == "finance":
+        return
     shutdown_artifact_internal_runtime()
 
 
@@ -117,12 +132,18 @@ def create_celery_app() -> Celery:
             "app.workers.project_setup",
             "app.workers.post_policy",
             "app.workers.outbox",
+            "app.workers.finance",
             "app.workers.revision_recovery",
         ],
     )
     celery_app.conf.update(
-        task_queues=(Queue("celery"), Queue(OUTBOX_QUEUE)),
-        task_routes={OUTBOX_DELIVERY_TASK: {"queue": OUTBOX_QUEUE}},
+        task_queues=(Queue("celery"), Queue(OUTBOX_QUEUE), Queue(FINANCE_QUEUE)),
+        task_routes={
+            OUTBOX_DELIVERY_TASK: {"queue": OUTBOX_QUEUE},
+            FINANCE_DELIVERY_TASK: {"queue": FINANCE_QUEUE},
+            FINANCE_SCAN_TASK: {"queue": FINANCE_QUEUE},
+            FINANCE_RECOVER_TASK: {"queue": FINANCE_QUEUE},
+        },
         accept_content=["json"],
         result_serializer="json",
         task_always_eager=settings.celery_task_always_eager,
@@ -138,10 +159,24 @@ def create_celery_app() -> Celery:
         },
         visibility_timeout=CELERY_VISIBILITY_TIMEOUT_SECONDS,
         worker_disable_prefetch=True,
-        **{PROJECT_GUIDE_CONSUMER_MARKER: True},
+        **(
+            {}
+            if settings.worker_profile == "finance"
+            else {PROJECT_GUIDE_CONSUMER_MARKER: True}
+        ),
         beat_schedule={
             "outbox-delivery-recovery": {
                 "task": "workstream.outbox.scan_pending", "schedule": 60.0,
+            },
+            "finance-outbox-scan": {
+                "task": FINANCE_SCAN_TASK,
+                "schedule": 60.0,
+                "options": {"queue": FINANCE_QUEUE},
+            },
+            "finance-obligation-recovery": {
+                "task": FINANCE_RECOVER_TASK,
+                "schedule": 60.0,
+                "options": {"queue": FINANCE_QUEUE},
             },
             "retained-revision-recovery": {
                 "task": "workstream.tasks.scan_retained_revisions", "schedule": 60.0,

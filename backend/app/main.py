@@ -37,6 +37,7 @@ from app.core.config import (
     get_settings,
 )
 from app.core.observability import ObservabilityMiddleware, ObservabilityRuntime
+from app.db.schema import verify_schema_readiness
 from app.db.session import get_session_factory
 from app.interfaces.artifacts import ArtifactStoreBootstrap, ArtifactStoreNamespaceClaim
 
@@ -101,6 +102,10 @@ async def _application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             and not app.state.auth_configuration_valid
         ):
             build_auth_verifier(settings)
+        if settings.database_url:
+            async with get_session_factory()() as session:
+                connection = await session.connection()
+                await verify_schema_readiness(connection)
         if settings.artifact_store_backend != "disabled":
             bootstrap = create_artifact_store_bootstrap(settings)
             try:

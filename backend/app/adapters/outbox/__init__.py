@@ -184,3 +184,15 @@ def outbox_append(session: AsyncSession) -> OutboxAppendPort:
 def committed_invocation_reader(sessions):
     """Expose the existing independent observer without private cross-owner imports."""
     return CommittedInvocationReader(sessions)
+
+
+def finance_outbox_delivery(session_factory):
+    """Compose the dedicated Finance OUTBOX delivery engine without artifact dependencies."""
+    from app.adapters.auth import outbox_dispatch_authorization
+
+    return outbox_delivery(
+        session_factory,
+        authorization_factory=outbox_dispatch_authorization,
+        registry=HandlerRegistry([]),
+        options=DeliveryOptions(lease_seconds=300, handler_timeout_seconds=240),
+    )

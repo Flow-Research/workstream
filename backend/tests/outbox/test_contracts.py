@@ -48,13 +48,17 @@ def test_append_transaction_and_explicit_delivery_boundaries():
             and node.func.attr in ("commit", "begin")
             for node in ast.walk(tree)
         )
+    allowed_worker_adapters = {
+        root / "workers/outbox.py": ["production_outbox_delivery"],
+        root / "workers/finance.py": ["finance_outbox_delivery"],
+    }
     for directory in (root / "workers", root / "api/routes"):
         for path in directory.rglob("*.py"):
-            if path == root / "workers/outbox.py":
+            if path in allowed_worker_adapters:
                 imports = [node for node in ast.walk(ast.parse(path.read_text()))
                            if isinstance(node, ast.ImportFrom) and node.module == "app.adapters.outbox"]
                 assert len(imports) == 1
-                assert [name.name for name in imports[0].names] == ["production_outbox_delivery"]
+                assert [name.name for name in imports[0].names] == allowed_worker_adapters[path]
             else:
                 assert not _outbox_imports(path.read_text()), path
     tree = ast.parse((root / "modules/outbox/api.py").read_text())

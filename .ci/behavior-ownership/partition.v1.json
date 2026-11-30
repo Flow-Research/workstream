@@ -2454,6 +2454,14 @@
     },
     {
       "group": "shared",
+      "target": "backend/app/workers/finance.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/workers/finance_topology.py"
+    },
+    {
+      "group": "shared",
       "target": "backend/app/workers/outbox.py"
     },
     {
@@ -2621,7 +2629,7 @@
       "target": "backend/scripts/validate_test_lane_evidence.py"
     }
   ],
-  "authority_digest": "d5824d5e7f45b24d3b71eb12be241cc59c43c6de75e076755769a36db1efe005",
+  "authority_digest": "f73bea525331e2ad6e20bcb2f006fe991840573b9c4cb9f872d79cffda7965c0",
   "protected_base_commit": "7676ce4347db0c9694962a9b587a20765e16eac6",
   "schema": "workstream.behavior-ownership-partition.v1"
 }

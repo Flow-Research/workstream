@@ -165,6 +165,7 @@ class Settings(BaseSettings):
     guide_document_parser_socket: Path = Path("/var/lib/workstream/guide-runtime/guide.sock")
     celery_broker_url: str | None = None
     hosted_profile: Literal["single-host", "app"] = "single-host"
+    worker_profile: Literal["general", "finance"] = "general"
     celery_result_backend_url: str | None = None
     celery_task_always_eager: bool = False
     observability_log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

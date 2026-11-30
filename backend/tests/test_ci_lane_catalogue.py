@@ -254,6 +254,7 @@ def test_expanded_lane_families_keep_exact_semantic_owners() -> None:
         "tests/finance/test_fulfillment_root_migration.py",
         "tests/finance/test_fulfillment_receipt_migration.py",
         "tests/finance/test_finance_storage.py",
+        "tests/finance/test_finance_worker_and_readiness.py",
         "tests/migrations/test_assignment_outcome_backfill.py",
         "tests/migrations/test_project_catalogue_read.py",
         "tests/migrations/test_guide_check_specification.py",

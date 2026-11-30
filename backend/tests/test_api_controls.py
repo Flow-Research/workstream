@@ -677,8 +677,11 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         operation = schema["paths"][path][method.lower()]
         assert operation["x-workstream-action-id"] == action
         assert operation["security"]
-    assert len(route_inventory) == 138
-    retained_routes = sorted(set(route_inventory) - proposal_routes - post_policy_routes - queue_routes - new_manager_reads - guide_read - contribution_reads.keys() - public_entry_actions.keys() - registry_actions.keys() - recovery_actions.keys() - model_actions.keys() - fulfillment_actions.keys())
+    ready_routes = {"GET /ready", "GET /api/v1/ready"}
+    assert ready_routes <= set(route_inventory)
+    assert ready_routes.isdisjoint(set(protected_inventory))
+    assert len(route_inventory) == 140
+    retained_routes = sorted(set(route_inventory) - ready_routes - proposal_routes - post_policy_routes - queue_routes - new_manager_reads - guide_read - contribution_reads.keys() - public_entry_actions.keys() - registry_actions.keys() - recovery_actions.keys() - model_actions.keys() - fulfillment_actions.keys())
     retained_protected = sorted(set(protected_inventory) - proposal_routes - post_policy_routes - queue_routes - new_manager_reads - guide_read - contribution_reads.keys() - public_entry_actions.keys() - registry_actions.keys() - recovery_actions.keys() - model_actions.keys() - fulfillment_actions.keys())
     assert sha256("\n".join(retained_routes).encode()).hexdigest() == (
         "9a495b21b504f27997a26c233e7dc4b814133038a063376b760147118bd44b7e"
@@ -696,6 +699,8 @@ def test_openapi_documents_request_error_and_response_context() -> None:
     assert "POST /api/v1/tasks/{task_id}/start" not in protected_inventory
     assert "GET /api/v1/projects/{project_id}/tasks/{task_id}/work-context" in protected_inventory
     assert set(schema["paths"]["/health"]["get"]["responses"]) == {"200", "400", "500"}
+    assert set(schema["paths"]["/ready"]["get"]["responses"]) == {"200", "400", "500", "503"}
+    assert set(schema["paths"]["/api/v1/ready"]["get"]["responses"]) == {"200", "400", "500", "503"}
     assert {"401", "403", "503"} <= set(schema["paths"]["/api/v1/actors/me"]["get"]["responses"])
     service_actor_responses = schema["paths"]["/api/v1/service-actors"]["post"]["responses"]
     assert "409" in service_actor_responses
