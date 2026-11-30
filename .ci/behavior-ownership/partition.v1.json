@@ -458,6 +458,10 @@
     },
     {
       "group": "shared",
+      "target": "backend/app/interfaces/fulfillment_currentness.py"
+    },
+    {
+      "group": "shared",
       "target": "backend/app/interfaces/guide_document_tools.py"
     },
     {
@@ -1662,6 +1666,10 @@
     },
     {
       "group": "shared",
+      "target": "backend/app/modules/finance/config_service.py"
+    },
+    {
+      "group": "shared",
       "target": "backend/app/modules/finance/conversion.py"
     },
     {
@@ -1670,7 +1678,19 @@
     },
     {
       "group": "shared",
+      "target": "backend/app/modules/finance/errors.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/execution_service.py"
+    },
+    {
+      "group": "shared",
       "target": "backend/app/modules/finance/models.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/operations.py"
     },
     {
       "group": "shared",
@@ -2653,7 +2673,7 @@
       "target": "backend/scripts/validate_test_lane_evidence.py"
     }
   ],
-  "authority_digest": "60ac88431b374cfa73a8ba5f8b2ebf5de359636a6d132cda6ed185a6da54ddd0",
+  "authority_digest": "205bc9f0a2cb64c746da7f832d33dc4c0e1e057a9ba2519b3e40967a381ae240",
   "protected_base_commit": "7676ce4347db0c9694962a9b587a20765e16eac6",
   "schema": "workstream.behavior-ownership-partition.v1"
 }

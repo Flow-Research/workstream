@@ -109,10 +109,15 @@ FINANCE_WORKER_TARGETS = frozenset({
 FINANCE_CORE_AND_PAYSTACK_TARGETS = frozenset({
     "backend/app/adapters/finance/paystack.py",
     "backend/app/interfaces/finance_payout.py",
+    "backend/app/interfaces/fulfillment_currentness.py",
     "backend/app/modules/compensation/api/currentness.py",
     "backend/app/modules/compensation/fulfillment/currentness.py",
+    "backend/app/modules/finance/config_service.py",
     "backend/app/modules/finance/conversion.py",
     "backend/app/modules/finance/crypto.py",
+    "backend/app/modules/finance/errors.py",
+    "backend/app/modules/finance/execution_service.py",
+    "backend/app/modules/finance/operations.py",
 })
 PILOT_08_REVISION_TARGETS = frozenset({
     "backend/app/modules/tasks/api/assignment_outcome.py",

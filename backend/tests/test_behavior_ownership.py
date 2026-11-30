@@ -2877,14 +2877,19 @@ def test_finance_worker_partition_additions_are_exact() -> None:
 
 
 def test_finance_core_and_paystack_partition_additions_are_exact() -> None:
-    """Finance core primitives and Paystack adapter registration admits only exact 5A files."""
+    """Finance core primitives, services, and Paystack adapter registration admits only exact 5A-5C files."""
     targets = {
         "backend/app/adapters/finance/paystack.py",
         "backend/app/interfaces/finance_payout.py",
+        "backend/app/interfaces/fulfillment_currentness.py",
         "backend/app/modules/compensation/api/currentness.py",
         "backend/app/modules/compensation/fulfillment/currentness.py",
+        "backend/app/modules/finance/config_service.py",
         "backend/app/modules/finance/conversion.py",
         "backend/app/modules/finance/crypto.py",
+        "backend/app/modules/finance/errors.py",
+        "backend/app/modules/finance/execution_service.py",
+        "backend/app/modules/finance/operations.py",
     }
     assert ownership.FINANCE_CORE_AND_PAYSTACK_TARGETS == targets
     retained = "backend/app/modules/tasks/revision/exhaustion.py"
