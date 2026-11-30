@@ -132,12 +132,24 @@ issuer-owned observation.
 
 The [single-request submission specification](spec_submission_execution.md) governs
 [WS-SUBMIT-001](../.commitrail/initiatives/WS-SUBMIT-001/OVERVIEW.md). The current
-implementation exposes one raw-ZIP mutation through API, CLI and MCP, with durable
+implementation exposes one raw-ZIP mutation through API and CLI, paired with
+single-use upload authorizations (`POST /api/v1/tasks/{task_id}/submission-upload-authorizations`,
+[spec_mcp_submission_upload.md](spec_mcp_submission_upload.md)) so MCP clients
+authorize bounded direct uploads without Base64 ZIP payloads, with durable
 intake/source custody, bounded streaming, one-session PRE, atomic T4 acceptance
 and dedicated durable T5 finalization into the existing Submission/POST owners.
 Exact source generations stay protected while accepted work awaits finalization.
 Indexed cleanup reconciles known operation writes and releases charges only after
 confirmed settlement; genuinely absent-operation inventory is optional.
+
+Guide setup uses a single consolidated route
+(`POST /api/v1/projects/{project_id}/guides/{guide_id}/setup` with
+`mode: "assistant" | "manager_authored"`), replacing the separate
+`/requirements/compile` endpoint. Pre-launch database migrations are squashed to
+`0001_v01_baseline` followed by `0002_submission_upload_auth`, and optional
+Resend notifications deliver branded HTML and plaintext emails for
+`needs_revision`/rejection feedback (preserving `assignment_id`-only privacy),
+project role grants, and admin role grants when configured.
 
 Superseded preparation writers and history reads are removed. Current intake
 status and PRE feedback are exposed by exact submission-operation and assignment
