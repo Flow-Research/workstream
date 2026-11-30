@@ -169,29 +169,51 @@ class ProjectModelProfileSpec(ModelCallValue):
     @model_validator(mode="after")
     def coherent_bounds(self) -> Self:
         if self.maximum_response_bytes < 6 * self.maximum_output_bytes + 4096:
-            raise ValueError("model response evidence cannot preserve the maximum output")
+            raise PydanticCustomError(
+                "invalid_value",
+                "Set maximum_response_bytes to at least 6 * maximum_output_bytes + 4096 so escaped JSON response evidence fits.",
+            )
         if len(set(self.allowed_tools)) != len(self.allowed_tools):
-            raise ValueError("model profile tools must be unique")
+            raise PydanticCustomError(
+                "invalid_value",
+                "List each tool name in allowed_tools only once.",
+            )
         if tuple(sorted(self.allowed_tools)) != self.allowed_tools:
-            raise ValueError("model profile tools must be canonical")
+            raise PydanticCustomError(
+                "invalid_value",
+                "Sort allowed_tools alphabetically in canonical order.",
+            )
         if not self.allowed_tools and (
             self.maximum_tool_calls != 0 or self.maximum_tool_output_bytes != 0
         ):
-            raise ValueError("tool-free model profiles cannot reserve tool capacity")
+            raise PydanticCustomError(
+                "invalid_value",
+                "Set maximum_tool_calls and maximum_tool_output_bytes to 0 when allowed_tools is empty.",
+            )
         if self.allowed_tools and (
             self.maximum_tool_calls == 0 or self.maximum_tool_output_bytes == 0
         ):
-            raise ValueError("tool-enabled model profiles require finite tool bounds")
+            raise PydanticCustomError(
+                "invalid_value",
+                "Provide positive maximum_tool_calls and maximum_tool_output_bytes when allowed_tools is non-empty.",
+            )
         bounded_totals = (
-            (self.maximum_request_bytes, self.maximum_total_request_bytes),
-            (self.maximum_response_bytes, self.maximum_total_response_bytes),
-            (self.maximum_input_tokens, self.maximum_total_input_tokens),
-            (self.maximum_output_tokens, self.maximum_total_output_tokens),
+            ("maximum_request_bytes", "maximum_total_request_bytes", self.maximum_request_bytes, self.maximum_total_request_bytes),
+            ("maximum_response_bytes", "maximum_total_response_bytes", self.maximum_response_bytes, self.maximum_total_response_bytes),
+            ("maximum_input_tokens", "maximum_total_input_tokens", self.maximum_input_tokens, self.maximum_total_input_tokens),
+            ("maximum_output_tokens", "maximum_total_output_tokens", self.maximum_output_tokens, self.maximum_total_output_tokens),
         )
-        if any(per_call > total for per_call, total in bounded_totals):
-            raise ValueError("model run totals cannot be smaller than one call")
-        if any(total > per_call * self.maximum_calls for per_call, total in bounded_totals):
-            raise ValueError("model run totals exceed the finite call envelope")
+        for per_name, total_name, per_call, total in bounded_totals:
+            if per_call > total:
+                raise PydanticCustomError(
+                    "invalid_value",
+                    f"Set {total_name} to at least {per_name}.",
+                )
+            if total > per_call * self.maximum_calls:
+                raise PydanticCustomError(
+                    "invalid_value",
+                    f"Set {total_name} to at most {per_name} * maximum_calls.",
+                )
         return self
 
     @property
