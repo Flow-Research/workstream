@@ -264,3 +264,144 @@ async def test_finance_storage_native_singleton_attempt_and_event_guards(
                 await tx.rollback()
     finally:
         await engine.dispose()
+
+
+async def test_finance_rule_keying_arrangement_modes_and_exception_prerequisite(
+    isolated_database_env: str,
+) -> None:
+    """PostgreSQL enforces §11.4 rule keying, §11.5 points_to_ngn arrangements, and same-obligation fulfilled prerequisites."""
+    source_id, project_id = new_record_id(), new_record_id()
+    binding_id, ob1_id, ob2_id = new_record_id(), new_record_id(), new_record_id()
+    payee_id, profile_id, dest_id = new_record_id(), new_record_id(), new_record_id()
+    digest = "sha256:" + "b" * 64
+
+    engine = create_async_engine(isolated_database_env)
+    try:
+        async with engine.connect() as conn:
+            tx = await conn.begin()
+            try:
+                await conn.execute(
+                    text(
+                        "INSERT INTO public.finance_source_instances "
+                        "(id, singleton, source_instance_id, workstream_origin, sender_actor_id, reporter_actor_id) "
+                        "VALUES (:id, true, :sid, 'https://workstream.local', :s, :r)"
+                    ),
+                    {"id": new_record_id(), "sid": source_id, "s": uuid4(), "r": uuid4()},
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO public.finance_project_execution (id, source_instance_id, project_id) "
+                        "VALUES (:id, :sid, :pid)"
+                    ),
+                    {"id": new_record_id(), "sid": source_id, "pid": project_id},
+                )
+                for inst, unit in (("money", "USD"), ("project_points", "FLOW")):
+                    await conn.execute(
+                        text(
+                            "INSERT INTO public.finance_rule_versions "
+                            "(id, source_instance_id, project_id, instrument, unit_code, version, status, rule_body, rule_digest) "
+                            "VALUES (:id, :sid, :pid, :inst, :unit, 1, 'published', '{}'::jsonb, :d)"
+                        ),
+                        {"id": new_record_id(), "sid": source_id, "pid": project_id, "inst": inst, "unit": unit, "d": digest},
+                    )
+                with pytest.raises(IntegrityError):
+                    async with conn.begin_nested():
+                        await conn.execute(
+                            text(
+                                "INSERT INTO public.finance_rule_versions "
+                                "(id, source_instance_id, project_id, instrument, unit_code, version, status, rule_body, rule_digest) "
+                                "VALUES (:id, :sid, :pid, 'money', 'USD', 2, 'published', '{}'::jsonb, :d)"
+                            ),
+                            {"id": new_record_id(), "sid": source_id, "pid": project_id, "d": digest},
+                        )
+
+                await conn.execute(
+                    text("INSERT INTO public.finance_payees (id, source_instance_id, contributor_id) VALUES (:id, :sid, :c)"),
+                    {"id": payee_id, "sid": source_id, "c": uuid4()},
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO public.finance_payee_project_profiles (id, source_instance_id, payee_id, project_id) "
+                        "VALUES (:id, :sid, :payee, :pid)"
+                    ),
+                    {"id": profile_id, "sid": source_id, "payee": payee_id, "pid": project_id},
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO public.finance_payee_destination_versions "
+                        "(id, source_instance_id, project_id, payee_profile_id, version, encrypted_recipient_payload, masked_label, recipient_fingerprint, status) "
+                        "VALUES (:id, :sid, :pid, :prof, 1, 'enc', '****1234', :d, 'active')"
+                    ),
+                    {"id": dest_id, "sid": source_id, "pid": project_id, "prof": profile_id, "d": digest},
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO public.finance_arrangement_versions "
+                        "(id, source_instance_id, project_id, payee_profile_id, instrument, unit_code, mode, version, destination_version_id, agreement_ref, agreement_sha256) "
+                        "VALUES (:id, :sid, :pid, :prof, 'project_points', 'FLOW', 'points_to_ngn', 1, :dest, 'agr-1', :d)"
+                    ),
+                    {"id": new_record_id(), "sid": source_id, "pid": project_id, "prof": profile_id, "dest": dest_id, "d": digest},
+                )
+                with pytest.raises(IntegrityError):
+                    async with conn.begin_nested():
+                        await conn.execute(
+                            text(
+                                "INSERT INTO public.finance_arrangement_versions "
+                                "(id, source_instance_id, project_id, payee_profile_id, instrument, unit_code, mode, version, destination_version_id) "
+                                "VALUES (:id, :sid, :pid, :prof, 'project_points', 'FLOW', 'points_to_ngn', 2, :dest)"
+                            ),
+                            {"id": new_record_id(), "sid": source_id, "pid": project_id, "prof": profile_id, "dest": dest_id},
+                        )
+
+                await conn.execute(
+                    text(
+                        "INSERT INTO public.finance_source_bindings "
+                        "(id, source_instance_id, canonical_binding_id, project_id, route_key, instrument, unit_code, adapter_actor_id) "
+                        "VALUES (:id, :sid, :cb, :pid, 'paystack_ngn', 'money', 'USD', :a)"
+                    ),
+                    {"id": binding_id, "sid": source_id, "cb": uuid4(), "pid": project_id, "a": uuid4()},
+                )
+                for oid in (ob1_id, ob2_id):
+                    await conn.execute(
+                        text(
+                            "INSERT INTO public.finance_obligations "
+                            "(id, source_instance_id, source_binding_id, canonical_binding_id, project_id, award_id, "
+                            "fulfillment_root_id, contributor_id, instrument, unit_code, route_key, source_award_digest, "
+                            "obligation_digest, envelope_body) "
+                            "VALUES (:id, :sid, :bid, :cb, :pid, :aw, :root, :c, 'money', 'USD', 'paystack_ngn', :d, :d, '{}'::jsonb)"
+                        ),
+                        {"id": oid, "sid": source_id, "bid": binding_id, "cb": uuid4(), "pid": project_id, "aw": uuid4(), "root": uuid4(), "c": uuid4(), "d": digest},
+                    )
+                fail_ev, ok_ob1_ev, ok_ob2_ev = new_record_id(), new_record_id(), new_record_id()
+                for eid, oid, st in ((fail_ev, ob1_id, "failed"), (ok_ob1_ev, ob1_id, "fulfilled"), (ok_ob2_ev, ob2_id, "fulfilled")):
+                    await conn.execute(
+                        text(
+                            "INSERT INTO public.finance_fulfillment_events "
+                            "(id, obligation_id, event_kind, reported_status, event_body, event_digest) "
+                            "VALUES (:id, :oid, 'fulfillment_report', :st, '{}'::jsonb, :d)"
+                        ),
+                        {"id": eid, "oid": oid, "st": st, "d": digest},
+                    )
+                for bad_prereq in (fail_ev, ok_ob2_ev):
+                    with pytest.raises(IntegrityError):
+                        async with conn.begin_nested():
+                            await conn.execute(
+                                text(
+                                    "INSERT INTO public.finance_fulfillment_events "
+                                    "(id, obligation_id, event_kind, exception_kind, prerequisite_event_id, event_body, event_digest) "
+                                    "VALUES (:id, :oid, 'fulfillment_exception', 'provider_reversal', :pre, '{}'::jsonb, :d)"
+                                ),
+                                {"id": new_record_id(), "oid": ob1_id, "pre": bad_prereq, "d": digest},
+                            )
+                await conn.execute(
+                    text(
+                        "INSERT INTO public.finance_fulfillment_events "
+                        "(id, obligation_id, event_kind, exception_kind, prerequisite_event_id, event_body, event_digest) "
+                        "VALUES (:id, :oid, 'fulfillment_exception', 'provider_reversal', :pre, '{}'::jsonb, :d)"
+                    ),
+                    {"id": new_record_id(), "oid": ob1_id, "pre": ok_ob1_ev, "d": digest},
+                )
+            finally:
+                await tx.rollback()
+    finally:
+        await engine.dispose()

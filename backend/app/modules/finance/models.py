@@ -274,13 +274,14 @@ class FinanceDestinationVerification(Base):
 
 
 class FinanceRuleVersion(Base):
-    """Draft and immutable published Finance conversion/execution rules per project."""
+    """Draft and immutable published Finance conversion/execution rules per project key."""
 
     __tablename__ = "finance_rule_versions"
     __table_args__ = (
         _uuid7_check("id"),
         _sha256_check("rule_digest"),
         CheckConstraint("version > 0 and draft_revision > 0", name="positive_versions"),
+        CheckConstraint("instrument in ('money','project_points')", name="instrument"),
         CheckConstraint("status in ('draft','published','retired')", name="status"),
         CheckConstraint("jsonb_typeof(rule_body)='object'", name="rule_body_object"),
         ForeignKeyConstraint(
@@ -288,12 +289,17 @@ class FinanceRuleVersion(Base):
             ["finance_project_execution.source_instance_id", "finance_project_execution.project_id"],
             name="fk_finance_rule_project_exec",
         ),
-        UniqueConstraint("source_instance_id", "project_id", "version", name="uq_finance_rule_version"),
+        UniqueConstraint(
+            "source_instance_id", "project_id", "instrument", "unit_code", "version",
+            name="uq_finance_rule_version",
+        ),
         UniqueConstraint("source_instance_id", "project_id", "id", name="uq_finance_rule_composite"),
         Index(
-            "uq_finance_rule_published_project",
+            "uq_finance_rule_published_key",
             "source_instance_id",
             "project_id",
+            "instrument",
+            "unit_code",
             unique=True,
             postgresql_where=text("status='published'"),
         ),
@@ -302,6 +308,8 @@ class FinanceRuleVersion(Base):
     id: Mapped[UUID] = mapped_column(Uuid(), primary_key=True)
     source_instance_id: Mapped[UUID] = mapped_column(Uuid(), nullable=False)
     project_id: Mapped[UUID] = mapped_column(Uuid(), nullable=False)
+    instrument: Mapped[str] = mapped_column(String(32), nullable=False)
+    unit_code: Mapped[str] = mapped_column(String(64), nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'draft'"))
     rule_body: Mapped[dict] = mapped_column(JSONB, nullable=False)
@@ -318,18 +326,25 @@ class FinanceRuleVersion(Base):
 
 
 class FinanceArrangementVersion(Base):
-    """Immutable payee/instrument/unit arrangement linking destination and agreement."""
+    """Immutable payee/instrument/unit arrangement linking mode, destination, and agreement."""
 
     __tablename__ = "finance_arrangement_versions"
     __table_args__ = (
         _uuid7_check("id"),
         CheckConstraint("version > 0", name="version_positive"),
         CheckConstraint("instrument in ('money','project_points')", name="instrument"),
+        CheckConstraint("mode in ('money_ngn','points_credit','points_to_ngn')", name="mode"),
         CheckConstraint("status in ('active','superseded','revoked')", name="status"),
         CheckConstraint(
-            "(instrument='money' and destination_version_id is not null) "
-            "or (instrument='project_points' and destination_version_id is null)",
-            name="destination_matches_instrument",
+            "agreement_sha256 is null or agreement_sha256 ~ '^sha256:[0-9a-f]{64}$'",
+            name="agreement_sha256_format",
+        ),
+        CheckConstraint(
+            "(mode='money_ngn' and instrument='money' and destination_version_id is not null) or "
+            "(mode='points_credit' and instrument='project_points' and destination_version_id is null) or "
+            "(mode='points_to_ngn' and instrument='project_points' and destination_version_id is not null "
+            "and agreement_ref is not null and agreement_sha256 is not null)",
+            name="mode_matches_instrument_and_destination",
         ),
         ForeignKeyConstraint(
             ["source_instance_id", "project_id", "payee_profile_id"],
@@ -369,9 +384,11 @@ class FinanceArrangementVersion(Base):
     payee_profile_id: Mapped[UUID] = mapped_column(Uuid(), nullable=False)
     instrument: Mapped[str] = mapped_column(String(32), nullable=False)
     unit_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    mode: Mapped[str] = mapped_column(String(32), nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     destination_version_id: Mapped[UUID | None] = mapped_column(Uuid(), nullable=True)
     agreement_ref: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    agreement_sha256: Mapped[str | None] = mapped_column(String(71), nullable=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False, server_default=text("'active'"))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("clock_timestamp()")

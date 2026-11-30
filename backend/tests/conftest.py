@@ -23,7 +23,7 @@ from scripts.run_isolated_tests import LOOPBACK, NAME_RE, ROLE_RE
 DDL_LOCK_DIRECTORY = Path("/tmp")
 # Match the PostgreSQL 16 engine used by Backend CI. Catalog identity rendering
 # differs across major versions; regenerate only after comparing actual objects.
-EXPECTED_PUBLIC_SCHEMA_SHA256 = "96e3d8b597b1650782bff729266699d7676a01859e7916da02bb0dcc6d70aa94"
+EXPECTED_PUBLIC_SCHEMA_SHA256 = "e9b663f85d4bc1b05211d5fa8e649cd63c5d1d35c68cbba6ecc202ade0a5b948"
 PROTECTED_TEST_TABLES = (
     "actor_profile_migration_state",
     "alembic_version",
@@ -271,25 +271,7 @@ TRUNCATE_GUARDED_TABLES = (
     "compensation_fulfillment_roots",
     "compensation_fulfillment_receipts",
     "compensation_fulfillment_exceptions",
-    "finance_admin_operations",
-    "finance_arrangement_versions",
-    "finance_destination_verifications",
-    "finance_fulfillment_authorizations",
     "finance_fulfillment_events",
-    "finance_obligations",
-    "finance_payee_destination_versions",
-    "finance_payee_project_profiles",
-    "finance_payees",
-    "finance_point_credit_intents",
-    "finance_point_credits",
-    "finance_project_execution",
-    "finance_provider_event_inbox",
-    "finance_rule_versions",
-    "finance_settlement_plans",
-    "finance_source_bindings",
-    "finance_source_instances",
-    "finance_transfer_attempts",
-    "finance_transfer_observations",
     "reviews",
     "review_findings",
     "finding_resolutions",

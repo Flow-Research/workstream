@@ -168,6 +168,8 @@ _DDL = (
 	id UUID NOT NULL, 
 	source_instance_id UUID NOT NULL, 
 	project_id UUID NOT NULL, 
+	instrument VARCHAR(32) NOT NULL, 
+	unit_code VARCHAR(64) NOT NULL, 
 	version INTEGER NOT NULL, 
 	status VARCHAR(16) DEFAULT 'draft' NOT NULL, 
 	rule_body JSONB NOT NULL, 
@@ -181,13 +183,14 @@ _DDL = (
 	CONSTRAINT ck_finance_rule_versions_id_uuid7 CHECK ((get_byte(uuid_send(id),6)>>4)=7 and (get_byte(uuid_send(id),8)&192)=128), 
 	CONSTRAINT ck_finance_rule_versions_rule_digest_sha256 CHECK (rule_digest ~ '^sha256:[0-9a-f]{64}$'), 
 	CONSTRAINT ck_finance_rule_versions_positive_versions CHECK (version > 0 and draft_revision > 0), 
+	CONSTRAINT ck_finance_rule_versions_instrument CHECK (instrument in ('money','project_points')), 
 	CONSTRAINT ck_finance_rule_versions_status CHECK (status in ('draft','published','retired')), 
 	CONSTRAINT ck_finance_rule_versions_rule_body_object CHECK (jsonb_typeof(rule_body)='object'), 
 	CONSTRAINT fk_finance_rule_project_exec FOREIGN KEY(source_instance_id, project_id) REFERENCES public.finance_project_execution (source_instance_id, project_id), 
-	CONSTRAINT uq_finance_rule_version UNIQUE (source_instance_id, project_id, version), 
+	CONSTRAINT uq_finance_rule_version UNIQUE (source_instance_id, project_id, instrument, unit_code, version), 
 	CONSTRAINT uq_finance_rule_composite UNIQUE (source_instance_id, project_id, id)
 )""",
-    r"""CREATE UNIQUE INDEX uq_finance_rule_published_project ON public.finance_rule_versions (source_instance_id, project_id) WHERE status='published'""",
+    r"""CREATE UNIQUE INDEX uq_finance_rule_published_key ON public.finance_rule_versions (source_instance_id, project_id, instrument, unit_code) WHERE status='published'""",
     r"""CREATE TABLE public.finance_fulfillment_events (
 	id UUID NOT NULL, 
 	obligation_id UUID NOT NULL, 
@@ -271,9 +274,11 @@ _DDL = (
 	payee_profile_id UUID NOT NULL, 
 	instrument VARCHAR(32) NOT NULL, 
 	unit_code VARCHAR(64) NOT NULL, 
+	mode VARCHAR(32) NOT NULL, 
 	version INTEGER NOT NULL, 
 	destination_version_id UUID, 
 	agreement_ref VARCHAR(200), 
+	agreement_sha256 VARCHAR(71), 
 	status VARCHAR(16) DEFAULT 'active' NOT NULL, 
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT clock_timestamp() NOT NULL, 
 	updated_at TIMESTAMP WITH TIME ZONE DEFAULT clock_timestamp() NOT NULL, 
@@ -281,8 +286,10 @@ _DDL = (
 	CONSTRAINT ck_finance_arrangement_versions_id_uuid7 CHECK ((get_byte(uuid_send(id),6)>>4)=7 and (get_byte(uuid_send(id),8)&192)=128), 
 	CONSTRAINT ck_finance_arrangement_versions_version_positive CHECK (version > 0), 
 	CONSTRAINT ck_finance_arrangement_versions_instrument CHECK (instrument in ('money','project_points')), 
+	CONSTRAINT ck_finance_arrangement_versions_mode CHECK (mode in ('money_ngn','points_credit','points_to_ngn')), 
 	CONSTRAINT ck_finance_arrangement_versions_status CHECK (status in ('active','superseded','revoked')), 
-	CONSTRAINT ck_finance_arrangement_versions_destination_matches_instrument CHECK ((instrument='money' and destination_version_id is not null) or (instrument='project_points' and destination_version_id is null)), 
+	CONSTRAINT ck_finance_arrangement_versions_agreement_sha256_format CHECK (agreement_sha256 is null or agreement_sha256 ~ '^sha256:[0-9a-f]{64}$'), 
+	CONSTRAINT ck_finance_arrangement_versions_mode_matches_instrument_883e CHECK ((mode='money_ngn' and instrument='money' and destination_version_id is not null) or (mode='points_credit' and instrument='project_points' and destination_version_id is null) or (mode='points_to_ngn' and instrument='project_points' and destination_version_id is not null and agreement_ref is not null and agreement_sha256 is not null)), 
 	CONSTRAINT fk_finance_arrangement_payee_profile FOREIGN KEY(source_instance_id, project_id, payee_profile_id) REFERENCES public.finance_payee_project_profiles (source_instance_id, project_id, id), 
 	CONSTRAINT fk_finance_arrangement_destination FOREIGN KEY(source_instance_id, project_id, payee_profile_id, destination_version_id) REFERENCES public.finance_payee_destination_versions (source_instance_id, project_id, payee_profile_id, id), 
 	CONSTRAINT uq_finance_arrangement_version UNIQUE (payee_profile_id, instrument, unit_code, version)
@@ -414,11 +421,36 @@ _DDL = (
 	CONSTRAINT fk_finance_observation_attempt FOREIGN KEY(obligation_id, attempt_id) REFERENCES public.finance_transfer_attempts (obligation_id, id), 
 	CONSTRAINT uq_finance_observation_ordinal UNIQUE (attempt_id, observation_ordinal)
 )""",
+    r"""CREATE FUNCTION public.guard_finance_fulfillment_event_prerequisite()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $$
+BEGIN
+    IF NEW.event_kind = 'fulfillment_exception' THEN
+        IF NOT EXISTS (
+            SELECT 1 FROM public.finance_fulfillment_events e
+            WHERE e.id = NEW.prerequisite_event_id
+              AND e.obligation_id = NEW.obligation_id
+              AND e.event_kind = 'fulfillment_report'
+              AND e.reported_status = 'fulfilled'
+        ) THEN
+            RAISE EXCEPTION 'finance fulfillment exception requires same-obligation fulfilled report prerequisite'
+                USING ERRCODE = '23514';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$""",
+    r"""CREATE TRIGGER trg_finance_fulfillment_event_prerequisite
+BEFORE INSERT ON public.finance_fulfillment_events
+FOR EACH ROW
+EXECUTE FUNCTION public.guard_finance_fulfillment_event_prerequisite()""",
 )
 
 
 def upgrade() -> None:
-    """Create the 19 Finance-owned tables and partial unique indexes."""
+    """Create the 19 Finance-owned tables, partial unique indexes, and prerequisite guard."""
     op.execute("SET LOCAL search_path=pg_catalog,public,pg_temp")
     for statement in _DDL:
         op.execute(statement)
