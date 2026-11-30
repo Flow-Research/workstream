@@ -34,6 +34,15 @@ def policy_adapter_binding_port(session: AsyncSession) -> PolicyAdapterBindingPo
     return PolicyAdapterBindingLookup(session)
 
 
+def fulfillment_source_currentness_port(session):
+    """Construct the canonical compensation source-currentness port for one DB session."""
+    from app.modules.compensation.fulfillment.currentness import (
+        SqlAlchemyFulfillmentSourceCurrentnessPort,
+    )
+
+    return SqlAlchemyFulfillmentSourceCurrentnessPort(session)
+
+
 def fulfillment_evidence_service(session, *, context, authorization, lifecycle, source_instance_id):
     """Compose factual operations with explicit request AUTH and existing REV custody."""
     from app.modules.compensation.fulfillment.evidence_service import FulfillmentEvidenceService

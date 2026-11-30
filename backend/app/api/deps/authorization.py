@@ -546,3 +546,17 @@ async def get_task_queue_authorization(
     """Reuse the existing decision transaction and denial-restaging owner."""
     from app.adapters.auth import task_queue_authorization
     return task_queue_authorization(authority, request.app.state.settings.pagination_cursor_hmac_secret)
+
+
+async def has_active_finance_authority_grant(
+    session: AsyncSession,
+    actor_profile_id: UUID,
+    *,
+    project_id: UUID | None = None,
+) -> bool:
+    """Check active human finance_authority grant via the canonical AUTH repository."""
+    return await AdminAuthorizationRepository(session).has_active_admin_role(
+        actor_profile_id=actor_profile_id,
+        role="finance_authority",
+        project_id=project_id,
+    )

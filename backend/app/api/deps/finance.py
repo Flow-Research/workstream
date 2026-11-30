@@ -1,0 +1,222 @@
+"""FastAPI dependencies and error mapping for Finance HTTP routes."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+from uuid import UUID
+
+from fastapi import Depends, Request
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.adapters.compensation import fulfillment_source_currentness_port
+from app.adapters.finance import (
+    DestinationCryptoError,
+    FinanceError,
+    decode_aes256_key,
+    finance_payout_adapter_factory,
+)
+from app.api.deps.authorization import (
+    get_authorization_actor_identity,
+    has_active_finance_authority_grant,
+)
+from app.core.api_controls import StructuredHTTPException
+from app.core.config import Settings
+from app.db.session import get_db_session
+from app.interfaces.finance_payout import PAYSTACK_PROVIDER, FinancePayoutAdapter
+from app.interfaces.fulfillment_currentness import FulfillmentSourceCurrentnessPort
+from app.modules.actors.api.service_identities import ServiceIdentity
+
+
+@dataclass(frozen=True, slots=True)
+class FinanceCallerPrincipal:
+    """Dependency-free authenticated caller identity for Finance routes."""
+
+    actor_id: UUID
+    identity_link_id: UUID
+    kind: str
+    service_identity: str | None
+
+
+def finance_http_error(exc: FinanceError) -> StructuredHTTPException:
+    """Translate a closed Finance domain error into the canonical API error envelope."""
+    return StructuredHTTPException(
+        status_code=exc.status_code,
+        detail=exc.message,
+        error_code=exc.code.lower(),
+        error_message=exc.message,
+        retryable=exc.status_code >= 500,
+    )
+
+
+def get_finance_settings(request: Request) -> Settings:
+    return request.app.state.settings
+
+
+def get_fulfillment_currentness_port(
+    session: AsyncSession = Depends(get_db_session),
+) -> FulfillmentSourceCurrentnessPort:
+    return fulfillment_source_currentness_port(session)
+
+
+def get_finance_source_instance_id(request: Request) -> UUID:
+    settings: Settings = request.app.state.settings
+    if settings.source_instance_id is None:
+        raise StructuredHTTPException(
+            status_code=503,
+            detail="Finance source instance is not configured.",
+            error_code="service_unavailable",
+            error_message="Finance source instance is not configured.",
+            retryable=True,
+        )
+    return settings.source_instance_id
+
+
+def get_finance_encryption_key(request: Request) -> tuple[str, bytes]:
+    settings: Settings = request.app.state.settings
+    key_file = settings.finance_encryption_key_file
+    if key_file is None or not key_file.is_file():
+        raise StructuredHTTPException(
+            status_code=503,
+            detail="Finance encryption key is not configured.",
+            error_code="service_unavailable",
+            error_message="Finance encryption key is not configured.",
+            retryable=True,
+        )
+    try:
+        key_bytes = decode_aes256_key(key_file.read_text(encoding="utf-8"))
+    except (OSError, DestinationCryptoError):
+        raise StructuredHTTPException(
+            status_code=503,
+            detail="Finance encryption key is invalid.",
+            error_code="service_unavailable",
+            error_message="Finance encryption key is invalid.",
+            retryable=True,
+        ) from None
+    return settings.finance_encryption_key_id, key_bytes
+
+
+def get_finance_payout_adapter(request: Request) -> FinancePayoutAdapter:
+    settings: Settings = request.app.state.settings
+    transport = getattr(request.app.state, "finance_payout_transport", None)
+    try:
+        return finance_payout_adapter_factory(settings, transport=transport).create(PAYSTACK_PROVIDER)
+    except Exception:
+        raise StructuredHTTPException(
+            status_code=503,
+            detail="Finance payout provider is not configured.",
+            error_code="service_unavailable",
+            error_message="Finance payout provider is not configured.",
+            retryable=True,
+        ) from None
+
+
+def get_paystack_webhook_secrets(request: Request) -> tuple[str, tuple[str, ...], str | None]:
+    """Load exact secrets for the configured Paystack webhook authentication mode."""
+    settings: Settings = request.app.state.settings
+    mode = settings.finance_paystack_webhook_auth_mode
+    if mode == "timestamped":
+        path = settings.finance_paystack_signing_keys_file
+        if path is None or not path.is_file():
+            raise StructuredHTTPException(
+                status_code=503,
+                detail="Webhook signing keys unavailable.",
+                error_code="service_unavailable",
+                error_message="Webhook signing keys unavailable.",
+                retryable=True,
+            )
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(raw, list) or not (1 <= len(raw) <= 2) or not all(isinstance(k, str) and k for k in raw):
+                raise ValueError("invalid signing keys")
+            return mode, tuple(raw), None
+        except Exception:
+            raise StructuredHTTPException(
+                status_code=503,
+                detail="Webhook signing keys unavailable.",
+                error_code="service_unavailable",
+                error_message="Webhook signing keys unavailable.",
+                retryable=True,
+            ) from None
+    secret_path = settings.finance_paystack_secret_key_file
+    if secret_path is None or not secret_path.is_file():
+        raise StructuredHTTPException(
+            status_code=503,
+            detail="Webhook secret unavailable.",
+            error_code="service_unavailable",
+            error_message="Webhook secret unavailable.",
+            retryable=True,
+        )
+    secret = secret_path.read_text(encoding="utf-8").strip()
+    return mode, (), secret or None
+
+
+def _principal_from_identity(identity) -> FinanceCallerPrincipal:
+    kind_val = identity.kind.value if hasattr(identity.kind, "value") else str(identity.kind)
+    svc_val = (
+        identity.service_identity.value
+        if hasattr(identity.service_identity, "value")
+        else identity.service_identity
+    )
+    return FinanceCallerPrincipal(
+        actor_id=UUID(str(identity.actor_profile_id)),
+        identity_link_id=UUID(str(identity.identity_link_id)),
+        kind=kind_val,
+        service_identity=svc_val,
+    )
+
+
+async def require_human_contributor(
+    identity=Depends(get_authorization_actor_identity),
+) -> FinanceCallerPrincipal:
+    """Require an active human actor profile for contributor self-service bank routes."""
+    principal = _principal_from_identity(identity)
+    if principal.kind != "human":
+        raise StructuredHTTPException(
+            status_code=403,
+            detail="Human contributor account required.",
+            error_code="permission_denied",
+            error_message="Human contributor account required.",
+        )
+    return principal
+
+
+async def require_compensation_executor(
+    identity=Depends(get_authorization_actor_identity),
+) -> FinanceCallerPrincipal:
+    """Require the exact Workstream compensation-fulfillment executor service identity."""
+    principal = _principal_from_identity(identity)
+    if (
+        principal.kind != "service"
+        or principal.service_identity != ServiceIdentity.COMPENSATION_FULFILLMENT_EXECUTOR.value
+    ):
+        raise StructuredHTTPException(
+            status_code=403,
+            detail="Compensation fulfillment executor identity required.",
+            error_code="permission_denied",
+            error_message="Compensation fulfillment executor identity required.",
+        )
+    return principal
+
+
+async def require_finance_authority_human(
+    identity=Depends(get_authorization_actor_identity),
+    session: AsyncSession = Depends(get_db_session),
+) -> FinanceCallerPrincipal:
+    """Require an active human actor holding an active finance_authority grant."""
+    principal = _principal_from_identity(identity)
+    if principal.kind != "human":
+        raise StructuredHTTPException(
+            status_code=403,
+            detail="Finance authority human grant required.",
+            error_code="permission_denied",
+            error_message="Finance authority human grant required.",
+        )
+    if not await has_active_finance_authority_grant(session, principal.actor_id):
+        raise StructuredHTTPException(
+            status_code=403,
+            detail="Finance authority grant required.",
+            error_code="permission_denied",
+            error_message="Finance authority grant required.",
+        )
+    return principal

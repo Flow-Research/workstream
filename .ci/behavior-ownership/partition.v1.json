@@ -230,6 +230,10 @@
     },
     {
       "group": "shared",
+      "target": "backend/app/api/deps/finance.py"
+    },
+    {
+      "group": "shared",
       "target": "backend/app/api/deps/guide_activation.py"
     },
     {
@@ -1662,6 +1666,10 @@
     },
     {
       "group": "shared",
+      "target": "backend/app/modules/finance/admin_router.py"
+    },
+    {
+      "group": "shared",
       "target": "backend/app/modules/finance/api/contract_schema.py"
     },
     {
@@ -1694,6 +1702,10 @@
     },
     {
       "group": "shared",
+      "target": "backend/app/modules/finance/me_router.py"
+    },
+    {
+      "group": "shared",
       "target": "backend/app/modules/finance/models.py"
     },
     {
@@ -1710,7 +1722,19 @@
     },
     {
       "group": "shared",
+      "target": "backend/app/modules/finance/router.py"
+    },
+    {
+      "group": "shared",
       "target": "backend/app/modules/finance/schemas.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/webhook_router.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/workstream_router.py"
     },
     {
       "group": "shared",
@@ -2693,7 +2717,7 @@
       "target": "backend/scripts/validate_test_lane_evidence.py"
     }
   ],
-  "authority_digest": "542c8e58f9dcd8bb0bba1b0e5934cf19c59746b867f71fe8865217f137ac2268",
+  "authority_digest": "7691a45a5a00eed97203eb33df367a4bfa5db20a7e2112a3cdd91910b3f189f3",
   "protected_base_commit": "7676ce4347db0c9694962a9b587a20765e16eac6",
   "schema": "workstream.behavior-ownership-partition.v1"
 }

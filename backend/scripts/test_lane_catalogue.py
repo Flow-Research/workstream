@@ -333,6 +333,7 @@ PROJECT_MODULES = (
     "tests/finance/test_finance_services_postgresql.py",
     "tests/finance/test_finance_e2e_drill_postgresql.py",
     "tests/finance/test_contributor_bank_accounts_postgresql.py",
+    "tests/finance/test_finance_http_routes_postgresql.py",
     "tests/projects/guide_compilation/test_evaluation_context_specifications.py",
     "tests/projects/post_policy/test_compiler.py",
     "tests/tasks/submission_dispatch/test_evaluation_revision.py",

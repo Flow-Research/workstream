@@ -211,6 +211,39 @@ class AdminAuthorizationRepository:
         )
         return roles[project_id]
 
+    async def has_active_admin_role(
+        self,
+        *,
+        actor_profile_id: UUID,
+        role: str,
+        project_id: UUID | None = None,
+    ) -> bool:
+        """Return True if an active human actor holds an active grant for the given admin role."""
+        stmt = (
+            select(AdminRoleGrant.id)
+            .join(ActorProfile, ActorProfile.id == AdminRoleGrant.target_actor_profile_id)
+            .where(
+                AdminRoleGrant.target_actor_profile_id == str(actor_profile_id),
+                AdminRoleGrant.role == role,
+                AdminRoleGrant.status == "active",
+                ActorProfile.actor_kind == "human",
+                ActorProfile.status == "active",
+                exists(
+                    select(ActorIdentityLink.id).where(
+                        ActorIdentityLink.actor_profile_id == ActorProfile.id,
+                        ActorIdentityLink.status == "active",
+                    )
+                ),
+            )
+            .limit(1)
+        )
+        if project_id is not None:
+            stmt = stmt.where(
+                (AdminRoleGrant.scope_type == "system")
+                | (AdminRoleGrant.scope_project_id == str(project_id))
+            )
+        return (await self._session.scalar(stmt)) is not None
+
     async def effective_admin_roles_for_projects(
         self, *, project_ids: tuple[UUID, ...], actor_profile_id: UUID
     ) -> dict[UUID, tuple[str, ...]]:

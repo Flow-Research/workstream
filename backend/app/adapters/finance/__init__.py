@@ -20,6 +20,8 @@ from app.interfaces.finance_payout import (
     PAYSTACK_PROVIDER,
     FinancePayoutAdapter,
 )
+from app.modules.finance.crypto import DestinationCryptoError, decode_aes256_key
+from app.modules.finance.errors import FinanceError
 
 
 def _load_secret_file(path) -> str:
@@ -69,3 +71,10 @@ def finance_payout_adapter_factory(
     factory = ExternalServiceAdapterFactory[FinancePayoutAdapter](FINANCE_PAYOUT_CAPABILITY_KEY)
     factory.register(PAYSTACK_PROVIDER, lambda: _paystack_adapter(settings, transport))
     return factory
+
+
+def create_finance_router():
+    """Return the composed Finance API router without circular adapter imports."""
+    from app.modules.finance.router import router
+
+    return router

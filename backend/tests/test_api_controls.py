@@ -680,13 +680,18 @@ def test_openapi_documents_request_error_and_response_context() -> None:
     ready_routes = {"GET /ready", "GET /api/v1/ready"}
     assert ready_routes <= set(route_inventory)
     assert ready_routes.isdisjoint(set(protected_inventory))
-    assert len(route_inventory) == 140
-    retained_routes = sorted(set(route_inventory) - ready_routes - proposal_routes - post_policy_routes - queue_routes - new_manager_reads - guide_read - contribution_reads.keys() - public_entry_actions.keys() - registry_actions.keys() - recovery_actions.keys() - model_actions.keys() - fulfillment_actions.keys())
-    retained_protected = sorted(set(protected_inventory) - proposal_routes - post_policy_routes - queue_routes - new_manager_reads - guide_read - contribution_reads.keys() - public_entry_actions.keys() - registry_actions.keys() - recovery_actions.keys() - model_actions.keys() - fulfillment_actions.keys())
+    finance_routes = {route for route in route_inventory if "/finance/" in route}
+    finance_protected = {route for route in protected_inventory if "/finance/" in route}
+    assert len(finance_routes) == 32
+    assert len(finance_protected) == 31
+    assert finance_routes - finance_protected == {"POST /api/v1/finance/webhooks/paystack"}
+    assert len(route_inventory) == 172
+    retained_routes = sorted(set(route_inventory) - ready_routes - finance_routes - proposal_routes - post_policy_routes - queue_routes - new_manager_reads - guide_read - contribution_reads.keys() - public_entry_actions.keys() - registry_actions.keys() - recovery_actions.keys() - model_actions.keys() - fulfillment_actions.keys())
+    retained_protected = sorted(set(protected_inventory) - finance_protected - proposal_routes - post_policy_routes - queue_routes - new_manager_reads - guide_read - contribution_reads.keys() - public_entry_actions.keys() - registry_actions.keys() - recovery_actions.keys() - model_actions.keys() - fulfillment_actions.keys())
     assert sha256("\n".join(retained_routes).encode()).hexdigest() == (
         "9a495b21b504f27997a26c233e7dc4b814133038a063376b760147118bd44b7e"
     )
-    assert len(protected_inventory) == 136
+    assert len(protected_inventory) == 167
     assert sha256("\n".join(retained_protected).encode()).hexdigest() == (
         "8aa0828260680a7bccdb055ebb3f21fcd06d4e37a808b4a0a37dcbf77ffa0732"
     )
