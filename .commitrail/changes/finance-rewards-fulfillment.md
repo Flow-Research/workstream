@@ -2675,3 +2675,31 @@ docs/architecture_data_model.md: the canonical actor definition still described
 all three memberships as planned. Its current wording now distinguishes active
 request-bound evidence authority from binding-target eligibility and unfinished
 Finance/provider execution. No executable or retained-data change is involved.
+
+
+### OUTBOX partition and family custody checkpoint
+
+Implemented the bounded prerequisite slice from `workstream_finance_exec.md` §18.2
+within the four declared production owners (`backend/app/modules/outbox/api.py`,
+`delivery.py`, `delivery_repository.py`, `backend/app/adapters/outbox/__init__.py`)
+and `backend/tests/outbox/{test_contracts.py,test_drain_postgresql.py}`:
+
+- `DeliveryRepository.candidates` applies exact immutable `registered - excluded`
+  keys to both due work (`pending`/`retryable`) and expired claims (`claimed`),
+  returning an empty page for an empty effective set.
+- `OutboxDelivery` enforces `_owns(event)` uniformly across `claim`,
+  `_begin_invocation`, `recover`, `finalize`, and locked `_finalize` (before
+  completed-receipt replay, outcome calculation, or AUTH consumption). Foreign
+  and wrong-version registries cannot discover, recover, finalize, or replay
+  another registry's claims.
+- Added public `OutboxDeliveryPort`, `OutboxFamilyDrainPort`,
+  `FamilyDrainObservation`, `normalize_drain_event_types`,
+  `BoundFamilyDrainObserver`, and adapter factory `outbox_family_drain(session,
+  registry=...)`. The observer binds immutable support keys from the supplied
+  `HandlerRegistry`, validates nonempty unique exact ASCII names (up to 100) and
+  active non-nested root transaction before SQL, reuses the single nonlocking
+  aggregate (counting all exact unregistered `(event_type, event_version)` rows
+  in selected families including terminal rows), and preserves `OutboxDelivery.drain`
+  all-family diagnostic semantics.
+- No Finance handler activation, worker profile, schema, or authority catalogue
+  change is included. The full combined Finance change remains `Planned`.

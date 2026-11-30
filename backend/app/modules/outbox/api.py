@@ -177,6 +177,49 @@ class DrainObservation(DeliveryValue):
     dead_letter: int
 
 
+_DRAIN_EVENT_TYPE = re.compile(r"^[A-Za-z][A-Za-z0-9._:-]{0,127}$")
+_MAX_DRAIN_EVENT_TYPES = 100
+
+
+def normalize_drain_event_types(event_types: object) -> tuple[str, ...]:
+    """Validate nonempty unique exact event family names and return sorted order."""
+    if type(event_types) is not tuple or not 1 <= len(event_types) <= _MAX_DRAIN_EVENT_TYPES:
+        raise DeliveryUnavailable("outbox_delivery_unavailable")
+    seen: set[str] = set()
+    for name in event_types:
+        if type(name) is not str or _DRAIN_EVENT_TYPE.fullmatch(name) is None or name in seen:
+            raise DeliveryUnavailable("outbox_delivery_unavailable")
+        seen.add(name)
+    return tuple(sorted(seen))
+
+
+class FamilyDrainObservation(DeliveryValue):
+    """One SQL snapshot for selected exact event families in a caller root."""
+
+    project_id: UUID
+    event_types: tuple[str, ...]
+    observed_at: datetime
+    pending: int
+    claimed: int
+    retryable: int
+    invoked: int
+    unresolved: int
+    unsupported: int
+    dead_letter: int
+
+
+class OutboxFamilyDrainPort(Protocol):
+    """Session-bound family drain observation in the caller's existing root transaction."""
+
+    async def observe_family_drain(
+        self,
+        project_id: UUID,
+        event_types: tuple[str, ...],
+    ) -> FamilyDrainObservation:
+        """Observe selected exact families without row locks or opening a transaction."""
+        ...
+
+
 class DeliveryCandidate(DeliveryValue):
     """Untrusted delivery selectors, without payload or authority facts."""
 
@@ -189,6 +232,49 @@ class DeliveryCandidatePage(DeliveryValue):
 
     items: tuple[DeliveryCandidate, ...]
     next_after: UUID | None
+
+
+class OutboxDeliveryPort(Protocol):
+    """Public typed delivery boundary owned by OUTBOX."""
+
+    async def candidates(
+        self,
+        *,
+        after: UUID | None = None,
+        limit: int = 100,
+    ) -> DeliveryCandidatePage:
+        """Return bounded due and expired selectors for this dispatcher's registry."""
+        ...
+
+    async def deliver(self, event_id: UUID, project_id: UUID, owner: str) -> DeliveryReceipt | None:
+        """Recover expired custody or claim and invoke one registered event."""
+        ...
+
+    async def claim(self, event_id: UUID, project_id: UUID, owner: str) -> OutboxClaim | None:
+        """Commit one eligible registered claim or return None."""
+        ...
+
+    async def invoke(self, claim: OutboxClaim) -> DeliveryReceipt | None:
+        """Run one committed invocation without holding database locks."""
+        ...
+
+    async def finalize(self, claim: OutboxClaim, cause: FinalizationCause) -> DeliveryReceipt:
+        """Authorize and commit or replay one registered event's outcome."""
+        ...
+
+    async def recover(self, event_id: UUID, project_id: UUID) -> DeliveryReceipt | None:
+        """Recover one expired registered claim or return None."""
+        ...
+
+    async def observe_invocation(
+        self, envelope: OutboxEventEnvelope,
+    ) -> CommittedInvocationObservation | None:
+        """Observe committed live invocation custody independently."""
+        ...
+
+    async def drain(self, project_id: UUID) -> DrainObservation:
+        """Observe one project's all-event-family diagnostic snapshot."""
+        ...
 
 
 class ReconciliationChildObservation(DeliveryValue):

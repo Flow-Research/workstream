@@ -9,8 +9,13 @@ from app.modules.outbox.api import (
     FinalizedUnknownDeliveryPort,
     InvocationFencePort,
     OutboxAppendPort,
+    OutboxFamilyDrainPort,
 )
-from app.modules.outbox.delivery import OutboxDelivery, CommittedInvocationReader
+from app.modules.outbox.delivery import (
+    BoundFamilyDrainObserver,
+    CommittedInvocationReader,
+    OutboxDelivery,
+)
 from app.modules.outbox.delivery_repository import DeliveryRepository
 from app.modules.outbox.registry import HandlerRegistry
 
@@ -23,6 +28,17 @@ def outbox_invocation_fence(session: AsyncSession) -> InvocationFencePort:
 def finalized_unknown_deliveries(session: AsyncSession) -> FinalizedUnknownDeliveryPort:
     """Expose exact terminal UNKNOWN observation through OUTBOX's public port."""
     return DeliveryRepository(session)
+
+
+def outbox_family_drain(
+    session: AsyncSession,
+    *,
+    registry: HandlerRegistry,
+) -> OutboxFamilyDrainPort:
+    """Bind immutable support keys from the exact delivery registry."""
+    if not isinstance(registry, HandlerRegistry):
+        raise TypeError("outbox family drain requires a HandlerRegistry")
+    return BoundFamilyDrainObserver(session, support_keys=registry.keys)
 
 
 def outbox_delivery(

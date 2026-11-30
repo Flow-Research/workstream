@@ -13,12 +13,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.outbox.api import (
     CommittedInvocationObservation,
     DeliveryCandidate, DeliveryCandidatePage,
+    DeliveryPersistenceError,
     DrainObservation,
+    FamilyDrainObservation,
     FinalizedUnknownDelivery, FinalizedUnknownDeliveryPage,
     OutboxClaim,
     OutboxEventEnvelope,
     DeliveryUnavailable,
     ReconciliationChildObservation,
+    normalize_drain_event_types,
 )
 from app.core.hashing import canonical_json_hash
 from app.modules.outbox.models import OutboxDeliveryAttempt, OutboxEvent
@@ -120,16 +123,19 @@ class DeliveryRepository:
         self, registered, *, after: UUID | None, limit: int,
         excluded: frozenset[tuple[str, int]] = frozenset(),
     ) -> DeliveryCandidatePage:
-        """Select due supported work and expired claims within this worker's scope."""
+        """Select due supported work and expired claims within this worker's exact registry."""
+        effective = sorted(set(registered) - set(excluded))
+        if not effective:
+            return DeliveryCandidatePage(items=(), next_after=None)
         e = OutboxEvent
         now = func.statement_timestamp()
-        query = select(e.event_id, e.project_id).where(or_(
-            and_(e.delivery_state.in_(("pending", "retryable")), e.next_attempt_at <= now,
-                 tuple_(e.event_type, e.event_version).in_(sorted(registered))),
-            and_(e.delivery_state == "claimed", e.claim_expires_at <= now),
-        ))
-        if excluded:
-            query = query.where(tuple_(e.event_type, e.event_version).not_in(sorted(excluded)))
+        query = select(e.event_id, e.project_id).where(
+            tuple_(e.event_type, e.event_version).in_(effective),
+            or_(
+                and_(e.delivery_state.in_(("pending", "retryable")), e.next_attempt_at <= now),
+                and_(e.delivery_state == "claimed", e.claim_expires_at <= now),
+            ),
+        )
         if after is not None:
             query = query.where(e.event_id > after)
         rows = (await self.session.execute(query.order_by(e.event_id).limit(limit + 1))).all()
@@ -447,63 +453,82 @@ class DeliveryRepository:
                 return None
             return await self.observe(envelope)
 
-    async def drain(self, project_id: UUID, keys: tuple[tuple[str, int], ...]) -> DrainObservation:
-        """One statement, disjoint state counts and explicitly overlapping facts."""
+    async def _drain_aggregate(
+        self,
+        project_id: UUID,
+        keys: tuple[tuple[str, int], ...],
+        *,
+        event_types: tuple[str, ...] | None = None,
+    ) -> dict:
+        """Run one nonlocking aggregate for a project or selected exact event families."""
         e, a = OutboxEvent, OutboxDeliveryAttempt
         supported = (
             or_(*(and_(e.event_type == t, e.event_version == v) for t, v in keys))
             if keys
             else literal(False)
         )
+        unsupported_predicate = (
+            ~supported
+            if event_types is not None
+            else and_(e.delivery_state.in_(("pending", "claimed", "retryable")), ~supported)
+        )
         count = lambda predicate: func.count().filter(predicate)  # noqa: E731
-        row = (
-            (
-                await self.session.execute(
-                    select(
-                        func.statement_timestamp().label("observed_at"),
-                        count(e.delivery_state == "pending").label("pending"),
-                        count(e.delivery_state == "claimed").label("claimed"),
-                        count(e.delivery_state == "retryable").label("retryable"),
-                        count(a.stage == "invoked").label("invoked"),
-                        count(
-                            and_(
-                                a.stage == "completed",
-                                func.jsonb_extract_path_text(
-                                    cast(a.outcome_json, JSONB),
-                                    "invocation_unknown",
-                                )
-                                == "true",
-                            )
-                        ).label("unresolved"),
-                        count(
-                            and_(
-                                e.delivery_state.in_(("pending", "claimed", "retryable")),
-                                ~supported,
-                            )
-                        ).label("unsupported"),
-                        count(e.delivery_state == "dead_letter").label("dead_letter"),
-                        count(and_(e.claim_generation > 0, a.event_id.is_(None))).label(
-                            "missing_custody"
-                        ),
+        statement = (
+            select(
+                func.statement_timestamp().label("observed_at"),
+                count(e.delivery_state == "pending").label("pending"),
+                count(e.delivery_state == "claimed").label("claimed"),
+                count(e.delivery_state == "retryable").label("retryable"),
+                count(a.stage == "invoked").label("invoked"),
+                count(
+                    and_(
+                        a.stage == "completed",
+                        func.jsonb_extract_path_text(
+                            cast(a.outcome_json, JSONB),
+                            "invocation_unknown",
+                        )
+                        == "true",
                     )
-                    .select_from(e)
-                    .outerjoin(
-                        a,
-                        and_(
-                            a.event_id == e.event_id,
-                            a.claim_generation == e.claim_generation,
-                        ),
-                    )
-                    .where(e.project_id == str(project_id))
-                )
+                ).label("unresolved"),
+                count(unsupported_predicate).label("unsupported"),
+                count(e.delivery_state == "dead_letter").label("dead_letter"),
+                count(and_(e.claim_generation > 0, a.event_id.is_(None))).label(
+                    "missing_custody"
+                ),
             )
-            .mappings()
-            .one()
+            .select_from(e)
+            .outerjoin(
+                a,
+                and_(
+                    a.event_id == e.event_id,
+                    a.claim_generation == e.claim_generation,
+                ),
+            )
+            .where(e.project_id == str(project_id))
         )
+        if event_types is not None:
+            statement = statement.where(e.event_type.in_(event_types))
+        row = (await self.session.execute(statement)).mappings().one()
         if row["missing_custody"]:
-            from app.modules.outbox.api import DeliveryPersistenceError
-
             raise DeliveryPersistenceError("outbox_observation_failed")
-        return DrainObservation(
-            project_id=project_id, **{k: v for k, v in row.items() if k != "missing_custody"}
-        )
+        return {k: v for k, v in row.items() if k != "missing_custody"}
+
+    async def drain(self, project_id: UUID, keys: tuple[tuple[str, int], ...]) -> DrainObservation:
+        """One statement, disjoint state counts and explicitly overlapping facts."""
+        counts = await self._drain_aggregate(project_id, keys)
+        return DrainObservation(project_id=project_id, **counts)
+
+    async def family_drain(
+        self,
+        project_id: UUID,
+        event_types: tuple[str, ...],
+        keys: tuple[tuple[str, int], ...],
+    ) -> FamilyDrainObservation:
+        """Observe exact event families in the caller's active root transaction."""
+        if type(project_id) is not UUID:
+            raise DeliveryUnavailable("outbox_delivery_unavailable")
+        normalized = normalize_drain_event_types(event_types)
+        if not self.session.in_transaction() or self.session.in_nested_transaction():
+            raise DeliveryUnavailable("outbox family drain requires a root transaction")
+        counts = await self._drain_aggregate(project_id, keys, event_types=normalized)
+        return FamilyDrainObservation(project_id=project_id, event_types=normalized, **counts)
