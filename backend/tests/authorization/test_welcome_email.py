@@ -258,10 +258,20 @@ def test_welcome_email_cli_commands_match_current_cli_surface():
         role="access_administrator",
         scope_type="system",
     )
+    audit = build_admin_role_welcome_email(
+        event_id=uuid4(),
+        recipient="audit@example.com",
+        role="audit_authority",
+        scope_type="project",
+        project_id=project_id,
+        project_name="Terminus 3",
+    )
     assert f"workstream task ready {project_id}" in sub.text
     assert f"workstream project tasks {project_id}" in rev.text
     assert "workstream operations task list <PROJECT_ID>" in op.text
     assert "workstream admin role-grants --scope system" in aa.text
+    assert f"workstream audit task locked-context {project_id} <TASK_ID>" in audit.text
+    assert audit.subject == "Audit Authority Access Granted — Terminus 3"
 
 
 def test_submission_upload_tab_whitespace_header_requires_content_length():

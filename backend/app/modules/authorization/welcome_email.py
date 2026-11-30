@@ -71,6 +71,16 @@ _ADMIN_ROLE_META: dict[str, tuple[str, str, str, list[tuple[str, str]], list[str
         ],
         ["workstream whoami", "workstream admin role-grants --scope system"],
     ),
+    "audit_authority": (
+        "Audit Authority",
+        "#e0f2fe",
+        "#075985",
+        [
+            ("1. Inspect locked task lineage", "Read immutable task policy lineage and locked-context projections without altering lifecycle state."),
+            ("2. Verify evidence and audit trails", "Review bounded contribution evidence and audit records across authorized projects."),
+        ],
+        ["workstream whoami", "workstream audit task locked-context <PROJECT_ID> <TASK_ID>"],
+    ),
 }
 
 
