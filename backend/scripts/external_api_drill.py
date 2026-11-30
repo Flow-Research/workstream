@@ -1647,8 +1647,8 @@ async def run(args, report, *, scenario=None, environment=None):
         raise ProbeFailure("ambient_backend_env_file_forbidden")
     issuer = TokenIssuer()
     env = {"WORKSTREAM_DATABASE_URL": url, "WORKSTREAM_ENVIRONMENT": "local",
-           "WORKSTREAM_AUTH_PROVIDER": "flow", "WORKSTREAM_FLOW_AUTH_ISSUER": issuer.issuer,
-           "WORKSTREAM_FLOW_AUTH_AUDIENCE": issuer.audience,
+           "WORKSTREAM_AUTH_PROVIDER": "flow", "WORKSTREAM_TOKEN_ISSUER": issuer.issuer,
+           "WORKSTREAM_TOKEN_AUDIENCE": issuer.audience,
            "WORKSTREAM_FLOW_AUTH_LOCAL_HMAC_SECRET": issuer.secret,
            "WORKSTREAM_API_RATE_LIMIT_KEY_SECRET": base64.b64encode(os.urandom(32)).decode(),
            "WORKSTREAM_PAGINATION_CURSOR_HMAC_SECRET": base64.b64encode(os.urandom(32)).decode(),

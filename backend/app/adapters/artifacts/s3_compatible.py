@@ -1328,6 +1328,7 @@ def _create_s3_store_bootstrap(
     session_factory: Callable[[], AioSession],
 ) -> S3CompatibleArtifactStoreBootstrap:
     """Construct the one concrete S3 adapter for either supported profile."""
+    total_timeout = settings.artifact_s3_operation_total_timeout_seconds
     return S3CompatibleArtifactStoreBootstrap(
         S3CompatibleArtifactStore(
             provider_profile=provider_profile,
@@ -1338,13 +1339,11 @@ def _create_s3_store_bootstrap(
             addressing_style=settings.artifact_s3_addressing_style,
             session_factory=session_factory,
             buffer_bytes=settings.artifact_stream_buffer_bytes,
-            connect_timeout_seconds=settings.artifact_s3_connect_timeout_seconds,
-            read_timeout_seconds=settings.artifact_s3_read_timeout_seconds,
-            write_timeout_seconds=settings.artifact_s3_write_timeout_seconds,
-            pool_timeout_seconds=settings.artifact_s3_pool_timeout_seconds,
-            operation_total_timeout_seconds=(
-                settings.artifact_s3_operation_total_timeout_seconds
-            ),
+            connect_timeout_seconds=min(5.0, total_timeout),
+            read_timeout_seconds=min(60.0, total_timeout),
+            write_timeout_seconds=total_timeout,
+            pool_timeout_seconds=min(5.0, total_timeout),
+            operation_total_timeout_seconds=total_timeout,
             max_pool_connections=settings.artifact_s3_max_pool_connections,
         )
     )
@@ -1365,9 +1364,7 @@ def _try_create_minio_artifact_store_bootstrap(
         session.set_credentials(
             access_key.get_secret_value(),
             secret_key.get_secret_value(),
-            settings.artifact_s3_session_token.get_secret_value()
-            if settings.artifact_s3_session_token is not None
-            else None,
+            None,
         )
         bootstrap = _create_s3_store_bootstrap(
             settings,
@@ -1520,8 +1517,8 @@ def create_isolated_aws_credential_session(
                 verify=True,
                 config=AioConfig(
                     signature_version=UNSIGNED,
-                    connect_timeout=settings.artifact_s3_connect_timeout_seconds,
-                    read_timeout=settings.artifact_s3_read_timeout_seconds,
+                    connect_timeout=min(5.0, settings.artifact_s3_operation_total_timeout_seconds),
+                    read_timeout=min(60.0, settings.artifact_s3_operation_total_timeout_seconds),
                     retries={"max_attempts": 1, "mode": "standard"},
                     proxies={},
                 ),
@@ -1544,14 +1541,14 @@ def create_isolated_aws_credential_session(
         )
         provider._fetcher = _SanitizedContainerMetadataFetcher(
             session=_RefCountedSession(
-                timeout=settings.artifact_s3_connect_timeout_seconds,
+                timeout=min(5.0, settings.artifact_s3_operation_total_timeout_seconds),
                 proxies={},
             )
         )
     elif selected == "iam-role":
         provider = _SanitizedInstanceMetadataProvider(
             iam_role_fetcher=_SanitizedInstanceMetadataFetcher(
-                timeout=settings.artifact_s3_connect_timeout_seconds,
+                timeout=min(5.0, settings.artifact_s3_operation_total_timeout_seconds),
                 num_attempts=1,
                 env=dict(environment),
                 user_agent=session.user_agent(),
@@ -1559,7 +1556,7 @@ def create_isolated_aws_credential_session(
                     "ec2_metadata_v1_disabled": True,
                 },
                 session=_RefCountedSession(
-                    timeout=settings.artifact_s3_connect_timeout_seconds,
+                    timeout=min(5.0, settings.artifact_s3_operation_total_timeout_seconds),
                     proxies={},
                 ),
             )

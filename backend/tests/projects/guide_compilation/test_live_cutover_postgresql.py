@@ -1037,7 +1037,6 @@ async def manager_authored_source(project_client, project_database_env, monkeypa
 
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.setenv("WORKSTREAM_CELERY_TASK_ALWAYS_EAGER", "true")
-    monkeypatch.setenv("WORKSTREAM_CELERY_RESULT_BACKEND_URL", "cache+memory://")
     get_settings.cache_clear()
     project = await create_project(project_client)
     guide = await create_guide(project_client, project["id"], {

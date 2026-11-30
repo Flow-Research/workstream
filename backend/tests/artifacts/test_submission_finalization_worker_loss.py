@@ -250,7 +250,6 @@ def _broker_settings(settings, monkeypatch):
             encoded = json.dumps(value) if isinstance(value, (dict, list, bool)) else str(value)
             monkeypatch.setenv("WORKSTREAM_" + name.upper(), encoded)
     monkeypatch.setenv("WORKSTREAM_ENVIRONMENT", "test")
-    monkeypatch.setenv("WORKSTREAM_HOSTED_PROFILE", "app")
     get_settings.cache_clear()
 
 

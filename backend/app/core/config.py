@@ -43,15 +43,13 @@ _ARTIFACT_S3_SECRET_FIELDS = frozenset(
     {
         "artifact_s3_access_key_id",
         "artifact_s3_secret_access_key",
-        "artifact_s3_session_token",
     }
 )
 _ARTIFACT_S3_SENSITIVE_INPUT_FIELDS = _ARTIFACT_S3_SECRET_FIELDS | {"artifact_s3_endpoint_url"}
 _OBSERVABILITY_SENSITIVE_INPUT_FIELDS = frozenset({"observability_otlp_endpoint"})
 _OBSERVABILITY_DNS_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 _OBSERVABILITY_NUMERIC_LABEL = re.compile(r"(?:[0-9]+|0x[0-9a-f]+)$")
-_EMPTY_ARTIFACT_S3_SECRETS: tuple[SecretStr | None, SecretStr | None, SecretStr | None] = (
-    None,
+_EMPTY_ARTIFACT_S3_SECRETS: tuple[SecretStr | None, SecretStr | None] = (
     None,
     None,
 )
@@ -89,11 +87,8 @@ class Settings(BaseSettings):
     dev_auth_token: str | None = None
     dev_auth_subject: str | None = None
     dev_auth_issuer: str | None = None
-    flow_auth_issuer: str = "https://auth.flow.local"
-    flow_auth_audience: str = "workstream-api"
     flow_auth_local_hmac_secret: str | None = None
     token_issuer: str | None = None
-    submission_feedback_email_enabled: bool = False
     resend_api_key_file: Path | None = None
     token_audience: str = "workstream"
     token_jwks_url: str | None = None
@@ -109,21 +104,12 @@ class Settings(BaseSettings):
     token_jwks_max_keys: int = Field(default=20, ge=1, le=100)
     token_unknown_kid_cache_ttl_seconds: int = Field(default=30, ge=1, le=300)
     token_unknown_kid_cache_max_entries: int = Field(default=100, ge=1, le=1_000)
-    token_jwks_connect_timeout_seconds: float = Field(default=2.0, ge=0.1, le=10.0)
-    token_jwks_read_timeout_seconds: float = Field(default=3.0, ge=0.1, le=10.0)
-    token_jwks_write_timeout_seconds: float = Field(default=3.0, ge=0.1, le=10.0)
-    token_jwks_pool_timeout_seconds: float = Field(default=1.0, ge=0.1, le=10.0)
     token_jwks_total_timeout_seconds: float = Field(default=5.0, ge=0.5, le=15.0)
-    token_introspection_mode: Literal["disabled", "required"] | None = None
-    token_introspection_disabled_reason: str | None = None
+    token_introspection_mode: Literal["disabled", "required"] = "disabled"
     token_introspection_url: str | None = None
     token_introspection_client_id: str | None = None
     token_introspection_client_secret: str | None = None
     token_introspection_max_response_bytes: int = Field(default=65_536, ge=256, le=262_144)
-    token_introspection_connect_timeout_seconds: float = Field(default=2.0, ge=0.1, le=10.0)
-    token_introspection_read_timeout_seconds: float = Field(default=3.0, ge=0.1, le=10.0)
-    token_introspection_write_timeout_seconds: float = Field(default=3.0, ge=0.1, le=10.0)
-    token_introspection_pool_timeout_seconds: float = Field(default=1.0, ge=0.1, le=10.0)
     token_introspection_total_timeout_seconds: float = Field(default=5.0, ge=0.5, le=15.0)
     project_agent_runtime: str = "openai_agents_sdk"
     project_agent_model_provider: str = "openrouter"
@@ -146,15 +132,12 @@ class Settings(BaseSettings):
     )
     guide_document_parser_socket: Path = Path("/var/lib/workstream/guide-runtime/guide.sock")
     celery_broker_url: str | None = None
-    hosted_profile: Literal["app"] = "app"
-    celery_result_backend_url: str | None = None
     celery_task_always_eager: bool = False
     observability_log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     observability_otlp_endpoint: str | None = None
     observability_trace_sample_ratio: float = Field(default=0.1, ge=0.0, le=1.0)
     observability_export_timeout_seconds: float = Field(default=2.0, ge=0.1, le=10.0)
     observability_shutdown_timeout_seconds: float = Field(default=3.0, ge=0.1, le=10.0)
-    actor_registry_refresh_interval_seconds: int = Field(default=300, ge=0, le=86_400)
     api_first_access_rate_limit: int = Field(default=10, ge=1, le=10_000)
     api_first_access_rate_window_seconds: int = Field(default=60, ge=1, le=3_600)
     api_admin_mutation_rate_limit: int = Field(default=30, ge=1, le=10_000)
@@ -187,10 +170,6 @@ class Settings(BaseSettings):
     ) = None
     artifact_s3_runtime_user_arn: str | None = None
     artifact_s3_direct_user_credential_file: Path | None = None
-    artifact_s3_connect_timeout_seconds: float = Field(default=5.0, gt=0.0, le=60.0)
-    artifact_s3_read_timeout_seconds: float = Field(default=60.0, gt=0.0, le=1800.0)
-    artifact_s3_write_timeout_seconds: float = Field(default=1800.0, gt=0.0, le=3600.0)
-    artifact_s3_pool_timeout_seconds: float = Field(default=5.0, gt=0.0, le=60.0)
     artifact_s3_operation_total_timeout_seconds: float = Field(
         default=1800.0,
         gt=0.0,
@@ -219,7 +198,6 @@ class Settings(BaseSettings):
     artifact_submission_zip_maximum_inspection_seconds: float = Field(
         default=300.0, gt=0.0, le=1800.0
     )
-    artifact_pre_submission_checker_disabled_ids: str = ""
     artifact_operation_lock_timeout_seconds: float = Field(
         default=1800.0,
         gt=0.0,
@@ -297,12 +275,23 @@ class Settings(BaseSettings):
         """Allow the local compose overlay to leave model execution disabled."""
         return None if value == "" else value
 
+    @field_validator("project_agent_runtime_options", mode="before")
+    @classmethod
+    def empty_project_agent_runtime_options(cls, value: object) -> object:
+        """Treat an empty compose interpolation as the default empty options map."""
+        return {} if value == "" else value
+
+    @field_validator("submission_source_cleanup_profile", mode="before")
+    @classmethod
+    def empty_submission_source_cleanup_profile(cls, value: object) -> object:
+        """Treat an empty compose interpolation as unset so defaults apply."""
+        return None if value == "" else value
+
     artifact_pending_work_scan_interval_seconds: int = Field(default=60, gt=0, le=3600)
     artifact_pending_work_scan_page_size: int = Field(default=100, gt=0, le=1000)
     guide_setup_continuation_scan_page_size: int = Field(default=100, gt=0, le=1000)
     artifact_execution_lease_seconds: float = Field(default=900.0, gt=0.0, le=7200.0)
     artifact_complete_read_deadline_seconds: float = Field(default=600.0, gt=0.0, le=7200.0)
-    artifact_terminal_persistence_margin_seconds: float = Field(default=120.0, gt=0.0, le=1800.0)
     artifact_provider_observation_maximum_attempts: int = Field(default=5, ge=1, le=100)
 
     model_config = SettingsConfigDict(
@@ -317,7 +306,6 @@ class Settings(BaseSettings):
     _github_app_private_key: SecretStr | None = PrivateAttr(default=None)
     _artifact_s3_access_key_id: SecretStr | None = PrivateAttr(default=None)
     _artifact_s3_secret_access_key: SecretStr | None = PrivateAttr(default=None)
-    _artifact_s3_session_token: SecretStr | None = PrivateAttr(default=None)
 
     @field_validator("observability_otlp_endpoint")
     @classmethod
@@ -532,6 +520,11 @@ class Settings(BaseSettings):
         return init_settings, env_settings, dotenv_settings, file_secret_settings
 
     @property
+    def submission_feedback_email_enabled(self) -> bool:
+        """Return whether submission feedback email delivery is enabled."""
+        return self.resend_api_key_file is not None
+
+    @property
     def api_rate_limit_key_secret(self) -> SecretStr | None:
         """Return the validated, redacted rate-control key setting."""
         return self._api_rate_limit_key_secret
@@ -561,20 +554,14 @@ class Settings(BaseSettings):
         """Return the local/CI MinIO secret access key."""
         return self._artifact_s3_secret_access_key
 
-    @property
-    def artifact_s3_session_token(self) -> SecretStr | None:
-        """Return the optional local/CI MinIO session token."""
-        return self._artifact_s3_session_token
-
     def _set_artifact_s3_static_secrets(
         self,
-        secrets: tuple[SecretStr | None, SecretStr | None, SecretStr | None],
+        secrets: tuple[SecretStr | None, SecretStr | None],
     ) -> None:
         """Retain static MinIO credentials only as redacted private values."""
         (
             self._artifact_s3_access_key_id,
             self._artifact_s3_secret_access_key,
-            self._artifact_s3_session_token,
         ) = secrets
 
     def _validate_artifact_s3_secret_contract(self) -> None:
@@ -582,7 +569,6 @@ class Settings(BaseSettings):
         secrets = (
             self.artifact_s3_access_key_id,
             self.artifact_s3_secret_access_key,
-            self.artifact_s3_session_token,
         )
         if self.artifact_store_backend != "s3_compatible" and any(
             value is not None for value in secrets
@@ -685,11 +671,10 @@ class Settings(BaseSettings):
             raise ValueError("artifact preparation deadline must expire before scratch TTL")
         if (
             self.artifact_complete_read_deadline_seconds
-            + self.artifact_terminal_persistence_margin_seconds
             >= self.artifact_execution_lease_seconds
         ):
             raise ValueError(
-                "artifact complete-read deadline and persistence margin must fit within lease"
+                "artifact complete-read deadline must fit within lease"
             )
         if self.artifact_scratch_root is not None and self.artifact_local_root is not None:
             scratch_root = self.artifact_scratch_root.resolve(strict=False)
@@ -740,7 +725,30 @@ class Settings(BaseSettings):
             if self.artifact_store_backend == "disabled":
                 raise ValueError("checker model proxy requires enabled artifact storage")
         if self.artifact_store_backend == "disabled":
+            if (
+                self.submission_source_cleanup_profile is not None
+                and self.submission_source_cleanup_profile.get("upload_principal") is None
+                and self.artifact_s3_runtime_user_arn is not None
+            ):
+                self.submission_source_cleanup_profile = {
+                    **self.submission_source_cleanup_profile,
+                    "upload_principal": self.artifact_s3_runtime_user_arn,
+                }
             return self
+        if self.submission_source_cleanup_profile is None:
+            self.submission_source_cleanup_profile = {
+                "maximum_candidates": 100,
+                "run_seconds": 240,
+                "lease_seconds": 60,
+            }
+        if (
+            self.submission_source_cleanup_profile.get("upload_principal") is None
+            and self.artifact_s3_runtime_user_arn is not None
+        ):
+            self.submission_source_cleanup_profile = {
+                **self.submission_source_cleanup_profile,
+                "upload_principal": self.artifact_s3_runtime_user_arn,
+            }
         if any(
             value is None
             for value in (
@@ -836,7 +844,6 @@ def _clear_settings_private_secrets(settings: object) -> None:
     private_values["_github_app_private_key"] = None
     private_values["_artifact_s3_access_key_id"] = None
     private_values["_artifact_s3_secret_access_key"] = None
-    private_values["_artifact_s3_session_token"] = None
 
 
 def _canonical_observability_endpoint(value: object) -> str | None | object:
@@ -1056,12 +1063,11 @@ def _extract_github_app_private_key(values: dict[str, object]) -> SecretStr | No
 
 def _extract_artifact_s3_static_secrets(
     values: dict[str, object],
-) -> tuple[SecretStr | None, SecretStr | None, SecretStr | None]:
+) -> tuple[SecretStr | None, SecretStr | None]:
     """Remove optional MinIO credentials from structured settings input."""
     field_names = (
         "artifact_s3_access_key_id",
         "artifact_s3_secret_access_key",
-        "artifact_s3_session_token",
     )
     secrets: list[SecretStr | None] = []
     try:
@@ -1078,7 +1084,7 @@ def _extract_artifact_s3_static_secrets(
         for field_name in field_names:
             values.pop(field_name, None)
         raise
-    return secrets[0], secrets[1], secrets[2]
+    return secrets[0], secrets[1]
 
 
 def _extract_optional_secret(

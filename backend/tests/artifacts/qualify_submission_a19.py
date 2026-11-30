@@ -266,7 +266,7 @@ def _api_environment(fixture, prefix: str, directory: Path, part_bytes: int, mar
         "artifact_store_backend", "artifact_s3_provider_profile", "artifact_s3_region",
         "artifact_s3_endpoint_url", "artifact_s3_bucket", "artifact_s3_private_prefix",
         "artifact_s3_addressing_style", "artifact_s3_credential_mode",
-        "artifact_s3_operation_total_timeout_seconds", "artifact_s3_write_timeout_seconds",
+        "artifact_s3_operation_total_timeout_seconds",
         "artifact_stream_buffer_bytes", "artifact_admission_task_maximum_bytes",
         "artifact_admission_producer_maximum_bytes", "artifact_admission_project_maximum_bytes",
         "artifact_admission_deployment_maximum_bytes",

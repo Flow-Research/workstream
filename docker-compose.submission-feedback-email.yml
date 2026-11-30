@@ -6,8 +6,6 @@ services:
       WORKSTREAM_TOKEN_AUDIENCE: ${WORKSTREAM_TOKEN_AUDIENCE:-workstream-api}
       WORKSTREAM_TOKEN_JWKS_URL: ${WORKSTREAM_TOKEN_JWKS_URL:?set the external Flow JWKS URL}
       WORKSTREAM_TOKEN_ALGORITHMS: RS256
-      WORKSTREAM_TOKEN_INTROSPECTION_MODE: disabled
-      WORKSTREAM_TOKEN_INTROSPECTION_DISABLED_REASON: Flow issues short-lived Workstream access tokens
 
   submission-feedback-email-worker:
     profiles: [submission-feedback-email]
@@ -25,7 +23,6 @@ services:
       WORKSTREAM_AUTH_PROVIDER: flow
       WORKSTREAM_DATABASE_URL: ${WORKSTREAM_DATABASE_URL:?set WORKSTREAM_DATABASE_URL in .env}
       WORKSTREAM_CELERY_BROKER_URL: redis://redis:6379/0
-      WORKSTREAM_SUBMISSION_FEEDBACK_EMAIL_ENABLED: ${WORKSTREAM_SUBMISSION_FEEDBACK_EMAIL_ENABLED:-false}
       WORKSTREAM_TOKEN_ISSUER: ${WORKSTREAM_TOKEN_ISSUER:?set the external Flow issuer}
       WORKSTREAM_RESEND_API_KEY_FILE: /run/secrets/resend_api_key
     volumes:

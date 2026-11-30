@@ -150,7 +150,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
         }
 
     def app_environment(self):
-        values = self.environment | {preflight.HOSTED_PROFILE_KEY: "app"}
+        values = dict(self.environment)
         self.environment_path.write_text(
             "\n".join(f"{key}={value}" for key, value in values.items()) + "\n",
             encoding="utf-8",
@@ -256,23 +256,29 @@ class HostedReleaseConfigTests(unittest.TestCase):
 
     def test_submission_profiles_are_required_and_bound_to_distinct_cleanup_identity(self):
         preflight.validate_environment(self.environment)
-        for key in preflight.SUBMISSION_PROFILE_KEYS:
-            for value in (None, "", "not-json", "[]"):
-                changed = dict(self.environment)
-                if value is None:
-                    changed.pop(key)
-                else:
-                    changed[key] = value
-                with self.subTest(key=key, value=value), self.assertRaises(
-                    preflight.PreflightError
-                ):
-                    preflight.validate_environment(changed)
-        cleanup = json.loads(
-            self.environment["WORKSTREAM_SUBMISSION_SOURCE_CLEANUP_PROFILE"]
-        )
-        cleanup["upload_principal"] = self.environment[
-            preflight.CLEANUP_USER_ARN_KEY
-        ]
+        for value in (None, "", "not-json", "[]"):
+            changed = dict(self.environment)
+            if value is None:
+                changed.pop("WORKSTREAM_SUBMISSION_EXECUTION_PROFILE")
+            else:
+                changed["WORKSTREAM_SUBMISSION_EXECUTION_PROFILE"] = value
+            with self.subTest(key="WORKSTREAM_SUBMISSION_EXECUTION_PROFILE", value=value), self.assertRaises(
+                preflight.PreflightError
+            ):
+                preflight.validate_environment(changed)
+        for value in ("not-json", "[]"):
+            with self.subTest(key="WORKSTREAM_SUBMISSION_SOURCE_CLEANUP_PROFILE", value=value), self.assertRaises(
+                preflight.PreflightError
+            ):
+                preflight.validate_environment(
+                    self.environment | {"WORKSTREAM_SUBMISSION_SOURCE_CLEANUP_PROFILE": value}
+                )
+        cleanup = {
+            "maximum_candidates": 10,
+            "run_seconds": 60,
+            "lease_seconds": 30,
+            "upload_principal": self.environment[preflight.CLEANUP_USER_ARN_KEY],
+        }
         with self.assertRaisesRegex(
             preflight.PreflightError, "runtime upload principal"
         ):
@@ -346,9 +352,8 @@ class HostedReleaseConfigTests(unittest.TestCase):
         worker = preflight.FEEDBACK_EMAIL_WORKER
         self.assertNotIn(worker, rendered["services"])
         with self.assertRaises(preflight.PreflightError):
-            preflight.validate_environment(disabled | {preflight.FEEDBACK_EMAIL_ENABLED_KEY: "true"})
+            preflight.validate_environment(disabled | {preflight.RESEND_KEY_FILE: "relative-resend-key"})
         values = disabled | {
-            preflight.FEEDBACK_EMAIL_ENABLED_KEY: "true",
             preflight.RESEND_KEY_FILE: str(self.root / "resend-api-key"),
         }
         self.environment_path.write_text(

@@ -732,12 +732,11 @@ def test_internal_artifact_actions_are_active() -> None:
     }
 
 
-def test_verification_deadline_and_margin_must_fit_lease() -> None:
+def test_verification_deadline_must_fit_lease() -> None:
     with pytest.raises(ValueError, match="must fit within lease"):
         Settings(
             artifact_execution_lease_seconds=100,
-            artifact_complete_read_deadline_seconds=80,
-            artifact_terminal_persistence_margin_seconds=20,
+            artifact_complete_read_deadline_seconds=100,
         )
 
 
@@ -757,7 +756,6 @@ async def test_complete_read_uses_total_deadline_for_progressing_stream() -> Non
     orchestrator._settings = Settings(  # type: ignore[attr-defined]
         artifact_execution_lease_seconds=1,
         artifact_complete_read_deadline_seconds=0.05,
-        artifact_terminal_persistence_margin_seconds=0.1,
     )
     with pytest.raises(TimeoutError):
         await orchestrator._read_complete(

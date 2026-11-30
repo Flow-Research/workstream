@@ -169,7 +169,6 @@ def create_celery_app() -> Celery:
         "workstream",
         task_cls=WorkerTaskBoundary,
         broker=broker_url,
-        backend=settings.celery_result_backend_url,
         include=[
             "app.workers.artifacts",
             "app.workers.source_cleanup",

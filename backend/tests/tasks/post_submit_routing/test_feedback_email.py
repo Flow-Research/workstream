@@ -92,7 +92,7 @@ async def test_resend_http_mapping_and_request_privacy(tmp_path, status, body, e
 
 def test_resend_worker_rejects_missing_or_nonprivate_key(tmp_path):
     key = _private_key(tmp_path)
-    settings = Settings(environment="test", submission_feedback_email_enabled=True,
+    settings = Settings(environment="test",
                         token_issuer="https://identity.example.test/realms/flow")
     for path in (None, tmp_path / "absent"):
         with pytest.raises(ExternalServiceConfigurationError):
@@ -104,7 +104,7 @@ def test_resend_worker_rejects_missing_or_nonprivate_key(tmp_path):
     key.chmod(0o400)
     email_adapter.validate_submission_feedback_email_worker(settings)
     with pytest.raises(ExternalServiceConfigurationError):
-        email_adapter.validate_submission_feedback_email_worker(settings.model_copy(update={"submission_feedback_email_enabled": False}))
+        email_adapter.validate_submission_feedback_email_worker(settings.model_copy(update={"resend_api_key_file": None}))
 
 
 async def _email_events(factory):
@@ -132,8 +132,8 @@ async def test_only_committed_current_quality_routes_send(
             link.email_observed_issued_at = 1
             link.email_verified = case != "unverified"
         settings = h.settings.model_copy(update={
-            "submission_feedback_email_enabled": case != "disabled", "token_issuer": issuer,
-            "resend_api_key_file": _private_key(tmp_path),
+            "token_issuer": issuer,
+            "resend_api_key_file": None if case == "disabled" else _private_key(tmp_path),
         })
         monkeypatch.setattr("app.core.config.get_settings", lambda: settings)
         calls = []

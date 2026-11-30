@@ -158,13 +158,13 @@ def test_dev_auth_rejects_issuer_above_persisted_utf8_bound() -> None:
 
 
 def test_local_hmac_rejects_issuer_above_persisted_utf8_bound() -> None:
-    with pytest.raises(RuntimeError, match="WORKSTREAM_FLOW_AUTH_ISSUER"):
+    with pytest.raises(RuntimeError, match="WORKSTREAM_TOKEN_ISSUER"):
         FlowAuthVerifier(
             Settings(
                 environment="test",
                 auth_provider="flow",
-                flow_auth_issuer="é" * 101,
-                flow_auth_audience="workstream",
+                token_issuer="é" * 101,
+                token_audience="workstream",
                 flow_auth_local_hmac_secret="local-secret",
             )
         )

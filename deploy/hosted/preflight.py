@@ -23,7 +23,6 @@ from urllib.parse import urlsplit
 COMPOSE_PATH = Path(__file__).with_name("compose.yml")
 FEEDBACK_EMAIL_COMPOSE_PATH = Path(__file__).with_name("compose.submission-feedback-email.yml")
 FEEDBACK_EMAIL_WORKER = "submission-feedback-email-worker"
-FEEDBACK_EMAIL_ENABLED_KEY = "WORKSTREAM_SUBMISSION_FEEDBACK_EMAIL_ENABLED"
 RESEND_KEY_FILE = "WORKSTREAM_RESEND_API_KEY_FILE"
 INFERENCE_COMPOSE_PATH = Path(__file__).with_name("compose.inference.yml")
 TRIAL_COMPOSE_PATH = Path(__file__).with_name("compose.trials.yml")
@@ -61,7 +60,6 @@ INTAKE_DIGEST_KEYS = (
     "WORKSTREAM_ARTIFACT_INTAKE_IMAGE_DIGEST",
     "WORKSTREAM_ARTIFACT_INTAKE_CONFIG_DIGEST",
 )
-HOSTED_PROFILE_KEY = "WORKSTREAM_HOSTED_PROFILE"
 REMOTE_RUNNER_ENDPOINTS_KEY = "WORKSTREAM_EXTERNAL_RUNNER_ENDPOINTS"
 REMOTE_RUNNER_SECRET_FILE_KEYS = (
     "WORKSTREAM_EXTERNAL_RUNNER_CA_FILE",
@@ -258,7 +256,6 @@ FORBIDDEN_RELEASE_KEYS = (
     "WORKSTREAM_FLOW_AUTH_LOCAL_HMAC_SECRET",
     "WORKSTREAM_ARTIFACT_S3_ACCESS_KEY_ID",
     "WORKSTREAM_ARTIFACT_S3_SECRET_ACCESS_KEY",
-    "WORKSTREAM_ARTIFACT_S3_SESSION_TOKEN",
     "WORKSTREAM_ARTIFACT_S3_ENDPOINT_URL",
     "WORKSTREAM_PROJECT_AGENT_API_KEY",
     "OPENAI_API_KEY",
@@ -269,7 +266,6 @@ FORBIDDEN_RENDERED_KEYS = tuple(
     key for key in FORBIDDEN_RELEASE_KEYS if key != "WORKSTREAM_DEBUG"
 )
 EXACT_RELEASE_VALUES = {
-    "WORKSTREAM_TOKEN_INTROSPECTION_MODE": {"disabled"},
     "WORKSTREAM_MODEL_PROXY_ENABLED": {"true", "false"},
     "WORKSTREAM_PROJECT_AGENT_RUNTIME": {
         "openai_agents_sdk",
@@ -287,13 +283,19 @@ PROJECT_AGENT_LIMIT_KEYS = (
     "WORKSTREAM_PROJECT_AGENT_MAX_TOOL_CALLS",
     "WORKSTREAM_PROJECT_AGENT_MAX_TOOL_OUTPUT_CHARACTERS",
 )
-PROJECT_AGENT_CONFIGURATION_KEYS = (
+PROJECT_AGENT_IDENTITY_KEYS = (
     "WORKSTREAM_PROJECT_AGENT_RUNTIME",
     "WORKSTREAM_PROJECT_AGENT_MODEL_PROVIDER",
     "WORKSTREAM_PROJECT_AGENT_MODEL",
     "WORKSTREAM_PROJECT_AGENT_MODEL_API",
+)
+PROJECT_AGENT_OPTIONAL_KEYS = (
     "WORKSTREAM_PROJECT_AGENT_RUNTIME_OPTIONS",
     *PROJECT_AGENT_LIMIT_KEYS,
+)
+PROJECT_AGENT_CONFIGURATION_KEYS = (
+    *PROJECT_AGENT_IDENTITY_KEYS,
+    *PROJECT_AGENT_OPTIONAL_KEYS,
 )
 PROJECT_AGENT_RUNTIME_OPTION_BOUNDS = {
     "request_timeout_seconds": (1, 1800),
@@ -306,16 +308,10 @@ PROJECT_AGENT_RUNTIME_OPTION_BOUNDS = {
 }
 TIMEOUT_KEYS = (
     "WORKSTREAM_ARTIFACT_PREPARATION_TOTAL_DEADLINE_SECONDS",
-    "WORKSTREAM_ARTIFACT_S3_CONNECT_TIMEOUT_SECONDS",
-    "WORKSTREAM_ARTIFACT_S3_READ_TIMEOUT_SECONDS",
-    "WORKSTREAM_ARTIFACT_S3_WRITE_TIMEOUT_SECONDS",
-    "WORKSTREAM_ARTIFACT_S3_POOL_TIMEOUT_SECONDS",
     "WORKSTREAM_ARTIFACT_S3_OPERATION_TOTAL_TIMEOUT_SECONDS",
     "WORKSTREAM_ARTIFACT_COMPLETE_READ_DEADLINE_SECONDS",
-    "WORKSTREAM_ARTIFACT_TERMINAL_PERSISTENCE_MARGIN_SECONDS",
 )
 AWS_S3_IDENTITY_KEYS = (
-    "WORKSTREAM_RELEASE_ID",
     "WORKSTREAM_ARTIFACT_S3_RUNTIME_USER_ARN",
 )
 REQUIRED_RELEASE_KEYS = (
@@ -323,14 +319,10 @@ REQUIRED_RELEASE_KEYS = (
     "WORKSTREAM_BACKEND_IMAGE",
     "WORKSTREAM_MODEL_PROXY_IMAGE",
     "WORKSTREAM_MODEL_PROXY_ENABLED",
-    "WORKSTREAM_RUNTIME_UID",
-    "WORKSTREAM_RUNTIME_GID",
     "WORKSTREAM_TOKEN_ISSUER",
     "WORKSTREAM_TOKEN_AUDIENCE",
     "WORKSTREAM_TOKEN_JWKS_URL",
     "WORKSTREAM_TOKEN_ALGORITHMS",
-    "WORKSTREAM_TOKEN_INTROSPECTION_MODE",
-    "WORKSTREAM_TOKEN_INTROSPECTION_DISABLED_REASON",
     "WORKSTREAM_REQUIRED_HUMAN_SCOPE",
     "WORKSTREAM_REQUIRED_SERVICE_SCOPE",
     "WORKSTREAM_ARTIFACT_S3_REGION",
@@ -339,15 +331,19 @@ REQUIRED_RELEASE_KEYS = (
     DIRECT_USER_CREDENTIAL_HOST_FILE_KEY,
     CLEANUP_USER_ARN_KEY,
     CLEANUP_USER_CREDENTIAL_HOST_FILE_KEY,
-    *SUBMISSION_PROFILE_KEYS,
-    *PROJECT_AGENT_CONFIGURATION_KEYS,
+    "WORKSTREAM_SUBMISSION_EXECUTION_PROFILE",
+    *PROJECT_AGENT_IDENTITY_KEYS,
     *AWS_S3_IDENTITY_KEYS,
     *TIMEOUT_KEYS,
     *BASE_SECRET_FILE_KEYS,
     *REMOTE_RUNNER_KEYS,
 )
 OPTIONAL_RELEASE_KEYS = (
-    HOSTED_PROFILE_KEY,
+    "WORKSTREAM_RUNTIME_UID",
+    "WORKSTREAM_RUNTIME_GID",
+    "WORKSTREAM_TOKEN_INTROSPECTION_MODE",
+    "WORKSTREAM_SUBMISSION_SOURCE_CLEANUP_PROFILE",
+    *PROJECT_AGENT_OPTIONAL_KEYS,
     *LOCAL_DATA_KEYS,
     "WORKSTREAM_MCP_IMAGE",
     *IDENTITY_KEYS,
@@ -361,7 +357,6 @@ OPTIONAL_RELEASE_KEYS = (
     "WORKSTREAM_OBSERVABILITY_OTLP_ENDPOINT",
     "WORKSTREAM_OBSERVABILITY_TRACE_SAMPLE_RATIO",
     *MODEL_PROXY_SECRET_FILE_KEYS,
-    FEEDBACK_EMAIL_ENABLED_KEY,
     RESEND_KEY_FILE,
 )
 RELEASE_KEYS = frozenset((*REQUIRED_RELEASE_KEYS, *OPTIONAL_RELEASE_KEYS))
@@ -509,6 +504,14 @@ def validate_identity_host_inputs(values: dict[str, str]) -> None:
         raise PreflightError("identity file custody is unavailable") from exc
 
 
+def _runtime_uid(values: dict[str, str]) -> int:
+    return _positive_id(values, "WORKSTREAM_RUNTIME_UID") if values.get("WORKSTREAM_RUNTIME_UID") else 10001
+
+
+def _runtime_gid(values: dict[str, str]) -> int:
+    return _positive_id(values, "WORKSTREAM_RUNTIME_GID") if values.get("WORKSTREAM_RUNTIME_GID") else GUIDE_PARSER_GID
+
+
 def validate_environment(values: dict[str, str]) -> None:
     """Validate only invariants introduced by the hosted release profile."""
     unknown = sorted(set(values) - RELEASE_KEYS)
@@ -516,19 +519,12 @@ def validate_environment(values: dict[str, str]) -> None:
         raise PreflightError(
             f"release environment contains an unsupported key: {unknown[0]}"
         )
-    if values.get(HOSTED_PROFILE_KEY, "app") != "app":
-        raise PreflightError("hosted releases require the external-runner app profile")
     if "WORKSTREAM_MCP_IMAGE" in values and not IMAGE_REFERENCE.fullmatch(values["WORKSTREAM_MCP_IMAGE"]):
         raise PreflightError("MCP image must be digest-qualified")
     validate_identity_environment(values)
     validate_mcp_environment(values)
     validate_local_data_environment(values)
-    feedback_enabled = values.get(FEEDBACK_EMAIL_ENABLED_KEY, "false")
-    if feedback_enabled not in {"true", "false"} or (
-        (feedback_enabled == "true") != bool(values.get(RESEND_KEY_FILE))
-    ):
-        raise PreflightError("submission feedback email requires an explicit flag and its private key file")
-    if feedback_enabled == "true":
+    if values.get(RESEND_KEY_FILE):
         key_file = Path(values[RESEND_KEY_FILE])
         root = deployment_paths(values).root
         if (not key_file.is_absolute() or key_file != key_file.resolve(strict=False)
@@ -570,6 +566,10 @@ def validate_environment(values: dict[str, str]) -> None:
         _required(values, key)
     parsed_profiles: dict[str, dict[str, Any]] = {}
     for key in SUBMISSION_PROFILE_KEYS:
+        if key not in values or not values[key]:
+            if key == "WORKSTREAM_SUBMISSION_EXECUTION_PROFILE":
+                _required(values, key)
+            continue
         raw = values[key]
         if len(raw.encode("utf-8")) > 65_536:
             raise PreflightError(f"submission profile is unbounded: {key}")
@@ -588,11 +588,6 @@ def validate_environment(values: dict[str, str]) -> None:
     ):
         if not IMAGE_REFERENCE.fullmatch(_required(values, key)):
             raise PreflightError(f"release image must use repository@sha256: {key}")
-    for key in (
-        "WORKSTREAM_RUNTIME_UID",
-        "WORKSTREAM_RUNTIME_GID",
-    ):
-        _positive_id(values, key)
     for key in INTAKE_DIGEST_KEYS:
         if not DIGEST.fullmatch(_required(values, key)):
             raise PreflightError(f"trusted intake requires a pinned digest: {key}")
@@ -621,6 +616,8 @@ def validate_environment(values: dict[str, str]) -> None:
     for key, allowed in EXACT_RELEASE_VALUES.items():
         if _required(values, key) not in allowed:
             raise PreflightError(f"unsupported release setting: {key}")
+    if values.get("WORKSTREAM_TOKEN_INTROSPECTION_MODE", "disabled") not in {"disabled"}:
+        raise PreflightError("unsupported release setting: WORKSTREAM_TOKEN_INTROSPECTION_MODE")
     for key in TIMEOUT_KEYS:
         _positive_decimal(values, key)
     preparation_deadline = _positive_decimal(
@@ -633,10 +630,11 @@ def validate_environment(values: dict[str, str]) -> None:
             "artifact preparation deadline must be greater than 300 and less than 3600 seconds"
         )
     for key in PROJECT_AGENT_LIMIT_KEYS:
-        _positive_id(values, key)
+        if values.get(key):
+            _positive_id(values, key)
     if (
-        _positive_id(values, "WORKSTREAM_RUNTIME_UID") != 10001
-        or _positive_id(values, "WORKSTREAM_RUNTIME_GID") != GUIDE_PARSER_GID
+        _runtime_uid(values) != 10001
+        or _runtime_gid(values) != GUIDE_PARSER_GID
     ):
         raise PreflightError("hosted backend runtime identity must be 10001:10001")
     runtime = values["WORKSTREAM_PROJECT_AGENT_RUNTIME"]
@@ -696,15 +694,16 @@ def validate_environment(values: dict[str, str]) -> None:
         raise PreflightError(
             "trial authority requires the enabled proxy and one pinned manifest pair"
         )
+    raw_runtime_options = values.get("WORKSTREAM_PROJECT_AGENT_RUNTIME_OPTIONS") or "{}"
     try:
-        runtime_options = json.loads(values["WORKSTREAM_PROJECT_AGENT_RUNTIME_OPTIONS"])
+        runtime_options = json.loads(raw_runtime_options)
     except json.JSONDecodeError as exc:
         raise PreflightError(
             "project agent runtime options must be valid JSON"
         ) from exc
     if not isinstance(runtime_options, dict):
         raise PreflightError("project agent runtime options must be a JSON object")
-    if len(values["WORKSTREAM_PROJECT_AGENT_RUNTIME_OPTIONS"].encode("utf-8")) > 8192:
+    if len(raw_runtime_options.encode("utf-8")) > 8192:
         raise PreflightError("project agent runtime options are unbounded")
     allowed_runtime_options = {
         *PROJECT_AGENT_RUNTIME_OPTION_BOUNDS,
@@ -748,12 +747,16 @@ def validate_environment(values: dict[str, str]) -> None:
         raise PreflightError("source-cleanup user must use an exact IAM user ARN")
     if cleanup_arn == values["WORKSTREAM_ARTIFACT_S3_RUNTIME_USER_ARN"]:
         raise PreflightError("source cleanup requires a distinct IAM user")
-    cleanup_profile = parsed_profiles[
+    cleanup_profile = parsed_profiles.get(
         "WORKSTREAM_SUBMISSION_SOURCE_CLEANUP_PROFILE"
-    ]
-    if cleanup_profile.get("upload_principal") != values[
-        "WORKSTREAM_ARTIFACT_S3_RUNTIME_USER_ARN"
-    ]:
+    )
+    if (
+        cleanup_profile is not None
+        and "upload_principal" in cleanup_profile
+        and cleanup_profile["upload_principal"] is not None
+        and cleanup_profile["upload_principal"]
+        != values["WORKSTREAM_ARTIFACT_S3_RUNTIME_USER_ARN"]
+    ):
         raise PreflightError(
             "source-cleanup profile must pin the runtime upload principal"
         )
@@ -881,7 +884,7 @@ def _secret_file_keys(values: dict[str, str]) -> tuple[str, ...]:
             if values["WORKSTREAM_MODEL_PROXY_ENABLED"] == "true" and values.get(key)
         ),
         *((GITHUB_APP_KEYS[1],) if values.get(GITHUB_APP_KEYS[0]) else ()),
-        *((RESEND_KEY_FILE,) if values.get(FEEDBACK_EMAIL_ENABLED_KEY) == "true" else ()),
+        *((RESEND_KEY_FILE,) if values.get(RESEND_KEY_FILE) else ()),
     )
 
 
@@ -904,8 +907,8 @@ def validate_private_host_inputs(
     validate_identity_host_inputs(values)
     validate_local_data_host_inputs(values)
     paths = deployment_paths(values)
-    uid = _positive_id(values, "WORKSTREAM_RUNTIME_UID")
-    gid = _positive_id(values, "WORKSTREAM_RUNTIME_GID")
+    uid = _runtime_uid(values)
+    gid = _runtime_gid(values)
     _private_metadata(paths.root, kind="directory", uid=uid, gid=gid, mode=0o700)
     _private_metadata(paths.scratch, kind="directory", uid=uid, gid=gid, mode=0o700)
     model_proxy_enabled = values["WORKSTREAM_MODEL_PROXY_ENABLED"] == "true"
@@ -1027,7 +1030,7 @@ def _compose_file_arguments(values: dict[str, str]) -> list[str]:
         arguments.extend(("--file", str(IDENTITY_COMPOSE_PATH)))
     if values.get(GITHUB_APP_KEYS[0]):
         arguments.extend(("--file", str(GITHUB_COMPOSE_PATH)))
-    if values.get(FEEDBACK_EMAIL_ENABLED_KEY) == "true":
+    if values.get(RESEND_KEY_FILE):
         arguments.extend(("--file", str(FEEDBACK_EMAIL_COMPOSE_PATH)))
     if values["WORKSTREAM_MODEL_PROXY_ENABLED"] == "true":
         arguments.extend(("--file", str(INFERENCE_COMPOSE_PATH)))
@@ -1168,7 +1171,7 @@ def run_compose(
                 compose_arguments.append("identity")
             if values["WORKSTREAM_MODEL_PROXY_ENABLED"] == "true":
                 compose_arguments.append("model-proxy")
-            if values.get(FEEDBACK_EMAIL_ENABLED_KEY) == "true":
+            if values.get(RESEND_KEY_FILE):
                 compose_arguments.append(FEEDBACK_EMAIL_WORKER)
         else:
             compose_arguments = [item for item in compose_arguments if item != "mcp"]
@@ -1274,8 +1277,8 @@ def _points_operator_arguments(arguments: list[str], values: dict[str, str]) -> 
             not path.is_absolute() or path.resolve(strict=True) != path
             or any(character.isspace() or character in ":," for character in str(path))
             or not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1
-            or metadata.st_uid != _positive_id(values, "WORKSTREAM_RUNTIME_UID")
-            or metadata.st_gid != _positive_id(values, "WORKSTREAM_RUNTIME_GID")
+            or metadata.st_uid != _runtime_uid(values)
+            or metadata.st_gid != _runtime_gid(values)
             or stat.S_IMODE(metadata.st_mode) not in {0o400, 0o600}
             or not 0 < metadata.st_size <= 16_384
         ):
@@ -1341,7 +1344,7 @@ def run_shutdown(environment_path: Path, values: dict[str, str]) -> int:
     ]
     if values.get("WORKSTREAM_MCP_IMAGE"):
         phases.insert(0, ["stop", "mcp"])
-    if values.get(FEEDBACK_EMAIL_ENABLED_KEY) == "true":
+    if values.get(RESEND_KEY_FILE):
         phases.append(["stop", "--timeout", "120", FEEDBACK_EMAIL_WORKER])
     if values["WORKSTREAM_MODEL_PROXY_ENABLED"] == "true":
         phases.append(["stop", "--timeout", "7320", "model-proxy"])
@@ -1611,8 +1614,8 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
         "outbox-scan-worker", "submission-finalization-worker",
         "submission-source-cleanup-worker",
     }
-    feedback_enabled = values.get(FEEDBACK_EMAIL_ENABLED_KEY, "false")
-    if feedback_enabled == "true":
+    feedback_enabled = bool(values.get(RESEND_KEY_FILE))
+    if feedback_enabled:
         bounded_workers.add(FEEDBACK_EMAIL_WORKER)
     all_workers = standard_workers | bounded_workers
     expected_services = {
@@ -1667,9 +1670,7 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
                 raise PreflightError(
                     f"release service must use a numeric non-root identity: {name}"
                 )
-    runtime_identity = (
-        f"{values['WORKSTREAM_RUNTIME_UID']}:{values['WORKSTREAM_RUNTIME_GID']}"
-    )
+    runtime_identity = f"{_runtime_uid(values)}:{_runtime_gid(values)}"
     backend_runtime_services = {
         "api",
         *all_workers,
@@ -1746,7 +1747,7 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
             str(paths.guide_root): (str(paths.guide_root), False),
         },
     }
-    if feedback_enabled == "true":
+    if feedback_enabled:
         expected_mounts[FEEDBACK_EMAIL_WORKER] = {}
     if model_proxy_enabled:
         expected_mounts["model-proxy"] = {
@@ -1918,7 +1919,7 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
             "--pidfile=/tmp/celery-submission-source-cleanup.pid",
         ),
     }
-    if feedback_enabled == "true":
+    if feedback_enabled:
         bounded_worker_profiles[FEEDBACK_EMAIL_WORKER] = (
             "--queues=workstream.submission_feedback_email",
             "--hostname=submission-feedback-email@%h",
@@ -2094,7 +2095,6 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
         "WORKSTREAM_ARTIFACT_S3_ADDRESSING_STYLE": "virtual",
         DIRECT_USER_CREDENTIAL_FILE_KEY: str(DIRECT_USER_CREDENTIAL_TARGET),
         "WORKSTREAM_ARTIFACT_SCRATCH_ROOT": str(paths.scratch),
-        HOSTED_PROFILE_KEY: "app",
     }
     for key, value in exact.items():
         if str(environment.get(key, "")).lower() != value:
@@ -2108,21 +2108,19 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
         service_environment = services[name].get("environment")
         if not isinstance(service_environment, dict):
             raise PreflightError(f"{name} release environment is unavailable")
-        if service_environment.get(FEEDBACK_EMAIL_ENABLED_KEY) != feedback_enabled:
-            raise PreflightError(f"rendered submission feedback email flag differs from release: {name}")
         deadline_key = "WORKSTREAM_ARTIFACT_PREPARATION_TOTAL_DEADLINE_SECONDS"
         if str(service_environment.get(deadline_key, "")) != values[deadline_key]:
             raise PreflightError(
                 f"rendered artifact preparation deadline differs from release: {name}.{deadline_key}"
             )
         for key in PROJECT_AGENT_CONFIGURATION_KEYS:
-            if str(service_environment.get(key, "")) != values[key]:
+            if key in values and str(service_environment.get(key, "")) != values[key]:
                 raise PreflightError(
                     "rendered project agent configuration differs from release: "
                     f"{name}.{key}"
                 )
         for key in SUBMISSION_PROFILE_KEYS:
-            if str(service_environment.get(key, "")) != values[key]:
+            if key in values and str(service_environment.get(key, "")) != values[key]:
                 raise PreflightError(
                     "rendered submission profile differs from release: "
                     f"{name}.{key}"

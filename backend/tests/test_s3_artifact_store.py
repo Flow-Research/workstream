@@ -123,10 +123,8 @@ def minio_settings(
         artifact_s3_credential_mode="local_static",
         artifact_s3_access_key_id=access_key,
         artifact_s3_secret_access_key=secret_key,
-        artifact_s3_session_token=session_token,
         artifact_stream_buffer_bytes=buffer_bytes,
         artifact_s3_operation_total_timeout_seconds=20,
-        artifact_s3_write_timeout_seconds=20,
     )
 
 

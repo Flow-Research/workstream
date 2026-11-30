@@ -1567,7 +1567,6 @@ def test_project_setup_queue_syncs_all_setup_task_settings(
     }
     try:
         monkeypatch.setenv("WORKSTREAM_CELERY_BROKER_URL", "memory://explicit")
-        monkeypatch.setenv("WORKSTREAM_CELERY_RESULT_BACKEND_URL", "rpc://")
         monkeypatch.setenv("WORKSTREAM_CELERY_TASK_ALWAYS_EAGER", "false")
         get_settings.cache_clear()
         sync_task_settings(*tasks)

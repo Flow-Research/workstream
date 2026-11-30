@@ -78,7 +78,6 @@ async def test_app_worker_discovers_remote_post_and_recovers_expired_custody(del
     async with h.factory() as session:
         await session.execute(text("select pg_sleep(3.05)"))
 
-    monkeypatch.setenv("WORKSTREAM_HOSTED_PROFILE", "app")
     get_settings.cache_clear()
     try:
         app_delivery = production_outbox_delivery(h.factory, worker_group="post")
@@ -403,7 +402,6 @@ async def test_finalization_worker_cannot_deliver_or_recover_post_event(delivery
         assert await owner.claim(event.event_id, h.project, "post-worker") is not None
         async with h.factory() as session:
             await session.execute(text("select pg_sleep(3.05)"))
-    monkeypatch.setenv("WORKSTREAM_HOSTED_PROFILE", "app")
     get_settings.cache_clear()
     try:
         finalization = production_outbox_delivery(h.factory, worker_group="finalization")

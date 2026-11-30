@@ -30,8 +30,8 @@ def issue_token(subject: str, *, lifetime_seconds: int) -> str:
     return issue_flow_token(
         subject,
         [],
-        issuer=_required_environment("WORKSTREAM_FLOW_AUTH_ISSUER"),
-        audience=_required_environment("WORKSTREAM_FLOW_AUTH_AUDIENCE"),
+        issuer=_required_environment("WORKSTREAM_TOKEN_ISSUER"),
+        audience=_required_environment("WORKSTREAM_TOKEN_AUDIENCE"),
         secret=_required_environment("WORKSTREAM_FLOW_AUTH_LOCAL_HMAC_SECRET"),
         issued_at=now,
         expires_at=now + timedelta(seconds=lifetime_seconds),

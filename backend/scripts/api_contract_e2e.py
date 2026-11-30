@@ -196,13 +196,12 @@ def api_environment() -> dict[str, str]:
     env["WORKSTREAM_E2E_FLOW_SECRET"] = flow_secret
     env["WORKSTREAM_AUTH_PROVIDER"] = "flow"
     env["WORKSTREAM_ENVIRONMENT"] = "local"
-    env["WORKSTREAM_FLOW_AUTH_ISSUER"] = flow_issuer
-    env["WORKSTREAM_FLOW_AUTH_AUDIENCE"] = flow_audience
+    env["WORKSTREAM_TOKEN_ISSUER"] = flow_issuer
+    env["WORKSTREAM_TOKEN_AUDIENCE"] = flow_audience
     env["WORKSTREAM_FLOW_AUTH_LOCAL_HMAC_SECRET"] = flow_secret
     env["WORKSTREAM_PROJECT_AGENT_MODEL"] = "api-contract-fixture-model"
     env["WORKSTREAM_CELERY_TASK_ALWAYS_EAGER"] = "true"
     env["WORKSTREAM_CELERY_BROKER_URL"] = "memory://"
-    env["WORKSTREAM_CELERY_RESULT_BACKEND_URL"] = "cache+memory://"
     minio_endpoint = env.get("WORKSTREAM_TEST_MINIO_ENDPOINT")
     minio_bucket = env.get("WORKSTREAM_TEST_MINIO_BUCKET")
     minio_prefix = env.get("WORKSTREAM_TEST_MINIO_PREFIX")

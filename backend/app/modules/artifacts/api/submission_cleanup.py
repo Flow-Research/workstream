@@ -156,12 +156,12 @@ SUBMISSION_SOURCE_CLEANUP_HARD_LIMIT_SECONDS = 360
 
 
 class SubmissionSourceCleanupProfile(BaseModel):
-    """Explicit finite worker envelope; no unqualified operational defaults."""
+    """Finite worker envelope with sensible defaults and explicit overrides."""
 
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
-    maximum_candidates: int = Field(ge=1, le=1000)
-    run_seconds: int = Field(ge=1, le=300)
-    lease_seconds: int = Field(ge=1, le=300)
+    maximum_candidates: int = Field(default=100, ge=1, le=1000)
+    run_seconds: int = Field(default=240, ge=1, le=300)
+    lease_seconds: int = Field(default=60, ge=1, le=300)
     upload_principal: str | None = Field(default=None, min_length=1, max_length=512)
 
     @model_validator(mode="after")

@@ -126,7 +126,6 @@ class LocalGuideRuntimeTests(unittest.TestCase):
         worker = "submission-feedback-email-worker"
         self.assertNotIn(worker, json.loads(disabled.stdout)["services"])
         environment.update({
-            "WORKSTREAM_SUBMISSION_FEEDBACK_EMAIL_ENABLED": "true",
             "WORKSTREAM_TOKEN_ISSUER": "https://issuer.example.test/realms/flow",
             "WORKSTREAM_TOKEN_JWKS_URL": "https://issuer.example.test/realms/flow/certs",
             "WORKSTREAM_RESEND_API_KEY_FILE": "/private/test-resend-key",
