@@ -328,8 +328,8 @@ def test_semantic_family_membership_has_an_independent_fingerprint() -> None:
             "fc5a2b9972004cf6b7c77ef8d325099c02c6a78ba53e3c1b0412cb8a67cc1a3d",
         ),
         "project": (
-            264,
-            "e81bb3979767f25e1a35e2c3d1fbd13c9c4d01841e39ef1f108b3388f5e5b30c",
+            265,
+            "ef122ec4b5ba1e8b67ae57e3825c1ade250834522d668440c5adb165f4ccbba6",
         ),
         "task": (
             96,
@@ -396,9 +396,9 @@ def test_project_lane_ownership_has_an_independent_fingerprint() -> None:
         )
         + "\n"
     )
-    assert len(catalogue.PROJECT_PARTITIONED_MODULES) == 264
+    assert len(catalogue.PROJECT_PARTITIONED_MODULES) == 265
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        "57590c9cc44da36f059de3d9c4d68e2a17b13301338581ffa63715a432a07fcb"
+        "55d1998b44b76f8a49e1ade4786c94e8b58d4b50a7de83dd9eaac5736f184327"
     )
 
 

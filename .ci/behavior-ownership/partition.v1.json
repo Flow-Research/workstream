@@ -82,6 +82,10 @@
     },
     {
       "group": "shared",
+      "target": "backend/app/adapters/finance/workstream_http.py"
+    },
+    {
+      "group": "shared",
       "target": "backend/app/adapters/github/app_facts.py"
     },
     {
@@ -1694,6 +1698,18 @@
     },
     {
       "group": "shared",
+      "target": "backend/app/modules/finance/outbox_handlers.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/quote_service.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/schemas.py"
+    },
+    {
+      "group": "shared",
       "target": "backend/app/modules/model_usage/api.py"
     },
     {
@@ -2673,7 +2689,7 @@
       "target": "backend/scripts/validate_test_lane_evidence.py"
     }
   ],
-  "authority_digest": "205bc9f0a2cb64c746da7f832d33dc4c0e1e057a9ba2519b3e40967a381ae240",
+  "authority_digest": "45f01c213487d4749d2bae7b270a5d98d0bd5be7fddf48f028f534367dd3ed01",
   "protected_base_commit": "7676ce4347db0c9694962a9b587a20765e16eac6",
   "schema": "workstream.behavior-ownership-partition.v1"
 }
