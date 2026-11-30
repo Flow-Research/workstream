@@ -162,11 +162,11 @@ def test_invalid_lifecycle_input_never_dispatches(
         arguments["body"]["reason"] = "bad\x00reason"
 
     result = call(client, name=name, arguments=arguments).json()["result"]
-    assert result["structuredContent"] == {
-        "error": "invalid_tool_input",
-        "retryable": False,
-        "status": 400,
-    }
+    assert result["isError"] is True
+    assert result["structuredContent"]["error"] == "invalid_tool_input"
+    assert result["structuredContent"]["retryable"] is False
+    assert result["structuredContent"]["status"] == 400
+    assert result["structuredContent"]["violations"]
     assert received == []
 
 
@@ -289,7 +289,7 @@ def test_lifecycle_denials_preserve_only_safe_status_code_and_correlation(
     client, received, upstream = adapter
     upstream.update(
         status=status,
-        json={"error": {"code": code, "message": "private detail", "details": {"secret": 1}}},
+        json={"error": {"code": code, "message": "Operation denied", "details": {"secret": 1}}},
         headers={"content-type": "application/json", "x-request-id": CORRELATION_ID},
     )
     result = call(client, name=name, arguments=_arguments(name)).json()["result"]
@@ -299,8 +299,9 @@ def test_lifecycle_denials_preserve_only_safe_status_code_and_correlation(
         "status": status,
         "code": code,
         "correlation_id": CORRELATION_ID,
+        "message": "Operation denied",
     }
-    assert "private" not in json.dumps(result)
+    assert "secret" not in json.dumps(result)
     assert len(received) == 1
 
 

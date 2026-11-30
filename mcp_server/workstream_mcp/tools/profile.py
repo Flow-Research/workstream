@@ -6,7 +6,7 @@ from typing import Any
 from jsonschema import Draft202012Validator, ValidationError  # type: ignore[import-untyped]
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 
-from workstream_mcp.errors import adapter_failure
+from workstream_mcp.errors import SafeFailure, validation_failure
 from workstream_mcp.http_gateway import WorkstreamGateway
 from workstream_mcp.schemas import (
     EMPTY_INPUT_SCHEMA,
@@ -27,7 +27,7 @@ def get_definition() -> Tool:
         output_schema=profile_output_schema(),
         annotations=ToolAnnotations(
             title="Read own Workstream profile",
-            read_only_hint=False,
+            read_only_hint=True,
             destructive_hint=False,
             idempotent_hint=False,
             open_world_hint=True,
@@ -96,9 +96,25 @@ async def invoke_update(
     arguments: dict[str, Any],
 ) -> CallToolResult:
     try:
+        Draft202012Validator(PROFILE_UPDATE_INPUT_SCHEMA).validate(arguments)
+    except ValidationError as exc:
+        return validation_failure(exc)
+    try:
         payload = normalize_update_input(arguments)
     except ValueError:
-        return adapter_failure("invalid_tool_input", status=400)
+        return SafeFailure(
+            error="invalid_tool_input",
+            status=400,
+            message="Tool input failed normalization.",
+            violations=[
+                {
+                    "path": ["display_name"],
+                    "code": "invalid_string",
+                    "message": "Provide a non-empty display name without NUL characters.",
+                }
+            ],
+            violations_truncated=False,
+        ).result()
     outcome = await gateway.profile_update(bearer, payload, correlation_id)
     if outcome.failure is not None:
         return outcome.failure.result()

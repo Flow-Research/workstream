@@ -6,7 +6,7 @@ from typing import Any
 from jsonschema import Draft202012Validator, ValidationError  # type: ignore[import-untyped]
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 
-from workstream_mcp.errors import adapter_failure
+from workstream_mcp.errors import validation_failure
 from workstream_mcp.http_gateway import WorkstreamGateway
 from workstream_mcp.schemas import (
     AUTHORIZATION_CONTEXT_INPUT_SCHEMA,
@@ -24,7 +24,7 @@ def definition() -> Tool:
         output_schema=authorization_context_output_schema(),
         annotations=ToolAnnotations(
             title="Read own project authorization context",
-            read_only_hint=False,
+            read_only_hint=True,
             destructive_hint=False,
             idempotent_hint=False,
             open_world_hint=True,
@@ -40,8 +40,8 @@ async def invoke(
 ) -> CallToolResult:
     try:
         Draft202012Validator(AUTHORIZATION_CONTEXT_INPUT_SCHEMA).validate(arguments)
-    except ValidationError:
-        return adapter_failure("invalid_tool_input", status=400)
+    except ValidationError as exc:
+        return validation_failure(exc)
     outcome = await gateway.authorization_context_get(
         bearer, arguments["project_id"], correlation_id
     )

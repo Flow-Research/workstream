@@ -289,8 +289,8 @@ async def test_admin_grant_scope_errors_explain_fields_without_grant_effects(adm
     before = await authority_snapshot()
     valid = grant_body(access.target.id, role="project_manager", project_id=project_id)
     for body, status, field, code in (
-        (valid | {"scope_project_id": None}, 400, "scope_project_id", "scope_project_id_mismatch"),
-        (valid | {"scope_type": "system"}, 400, "scope_project_id", "scope_project_id_mismatch"),
+        (valid | {"scope_project_id": None}, 422, "scope_project_id", "scope_project_id_mismatch"),
+        (valid | {"scope_type": "system"}, 422, "scope_project_id", "scope_project_id_mismatch"),
         (valid | {"role": "operator"}, 422, "scope_type", "invalid_role_scope"),
     ):
         response = await access.signed.issue(access.admin, body)

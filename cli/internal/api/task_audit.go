@@ -161,7 +161,7 @@ func validAuditEvent(raw json.RawMessage, value AuditTaskEvent) bool {
 		!optionalUUID(value.AssignmentID) || !optionalUUID(value.AuthorizationDecisionID) {
 		return false
 	}
-	if oneOf(value.EventType, "TaskCreated", "TaskScreened", "TaskReleased") {
+	if oneOf(value.EventType, "TaskPublished", "TaskDraftEdited", "TaskCreated", "TaskScreened", "TaskReleased") {
 		return value.AssignmentID == nil && value.AuthorizationDecisionID != nil
 	}
 	return (value.AssignmentID == nil) == (value.AuthorizationDecisionID == nil)

@@ -60,7 +60,7 @@ func decodeSubmissionProgress(raw json.RawMessage, task, operation, key string) 
 		!oneOf(value.NextAction, "wait", "correct_and_submit_new_key", "retry_new_key_after_terminal", "inspect_governed_outcome", "contact_operator") ||
 		(value.AcceptedAt != nil && !validTime(*value.AcceptedAt)) ||
 		(value.TaskStatusAtAcceptance != nil && *value.TaskStatusAtAcceptance != "evaluation_pending") ||
-		(value.CurrentTaskStatus != nil && !oneOf(*value.CurrentTaskStatus, "draft", "screening", "ready", "in_progress", "submitted", "evaluation_pending", "review_pending", "needs_revision", "accepted")) ||
+		(value.CurrentTaskStatus != nil && !oneOf(*value.CurrentTaskStatus, taskStatuses...)) ||
 		(value.SubmissionID != nil && !validUUID(*value.SubmissionID)) ||
 		(value.EvaluationRequestID != nil && !validUUID(*value.EvaluationRequestID)) ||
 		(value.SubmissionVersion != nil && value.SubmissionVersion.Sign() <= 0) ||

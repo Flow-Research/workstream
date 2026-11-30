@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "fd30ed0fc83e2c09cfbd736cf1fddac759df8ab841cb3e24813414fe69d0a5cd",
+  "canonical_sha256": "864b6110c68eb640534fcee4fc216808de34ba1be28b06ed8c4eb81b7fcad32f",
   "components": {
     "schemas": {
       "ApiError": {
@@ -26,6 +26,18 @@
           "retryable": {
             "title": "Retryable",
             "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "$ref": "#/components/schemas/ApiViolation"
+            },
+            "maxItems": 20,
+            "title": "Violations",
+            "type": "array"
+          },
+          "violations_truncated": {
+            "title": "Violations Truncated",
+            "type": "boolean"
           }
         },
         "required": [
@@ -33,24 +45,17 @@
           "message",
           "details",
           "correlation_id",
-          "retryable"
+          "retryable",
+          "violations",
+          "violations_truncated"
         ],
         "title": "ApiError",
         "type": "object"
       },
       "ApiErrorResponse": {
         "additionalProperties": false,
-        "description": "Canonical error plus additive legacy compatibility fields.",
+        "description": "One canonical error envelope.",
         "properties": {
-          "detail": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detail"
-          },
           "error": {
             "$ref": "#/components/schemas/ApiError"
           }
@@ -59,6 +64,49 @@
           "error"
         ],
         "title": "ApiErrorResponse",
+        "type": "object"
+      },
+      "ApiViolation": {
+        "additionalProperties": false,
+        "description": "One safe correction to a declared input field or indexed item.",
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "maximum": 2147483647.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "Path",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "title": "ApiViolation",
         "type": "object"
       },
       "ContributorProjectResponse": {
@@ -84,25 +132,6 @@
           "status"
         ],
         "title": "ContributorProjectResponse",
-        "type": "object"
-      },
-      "HTTPValidationError": {
-        "additionalProperties": false,
-        "properties": {
-          "detail": {
-            "items": {
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "error": {
-            "$ref": "#/components/schemas/ApiError"
-          }
-        },
-        "required": [
-          "detail",
-          "error"
-        ],
         "type": "object"
       },
       "ProjectResponse": {
@@ -344,12 +373,45 @@
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/HTTPValidationError"
+              "$ref": "#/components/schemas/ApiErrorResponse"
             }
           }
         },
         "description": "Validation Error",
         "headers": {
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "429": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        },
+        "description": "Request rate limit reached.",
+        "headers": {
+          "Retry-After": {
+            "description": "When supplied, wait this many seconds before retrying.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
           "X-Correlation-ID": {
             "required": true,
             "schema": {
@@ -432,10 +494,9 @@
   },
   "schema_version": 1,
   "source": {
-    "action_id": "project.read",
-    "backend_git_sha": "51b86807111ff25b067402219ba0b533e0750f3e",
     "method": "GET",
     "openapi_version": "3.1.0",
-    "path": "/api/v1/projects/{project_id}"
+    "path": "/api/v1/projects/{project_id}",
+    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
   }
 }

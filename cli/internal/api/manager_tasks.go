@@ -8,14 +8,18 @@ import (
 	"errors"
 	"math/big"
 	"net/http"
+	"net/url"
 	"reflect"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // ManagerTask retains the full management mutation projection. Embedding the
 // common values here does not enlarge the contributor decoder's allowed fields.
 type ManagerTask struct {
 	MutationTask
+	ETag                                               string  `json:"-"`
 	LockedGuideSourceSnapshotID                        string  `json:"locked_guide_source_snapshot_id"`
 	LockedGuideSourceSnapshotHash                      string  `json:"locked_guide_source_snapshot_hash"`
 	LockedEffectiveProjectSubmissionArtifactPolicyID   string  `json:"locked_effective_project_submission_artifact_policy_id"`
@@ -31,17 +35,13 @@ type ManagerTask struct {
 }
 
 type taskCreateInput struct {
+	ExternalTaskID       *string  `json:"external_task_id"`
 	Title                string   `json:"title"`
 	Description          string   `json:"description"`
 	TaskType             *string  `json:"task_type"`
 	Difficulty           *string  `json:"difficulty"`
 	SkillTags            []string `json:"skill_tags"`
 	EstimatedTimeMinutes *big.Int `json:"estimated_time_minutes"`
-	SourceType           string   `json:"source_type"`
-	SourceRef            *string  `json:"source_ref"`
-	SourcePayloadHash    *string  `json:"source_payload_hash"`
-	ImportBatchID        *string  `json:"import_batch_id"`
-	ExternalTaskID       *string  `json:"external_task_id"`
 	AcceptanceCriteria   *string  `json:"acceptance_criteria"`
 	RejectionCriteria    *string  `json:"rejection_criteria"`
 	DeadlineAt           *string  `json:"deadline_at"`
@@ -52,13 +52,11 @@ func (c *Client) CreateTask(ctx context.Context, project string, body json.RawMe
 	if !validUUID(project) || project != canonicalUUID(project) || !validUUID(key) || len(key) > 100 {
 		return result, errors.New("PROJECT_ID must be a canonical UUID and --idempotency-key a UUID")
 	}
-	input := taskCreateInput{SourceType: "manual", SkillTags: []string{}}
+	input := taskCreateInput{SkillTags: []string{}}
 	var fields map[string]json.RawMessage
 	err := jsonv2.Unmarshal(body, &fields)
 	if len(body) > MaxGuideInputBytes || err != nil || fields == nil ||
 		decodeTaskFields(body, &input, []string{"title", "description"}, nil) != nil ||
-		(fields["source_type"] != nil && bytes.Equal(bytes.TrimSpace(fields["source_type"]), []byte("null"))) ||
-		(input.SourceType != "manual" && input.SourceType != "markdown_import" && input.SourceType != "csv_import") ||
 		(input.EstimatedTimeMinutes != nil && input.EstimatedTimeMinutes.Sign() <= 0) ||
 		(input.DeadlineAt != nil && !validTime(*input.DeadlineAt)) {
 		return result, errors.New("--input must contain a bounded closed TaskCreate JSON object")
@@ -78,20 +76,75 @@ func (c *Client) CreateTask(ctx context.Context, project string, body json.RawMe
 	return Result[ManagerTask]{Raw: raw, Value: value}, nil
 }
 
-func (c *Client) PrepareTask(ctx context.Context, project, selector, action, key string, reason *string) (Result[ManagerTask], error) {
+var taskDraftEditFields = map[string]bool{
+	"title": true, "description": true, "task_type": true, "difficulty": true,
+	"skill_tags": true, "estimated_time_minutes": true,
+	"acceptance_criteria": true, "rejection_criteria": true, "deadline_at": true,
+}
+
+func (c *Client) EditDraftTask(ctx context.Context, project, selector, ifMatch string, body json.RawMessage, key string) (Result[ManagerTask], error) {
 	var result Result[ManagerTask]
-	if !validUUID(project) || len(project) > 100 || (action != "screen" && action != "release") {
-		return result, errors.New("select a project UUID and screen or release action")
+	if !validUUID(project) || len(project) > 100 || !validUUID(selector) || len(selector) > 100 || !validUUID(key) || len(key) > 100 {
+		return result, errors.New("PROJECT_ID, TASK_ID and --idempotency-key must be UUIDs")
 	}
-	raw, err := c.taskWrite(ctx, selector, action, key, reason, maxGuideResponseBytes)
+	if ifMatch == "" || len(ifMatch) > 128 || strings.ContainsAny(ifMatch, "\r\n\x00") {
+		return result, errors.New("--if-match must be a nonempty ETag of at most 128 characters")
+	}
+	var fields map[string]json.RawMessage
+	if len(body) == 0 || len(body) > MaxGuideInputBytes || jsonv2.Unmarshal(body, &fields) != nil || len(fields) == 0 {
+		return result, errors.New("--input must contain a bounded non-empty TaskDraftChanges JSON object")
+	}
+	for field := range fields {
+		if !taskDraftEditFields[field] {
+			return result, errors.New("--input contains an unsupported field for draft task edit")
+		}
+	}
+	path, err := taskProjectPath(project)
+	if err != nil {
+		return result, err
+	}
+	raw, headers, err := c.requestWithClientHeadersAndResponseHeaders(
+		ctx, c.http, http.MethodPatch, path+"/"+url.PathEscape(selector), "", body, key,
+		http.StatusOK, maxGuideResponseBytes, http.Header{"If-Match": {ifMatch}}, true,
+	)
 	if err != nil {
 		return result, managerTaskFailure(err)
 	}
-	status := "screening"
-	if action == "release" {
-		status = "ready"
+	value, err := decodeManagerTask(raw, project, selector, "draft")
+	if err != nil || !c.safeMutationResponse(raw) {
+		return result, managerTaskFailure(&Failure{Code: "invalid_api_response", OutcomeUnknown: true})
 	}
-	value, err := decodeManagerTask(raw, project, selector, status)
+	if etag := strings.TrimSpace(headers.Get("ETag")); etag != "" && c.safeMetadata(etag) {
+		value.ETag = etag
+	}
+	return Result[ManagerTask]{Raw: raw, Value: value}, nil
+}
+
+func (c *Client) PublishTask(ctx context.Context, project, selector, key string, reason *string) (Result[ManagerTask], error) {
+	var result Result[ManagerTask]
+	if !validUUID(project) || len(project) > 100 || !validUUID(selector) || len(selector) > 100 || !validUUID(key) || len(key) > 100 {
+		return result, errors.New("PROJECT_ID, TASK_ID and --idempotency-key must be UUIDs")
+	}
+	fields := map[string]string{}
+	if reason != nil {
+		if !utf8.ValidString(*reason) || utf8.RuneCountInString(*reason) > 1000 || strings.ContainsRune(*reason, 0) {
+			return result, errors.New("reason must contain at most 1000 valid UTF-8 characters")
+		}
+		fields["reason"] = *reason
+	}
+	body, err := json.Marshal(fields)
+	if err != nil || len(body) > maxUpdateBytes {
+		return result, errors.New("task request exceeds the request size limit")
+	}
+	path, err := taskProjectPath(project)
+	if err != nil {
+		return result, err
+	}
+	raw, err := c.requestWithResponseLimit(ctx, http.MethodPost, path+"/"+url.PathEscape(selector)+"/publish", "", body, key, http.StatusOK, maxGuideResponseBytes)
+	if err != nil {
+		return result, managerTaskFailure(err)
+	}
+	value, err := decodeManagerTask(raw, project, selector, "ready")
 	if err != nil || !c.safeMutationResponse(raw) {
 		return result, managerTaskFailure(&Failure{Code: "invalid_api_response", OutcomeUnknown: true})
 	}
@@ -142,11 +195,10 @@ func sameTaskDeclaration(t ManagerTask, input taskCreateInput) bool {
 	if t.EstimatedTimeMinutes != nil {
 		minutes = big.NewInt(int64(*t.EstimatedTimeMinutes))
 	}
-	return t.Title == input.Title && t.Description == input.Description && t.SourceType == input.SourceType &&
+	return t.Title == input.Title && t.Description == input.Description && t.SourceType == "manual" &&
+		t.SourceRef == nil && t.SourcePayloadHash == nil && t.ImportBatchID == nil &&
 		reflect.DeepEqual(t.TaskType, input.TaskType) && reflect.DeepEqual(t.Difficulty, input.Difficulty) &&
 		reflect.DeepEqual(t.SkillTags, input.SkillTags) && reflect.DeepEqual(minutes, input.EstimatedTimeMinutes) &&
-		reflect.DeepEqual(t.SourceRef, input.SourceRef) && reflect.DeepEqual(t.SourcePayloadHash, input.SourcePayloadHash) &&
-		reflect.DeepEqual(t.ImportBatchID, input.ImportBatchID) &&
 		reflect.DeepEqual(t.ExternalTaskID, input.ExternalTaskID) && reflect.DeepEqual(t.AcceptanceCriteria, input.AcceptanceCriteria) &&
 		reflect.DeepEqual(t.RejectionCriteria, input.RejectionCriteria) && sameTaskDeadline(t.DeadlineAt, input.DeadlineAt)
 }

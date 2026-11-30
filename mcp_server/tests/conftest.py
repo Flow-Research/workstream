@@ -45,7 +45,6 @@ def profile_fixture(**overrides: Any) -> dict[str, Any]:
         "status": "active",
         "domains": ["contributor"],
         "admin_roles": [],
-        "project_role_grants": [],
         "display_name": None,
         "contact_email": None,
         "created_at": "2026-09-15T10:00:00Z",

@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "9bccecc83b5d9e459332bdd77d5c7e845c895cf01544440eaca2b0ebfc9d22b7",
+  "canonical_sha256": "31383e4993dcf0771e491d7c1acb54d39c93272aae55bee4a1df12020d05ab11",
   "components": {
     "schemas": {
       "ApiError": {
@@ -7,19 +7,36 @@
         "description": "Canonical machine-readable API error.",
         "properties": {
           "code": {
+            "title": "Code",
             "type": "string"
           },
           "correlation_id": {
+            "title": "Correlation Id",
             "type": "string"
           },
           "details": {
             "additionalProperties": true,
+            "title": "Details",
             "type": "object"
           },
           "message": {
+            "title": "Message",
             "type": "string"
           },
           "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "$ref": "#/components/schemas/ApiViolation"
+            },
+            "maxItems": 20,
+            "title": "Violations",
+            "type": "array"
+          },
+          "violations_truncated": {
+            "title": "Violations Truncated",
             "type": "boolean"
           }
         },
@@ -28,22 +45,17 @@
           "message",
           "details",
           "correlation_id",
-          "retryable"
+          "retryable",
+          "violations",
+          "violations_truncated"
         ],
+        "title": "ApiError",
         "type": "object"
       },
       "ApiErrorResponse": {
         "additionalProperties": false,
-        "description": "Canonical error plus additive legacy compatibility fields.",
+        "description": "One canonical error envelope.",
         "properties": {
-          "detail": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ]
-          },
           "error": {
             "$ref": "#/components/schemas/ApiError"
           }
@@ -51,6 +63,50 @@
         "required": [
           "error"
         ],
+        "title": "ApiErrorResponse",
+        "type": "object"
+      },
+      "ApiViolation": {
+        "additionalProperties": false,
+        "description": "One safe correction to a declared input field or indexed item.",
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "maximum": 2147483647.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "Path",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "title": "ApiViolation",
         "type": "object"
       },
       "GuideActivationCondition": {
@@ -63,11 +119,13 @@
               "proposal_stale",
               "approval_blocked"
             ],
+            "title": "Code",
             "type": "string"
           },
           "message": {
             "maxLength": 200,
             "minLength": 1,
+            "title": "Message",
             "type": "string"
           },
           "missing_capabilities": {
@@ -76,6 +134,7 @@
               "$ref": "#/components/schemas/MissingCheckerCapability"
             },
             "maxItems": 200,
+            "title": "Missing Capabilities",
             "type": "array"
           },
           "reason": {
@@ -98,6 +157,7 @@
               "contribution_policy_invalid",
               "activation_integrity_failed"
             ],
+            "title": "Reason",
             "type": "string"
           }
         },
@@ -106,6 +166,7 @@
           "reason",
           "message"
         ],
+        "title": "GuideActivationCondition",
         "type": "object"
       },
       "GuideActivationReadiness": {
@@ -114,19 +175,23 @@
         "properties": {
           "guide_id": {
             "format": "uuid",
+            "title": "Guide Id",
             "type": "string"
           },
           "project_id": {
             "format": "uuid",
+            "title": "Project Id",
             "type": "string"
           },
           "ready": {
+            "title": "Ready",
             "type": "boolean"
           },
           "unmet": {
             "items": {
               "$ref": "#/components/schemas/GuideActivationCondition"
             },
+            "title": "Unmet",
             "type": "array"
           }
         },
@@ -136,6 +201,7 @@
           "ready",
           "unmet"
         ],
+        "title": "GuideActivationReadiness",
         "type": "object"
       },
       "MissingCheckerCapability": {
@@ -144,6 +210,7 @@
         "properties": {
           "requirement_id": {
             "pattern": "^[a-z][a-z0-9_.-]{0,99}$",
+            "title": "Requirement Id",
             "type": "string"
           },
           "stage": {
@@ -151,11 +218,13 @@
               "pre_submit",
               "post_submit"
             ],
+            "title": "Stage",
             "type": "string"
           },
           "title": {
             "maxLength": 1000,
             "minLength": 1,
+            "title": "Title",
             "type": "string"
           }
         },
@@ -164,6 +233,7 @@
           "stage",
           "title"
         ],
+        "title": "MissingCheckerCapability",
         "type": "object"
       }
     }
@@ -178,6 +248,7 @@
         "required": true,
         "schema": {
           "format": "uuid",
+          "title": "Project Id",
           "type": "string"
         }
       },
@@ -187,6 +258,7 @@
         "required": true,
         "schema": {
           "format": "uuid",
+          "title": "Guide Id",
           "type": "string"
         }
       },
@@ -375,6 +447,39 @@
           }
         }
       },
+      "429": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        },
+        "description": "Request rate limit reached.",
+        "headers": {
+          "Retry-After": {
+            "description": "When supplied, wait this many seconds before retrying.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
       "500": {
         "content": {
           "application/json": {
@@ -439,10 +544,11 @@
     ],
     "x-workstream-action-id": "project.guide.activation_readiness.read"
   },
+  "schema_version": 1,
   "source": {
     "method": "GET",
     "openapi_version": "3.1.0",
     "path": "/api/v1/projects/{project_id}/guides/{guide_id}/activation-readiness",
-    "repository_sha": "2e6cee003dd6bf811d20557808d77cc7061776d5"
+    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
   }
 }

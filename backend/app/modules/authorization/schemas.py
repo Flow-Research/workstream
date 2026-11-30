@@ -10,6 +10,7 @@ import re
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
+from pydantic_core import PydanticCustomError
 from pydantic import (
     BaseModel,
     BeforeValidator,
@@ -181,12 +182,21 @@ class QualificationAvailabilitySnapshot(BaseModel):
     def validate_shape(self) -> Self:
         """Enforce the exact available/unavailable cross-field contract."""
         if any("://" in reference for reference in self.reference_ids):
-            raise ValueError("invalid qualification availability snapshot")
+            raise PydanticCustomError(
+                "qualification_reference_uri_forbidden",
+                "Use opaque reference IDs without URI schemes (://).",
+            )
         if self.availability is QualificationAvailability.AVAILABLE:
             if not self.reference_ids or self.unavailable_reason is not None:
-                raise ValueError("invalid qualification availability snapshot")
+                raise PydanticCustomError(
+                    "qualification_available_shape",
+                    "When availability is 'available', provide at least one reference_id and set unavailable_reason to null.",
+                )
         elif self.reference_ids or self.unavailable_reason is None:
-            raise ValueError("invalid qualification availability snapshot")
+            raise PydanticCustomError(
+                "qualification_unavailable_shape",
+                "When availability is 'unavailable', set reference_ids to [] and provide unavailable_reason.",
+            )
         return self
 
 

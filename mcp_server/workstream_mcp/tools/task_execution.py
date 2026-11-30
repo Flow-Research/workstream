@@ -14,7 +14,7 @@ from jsonschema import (  # type: ignore[import-untyped]
 )
 from mcp.types import CallToolResult, ContentBlock, TextContent, Tool, ToolAnnotations
 
-from workstream_mcp.errors import SafeFailure, adapter_failure
+from workstream_mcp.errors import SafeFailure, adapter_failure, validation_failure
 from workstream_mcp.http_gateway import WorkstreamGateway
 from workstream_mcp.limits import SUBMISSION_BUNDLE_MAX_BASE64_CHARS, SUBMISSION_BUNDLE_MAX_BYTES
 from workstream_mcp.schemas import (
@@ -23,12 +23,8 @@ from workstream_mcp.schemas import (
 )
 
 _DESCRIPTIONS = {
-    "preparations_list": "List submission-bundle preparations for one task.",
-    "preparation_get": "Read one submission-bundle preparation.",
     "task_get": "Read one task available to the current contributor.",
     "task_submission_requirements_get": "Read submission requirements for one task.",
-    "task_screen": "Screen one task for release readiness.",
-    "task_release": "Release one screened task to the contributor queue.",
     "task_claim": "Claim and start one ready task atomically.",
     "task_work_context_get": "Read the current contributor work context for one task.",
     "task_assignment_get": (
@@ -66,8 +62,6 @@ if tuple(_DESCRIPTIONS) != tuple(TASK_EXECUTION_INPUT_SCHEMAS):  # pragma: no co
 TOOL_NAMES = tuple(f"workstream_{name}" for name in _DESCRIPTIONS)
 _MUTATIONS = frozenset(
     {
-        "task_screen",
-        "task_release",
         "task_claim",
         "submission_create",
     }
@@ -89,7 +83,7 @@ def definitions() -> list[Tool]:
             input_schema=TASK_EXECUTION_INPUT_SCHEMAS[name],
             output_schema=task_execution_output_schema(name),
             annotations=ToolAnnotations(
-                read_only_hint=False,
+                read_only_hint=name not in _MUTATIONS,
                 destructive_hint=name in _MUTATIONS,
                 idempotent_hint="idempotency_key"
                 in TASK_EXECUTION_INPUT_SCHEMAS[name]["properties"],
@@ -137,8 +131,8 @@ async def invoke(
             return _oversize_bundle()
     try:
         _INPUT_VALIDATORS[name].validate(arguments)
-    except ValidationError:
-        return adapter_failure("invalid_tool_input", status=400)
+    except ValidationError as exc:
+        return validation_failure(exc)
 
     upload: bytes | None = None
     if name == "submission_create":

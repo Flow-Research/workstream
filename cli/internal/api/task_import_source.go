@@ -35,57 +35,6 @@ func taskImportSourcePath(project string) string {
 	return "/api/v1/projects/" + url.PathEscape(project) + "/task-import-sources"
 }
 
-// DeclareTaskImportSource commits only the exact original JSON SHA/byte count.
-// Source upload and atomic Task import remain separate explicit commands.
-func (c *Client) DeclareTaskImportSource(ctx context.Context, project string, body []byte, key string) (Result[TaskImportSource], error) {
-	var result Result[TaskImportSource]
-	if !validUUID(project) || !validUUID(key) || len(project) > 100 || len(key) > 100 {
-		return result, errors.New("PROJECT_ID and --idempotency-key must be UUIDs")
-	}
-	commitment, err := taskimport.ValidateJSON(body)
-	if err != nil {
-		return result, err
-	}
-	request, err := json.Marshal(struct {
-		SHA256    string `json:"sha256"`
-		ByteCount int    `json:"byte_count"`
-	}{commitment.SHA256, commitment.ByteCount})
-	if err != nil {
-		return result, err
-	}
-	raw, err := c.requestWithKey(ctx, http.MethodPost, taskImportSourcePath(project), "", request, key, http.StatusCreated)
-	if err != nil {
-		return result, taskImportSourceFailure(err, "declare")
-	}
-	result, err = c.decodeTaskImportSource(raw, project, "")
-	if err != nil || result.Value.SHA256 != commitment.SHA256 || result.Value.ByteCount != commitment.ByteCount {
-		return Result[TaskImportSource]{}, taskImportSourceFailure(&Failure{Code: "invalid_api_response", OutcomeUnknown: true}, "declare")
-	}
-	return result, nil
-}
-
-// UploadTaskImportSource sends the unchanged validated JSON once to the explicit
-// retained source. It does not declare a source or create/screen/release Tasks.
-func (c *Client) UploadTaskImportSource(ctx context.Context, project, source string, body []byte) (Result[TaskImportSource], error) {
-	var result Result[TaskImportSource]
-	if !validUUID(project) || !validUUID(source) || len(project) > 100 || len(source) > 100 {
-		return result, errors.New("PROJECT_ID and SOURCE_ID must be UUIDs")
-	}
-	commitment, err := taskimport.ValidateJSON(body)
-	if err != nil {
-		return result, err
-	}
-	raw, err := c.requestWithKey(ctx, http.MethodPut, taskImportSourcePath(project)+"/"+url.PathEscape(source)+"/content", "", body, "", http.StatusOK)
-	if err != nil {
-		return result, taskImportSourceFailure(err, "upload")
-	}
-	result, err = c.decodeTaskImportSource(raw, project, source)
-	if err != nil || result.Value.SHA256 != commitment.SHA256 || result.Value.ByteCount != commitment.ByteCount {
-		return Result[TaskImportSource]{}, taskImportSourceFailure(&Failure{Code: "invalid_api_response", OutcomeUnknown: true}, "upload")
-	}
-	return result, nil
-}
-
 func (c *Client) TaskImportSourceStatus(ctx context.Context, project, source string) (Result[TaskImportSource], error) {
 	var result Result[TaskImportSource]
 	if !validUUID(project) || !validUUID(source) || len(project) > 100 || len(source) > 100 {
@@ -158,16 +107,4 @@ func (c *Client) decodeTaskImportSource(raw json.RawMessage, project, source str
 		}
 	}
 	return Result[TaskImportSource]{Raw: raw, Value: value}, nil
-}
-
-func taskImportSourceFailure(err error, operation string) error {
-	var failure *Failure
-	if errors.As(err, &failure) && failure.OutcomeUnknown {
-		if operation == "declare" {
-			failure.RecoveryHint = "source declaration outcome unknown; manually replay only the unchanged project, JSON file bytes and idempotency key"
-		} else {
-			failure.RecoveryHint = "source upload outcome unknown; inspect source-status, then manually replay only the unchanged project, source and JSON file bytes"
-		}
-	}
-	return err
 }

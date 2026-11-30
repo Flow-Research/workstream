@@ -118,32 +118,43 @@ async def _initial_dispatch(request, resolved, session, configuration):
             material=guide_document_manifest_port(session), configuration=configuration), actor)
 
 
-async def get_assistance_dispatch(
+class SetupDispatchFactory:
+    """Select the trusted guide setup configuration for the requested mode."""
+
+    def __init__(self, request: Request, resolved: Any, session: AsyncSession) -> None:
+        self._request = request
+        self._resolved = resolved
+        self._session = session
+
+    @asynccontextmanager
+    async def for_mode(self, mode: str) -> AsyncIterator[CompilationDispatchRequest]:
+        from app.core.config import get_settings
+
+        settings = get_settings()
+        if mode == "manager_authored":
+            from app.core.project_agents import manager_authored_guide_configuration
+
+            configuration = manager_authored_guide_configuration(settings)
+        else:
+            from app.adapters.project_agents import build_project_guide_adapter_profile
+            from app.core.project_agents import project_guide_runtime_configuration
+
+            configuration = project_guide_runtime_configuration(
+                settings,
+                adapter_profile_builder=partial(
+                    build_project_guide_adapter_profile, settings.project_agent_runtime
+                ),
+            )
+        async with _initial_dispatch(
+            self._request, self._resolved, self._session, configuration
+        ) as value:
+            yield value
+
+
+def get_setup_dispatch(
     request: Request,
     resolved: Annotated[Any, Depends(get_authorization_actor)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
-) -> AsyncIterator[CompilationDispatchRequest]:
-    """Select configured inference only for an explicit assistance command."""
-    from app.core.config import get_settings
-    from app.core.project_agents import project_guide_runtime_configuration
-    from app.adapters.project_agents import build_project_guide_adapter_profile
-
-    settings = get_settings()
-    configuration = project_guide_runtime_configuration(settings,
-        adapter_profile_builder=partial(build_project_guide_adapter_profile, settings.project_agent_runtime))
-    async with _initial_dispatch(request, resolved, session, configuration) as value:
-        yield value
-
-
-async def get_requirements_dispatch(
-    request: Request,
-    resolved: Annotated[Any, Depends(get_authorization_actor)],
-    session: Annotated[AsyncSession, Depends(get_db_session)],
-) -> AsyncIterator[CompilationDispatchRequest]:
-    """Select provider-free compilation independently of configured inference."""
-    from app.core.config import get_settings
-    from app.core.project_agents import manager_authored_guide_configuration
-
-    async with _initial_dispatch(request, resolved, session,
-                                 manager_authored_guide_configuration(get_settings())) as value:
-        yield value
+) -> SetupDispatchFactory:
+    """Resolve actor and session for explicit guide setup dispatch."""
+    return SetupDispatchFactory(request, resolved, session)

@@ -12,7 +12,6 @@ from starlette.testclient import TestClient
 
 from workstream_mcp.config import Settings
 from workstream_mcp.http_gateway import TASK_OPERATIONS, GatewayResult, WorkstreamGateway
-from workstream_mcp.limits import TASK_IMPORT_SOURCE_MAX_BASE64_CHARS
 from workstream_mcp.schemas import (
     TASK_OPERATION_CONTRACT_NAMES,
     task_operation_input_schema,
@@ -39,7 +38,7 @@ def _arguments(name: str) -> dict[str, Any]:
         },
         "task_import_batch_create": {
             "project_id": PROJECT_ID,
-            "body": {"source_id": SOURCE_ID},
+            "body": {"tasks": [{"title": "Draft", "description": "Details"}]},
             "idempotency_key": KEY,
         },
         "management_tasks_list": {"project_id": PROJECT_ID, "limit": 25},
@@ -49,13 +48,7 @@ def _arguments(name: str) -> dict[str, Any]:
             "idempotency_key": KEY,
         },
         "operational_tasks_list": {"project_id": PROJECT_ID, "limit": 25},
-        "task_import_batch_screen": {
-            "project_id": PROJECT_ID,
-            "batch_id": BATCH_ID,
-            "body": {},
-            "idempotency_key": KEY,
-        },
-        "task_import_batch_release": {
+        "task_import_batch_publish": {
             "project_id": PROJECT_ID,
             "batch_id": BATCH_ID,
             "body": {},
@@ -63,6 +56,19 @@ def _arguments(name: str) -> dict[str, Any]:
         },
         "task_import_batch_get": {"project_id": PROJECT_ID, "batch_id": BATCH_ID},
         "management_task_get": {"project_id": PROJECT_ID, "task_id": TASK_ID},
+        "management_task_edit_draft": {
+            "project_id": PROJECT_ID,
+            "task_id": TASK_ID,
+            "if_match": '"v1"',
+            "body": {"title": "Updated"},
+            "idempotency_key": KEY,
+        },
+        "management_task_publish": {
+            "project_id": PROJECT_ID,
+            "task_id": TASK_ID,
+            "body": None,
+            "idempotency_key": KEY,
+        },
         "management_task_locked_context_get": {
             "project_id": PROJECT_ID,
             "task_id": TASK_ID,
@@ -102,16 +108,6 @@ def _arguments(name: str) -> dict[str, Any]:
             "parent_attempt_id": ATTEMPT_ID,
             "body": {},
         },
-        "task_import_source_declare": {
-            "project_id": PROJECT_ID,
-            "body": {"sha256": DIGEST, "byte_count": 2},
-            "idempotency_key": KEY,
-        },
-        "task_import_source_content_upload": {
-            "project_id": PROJECT_ID,
-            "source_id": SOURCE_ID,
-            "content_base64": base64.b64encode(b"{}").decode(),
-        },
         "task_import_source_content_get": {
             "project_id": PROJECT_ID,
             "source_id": SOURCE_ID,
@@ -127,15 +123,17 @@ def _bound_response(name: str, upload: bytes | None = None) -> dict[str, Any]:
     if name == "service_actor_create":
         return {"service_identity": {"issuer": "flow", "subject": "worker"}}
     if name == "task_import_batch_create":
-        return {"project_id": PROJECT_ID, "source_id": SOURCE_ID}
+        return {"project_id": PROJECT_ID, "batch_id": BATCH_ID, "row_count": 1}
     if name in {"management_tasks_list", "operational_tasks_list"}:
         return {"project_id": PROJECT_ID, "items": [], "next_cursor": None}
     if name == "management_task_create":
         return {"project_id": PROJECT_ID}
-    if name in {"task_import_batch_screen", "task_import_batch_release"}:
+    if name == "task_import_batch_publish":
         return {"project_id": PROJECT_ID, "batch_id": BATCH_ID}
     if name == "task_import_batch_get":
         return {"creation": {"project_id": PROJECT_ID, "batch_id": BATCH_ID}}
+    if name in {"management_task_edit_draft", "management_task_publish"}:
+        return {"project_id": PROJECT_ID, "id": TASK_ID}
     if name in {
         "management_task_get",
         "management_task_locked_context_get",
@@ -152,20 +150,6 @@ def _bound_response(name: str, upload: bytes | None = None) -> dict[str, Any]:
         return {"project_id": PROJECT_ID, "effect_id": EFFECT_ID}
     if name == "project_model_recovery_child_create":
         return {"slot_key": None, "request_sha256": None}
-    if name == "task_import_source_declare":
-        return {
-            "project_id": PROJECT_ID,
-            "sha256": DIGEST,
-            "byte_count": 2,
-        }
-    if name == "task_import_source_content_upload":
-        assert upload is not None
-        return {
-            "project_id": PROJECT_ID,
-            "source_id": SOURCE_ID,
-            "byte_count": len(upload),
-            "sha256": "sha256:" + hashlib.sha256(upload).hexdigest(),
-        }
     if name == "task_import_source_get":
         return {"project_id": PROJECT_ID, "source_id": SOURCE_ID}
     raise AssertionError(name)
@@ -189,7 +173,7 @@ def test_task_operation_catalogue_is_exact_closed_and_does_not_dispatch(
 ) -> None:
     client, received, _ = adapter
     catalogue = _catalogue(client)
-    assert len(task_operations.TOOL_NAMES) == 23
+    assert len(task_operations.TOOL_NAMES) == 22
     for name, tool_name in zip(
         TASK_OPERATION_CONTRACT_NAMES, task_operations.TOOL_NAMES, strict=True
     ):
@@ -210,11 +194,10 @@ async def test_every_json_operation_forwards_only_its_fixed_request(
     monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     captured: dict[str, Any] = {}
-    upload = b"{}" if name == "task_import_source_content_upload" else None
 
     async def request(_: WorkstreamGateway, *args: Any, **kwargs: Any) -> GatewayResult:
         captured.update(args=args, kwargs=kwargs)
-        return GatewayResult(data=_bound_response(name, upload))
+        return GatewayResult(data=_bound_response(name))
 
     monkeypatch.setattr(WorkstreamGateway, "_request", request)
     arguments = _arguments(name)
@@ -226,7 +209,6 @@ async def test_every_json_operation_forwards_only_its_fixed_request(
             "Bearer caller-token",
             arguments,
             "request-correlation",
-            upload=upload,
         )
 
     method, path_template, status = TASK_OPERATIONS[name]
@@ -244,41 +226,128 @@ async def test_every_json_operation_forwards_only_its_fixed_request(
     assert captured["kwargs"]["expected_status"] == status
     assert captured["kwargs"]["json_body"] == arguments.get("body")
     assert captured["kwargs"]["idempotency_key"] == arguments.get("idempotency_key")
+    assert captured["kwargs"]["if_match"] == arguments.get("if_match")
+    params = captured["kwargs"]["params"] or {}
+    assert "if_match" not in params
 
 
-def test_source_upload_decodes_once_and_forwards_exact_json_bytes(adapter: Adapter) -> None:
-    client, received, upstream = adapter
-    content = b'{"tasks":[]}'
-    upstream["json"] = {
-        "source_id": SOURCE_ID,
+@pytest.mark.asyncio
+async def test_management_task_get_and_edit_draft_surface_etag_and_forward_if_match() -> None:
+    seen: list[httpx.Request] = []
+    detail = {
+        "task_id": TASK_ID,
         "project_id": PROJECT_ID,
-        "sha256": "sha256:" + hashlib.sha256(content).hexdigest(),
-        "byte_count": len(content),
-        "media_type": "application/json",
-        "status": "object_confirmed",
+        "title": "Draft",
+        "description": "Details",
+        "task_type": None,
+        "difficulty": None,
+        "skill_tags": [],
+        "estimated_time_minutes": None,
+        "status": "draft",
+        "acceptance_criteria": None,
+        "rejection_criteria": None,
+        "deadline_at": None,
         "created_at": "2026-10-25T10:00:00Z",
+        "updated_at": "2026-10-25T10:00:00Z",
+        "can_edit": True,
+        "source_type": "manual",
+        "source_ref": None,
+        "source_payload_hash": None,
+        "import_batch_id": None,
+        "external_task_id": None,
+        "created_by": TASK_ID,
+        "assigned_to": None,
+        "last_assignment_outcome": None,
+        "revision_context": None,
+        "pending_submission_operation": None,
     }
-    response = client.post(
-        "/mcp",
-        headers={"authorization": "Bearer fixture-token", "accept": "application/json"},
-        json={
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {
-                "name": "workstream_task_import_source_content_upload",
-                "arguments": {
-                    "project_id": PROJECT_ID,
-                    "source_id": SOURCE_ID,
-                    "content_base64": base64.b64encode(content).decode(),
-                },
+    edited = {
+        "id": TASK_ID,
+        "project_id": PROJECT_ID,
+        "locked_contribution_policy_version_id": TASK_ID,
+        "locked_guide_version": "1",
+        "locked_review_policy_id": TASK_ID,
+        "locked_review_policy_generation": 1,
+        "locked_review_policy_hash": "a" * 64,
+        "locked_revision_policy_id": TASK_ID,
+        "locked_revision_policy_generation": 1,
+        "locked_revision_policy_hash": "b" * 64,
+        "locked_guide_source_snapshot_id": TASK_ID,
+        "locked_guide_source_snapshot_hash": "c" * 64,
+        "locked_effective_project_submission_artifact_policy_id": TASK_ID,
+        "locked_effective_project_submission_artifact_policy_hash": "d" * 64,
+        "locked_pre_submit_checker_policy_id": TASK_ID,
+        "locked_pre_submit_checker_bundle_hash": "e" * 64,
+        "source_type": "manual",
+        "source_ref": None,
+        "source_payload_hash": None,
+        "import_batch_id": None,
+        "external_task_id": None,
+        "title": "Updated",
+        "description": "Details",
+        "task_type": None,
+        "difficulty": None,
+        "skill_tags": [],
+        "estimated_time_minutes": None,
+        "status": "draft",
+        "acceptance_criteria": None,
+        "rejection_criteria": None,
+        "deadline_at": None,
+        "created_by": TASK_ID,
+        "assigned_to": None,
+        "created_at": "2026-10-25T10:00:00Z",
+        "updated_at": "2026-10-25T10:01:00Z",
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                json=detail,
+                headers={"content-type": "application/json", "etag": '"etag-v1"'},
+            )
+        return httpx.Response(
+            200,
+            json=edited,
+            headers={"content-type": "application/json", "etag": '"etag-v2"'},
+        )
+
+    async with httpx.AsyncClient(
+        base_url="http://workstream.test", transport=httpx.MockTransport(handler)
+    ) as client:
+        gateway = WorkstreamGateway(Settings(api_url="http://127.0.0.1:8000"), client)
+        read_result = await task_operations.invoke(
+            gateway,
+            "workstream_management_task_get",
+            "Bearer token",
+            None,
+            {"project_id": PROJECT_ID, "task_id": TASK_ID},
+        )
+        assert read_result.is_error is False
+        assert any(
+            getattr(block, "text", "") == 'ETag: "etag-v1"' for block in read_result.content
+        )
+        edit_result = await task_operations.invoke(
+            gateway,
+            "workstream_management_task_edit_draft",
+            "Bearer token",
+            None,
+            {
+                "project_id": PROJECT_ID,
+                "task_id": TASK_ID,
+                "if_match": '"etag-v1"',
+                "idempotency_key": KEY,
+                "body": {"title": "Updated"},
             },
-        },
-    )
-    assert response.json()["result"]["isError"] is False
-    assert received[0].content == content
-    assert received[0].headers["content-type"] == "application/json"
-    assert received[0].headers["authorization"] == 'Bearer api-fixture-token'
+        )
+        assert edit_result.is_error is False
+        assert any(
+            getattr(block, "text", "") == 'ETag: "etag-v2"' for block in edit_result.content
+        )
+    assert seen[1].method == "PATCH"
+    assert seen[1].headers["if-match"] == '"etag-v1"'
+    assert "if_match" not in seen[1].url.params
 
 
 def test_source_content_read_returns_only_bounded_integrity_projection(adapter: Adapter) -> None:
@@ -338,29 +407,6 @@ def test_model_path_and_body_project_mismatch_never_dispatches(adapter: Adapter)
     assert received == []
 
 
-def test_invalid_source_base64_never_dispatches(adapter: Adapter) -> None:
-    client, received, _ = adapter
-    response = client.post(
-        "/mcp",
-        headers={"authorization": "Bearer fixture-token", "accept": "application/json"},
-        json={
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {
-                "name": "workstream_task_import_source_content_upload",
-                "arguments": {
-                    "project_id": PROJECT_ID,
-                    "source_id": SOURCE_ID,
-                    "content_base64": "not-base64!",
-                },
-            },
-        },
-    )
-    assert response.json()["result"]["structuredContent"]["error"] == "invalid_tool_input"
-    assert received == []
-
-
 @pytest.mark.asyncio
 async def test_substituted_mutation_response_fails_uncertain(
     monkeypatch: pytest.MonkeyPatch,
@@ -373,9 +419,9 @@ async def test_substituted_mutation_response_fails_uncertain(
         result = await WorkstreamGateway(
             Settings(api_url="http://127.0.0.1:8000"), client
         ).task_operation(
-            "task_import_batch_release",
+            "task_import_batch_publish",
             "Bearer opaque",
-            _arguments("task_import_batch_release"),
+            _arguments("task_import_batch_publish"),
         )
     assert result.failure is not None
     assert result.failure.error == "workstream_execution_uncertain"
@@ -491,9 +537,17 @@ def _minimal_value(schema: dict[str, Any]) -> Any:
 
 
 def test_source_and_cursor_bounds_are_explicit() -> None:
-    upload = task_operation_input_schema("task_import_source_content_upload")
-    assert upload["properties"]["content_base64"]["maxLength"] == (
-        TASK_IMPORT_SOURCE_MAX_BASE64_CHARS
+    edit = task_operation_input_schema("management_task_edit_draft")
+    assert "if_match" in edit["properties"]
+    assert "if_match" in edit["required"]
+    publish = task_operation_input_schema("management_task_publish")
+    assert "body" in publish["properties"]
+    assert "body" not in publish["required"]
+    Draft202012Validator(publish, format_checker=FormatChecker()).validate(
+        {"project_id": PROJECT_ID, "task_id": TASK_ID, "idempotency_key": KEY}
+    )
+    Draft202012Validator(publish, format_checker=FormatChecker()).validate(
+        {"project_id": PROJECT_ID, "task_id": TASK_ID, "idempotency_key": KEY, "body": None}
     )
     audit = task_operation_input_schema("audit_task_evidence_get")
     assert audit["properties"]["cursor"]["anyOf"][0]["maxLength"] == 512

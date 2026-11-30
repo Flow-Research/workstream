@@ -485,27 +485,23 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         f"POST {proposal_prefix}/corrections/{{correction_operation_id}}/dispatch",
     }
     assert proposal_routes <= set(protected_inventory)
-    initial_routes = {
-        "POST /api/v1/projects/{project_id}/guides/{guide_id}/setup",
-        "POST /api/v1/projects/{project_id}/guides/{guide_id}/requirements/compile",
+    initial_route = "POST /api/v1/projects/{project_id}/guides/{guide_id}/setup"
+    assert initial_route in set(protected_inventory)
+    assert "POST /api/v1/projects/{project_id}/guides/{guide_id}/requirements/compile" not in set(protected_inventory)
+    setup_operation = schema["paths"]["/api/v1/projects/{project_id}/guides/{guide_id}/setup"]["post"]
+    assert setup_operation["x-workstream-action-id"] == "project.guide_compilation.request"
+    assert "requestBody" in setup_operation
+    assert setup_operation["responses"]["202"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/GuideCompilationDispatchResponse"
     }
-    assert initial_routes <= set(protected_inventory)
-    for route in initial_routes:
-        path = route.split(" ", 1)[1]
-        operation = schema["paths"][path]["post"]
-        assert operation["x-workstream-action-id"] == "project.guide_compilation.request"
-        assert "requestBody" not in operation
-        assert operation["responses"]["202"]["content"]["application/json"]["schema"] == {
-            "$ref": "#/components/schemas/GuideCompilationDispatchResponse"
+    assert [item for item in setup_operation["parameters"] if item["name"] == "Idempotency-Key"] == [
+        {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": True,
+            "schema": {"type": "string", "format": "uuid"},
         }
-        assert [item for item in operation["parameters"] if item["name"] == "Idempotency-Key"] == [
-            {
-                "name": "Idempotency-Key",
-                "in": "header",
-                "required": True,
-                "schema": {"type": "string", "format": "uuid"},
-            }
-        ]
+    ]
     post_policy_prefix = f"{proposal_prefix}/post-submission-policies/{{policy_id}}"
     post_policy_routes = {
         f"GET {post_policy_prefix}",
@@ -550,7 +546,7 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         f"POST {policy_prefix}/{{policy_id}}/versions/{{version_id}}/publication": "contribution.policy.publish",
         f"POST {policy_prefix}/{{policy_id}}/versions/{{version_id}}/retirement": "contribution.policy.retire",
     }
-    new_manager_reads |= initial_routes
+    new_manager_reads |= {initial_route}
     assert policy_actions.keys() <= set(protected_inventory)
     new_manager_reads |= policy_actions.keys()
     activation_path = "/api/v1/projects/{project_id}/guides/{guide_id}/activate"
@@ -739,7 +735,7 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         operation = schema["paths"][path][method.lower()]
         assert operation["x-workstream-action-id"] == action
         assert operation["security"]
-    assert len(route_inventory) == 125
+    assert len(route_inventory) == 124
     contributor_journey_routes = {
         "GET /api/v1/actors/me/assignments/{assignment_id}",
         "GET /api/v1/projects/{project_id}/contributor-guide",
@@ -776,7 +772,24 @@ def test_openapi_documents_request_error_and_response_context() -> None:
     assert sha256("\n".join(retained_routes).encode()).hexdigest() == (
         "4f9130c2c9ef58c4af8d48031e979cada99c338331081dc27996d91fc8830382"
     )
-    assert len(protected_inventory) == 124
+    assert len(protected_inventory) == 123
+    # API contract hardening regressions:
+    project_create_params = schema["paths"]["/api/v1/projects"]["post"]["parameters"]
+    assert any(p["name"] == "Idempotency-Key" and p["in"] == "header" and p["required"] for p in project_create_params)
+    task_create_params = schema["paths"]["/api/v1/projects/{project_id}/tasks"]["post"]["parameters"]
+    project_id_param = next(p for p in task_create_params if p["name"] == "project_id")
+    assert project_id_param["schema"]["format"] == "uuid"
+    for policy_path in (
+        "/api/v1/projects/{project_id}/guides/{guide_id}/review-policy",
+        "/api/v1/projects/{project_id}/guides/{guide_id}/revision-policy",
+    ):
+        if_match_param = next(p for p in schema["paths"][policy_path]["put"]["parameters"] if p["name"] == "If-Match")
+        assert if_match_param["required"] is True and if_match_param["schema"]["minLength"] == 1
+    from app.core.api_validation import declared_path
+    from app.modules.tasks.api.task_input import TaskDraftChanges
+    from app.modules.contributions.api.policy_http import PolicyRuleInput
+    assert declared_path(TaskDraftChanges, ("title",)) == ("title",)
+    assert declared_path(PolicyRuleInput, ("definitions", 0, "unit_code")) == ("definitions", 0, "unit_code")
     assert sha256("\n".join(retained_protected).encode()).hexdigest() == (
         "014714771a9105fc7fbae73a27956cd98968c4068dc827027519db5d08714f97"
     )
@@ -896,7 +909,6 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         "POST /api/v1/projects": "project.create",
         "POST /api/v1/projects/{project_id}/guides": "project.guide.create",
         "POST /api/v1/projects/{project_id}/guides/{guide_id}/setup": "project.guide_compilation.request",
-        "POST /api/v1/projects/{project_id}/guides/{guide_id}/requirements/compile": "project.guide_compilation.request",
         "PATCH /api/v1/projects/{project_id}/guides/{guide_id}": "project.guide.update",
         "PUT /api/v1/projects/{project_id}/guides/{guide_id}/review-policy": (
             "project.review_policy.update"

@@ -2,7 +2,6 @@ package command
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 
@@ -128,7 +127,7 @@ func addGuideReads(guide *cobra.Command, client func() (*api.Client, error), out
 		Use: "document PROJECT_ID GUIDE_ID DOCUMENT_ID", Short: "Download one uploaded guide original, verified against its declared SHA-256", Args: cobra.ExactArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !api.ValidUUID(args[2]) {
-				return errors.New("DOCUMENT_ID must be a UUID")
+				return commandError{"invalid_arguments", "DOCUMENT_ID must be a UUID"}
 			}
 			root, err := download.OpenRoot(directory)
 			if err != nil {

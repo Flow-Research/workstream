@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "395db628dcfcce936bb6a98af33c9930b76a197cb678f6a5c87b8a4d11fe93fd",
+  "canonical_sha256": "c0687116674e27f7dffe6df65f43b828694df4e9f7cd7b0166401777e10fd729",
   "components": {
     "schemas": {
       "ApiError": {
@@ -7,19 +7,36 @@
         "description": "Canonical machine-readable API error.",
         "properties": {
           "code": {
+            "title": "Code",
             "type": "string"
           },
           "correlation_id": {
+            "title": "Correlation Id",
             "type": "string"
           },
           "details": {
             "additionalProperties": true,
+            "title": "Details",
             "type": "object"
           },
           "message": {
+            "title": "Message",
             "type": "string"
           },
           "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "$ref": "#/components/schemas/ApiViolation"
+            },
+            "maxItems": 20,
+            "title": "Violations",
+            "type": "array"
+          },
+          "violations_truncated": {
+            "title": "Violations Truncated",
             "type": "boolean"
           }
         },
@@ -28,22 +45,17 @@
           "message",
           "details",
           "correlation_id",
-          "retryable"
+          "retryable",
+          "violations",
+          "violations_truncated"
         ],
+        "title": "ApiError",
         "type": "object"
       },
       "ApiErrorResponse": {
         "additionalProperties": false,
-        "description": "Canonical error plus additive legacy compatibility fields.",
+        "description": "One canonical error envelope.",
         "properties": {
-          "detail": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ]
-          },
           "error": {
             "$ref": "#/components/schemas/ApiError"
           }
@@ -51,6 +63,50 @@
         "required": [
           "error"
         ],
+        "title": "ApiErrorResponse",
+        "type": "object"
+      },
+      "ApiViolation": {
+        "additionalProperties": false,
+        "description": "One safe correction to a declared input field or indexed item.",
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "maximum": 2147483647.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "Path",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "title": "ApiViolation",
         "type": "object"
       },
       "ContributionPolicyProjectSelection": {
@@ -58,6 +114,7 @@
         "properties": {
           "contribution_policy_id": {
             "format": "uuid",
+            "title": "Contribution Policy Id",
             "type": "string"
           },
           "current_published_version_id": {
@@ -69,7 +126,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Current Published Version Id"
           },
           "open_draft_version_id": {
             "anyOf": [
@@ -80,10 +138,12 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Open Draft Version Id"
           },
           "project_id": {
             "format": "uuid",
+            "title": "Project Id",
             "type": "string"
           }
         },
@@ -93,6 +153,7 @@
           "current_published_version_id",
           "open_draft_version_id"
         ],
+        "title": "ContributionPolicyProjectSelection",
         "type": "object"
       }
     }
@@ -107,6 +168,7 @@
         "required": true,
         "schema": {
           "format": "uuid",
+          "title": "Project Id",
           "type": "string"
         }
       },
@@ -321,6 +383,39 @@
           }
         }
       },
+      "429": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        },
+        "description": "Request rate limit reached.",
+        "headers": {
+          "Retry-After": {
+            "description": "When supplied, wait this many seconds before retrying.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
       "500": {
         "content": {
           "application/json": {
@@ -385,10 +480,11 @@
     ],
     "x-workstream-action-id": "contribution.policy.read"
   },
+  "schema_version": 1,
   "source": {
     "method": "GET",
     "openapi_version": "3.1.0",
     "path": "/api/v1/projects/{project_id}/contribution-policies/current",
-    "repository_sha": "59c52cc81179611ea316935552cc177f83eec687"
+    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
   }
 }

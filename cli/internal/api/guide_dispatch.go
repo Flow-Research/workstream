@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math/big"
 	"net/http"
@@ -17,24 +18,23 @@ type GuideCompilationDispatch struct {
 	Status          string   `json:"status"`
 }
 
-func (c *Client) RequestGuideAssistance(ctx context.Context, project, guide, key string) (Result[GuideCompilationDispatch], error) {
-	return c.requestGuideCompilation(ctx, project, guide, key, "setup")
-}
-
-func (c *Client) CompileGuideRequirements(ctx context.Context, project, guide, key string) (Result[GuideCompilationDispatch], error) {
-	return c.requestGuideCompilation(ctx, project, guide, key, "requirements/compile")
-}
-
-func (c *Client) requestGuideCompilation(ctx context.Context, project, guide, key, suffix string) (Result[GuideCompilationDispatch], error) {
+func (c *Client) RequestGuideSetup(ctx context.Context, project, guide, key, mode string) (Result[GuideCompilationDispatch], error) {
 	var result Result[GuideCompilationDispatch]
 	for _, id := range []string{project, guide, key} {
 		if !validUUID(id) || len(id) > 100 {
 			return result, errors.New("PROJECT_ID, GUIDE_ID and --idempotency-key must be UUIDs")
 		}
 	}
+	if mode != "assistant" && mode != "manager_authored" {
+		return result, errors.New("--mode must be assistant or manager_authored")
+	}
+	body, err := json.Marshal(map[string]string{"mode": mode})
+	if err != nil {
+		return result, err
+	}
 	raw, err := c.requestWithKey(ctx, http.MethodPost,
-		"/api/v1/projects/"+url.PathEscape(project)+"/guides/"+url.PathEscape(guide)+"/"+suffix,
-		"", nil, key, http.StatusAccepted)
+		"/api/v1/projects/"+url.PathEscape(project)+"/guides/"+url.PathEscape(guide)+"/setup",
+		"application/json", body, key, http.StatusAccepted)
 	if err != nil {
 		return result, guideCompilationFailure(err)
 	}

@@ -279,6 +279,19 @@ class GuideCompilationDispatchPort(Protocol[_ActorT]):
     ) -> GuideProposalDispatchResponse: ...
 
 
+class GuideSetupRequest(BaseModel):
+    """Explicit setup mode selection for a project guide."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    mode: Literal["assistant", "manager_authored"] = Field(
+        default="assistant",
+        description=(
+            "Choose 'assistant' to run the configured LLM setup agent, or "
+            "'manager_authored' to compile uploaded manager rules without model inference."
+        ),
+    )
+
+
 class GuideCompilationDispatchResponse(BaseModel):
     """An explicit initial request's durable dispatch state, without runtime selectors."""
 

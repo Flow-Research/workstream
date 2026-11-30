@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal, Protocol, Self
 from uuid import RFC_4122, UUID
 
+from pydantic_core import PydanticCustomError
 from pydantic import (
     AwareDatetime,
     BaseModel,
@@ -270,23 +271,22 @@ class ProjectModelBudgetConfigurationSpec(ModelCallValue):
 
     project_id: UUID
     configuration_version: StrictInt = Field(ge=1)
-    authorized_total_nanodollars: Nanodollars
+    authorized_total_nanodollars: StrictInt = Field(gt=0)
     externally_reconciled_prior_spend_nanodollars: Nanodollars
-    lifetime_limit_nanodollars: Nanodollars
+    lifetime_limit_nanodollars: StrictInt = Field(gt=0)
 
     _decode_public_uuid = field_validator("project_id", mode="before")(_public_uuid)
 
     @model_validator(mode="after")
     def positive_limit(self) -> Self:
-        if self.lifetime_limit_nanodollars <= 0:
-            raise ValueError("model budget limit must be positive")
-        if self.authorized_total_nanodollars <= 0:
-            raise ValueError("model authorization ceiling must be positive")
         if (
             self.externally_reconciled_prior_spend_nanodollars + self.lifetime_limit_nanodollars
             > self.authorized_total_nanodollars
         ):
-            raise ValueError("model metered allowance exceeds the reconciled authorization")
+            raise PydanticCustomError(
+                "model_budget_allowance_exceeded",
+                "externally_reconciled_prior_spend_nanodollars + lifetime_limit_nanodollars must not exceed authorized_total_nanodollars.",
+            )
         return self
 
 

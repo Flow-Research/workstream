@@ -128,7 +128,6 @@ func Run(args []string, stdout, stderr io.Writer, getenv environment, version st
 	addContributionPolicyReads(project, client, &output, stdout)
 	addManagerReads(project, client, &output, stdout)
 	addManagerTaskEvidence(project, client, &output, stdout)
-	addProjectPreparationReads(project, client, &output, stdout)
 	addContributionEvidence(root, project, client, &output, stdout)
 	addGuideCreate(project, client, &output, stdout)
 	project.AddCommand(&cobra.Command{
@@ -201,16 +200,13 @@ func Run(args []string, stdout, stderr io.Writer, getenv environment, version st
 		writeFailure(stderr, output, *failure)
 		return 1
 	case errors.As(err, &usage):
-		writeFailure(stderr, output, api.Failure{Code: usage.code})
-		if output != "json" {
-			fmt.Fprintln(stderr, usage.message)
-		}
+		writeFailure(stderr, output, api.Failure{Code: usage.code, Message: usage.message})
 		if usage.code == "file_io_error" {
 			return 1
 		}
 		return 2
 	default:
-		writeFailure(stderr, output, api.Failure{Code: "invalid_arguments"})
+		writeFailure(stderr, output, api.Failure{Code: "invalid_arguments", Message: err.Error()})
 		return 2
 	}
 }
@@ -247,10 +243,33 @@ func writeProfile(w io.Writer, output string, result api.Result[api.Profile]) er
 	}
 	p := result.Value
 	_, err := fmt.Fprintf(w,
-		"Actor: %s\nStatus: %s\nName: %s\nEmail: %s\nAdmin roles: %s\nProject grants: %s\n",
+		"Actor: %s\nStatus: %s\nName: %s\nEmail: %s\nAdmin roles: %s\n",
 		safeText(p.ActorProfileID), safeText(p.Status), optional(p.DisplayName), optional(p.ContactEmail),
-		list(p.AdminRoles), list(p.ProjectRoleGrants))
+		list(p.AdminRoles))
 	return err
+}
+
+func formatViolationPath(parts []any) string {
+	var out strings.Builder
+	for _, part := range parts {
+		switch value := part.(type) {
+		case string:
+			if out.Len() > 0 {
+				out.WriteByte('.')
+			}
+			out.WriteString(value)
+		case int:
+			fmt.Fprintf(&out, "[%d]", value)
+		case float64:
+			fmt.Fprintf(&out, "[%d]", int(value))
+		default:
+			if out.Len() > 0 {
+				out.WriteByte('.')
+			}
+			fmt.Fprint(&out, value)
+		}
+	}
+	return out.String()
 }
 
 func writeFailure(w io.Writer, output string, f api.Failure) {
@@ -264,10 +283,37 @@ func writeFailure(w io.Writer, output string, f api.Failure) {
 		return
 	}
 	_, _ = fmt.Fprintln(w, "Error:", f.Error())
+	if f.Message != "" {
+		_, _ = fmt.Fprintln(w, safeText(f.Message))
+	}
+	for _, v := range f.Violations {
+		if path := formatViolationPath(v.Path); path != "" {
+			_, _ = fmt.Fprintf(w, "  - %s (%s): %s\n", safeText(path), safeText(v.Code), safeText(v.Message))
+		} else {
+			_, _ = fmt.Fprintf(w, "  - %s: %s\n", safeText(v.Code), safeText(v.Message))
+		}
+	}
+	if f.ViolationsTruncated {
+		_, _ = fmt.Fprintln(w, "  (more validation errors omitted)")
+	}
+	if f.Retryable {
+		if f.RetryAfter != "" {
+			_, _ = fmt.Fprintf(w, "Retryable: yes (retry after %s)\n", safeText(f.RetryAfter))
+		} else {
+			_, _ = fmt.Fprintln(w, "Retryable: yes")
+		}
+	} else if f.RetryAfter != "" {
+		_, _ = fmt.Fprintf(w, "Retry after: %s\n", safeText(f.RetryAfter))
+	}
 	if !f.OutcomeUnknown && f.RecoveryHint != "" {
 		_, _ = fmt.Fprintln(w, f.RecoveryHint)
-	} else if len(f.Details) != 0 {
-		_, _ = fmt.Fprintln(w, "Intake findings:", safeText(string(f.Details)))
+	}
+	if len(f.Details) != 0 {
+		label := "Details:"
+		if f.Code == "pre_submission_checker_failed" {
+			label = "Intake findings:"
+		}
+		_, _ = fmt.Fprintln(w, label, safeText(string(f.Details)))
 	}
 }
 

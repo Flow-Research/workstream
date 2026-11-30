@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "c53fe1ee270d878745a7d6b6d0886b1b8381fc8180cfc73e24ba29f8c8ab4f3c",
+  "canonical_sha256": "4f70c3cb667eec22991d79d7d929672dafe4676d43bcd0df7027f9644a946b35",
   "components": {
     "schemas": {
       "ApiError": {
@@ -26,6 +26,18 @@
           "retryable": {
             "title": "Retryable",
             "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "$ref": "#/components/schemas/ApiViolation"
+            },
+            "maxItems": 20,
+            "title": "Violations",
+            "type": "array"
+          },
+          "violations_truncated": {
+            "title": "Violations Truncated",
+            "type": "boolean"
           }
         },
         "required": [
@@ -33,24 +45,17 @@
           "message",
           "details",
           "correlation_id",
-          "retryable"
+          "retryable",
+          "violations",
+          "violations_truncated"
         ],
         "title": "ApiError",
         "type": "object"
       },
       "ApiErrorResponse": {
         "additionalProperties": false,
-        "description": "Canonical error plus additive legacy compatibility fields.",
+        "description": "One canonical error envelope.",
         "properties": {
-          "detail": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detail"
-          },
           "error": {
             "$ref": "#/components/schemas/ApiError"
           }
@@ -59,6 +64,49 @@
           "error"
         ],
         "title": "ApiErrorResponse",
+        "type": "object"
+      },
+      "ApiViolation": {
+        "additionalProperties": false,
+        "description": "One safe correction to a declared input field or indexed item.",
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "maximum": 2147483647.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "Path",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "title": "ApiViolation",
         "type": "object"
       },
       "AssignmentResponse": {
@@ -368,25 +416,6 @@
         "title": "ContributorClaimTaskResponse",
         "type": "object"
       },
-      "HTTPValidationError": {
-        "additionalProperties": false,
-        "properties": {
-          "detail": {
-            "items": {
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "error": {
-            "$ref": "#/components/schemas/ApiError"
-          }
-        },
-        "required": [
-          "detail",
-          "error"
-        ],
-        "type": "object"
-      },
       "TaskClaimResponse": {
         "additionalProperties": false,
         "description": "Public claim projection; internal command receipts keep their full shape.",
@@ -407,7 +436,7 @@
       },
       "TaskTransitionRequest": {
         "additionalProperties": false,
-        "description": "Optional request body for task lifecycle transitions.",
+        "description": "Optional reason for a single-task command or batch publication.",
         "properties": {
           "reason": {
             "anyOf": [
@@ -656,12 +685,45 @@
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/HTTPValidationError"
+              "$ref": "#/components/schemas/ApiErrorResponse"
             }
           }
         },
         "description": "Validation Error",
         "headers": {
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "429": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        },
+        "description": "Request rate limit reached.",
+        "headers": {
+          "Retry-After": {
+            "description": "When supplied, wait this many seconds before retrying.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
           "X-Correlation-ID": {
             "required": true,
             "schema": {
@@ -747,6 +809,6 @@
     "method": "POST",
     "openapi_version": "3.1.0",
     "path": "/api/v1/tasks/{task_id}/claim",
-    "repository_sha": "04437e7615f7693bfd9aa1706af933c61a1c4bc0"
+    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
   }
 }

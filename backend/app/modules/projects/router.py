@@ -6,7 +6,8 @@ import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, Request, status
+from app.core.api_controls import StructuredHTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.artifacts import (
@@ -63,16 +64,15 @@ LOGGER = logging.getLogger(__name__)
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-def project_http_error(exc: ProjectServiceError) -> HTTPException:
-    """Convert a service-layer project error into an HTTP error.
-
-    Args:
-        exc: Project service exception with an API status code.
-
-    Returns:
-        HTTP exception carrying the service error details.
-    """
-    return HTTPException(status_code=exc.status_code, detail=str(exc))
+def project_http_error(exc: ProjectServiceError) -> StructuredHTTPException:
+    """Convert a service-layer project error into a structured HTTP error."""
+    detail = str(exc)
+    return StructuredHTTPException(
+        status_code=exc.status_code,
+        detail=detail,
+        error_code="invalid_request" if exc.status_code in (400, 422) else "project_error",
+        error_message=detail or "Project request failed.",
+    )
 
 
 
@@ -189,15 +189,41 @@ async def upload_guide_document(
             byte_source=request.stream(),
         )
     except (ArtifactAdmissionRelationshipError, ArtifactAuthorityDeniedError) as exc:
-        raise HTTPException(status_code=404, detail="Guide document not found") from exc
+        raise StructuredHTTPException(
+            status_code=404,
+            detail="Guide document not found",
+            error_code="guide_document_not_found",
+            error_message="Guide document not found.",
+        ) from exc
     except ArtifactAdmissionConflictError as exc:
-        raise HTTPException(status_code=409, detail="Guide document upload conflicts") from exc
+        raise StructuredHTTPException(
+            status_code=409,
+            detail="Guide document upload conflicts",
+            error_code="guide_document_conflict",
+            error_message="Guide document upload conflicts with existing custody.",
+        ) from exc
     except ArtifactLimitExceededError as exc:
-        raise HTTPException(status_code=413, detail="Guide document exceeds byte limit") from exc
+        raise StructuredHTTPException(
+            status_code=413,
+            detail="Guide document exceeds byte limit",
+            error_code="guide_document_too_large",
+            error_message="Guide document exceeds the maximum permitted byte limit.",
+        ) from exc
     except ArtifactInputMismatchError as exc:
-        raise HTTPException(status_code=422, detail="Invalid guide document bytes") from exc
+        raise StructuredHTTPException(
+            status_code=422,
+            detail="Invalid guide document bytes",
+            error_code="guide_document_invalid",
+            error_message="Guide document bytes or Content-Type do not match the declared document.",
+        ) from exc
     except ArtifactStoreError as exc:
-        raise HTTPException(status_code=503, detail="Guide document storage unavailable") from exc
+        raise StructuredHTTPException(
+            status_code=503,
+            detail="Guide document storage unavailable",
+            error_code="guide_document_storage_unavailable",
+            error_message="Guide document storage is temporarily unavailable.",
+            retryable=True,
+        ) from exc
     return GuideArtifactIngestResponse(
         document_id=document_id, sha256=result.sha256, byte_count=result.byte_count,
         status=result.status, replayed=result.replayed,

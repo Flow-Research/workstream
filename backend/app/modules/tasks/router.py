@@ -34,7 +34,7 @@ from app.modules.tasks.schemas import (
 )
 from app.modules.tasks.api.revision import ContributorRevisionContext
 from app.modules.tasks.http_errors import task_http_error
-from app.modules.tasks.service import TaskProjectNotReady, TaskServiceError, TaskNotFound, TaskLockedContextInvalid
+from app.modules.tasks.service import TaskServiceError, TaskNotFound, TaskLockedContextInvalid
 from app.modules.tasks.task_import_batches import TaskImportBatchCommands
 from app.modules.tasks.api.task_import_membership import TaskImportBatchError
 from app.modules.tasks.api.task_import import TASK_IMPORT_MAXIMUM_BYTES, TaskImportBatchAction
@@ -187,20 +187,14 @@ def task_domain_error_response(request: Request, exc: TaskServiceError) -> JSONR
     status_code=201,
 )
 async def create_task(
-    project_id: str,
+    project_id: UUID,
     payload: TaskCreate,
     idempotency_key: Annotated[UUID, Depends(require_task_command_key)],
     commands: Annotated[AuthorizedTaskCommands, Depends(get_task_commands)],
 ) -> TaskResponse:
     """Create a draft under exact project-manager authority."""
     try:
-        try:
-            project = UUID(project_id)
-        except ValueError as exc:
-            raise TaskProjectNotReady("project not found") from exc
-        if str(project) != project_id:
-            raise TaskProjectNotReady("project not found")
-        return await commands.create_task(project, payload, idempotency_key=idempotency_key)
+        return await commands.create_task(project_id, payload, idempotency_key=idempotency_key)
     except TaskServiceError as exc:
         raise task_http_error(exc) from exc
 

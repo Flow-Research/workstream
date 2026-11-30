@@ -75,7 +75,7 @@ class Settings:
     port: int = 8080
     allowed_hosts: tuple[str, ...] = ("127.0.0.1:*", "localhost:*")
     max_request_bytes: int = MCP_MAX_REQUEST_BYTES
-    max_response_bytes: int = 65_536
+    max_response_bytes: int = 524_288
     max_document_bytes: int = GUIDE_DOCUMENT_MAX_BYTES
     max_header_bytes: int = 16_384
     max_request_frames: int = 128
@@ -96,7 +96,7 @@ class Settings:
                 "max_response_bytes",
                 self.max_response_bytes,
                 1_024,
-                1_048_576,
+                4_194_304,
             ),
             (
                 "max_document_bytes",
@@ -189,9 +189,9 @@ class Settings:
             ),
             max_response_bytes=_integer(
                 "WORKSTREAM_MCP_MAX_RESPONSE_BYTES",
-                65_536,
+                524_288,
                 minimum=1_024,
-                maximum=1_048_576,
+                maximum=4_194_304,
             ),
             max_document_bytes=_integer(
                 "WORKSTREAM_MCP_MAX_DOCUMENT_BYTES",

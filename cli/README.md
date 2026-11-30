@@ -6,13 +6,10 @@ plus draft project/guide declaration and original upload, exact-project inspecti
 administrative actor, identity-link and grant inspection and explicit writes,
 active-guide/intake-policy inspection,
 contributor work discovery, claim, locked guide documents and governing
-context/intake requirements, explicit batch import/screen/release, Finance
+context/intake requirements, explicit draft task edit and single/batch publish, Finance
 policy management, single-request ZIP submission and operation progress, checker findings,
 system-Operator checker registration, terminal recovery and uncertain-delivery reconciliation, and
 contribution-evidence exports and exact Audit Authority task reads:
-
-Separate commands record human guide sufficiency diagnostics and warning
-acknowledgements; neither approves policy nor activates a guide.
 
 ## Sign in
 
@@ -161,12 +158,8 @@ the [terminal presentation contract](../docs/design/cli-terminal-experience.md).
 | `workstream project active-guide PROJECT_ID` | `GET /api/v1/projects/PROJECT_ID/active-guide` |
 | `workstream project guide sufficiency list PROJECT_ID GUIDE_ID` | `GET /api/v1/projects/PROJECT_ID/guides/GUIDE_ID/sufficiency-reports` |
 | `workstream project guide sufficiency show PROJECT_ID GUIDE_ID REPORT_ID` | `GET /api/v1/projects/PROJECT_ID/guides/GUIDE_ID/sufficiency-reports/REPORT_ID` |
-| `workstream project guide sufficiency create PROJECT_ID GUIDE_ID --input FILE --idempotency-key UUID` | `POST /api/v1/projects/PROJECT_ID/guides/GUIDE_ID/sufficiency-reports` |
-| `workstream project guide sufficiency acknowledge-warnings PROJECT_ID GUIDE_ID REPORT_ID --input FILE --idempotency-key UUID` | `POST /api/v1/projects/PROJECT_ID/guides/GUIDE_ID/sufficiency-reports/REPORT_ID/acknowledge-warnings` |
 | `workstream project guide artifact-policy list PROJECT_ID GUIDE_ID` | `GET /api/v1/projects/PROJECT_ID/guides/GUIDE_ID/submission-artifact-policies` |
 | `workstream project guide artifact-policy show PROJECT_ID GUIDE_ID POLICY_ID` | `GET /api/v1/projects/PROJECT_ID/guides/GUIDE_ID/submission-artifact-policies/POLICY_ID` |
-| `workstream project guide artifact-policy create PROJECT_ID GUIDE_ID --input FILE --idempotency-key UUID` | `POST /api/v1/projects/PROJECT_ID/guides/GUIDE_ID/submission-artifact-policies` |
-| `workstream project guide artifact-policy update PROJECT_ID GUIDE_ID POLICY_ID --input FILE --idempotency-key UUID` | `PATCH /api/v1/projects/PROJECT_ID/guides/GUIDE_ID/submission-artifact-policies/POLICY_ID` |
 | `workstream project guide artifact-policy effective PROJECT_ID GUIDE_ID` | `GET /api/v1/projects/PROJECT_ID/guides/GUIDE_ID/effective-submission-artifact-policy` |
 | `workstream project guide pre-submit-policy PROJECT_ID GUIDE_ID` | `GET /api/v1/projects/PROJECT_ID/guides/GUIDE_ID/pre-submit-checker-policy` |
 | `workstream project tasks PROJECT_ID [--status S] [--assignee UUID] [--import-batch UUID] [--updated-since TIME]` | `GET /api/v1/projects/PROJECT_ID/tasks` |
@@ -184,20 +177,16 @@ the [terminal presentation contract](../docs/design/cli-terminal-experience.md).
 | `workstream project assignments PROJECT_ID [--state active\|closed] [--limit N] [--cursor TOKEN]` | `GET /api/v1/projects/PROJECT_ID/assignments` |
 | `workstream project summary PROJECT_ID` | `GET /api/v1/projects/PROJECT_ID/summary` |
 | `workstream project import-batches PROJECT_ID [--limit N] [--cursor TOKEN]` | `GET /api/v1/projects/PROJECT_ID/task-import-batches` |
-| `workstream project preparations PROJECT_ID [--outcome pending\|passed\|failed\|infrastructure_failed] [--limit N] [--cursor TOKEN]` | `GET /api/v1/projects/PROJECT_ID/submission-bundle-preparations` |
 | `workstream project task create PROJECT_ID --input FILE --idempotency-key UUID` | `POST /api/v1/projects/PROJECT_ID/tasks` |
-| `workstream project task screen PROJECT_ID TASK_ID --idempotency-key UUID [--reason TEXT]` | `POST /api/v1/tasks/TASK_ID/screen` |
-| `workstream project task release PROJECT_ID TASK_ID --idempotency-key UUID --reason TEXT` | `POST /api/v1/tasks/TASK_ID/release` |
+| `workstream project task edit PROJECT_ID TASK_ID --if-match ETAG --input FILE --idempotency-key UUID` | `PATCH /api/v1/projects/PROJECT_ID/tasks/TASK_ID` |
+| `workstream project task publish PROJECT_ID TASK_ID --idempotency-key UUID [--reason TEXT]` | `POST /api/v1/projects/PROJECT_ID/tasks/TASK_ID/publish` |
 | `workstream project task repair-revision PROJECT_ID TASK_ID --idempotency-key UUID --reason TEXT` with exact parent pair or routing manifest | `POST /api/v1/projects/PROJECT_ID/tasks/TASK_ID/revision-context/repair` |
 | `workstream project task-batch convert-csv --input FILE --out FILE` | Local CSV-to-JSON conversion; no API call |
-| `workstream project task-batch source-declare PROJECT_ID --input FILE --idempotency-key UUID` | `POST /api/v1/projects/PROJECT_ID/task-import-sources` |
-| `workstream project task-batch source-upload PROJECT_ID SOURCE_ID --input FILE` | `PUT /api/v1/projects/PROJECT_ID/task-import-sources/SOURCE_ID/content` |
 | `workstream project task-batch source-status PROJECT_ID SOURCE_ID` | `GET /api/v1/projects/PROJECT_ID/task-import-sources/SOURCE_ID` |
 | `workstream project task-batch source-download PROJECT_ID SOURCE_ID --download DIR` | Authorized source status and `GET /api/v1/projects/PROJECT_ID/task-import-sources/SOURCE_ID/content` |
-| `workstream project task-batch import PROJECT_ID SOURCE_ID --idempotency-key UUID` | `POST /api/v1/projects/PROJECT_ID/task-import-batches` |
+| `workstream project task-batch import PROJECT_ID --input FILE --idempotency-key UUID` | `POST /api/v1/projects/PROJECT_ID/task-import-batches` |
 | `workstream project task-batch status PROJECT_ID BATCH_ID` | `GET /api/v1/projects/PROJECT_ID/task-import-batches/BATCH_ID` |
-| `workstream project task-batch screen PROJECT_ID BATCH_ID --idempotency-key UUID [--reason TEXT]` | `POST /api/v1/projects/PROJECT_ID/task-import-batches/BATCH_ID/screen` |
-| `workstream project task-batch release PROJECT_ID BATCH_ID --idempotency-key UUID --reason TEXT` | `POST /api/v1/projects/PROJECT_ID/task-import-batches/BATCH_ID/release` |
+| `workstream project task-batch publish PROJECT_ID BATCH_ID --idempotency-key UUID [--reason TEXT]` | `POST /api/v1/projects/PROJECT_ID/task-import-batches/BATCH_ID/publish` |
 | `workstream project role-grant issue PROJECT_ID --input FILE --idempotency-key UUID` | `POST /api/v1/projects/PROJECT_ID/role-grants` |
 | `workstream project role-grant revoke PROJECT_ID GRANT_ID --input FILE --idempotency-key UUID` | `POST /api/v1/projects/PROJECT_ID/role-grants/GRANT_ID/revoke` |
 | `workstream project role-grant list PROJECT_ID [--status active\|revoked] [--role submitter\|reviewer]` | `GET /api/v1/projects/PROJECT_ID/role-grants` |
@@ -223,8 +212,6 @@ the [terminal presentation contract](../docs/design/cli-terminal-experience.md).
 | `workstream submission show SUBMISSION_ID` | `GET /api/v1/submissions/SUBMISSION_ID` |
 | `workstream submission findings SUBMISSION_ID [--limit N] [--cursor TOKEN]` | `GET /api/v1/submissions/SUBMISSION_ID/checker-runs` |
 | `workstream submission findings SUBMISSION_ID --run UUID` | `GET /api/v1/submissions/SUBMISSION_ID/checker-runs/UUID` |
-| `workstream task preparations TASK_ID [--limit N] [--cursor TOKEN]` | `GET /api/v1/tasks/TASK_ID/submission-bundle-preparations` |
-| `workstream task preparation TASK_ID PREPARATION_ID` | `GET /api/v1/tasks/TASK_ID/submission-bundle-preparations/PREPARATION_ID` |
 | `workstream me projects` | `GET /api/v1/actors/me/projects` |
 | `workstream me assignments [--project UUID] [--state active\|closed] [--updated-since TIME]` | `GET /api/v1/actors/me/assignments` |
 | `workstream me submissions [--project UUID] [--task UUID] [--status S] [--updated-since TIME]` | `GET /api/v1/actors/me/submissions` |

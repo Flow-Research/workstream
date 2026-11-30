@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "150c2b8145c8be16785df48a10479560d42662d4ece245e0f631cad11de6034c",
+  "canonical_sha256": "9b432c9fa18979d79fc61832aab34426161ed9e8e9b4667033e7176add1d774b",
   "components": {
     "schemas": {
       "ApiError": {
@@ -7,19 +7,36 @@
         "description": "Canonical machine-readable API error.",
         "properties": {
           "code": {
+            "title": "Code",
             "type": "string"
           },
           "correlation_id": {
+            "title": "Correlation Id",
             "type": "string"
           },
           "details": {
             "additionalProperties": true,
+            "title": "Details",
             "type": "object"
           },
           "message": {
+            "title": "Message",
             "type": "string"
           },
           "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "$ref": "#/components/schemas/ApiViolation"
+            },
+            "maxItems": 20,
+            "title": "Violations",
+            "type": "array"
+          },
+          "violations_truncated": {
+            "title": "Violations Truncated",
             "type": "boolean"
           }
         },
@@ -28,22 +45,17 @@
           "message",
           "details",
           "correlation_id",
-          "retryable"
+          "retryable",
+          "violations",
+          "violations_truncated"
         ],
+        "title": "ApiError",
         "type": "object"
       },
       "ApiErrorResponse": {
         "additionalProperties": false,
-        "description": "Canonical error plus additive legacy compatibility fields.",
+        "description": "One canonical error envelope.",
         "properties": {
-          "detail": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ]
-          },
           "error": {
             "$ref": "#/components/schemas/ApiError"
           }
@@ -51,6 +63,50 @@
         "required": [
           "error"
         ],
+        "title": "ApiErrorResponse",
+        "type": "object"
+      },
+      "ApiViolation": {
+        "additionalProperties": false,
+        "description": "One safe correction to a declared input field or indexed item.",
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "maximum": 2147483647.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "Path",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "title": "ApiViolation",
         "type": "object"
       },
       "CompensationInstrumentType": {
@@ -59,6 +115,7 @@
           "money",
           "project_points"
         ],
+        "title": "CompensationInstrumentType",
         "type": "string"
       },
       "ContributionPolicyMutationResult": {
@@ -66,18 +123,22 @@
         "properties": {
           "actor_profile_id": {
             "format": "uuid",
+            "title": "Actor Profile Id",
             "type": "string"
           },
           "contribution_policy_id": {
             "format": "uuid",
+            "title": "Contribution Policy Id",
             "type": "string"
           },
           "contribution_policy_version_id": {
             "format": "uuid",
+            "title": "Contribution Policy Version Id",
             "type": "string"
           },
           "event_id": {
             "format": "uuid",
+            "title": "Event Id",
             "type": "string"
           },
           "event_type": {
@@ -87,6 +148,7 @@
               "published",
               "retired"
             ],
+            "title": "Event Type",
             "type": "string"
           },
           "from_policy_status": {
@@ -97,7 +159,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "From Policy Status"
           },
           "from_version_status": {
             "anyOf": [
@@ -107,14 +170,17 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "From Version Status"
           },
           "occurred_at": {
             "format": "date-time",
+            "title": "Occurred At",
             "type": "string"
           },
           "operation_id": {
             "format": "uuid",
+            "title": "Operation Id",
             "type": "string"
           },
           "prior_current_version_id": {
@@ -126,7 +192,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Prior Current Version Id"
           },
           "prior_current_version_number": {
             "anyOf": [
@@ -136,22 +203,28 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Prior Current Version Number"
           },
           "project_id": {
             "format": "uuid",
+            "title": "Project Id",
             "type": "string"
           },
           "request_digest": {
+            "title": "Request Digest",
             "type": "string"
           },
           "to_policy_status": {
+            "title": "To Policy Status",
             "type": "string"
           },
           "to_version_status": {
+            "title": "To Version Status",
             "type": "string"
           },
           "version_number": {
+            "title": "Version Number",
             "type": "integer"
           }
         },
@@ -173,6 +246,7 @@
           "to_version_status",
           "occurred_at"
         ],
+        "title": "ContributionPolicyMutationResult",
         "type": "object"
       },
       "PolicyDefinitionInput": {
@@ -181,15 +255,18 @@
         "properties": {
           "adapter_binding_id": {
             "format": "uuid",
+            "title": "Adapter Binding Id",
             "type": "string"
           },
           "instrument_type": {
             "$ref": "#/components/schemas/CompensationInstrumentType"
           },
           "quantity": {
+            "title": "Quantity",
             "type": "string"
           },
           "unit_code": {
+            "title": "Unit Code",
             "type": "string"
           }
         },
@@ -199,6 +276,7 @@
           "quantity",
           "adapter_binding_id"
         ],
+        "title": "PolicyDefinitionInput",
         "type": "object"
       },
       "PolicyRuleInput": {
@@ -210,6 +288,7 @@
               "unpaid",
               "compensated"
             ],
+            "title": "Compensation Mode",
             "type": "string"
           },
           "contribution_type": {
@@ -217,6 +296,7 @@
               "accepted_submission",
               "completed_review"
             ],
+            "title": "Contribution Type",
             "type": "string"
           },
           "definitions": {
@@ -224,6 +304,7 @@
             "items": {
               "$ref": "#/components/schemas/PolicyDefinitionInput"
             },
+            "title": "Definitions",
             "type": "array"
           }
         },
@@ -231,6 +312,7 @@
           "contribution_type",
           "compensation_mode"
         ],
+        "title": "PolicyRuleInput",
         "type": "object"
       },
       "PolicyUpdateInput": {
@@ -243,12 +325,14 @@
             },
             "maxItems": 2,
             "minItems": 2,
+            "title": "Rules",
             "type": "array"
           }
         },
         "required": [
           "rules"
         ],
+        "title": "PolicyUpdateInput",
         "type": "object"
       }
     }
@@ -263,6 +347,7 @@
         "required": true,
         "schema": {
           "format": "uuid",
+          "title": "Project Id",
           "type": "string"
         }
       },
@@ -272,6 +357,7 @@
         "required": true,
         "schema": {
           "format": "uuid",
+          "title": "Policy Id",
           "type": "string"
         }
       },
@@ -281,6 +367,7 @@
         "required": true,
         "schema": {
           "format": "uuid",
+          "title": "Version Id",
           "type": "string"
         }
       },
@@ -514,6 +601,39 @@
           }
         }
       },
+      "429": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        },
+        "description": "Request rate limit reached.",
+        "headers": {
+          "Retry-After": {
+            "description": "When supplied, wait this many seconds before retrying.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
       "500": {
         "content": {
           "application/json": {
@@ -578,10 +698,11 @@
     ],
     "x-workstream-action-id": "contribution.policy.update_draft"
   },
+  "schema_version": 1,
   "source": {
     "method": "PUT",
     "openapi_version": "3.1.0",
     "path": "/api/v1/projects/{project_id}/contribution-policies/{policy_id}/versions/{version_id}",
-    "repository_sha": "59c52cc81179611ea316935552cc177f83eec687"
+    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
   }
 }

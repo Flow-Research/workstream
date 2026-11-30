@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,7 +13,7 @@ from app.api.deps.authorization import (
     get_authorization_actor,
     get_prepared_authorization_service,
 )
-from app.core.api_controls import StructuredHTTPException
+from app.core.api_controls import StructuredHTTPException, require_idempotency_key
 from app.db.errors import integrity_constraint_name
 from app.db.session import get_db_session
 from app.modules.actors.service import ResolvedActor
@@ -29,21 +29,8 @@ from app.modules.projects.service import ProjectServiceError
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-def require_project_create_idempotency_key(request: Request) -> UUID:
-    """Validate replay custody before actor first-access provisioning can run."""
-    try:
-        return UUID(request.headers["Idempotency-Key"])
-    except (KeyError, ValueError) as exc:
-        raise StructuredHTTPException(
-            status_code=422,
-            detail="Idempotency-Key must be a UUID",
-            error_code="validation_error",
-            error_message="Idempotency-Key must be a UUID",
-        ) from exc
-
-
 async def get_project_create_authorization(
-    idempotency_key: Annotated[UUID, Depends(require_project_create_idempotency_key)],
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     prepared: Annotated[
         PreparedAuthorizationService, Depends(get_prepared_authorization_service)
@@ -55,7 +42,7 @@ async def get_project_create_authorization(
 
 def project_create_http_error(
     exc: ProjectServiceError,
-) -> StructuredHTTPException | HTTPException:
+) -> StructuredHTTPException:
     """Translate one bounded project-create service failure."""
     if isinstance(exc, ProjectCreateIdempotencyConflict):
         code = str(exc)
@@ -70,7 +57,20 @@ def project_create_http_error(
             ),
             retryable=code == "idempotency_pending",
         )
-    return HTTPException(status_code=exc.status_code, detail=str(exc))
+    detail = str(exc)
+    if exc.status_code == 409:
+        return StructuredHTTPException(
+            status_code=409,
+            detail=detail,
+            error_code="project_slug_conflict",
+            error_message="Project slug already exists.",
+        )
+    return StructuredHTTPException(
+        status_code=exc.status_code,
+        detail=detail,
+        error_code="invalid_request" if exc.status_code in (400, 422) else "project_create_error",
+        error_message=detail or "Project creation failed.",
+    )
 
 
 @router.post(

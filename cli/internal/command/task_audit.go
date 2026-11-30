@@ -1,6 +1,7 @@
 package command
 
 import (
+	"fmt"
 	"io"
 
 	"github.com/Flow-Research/workstream/cli/internal/api"
@@ -52,6 +53,10 @@ func addTaskAudit(root *cobra.Command, client func() (*api.Client, error), outpu
 				if err := writeTaskContextFields(stdout, []contextField{{"Event", event}}); err != nil {
 					return err
 				}
+			}
+			if result.Value.NextCursor == nil {
+				_, err = fmt.Fprintln(stdout, "Next cursor: —")
+				return err
 			}
 			return writeTaskContextFields(stdout, []contextField{{"Next cursor", result.Value.NextCursor}})
 		},

@@ -23,7 +23,12 @@ from app.api.deps.authorization import (
     get_authorization_service,
     get_prepared_authorization_service,
 )
-from app.core.api_controls import ApiErrorResponse, StructuredHTTPException, require_idempotency_key
+from app.core.api_controls import (
+    ApiErrorResponse,
+    StructuredHTTPException,
+    invalid_page_cursor,
+    require_idempotency_key,
+)
 from app.core.api_validation import ApiViolation
 from app.core.config import decode_pagination_cursor_hmac_secret
 from app.db.session import get_db_session
@@ -188,7 +193,7 @@ def _scope_resource_id(scope_type: AdminScope, project_id: UUID | None):
     if scope_type is AdminScope.PROJECT and project_id is not None:
         return project_id
     message = "Supply scope_project_id for project scope; omit it for system scope."
-    raise _domain_error(400, "invalid_request", message, violations=(ApiViolation(
+    raise _domain_error(422, "invalid_request", message, violations=(ApiViolation(
         path=("query", "scope_project_id"), code="scope_project_id_mismatch", message=message,
     ),))
 
@@ -200,7 +205,7 @@ def _validate_role_scope(payload: AdminRoleGrantIssueBody) -> None:
     )
     if not complete_scope:
         message = "Supply scope_project_id for project scope; omit it for system scope."
-        raise _domain_error(400, "invalid_request", message, violations=(ApiViolation(
+        raise _domain_error(422, "invalid_request", message, violations=(ApiViolation(
             path=("body", "scope_project_id"), code="scope_project_id_mismatch", message=message,
         ),))
     if system_only and payload.scope_type is not AdminScope.SYSTEM:
@@ -988,7 +993,7 @@ async def list_admin_role_grants(
     scope_project_id: Annotated[UUID | None, Query()] = None,
     grant_status: Annotated[Literal["active", "revoked", "all"], Query(alias="status")] = "active",
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-    cursor: Annotated[str | None, Query(max_length=512)] = None,
+    cursor: Annotated[str | None, Query(min_length=1, max_length=512, description="Opaque pagination cursor from the previous page's next_cursor.")] = None,
 ) -> AdminRoleGrantCollectionResponse:
     """List administrative grants in the requested system or project scope."""
     return await _grant_page(
@@ -1019,7 +1024,7 @@ async def read_actor_admin_role_grants(
     scope_project_id: Annotated[UUID | None, Query()] = None,
     grant_status: Annotated[Literal["active", "revoked", "all"], Query(alias="status")] = "active",
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-    cursor: Annotated[str | None, Query(max_length=512)] = None,
+    cursor: Annotated[str | None, Query(min_length=1, max_length=512, description="Opaque pagination cursor from the previous page's next_cursor.")] = None,
 ) -> AdminRoleGrantCollectionResponse:
     """Read one actor’s administrative grant history within the selected scope."""
     return await _grant_page(
@@ -1590,7 +1595,7 @@ async def list_project_contributor_candidates(
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-    cursor: Annotated[str | None, Query(max_length=512)] = None,
+    cursor: Annotated[str | None, Query(min_length=1, max_length=512, description="Opaque pagination cursor from the previous page's next_cursor.")] = None,
 ) -> ContributorCandidateListResponse:
     """List privacy-safe contributor candidates for one canonical project."""
     project = await _canonical_project(session, project_id)
@@ -1603,7 +1608,7 @@ async def list_project_contributor_candidates(
             cursor=cursor,
         )
     except InvalidPaginationCursor as exc:
-        raise _domain_error(400, "invalid_cursor", "Invalid cursor") from exc
+        raise invalid_page_cursor("invalid_cursor") from exc
 
 
 @router.get(
@@ -1623,7 +1628,7 @@ async def list_project_role_grants(
     ] = None,
     role: Annotated[ProjectRole | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-    cursor: Annotated[str | None, Query(max_length=512)] = None,
+    cursor: Annotated[str | None, Query(min_length=1, max_length=512, description="Opaque pagination cursor from the previous page's next_cursor.")] = None,
 ) -> ProjectRoleGrantListResponse:
     """List immutable project-role grant history without a count."""
     project = await _canonical_project(session, project_id)
@@ -1637,7 +1642,7 @@ async def list_project_role_grants(
             cursor=cursor,
         )
     except InvalidPaginationCursor as exc:
-        raise _domain_error(400, "invalid_cursor", "Invalid cursor") from exc
+        raise invalid_page_cursor("invalid_cursor") from exc
 
 
 @router.get(

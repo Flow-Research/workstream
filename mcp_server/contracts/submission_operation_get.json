@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "16f5cb07c998b4a5c93c18fa3cc2882b9c8af83e2ea43899a309f7d3a57bbf20",
+  "canonical_sha256": "f0f19b3c12d4d6abb5d54a9acf466195b99b42224ed2eab7c4d013ba859aab33",
   "components": {
     "schemas": {
       "ApiError": {
@@ -26,6 +26,18 @@
           "retryable": {
             "title": "Retryable",
             "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "$ref": "#/components/schemas/ApiViolation"
+            },
+            "maxItems": 20,
+            "title": "Violations",
+            "type": "array"
+          },
+          "violations_truncated": {
+            "title": "Violations Truncated",
+            "type": "boolean"
           }
         },
         "required": [
@@ -33,24 +45,17 @@
           "message",
           "details",
           "correlation_id",
-          "retryable"
+          "retryable",
+          "violations",
+          "violations_truncated"
         ],
         "title": "ApiError",
         "type": "object"
       },
       "ApiErrorResponse": {
         "additionalProperties": false,
-        "description": "Canonical error plus additive legacy compatibility fields.",
+        "description": "One canonical error envelope.",
         "properties": {
-          "detail": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detail"
-          },
           "error": {
             "$ref": "#/components/schemas/ApiError"
           }
@@ -59,6 +64,49 @@
           "error"
         ],
         "title": "ApiErrorResponse",
+        "type": "object"
+      },
+      "ApiViolation": {
+        "additionalProperties": false,
+        "description": "One safe correction to a declared input field or indexed item.",
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "maximum": 2147483647.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "Path",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "title": "ApiViolation",
         "type": "object"
       },
       "DefaultIntakeCheck": {
@@ -339,7 +387,6 @@
               {
                 "enum": [
                   "draft",
-                  "screening",
                   "ready",
                   "in_progress",
                   "submitted",
@@ -546,6 +593,7 @@
         }
       },
       {
+        "description": "Operation ID from the upload receipt. Omit idempotency_key when using this selector.",
         "in": "query",
         "name": "operation_id",
         "required": false,
@@ -559,10 +607,12 @@
               "type": "null"
             }
           ],
+          "description": "Operation ID from the upload receipt. Omit idempotency_key when using this selector.",
           "title": "Operation Id"
         }
       },
       {
+        "description": "Original upload key. Use this selector by itself to recover a lost receipt.",
         "in": "query",
         "name": "idempotency_key",
         "required": false,
@@ -576,6 +626,7 @@
               "type": "null"
             }
           ],
+          "description": "Original upload key. Use this selector by itself to recover a lost receipt.",
           "title": "Idempotency Key"
         }
       },
@@ -713,6 +764,13 @@
         }
       },
       "404": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        },
         "description": "Operation or current read authority unavailable",
         "headers": {
           "X-Correlation-ID": {
@@ -732,8 +790,48 @@
         }
       },
       "422": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        },
         "description": "Exactly one operation UUID or actor-scoped idempotency key is required",
         "headers": {
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "429": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        },
+        "description": "Request rate limit reached.",
+        "headers": {
+          "Retry-After": {
+            "description": "When supplied, wait this many seconds before retrying.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
           "X-Correlation-ID": {
             "required": true,
             "schema": {
@@ -777,6 +875,13 @@
         }
       },
       "503": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        },
         "description": "Stored operation progress cannot be verified",
         "headers": {
           "X-Correlation-ID": {
@@ -813,6 +918,6 @@
     "method": "GET",
     "openapi_version": "3.1.0",
     "path": "/api/v1/tasks/{task_id}/submission-operations",
-    "repository_sha": "686d7f7d7da90db6eb0b8fd546ecc0ea7252e8f8"
+    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
   }
 }

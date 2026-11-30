@@ -161,7 +161,7 @@ def test_task_execution_catalogue_is_exact_closed_and_does_not_dispatch(
             tool["inputSchema"], format_checker=FormatChecker()
         ).validate(_arguments(name))
         assert tool["inputSchema"]["additionalProperties"] is False
-        assert tool["annotations"]["readOnlyHint"] is False
+        assert tool["annotations"]["readOnlyHint"] is (name not in task_execution._MUTATIONS)
     assert "workstream_preparation_create" not in catalogue
     assert received == []
 
@@ -451,14 +451,16 @@ async def test_substituted_mutation_response_fails_uncertain(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def request(_: WorkstreamGateway, *args: Any, **kwargs: Any) -> GatewayResult:
-        return GatewayResult(data={"id": PROJECT_ID})
+        return GatewayResult(
+            data={"task": {"id": PROJECT_ID}, "assignment": {"task_id": PROJECT_ID}}
+        )
 
     monkeypatch.setattr(WorkstreamGateway, "_request", request)
     async with httpx.AsyncClient(base_url="http://workstream.test") as client:
         result = await WorkstreamGateway(
             Settings(api_url="http://127.0.0.1:8000"), client
         ).task_execution_operation(
-            "task_release", "Bearer opaque", _arguments("task_release")
+            "task_claim", "Bearer opaque", _arguments("task_claim")
         )
 
     assert result.failure is not None

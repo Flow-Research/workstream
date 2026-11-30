@@ -14,7 +14,7 @@ from jsonschema import (  # type: ignore[import-untyped]
 )
 from mcp.types import CallToolResult, ContentBlock, TextContent, Tool, ToolAnnotations
 
-from workstream_mcp.errors import adapter_failure
+from workstream_mcp.errors import adapter_failure, validation_failure
 from workstream_mcp.http_gateway import WorkstreamGateway
 from workstream_mcp.schemas import (
     GUIDE_LIFECYCLE_CONTRACT_NAMES,
@@ -41,16 +41,13 @@ _DESCRIPTIONS = {
     ),
     "guide_pre_submit_checker_policy_get": "Read the selected pre-submit checker policy.",
     "guide_setup_latest_get": "Read the latest guide setup run and compilation lineage.",
-    "guide_assistance_request": "Explicitly request optional configured guide assistance.",
-    "guide_requirements_compile": "Compile manager-authored guide requirements without inference.",
+    "guide_assistance_request": (
+        "Request guide setup in 'assistant' or 'manager_authored' mode."
+    ),
     "guide_submission_artifact_policies_list": "List submission artifact policies.",
-    "guide_submission_artifact_policy_create": "Create one submission artifact policy.",
     "guide_submission_artifact_policy_get": "Read one submission artifact policy.",
-    "guide_submission_artifact_policy_update": "Update one submission artifact policy.",
     "guide_sufficiency_reports_list": "List guide sufficiency reports.",
-    "guide_sufficiency_report_create": "Create one guide sufficiency report.",
     "guide_sufficiency_report_get": "Read one guide sufficiency report.",
-    "guide_sufficiency_warnings_acknowledge": "Acknowledge one report's warnings.",
 }
 if tuple(_DESCRIPTIONS) != GUIDE_LIFECYCLE_CONTRACT_NAMES:  # pragma: no cover
     raise RuntimeError("guide lifecycle catalogue order does not match reviewed contracts")
@@ -60,17 +57,12 @@ _MUTATIONS = frozenset(
     {
         "guide_activate",
         "guide_assistance_request",
-        "guide_requirements_compile",
         "guide_proposal_correct",
         "guide_correction_dispatch",
         "guide_post_policy_approve",
         "guide_post_policy_correct",
         "guide_pre_submission_approve",
         "guide_document_upload",
-        "guide_submission_artifact_policy_create",
-        "guide_submission_artifact_policy_update",
-        "guide_sufficiency_report_create",
-        "guide_sufficiency_warnings_acknowledge",
     }
 )
 _INPUT_SCHEMAS = {name: guide_lifecycle_input_schema(name) for name in _DESCRIPTIONS}
@@ -91,7 +83,7 @@ def definitions() -> list[Tool]:
             input_schema=_INPUT_SCHEMAS[name],
             output_schema=guide_lifecycle_output_schema(name),
             annotations=ToolAnnotations(
-                read_only_hint=False,
+                read_only_hint=name not in _MUTATIONS,
                 destructive_hint=name in _MUTATIONS,
                 idempotent_hint="idempotency_key" in _INPUT_SCHEMAS[name]["properties"],
                 open_world_hint=name not in _MUTATIONS,
@@ -124,8 +116,8 @@ async def invoke(
     name = tool_name.removeprefix("workstream_")
     try:
         _INPUT_VALIDATORS[name].validate(arguments)
-    except ValidationError:
-        return adapter_failure("invalid_tool_input", status=400)
+    except ValidationError as exc:
+        return validation_failure(exc)
     upload: bytes | None = None
     if name == "guide_document_upload":
         upload = _decode_upload(arguments)

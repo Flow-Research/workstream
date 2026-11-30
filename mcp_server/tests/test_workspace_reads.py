@@ -37,8 +37,7 @@ def test_workspace_catalogue_has_closed_valid_contracts(adapter: Adapter) -> Non
         Draft202012Validator.check_schema(tool["inputSchema"])
         Draft202012Validator.check_schema(tool["outputSchema"])
         assert tool["inputSchema"]["additionalProperties"] is False
-        # Reads can still advance admission/audit state in Workstream.
-        assert tool["annotations"]["readOnlyHint"] is False
+        assert tool["annotations"]["readOnlyHint"] is True
     assert received == []
 
 

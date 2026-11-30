@@ -117,8 +117,8 @@ async def test_admin_reason_rejection_preserves_state_and_key(
         ("operator_project", 422, "invalid_role_scope"),
         ("oversized_utf8_reason", 422, "invalid_request"),
         ("absent_project", 404, "resource_not_found"),
-        ("system_with_project", 400, "invalid_request"),
-        ("missing_project", 400, "invalid_request"),
+        ("system_with_project", 422, "invalid_request"),
+        ("missing_project", 422, "invalid_request"),
         ("invalid_cursor", 400, "invalid_request"),
     ],
 )

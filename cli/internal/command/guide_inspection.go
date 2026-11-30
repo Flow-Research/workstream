@@ -44,9 +44,8 @@ func addGuideInspection(project, guide *cobra.Command, client func() (*api.Clien
 			return writeGuideInspection(stdout, *output, "Retained sufficiency report (not readiness)", result, err)
 		},
 	})
-	addGuideSufficiencyMutations(sufficiency, client, output, stdout)
 	guide.AddCommand(sufficiency)
-	artifact := &cobra.Command{Use: "artifact-policy", Short: "Inspect policy or deliberately create/update a manual draft (not approval or activation)"}
+	artifact := &cobra.Command{Use: "artifact-policy", Short: "Inspect retained submission artifact policies"}
 	artifact.AddCommand(&cobra.Command{
 		Use: "list PROJECT_ID GUIDE_ID", Short: "Inspect the newest 100 canonical policies; exact show reaches older retained IDs", Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -78,7 +77,6 @@ func addGuideInspection(project, guide *cobra.Command, client func() (*api.Clien
 			return writeGuideInspection(stdout, *output, "Current effective artifact policy (not later-write authority)", result, err)
 		},
 	})
-	addGuideArtifactPolicyMutations(artifact, client, output, stdout)
 	guide.AddCommand(artifact)
 	guide.AddCommand(&cobra.Command{
 		Use: "pre-submit-policy PROJECT_ID GUIDE_ID", Short: "Inspect the current compiled pre-submit checker summary", Args: cobra.ExactArgs(2),

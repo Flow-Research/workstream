@@ -40,23 +40,45 @@ async def test_gateway_preserves_valid_full_profile_and_uses_safe_client() -> No
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("status", "body", "expected_code"),
+    ("status", "body", "expected_code", "expected_message"),
     [
         (
             401,
-            {"error": {"code": "invalid_token", "message": "token secret", "details": {}}},
+            {
+                "error": {
+                    "code": "invalid_token",
+                    "message": "Authentication required",
+                    "details": {"secret": "hidden"},
+                }
+            },
             "invalid_token",
+            "Authentication required",
         ),
         (
             403,
-            {"error": {"code": "identity_link_revoked", "message": "private", "details": {}}},
+            {
+                "error": {
+                    "code": "identity_link_revoked",
+                    "message": "Identity link is revoked",
+                    "details": {"secret": "hidden"},
+                }
+            },
             "identity_link_revoked",
+            "Identity link is revoked",
         ),
-        (500, {"error": {"code": "unknown_internal", "message": "secret", "details": {}}}, None),
+        (
+            500,
+            {"error": {"code": "unknown_internal", "message": "secret", "details": {}}},
+            None,
+            None,
+        ),
     ],
 )
 async def test_gateway_returns_only_safe_upstream_failure(
-    status: int, body: dict[str, object], expected_code: str | None
+    status: int,
+    body: dict[str, object],
+    expected_code: str | None,
+    expected_message: str | None,
 ) -> None:
     client = httpx.AsyncClient(
         base_url="http://api.test",
@@ -70,7 +92,49 @@ async def test_gateway_returns_only_safe_upstream_failure(
     assert result.failure is not None
     assert result.failure.status == status
     assert result.failure.code == expected_code
+    assert result.failure.message == expected_message
     assert "secret" not in str(result.failure.payload())
+    assert "hidden" not in str(result.failure.payload())
+
+
+@pytest.mark.asyncio
+async def test_api_failure_preserves_violations_retryable_and_allowlisted_details() -> None:
+    body = {
+        "error": {
+            "code": "task_validation_failed",
+            "message": "Draft task requires a title",
+            "retryable": False,
+            "details": {
+                "missing_capabilities": [{"name": "python"}],
+                "email": "private@example.com",
+            },
+            "violations": [
+                {
+                    "path": ["body", "title"],
+                    "code": "required_nonempty",
+                    "message": "Provide a non-empty value for this field.",
+                }
+            ],
+            "violations_truncated": False,
+        }
+    }
+    client = httpx.AsyncClient(
+        base_url="http://api.test",
+        transport=httpx.MockTransport(lambda _: httpx.Response(422, json=body)),
+    )
+    try:
+        result = await WorkstreamGateway(settings(), client).profile_get("Bearer opaque")
+    finally:
+        await client.aclose()
+    assert result.failure is not None
+    payload = result.failure.payload()
+    assert payload["code"] == "task_validation_failed"
+    assert payload["message"] == "Draft task requires a title"
+    assert payload["retryable"] is False
+    assert payload["details"] == {"missing_capabilities": [{"name": "python"}]}
+    assert payload["violations"] == body["error"]["violations"]
+    assert payload["violations_truncated"] is False
+    assert "private@example.com" not in str(payload)
 
 
 @pytest.mark.asyncio

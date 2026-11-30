@@ -1,6 +1,6 @@
 # Workstream MCP Adapter
 
-An independently installed adapter exposing 135 tools under the caller's authority.
+An independently installed adapter exposing 123 tools under the caller's authority.
 
 - `workstream_profile_get` calls `GET /api/v1/actors/me`.
 - `workstream_profile_update` calls the unkeyed `PATCH /api/v1/actors/me`.
@@ -47,33 +47,32 @@ An independently installed adapter exposing 135 tools under the caller's authori
   `PUT /api/v1/projects/{project_id}/guides/{guide_id}/review-policy`.
 - `workstream_revision_policy_put` calls keyed and preconditioned
   `PUT /api/v1/projects/{project_id}/guides/{guide_id}/revision-policy`.
-- Thirteen contributor/project workspace reads cover the caller's projects,
+- Twelve contributor/project workspace reads cover the caller's projects,
   assignments, submissions, summary and contributions; project submissions,
-  assignments, summary, imports and preparations; the active guide and ready queue.
+  assignments, summary and imports; the active guide and ready queue.
 - Three contribution-policy reads expose retained versions, the current
   selection and one exact version.
 - Four keyed contribution-policy mutations create, replace, publish and retire
   an exact policy version.
-- Twenty-six guide-lifecycle tools cover retained guide reads, bounded verified
+- Twenty-one guide-lifecycle tools cover retained guide reads, bounded verified
   document bytes, setup and sufficiency records, submission-artifact policies,
   compiled proposals, corrections, approvals and activation.
-  `workstream_guide_assistance_request` explicitly requests optional configured
-  assistance through keyed `POST /api/v1/projects/{project_id}/guides/{guide_id}/setup`.
-  `workstream_guide_requirements_compile` compiles the manager's uploaded rules
-  without inference through keyed
-  `POST /api/v1/projects/{project_id}/guides/{guide_id}/requirements/compile`.
-  Both return the backend's `202` dispatch receipt; guide creation and document
-  upload do not invoke either tool automatically.
+  `workstream_guide_assistance_request` explicitly requests guide setup in
+  `assistant` or `manager_authored` mode through keyed
+  `POST /api/v1/projects/{project_id}/guides/{guide_id}/setup` and returns the
+  backend's `202` dispatch receipt; guide creation and document upload do not
+  invoke it automatically.
 - Ten checker/delivery/registry tools cover contributor and manager checker
   projections plus deliberate operator retry, reconciliation and registration.
-- Nine operator-artifact tools cover readiness, bindings, replicas, receipts,
+- Eight operator-artifact tools cover bindings, replicas, receipts,
   verification/recovery, admission usage and audit events.
-- Seventeen task-execution tools cover bounded submission ZIPs, contributor and
-  manager task context, screen/release/claim, guide-document reads and
+- Sixteen task-execution tools cover bounded submission ZIPs, contributor and
+  manager task context, claim, guide-document reads and
   submission acceptance and immutable history.
-- Twenty-three project, task-management, import, audit, service-actor and model
-  operations complete the current public product catalogue. Task-import source
-  content uses an 8 MiB exact-byte boundary; health routes remain operational
+- Twenty-two project, task-management (including draft edit with `If-Match`/ETag
+  and single/batch publish), inline JSON task-batch import, audit, service-actor
+  and model operations complete the current public product catalogue. Task-import
+  source reads use an 8 MiB exact-byte boundary; health routes remain operational
   liveness rather than user tools.
 
 Each call exchanges the verified MCP credential for an API credential identifying
@@ -127,7 +126,7 @@ startup refuses a missing or unsafe credential. Its default path is
 `/run/secrets/mcp-exchange-secret`. This application credential belongs only to MCP,
 not browser clients or the Workstream API.
 
-Ordinary JSON responses default to a 64 KiB bound. Guide-document reads and
+Ordinary JSON responses default to a 512 KiB bound (configurable up to 4 MiB). Guide-document reads and
 submission-bundle uploads use separate 64 MiB bounds and a 120-second operation
 timeout so binary transfers do not enlarge the allowance or timeout for every API
 call. Configure document reads independently with `WORKSTREAM_MCP_MAX_DOCUMENT_BYTES` and

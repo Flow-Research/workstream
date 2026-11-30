@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "acea09d2e3658a33581402b1363bac0f350d1ef2f4a1e193dfe610f168d3eb8c",
+  "canonical_sha256": "a6c44424e1624bf211b17f8d17172f5e30dcb71e047ea0cda60ebe22282523cb",
   "components": {
     "schemas": {
       "ApiError": {
@@ -26,6 +26,18 @@
           "retryable": {
             "title": "Retryable",
             "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "$ref": "#/components/schemas/ApiViolation"
+            },
+            "maxItems": 20,
+            "title": "Violations",
+            "type": "array"
+          },
+          "violations_truncated": {
+            "title": "Violations Truncated",
+            "type": "boolean"
           }
         },
         "required": [
@@ -33,24 +45,17 @@
           "message",
           "details",
           "correlation_id",
-          "retryable"
+          "retryable",
+          "violations",
+          "violations_truncated"
         ],
         "title": "ApiError",
         "type": "object"
       },
       "ApiErrorResponse": {
         "additionalProperties": false,
-        "description": "Canonical error plus additive legacy compatibility fields.",
+        "description": "One canonical error envelope.",
         "properties": {
-          "detail": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detail"
-          },
           "error": {
             "$ref": "#/components/schemas/ApiError"
           }
@@ -61,23 +66,47 @@
         "title": "ApiErrorResponse",
         "type": "object"
       },
-      "HTTPValidationError": {
+      "ApiViolation": {
         "additionalProperties": false,
+        "description": "One safe correction to a declared input field or indexed item.",
         "properties": {
-          "detail": {
-            "items": {
-              "type": "object"
-            },
-            "type": "array"
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
           },
-          "error": {
-            "$ref": "#/components/schemas/ApiError"
+          "message": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "maximum": 2147483647.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "Path",
+            "type": "array"
           }
         },
         "required": [
-          "detail",
-          "error"
+          "path",
+          "code",
+          "message"
         ],
+        "title": "ApiViolation",
         "type": "object"
       },
       "PostSubmitDeliveryRequest": {
@@ -535,12 +564,45 @@
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/HTTPValidationError"
+              "$ref": "#/components/schemas/ApiErrorResponse"
             }
           }
         },
         "description": "Validation Error",
         "headers": {
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "429": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        },
+        "description": "Request rate limit reached.",
+        "headers": {
+          "Retry-After": {
+            "description": "When supplied, wait this many seconds before retrying.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
           "X-Correlation-ID": {
             "required": true,
             "schema": {
@@ -623,10 +685,9 @@
   },
   "schema_version": 1,
   "source": {
-    "action_id": "operations.post_submit_delivery.reconcile",
-    "backend_git_sha": "bb39ac10aed24e3484f3155706f7a8902ef97694",
     "method": "POST",
     "openapi_version": "3.1.0",
-    "path": "/api/v1/operations/projects/{project_id}/post-submit-deliveries/{event_id}/reconcile"
+    "path": "/api/v1/operations/projects/{project_id}/post-submit-deliveries/{event_id}/reconcile",
+    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
   }
 }

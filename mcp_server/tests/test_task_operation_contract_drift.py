@@ -66,7 +66,7 @@ def test_task_operation_contract_is_tamper_evident_and_matches_fixed_route(
 
 
 def test_exact_task_operation_contract_set_is_reviewed() -> None:
-    assert len(TASK_OPERATION_CONTRACT_NAMES) == 23
+    assert len(TASK_OPERATION_CONTRACT_NAMES) == 22
     assert set(TASK_OPERATION_CONTRACT_NAMES) == set(TASK_OPERATIONS)
 
 
@@ -95,12 +95,11 @@ def test_task_operation_contracts_match_backend_openapi_when_configured() -> Non
         for operation in all_operations
         if operation[1] in {"/health", "/api/v1/health"}
     }
-    assert health_operations == {("GET", "/health"), ("GET", "/api/v1/health")}
-    # These explicit guide commands share existing PM authority and are exposed
+    assert health_operations == {("GET", "/api/v1/health")}
+    # This explicit guide setup command shares existing PM authority and is exposed
     # through the guide lifecycle tools, separately from task operations.
     explicit_setup_operations = {
         ("POST", "/api/v1/projects/{project_id}/guides/{guide_id}/setup"),
-        ("POST", "/api/v1/projects/{project_id}/guides/{guide_id}/requirements/compile"),
     }
     assert explicit_setup_operations <= all_operations - health_operations
     for method, path in explicit_setup_operations:
@@ -113,7 +112,7 @@ def test_task_operation_contracts_match_backend_openapi_when_configured() -> Non
     assert progress["security"]
     assert progress["x-workstream-action-id"] == "task.submission_operation.read"
     assert progress["x-workstream-management-action-id"] == "project.task.submission_operation.read"
-    assert len(all_operations - health_operations) == 135
+    assert len(all_operations - health_operations) == 123
     for name, (method, path, _) in TASK_OPERATIONS.items():
         snapshot = json.loads((CONTRACTS / f"{name}.json").read_text(encoding="utf-8"))
         assert snapshot["source"]["openapi_version"] == openapi["openapi"]

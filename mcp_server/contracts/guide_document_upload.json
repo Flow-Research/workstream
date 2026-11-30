@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "511ae10529d23a1b6cf3f992ef7afa70fe2dcfc9e805d924dcf451e6d216427a",
+  "canonical_sha256": "849bacc5a541e90d52d9fe076cdfd3016d7928ea024dabf2e9c519616cf8a29b",
   "components": {
     "schemas": {
       "ApiError": {
@@ -7,19 +7,36 @@
         "description": "Canonical machine-readable API error.",
         "properties": {
           "code": {
+            "title": "Code",
             "type": "string"
           },
           "correlation_id": {
+            "title": "Correlation Id",
             "type": "string"
           },
           "details": {
             "additionalProperties": true,
+            "title": "Details",
             "type": "object"
           },
           "message": {
+            "title": "Message",
             "type": "string"
           },
           "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "$ref": "#/components/schemas/ApiViolation"
+            },
+            "maxItems": 20,
+            "title": "Violations",
+            "type": "array"
+          },
+          "violations_truncated": {
+            "title": "Violations Truncated",
             "type": "boolean"
           }
         },
@@ -28,22 +45,17 @@
           "message",
           "details",
           "correlation_id",
-          "retryable"
+          "retryable",
+          "violations",
+          "violations_truncated"
         ],
+        "title": "ApiError",
         "type": "object"
       },
       "ApiErrorResponse": {
         "additionalProperties": false,
-        "description": "Canonical error plus additive legacy compatibility fields.",
+        "description": "One canonical error envelope.",
         "properties": {
-          "detail": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ]
-          },
           "error": {
             "$ref": "#/components/schemas/ApiError"
           }
@@ -51,6 +63,50 @@
         "required": [
           "error"
         ],
+        "title": "ApiErrorResponse",
+        "type": "object"
+      },
+      "ApiViolation": {
+        "additionalProperties": false,
+        "description": "One safe correction to a declared input field or indexed item.",
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "maximum": 2147483647.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "Path",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "title": "ApiViolation",
         "type": "object"
       },
       "GuideArtifactIngestResponse": {
@@ -58,19 +114,24 @@
         "description": "Public server commitment for one declared guide document upload.",
         "properties": {
           "byte_count": {
+            "title": "Byte Count",
             "type": "integer"
           },
           "document_id": {
             "format": "uuid",
+            "title": "Document Id",
             "type": "string"
           },
           "replayed": {
+            "title": "Replayed",
             "type": "boolean"
           },
           "sha256": {
+            "title": "Sha256",
             "type": "string"
           },
           "status": {
+            "title": "Status",
             "type": "string"
           }
         },
@@ -81,6 +142,7 @@
           "status",
           "replayed"
         ],
+        "title": "GuideArtifactIngestResponse",
         "type": "object"
       }
     }
@@ -95,6 +157,7 @@
         "required": true,
         "schema": {
           "format": "uuid",
+          "title": "Project Id",
           "type": "string"
         }
       },
@@ -104,6 +167,7 @@
         "required": true,
         "schema": {
           "format": "uuid",
+          "title": "Guide Id",
           "type": "string"
         }
       },
@@ -113,6 +177,7 @@
         "required": true,
         "schema": {
           "format": "uuid",
+          "title": "Document Id",
           "type": "string"
         }
       },
@@ -122,6 +187,7 @@
         "required": true,
         "schema": {
           "minLength": 1,
+          "title": "Content-Type",
           "type": "string"
         }
       },
@@ -138,7 +204,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "title": "Content-Length"
         }
       },
       {
@@ -147,6 +214,7 @@
         "required": true,
         "schema": {
           "format": "uuid",
+          "title": "Idempotency-Key",
           "type": "string"
         }
       },
@@ -416,6 +484,39 @@
           }
         }
       },
+      "429": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        },
+        "description": "Request rate limit reached.",
+        "headers": {
+          "Retry-After": {
+            "description": "When supplied, wait this many seconds before retrying.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
       "500": {
         "content": {
           "application/json": {
@@ -480,10 +581,11 @@
     ],
     "x-workstream-action-id": "artifact.guide_source.ingest"
   },
+  "schema_version": 1,
   "source": {
     "method": "POST",
     "openapi_version": "3.1.0",
     "path": "/api/v1/projects/{project_id}/guides/{guide_id}/documents/{document_id}/content",
-    "repository_sha": "733c752f7c1ecbb74615d42b747dfbda8ff72df5"
+    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
   }
 }

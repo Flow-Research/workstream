@@ -6,14 +6,14 @@ from datetime import datetime
 from typing import Annotated, Awaitable, Generic, Literal, NoReturn, TypeVar
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps.auth import get_auth_verification_result
-from app.core.api_controls import invalid_page_cursor
+from app.core.api_controls import StructuredHTTPException, invalid_page_cursor
 from app.db.session import get_db_session
 from app.interfaces.artifact_operations import (
     ArtifactAuditResourceType,
@@ -58,7 +58,12 @@ async def _require_human_artifact_operator(
 ) -> None:
     """Conceal nonhuman subjects before actor resolution can disclose registry state."""
     if result.token.subject_kind != "human":
-        raise HTTPException(status_code=404, detail="Artifact resource not found")
+        raise StructuredHTTPException(
+            status_code=404,
+            detail="Artifact resource not found",
+            error_code="artifact_resource_not_found",
+            error_message="Artifact resource not found.",
+        )
 
 
 router = APIRouter(
@@ -234,9 +239,13 @@ def _service(
     )
 
 
-def _concealed(exc: Exception) -> HTTPException:
-    return HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND, detail="Artifact resource not found"
+def _concealed(exc: Exception) -> StructuredHTTPException:
+    del exc
+    return StructuredHTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="Artifact resource not found",
+        error_code="artifact_resource_not_found",
+        error_message="Artifact resource not found.",
     )
 
 
@@ -257,8 +266,12 @@ async def _persist_exact_denial(
         await session.commit()
     except Exception as exc:
         await session.rollback()
-        raise HTTPException(
-            status_code=503, detail="Artifact authority evidence unavailable"
+        raise StructuredHTTPException(
+            status_code=503,
+            detail="Artifact authority evidence unavailable",
+            error_code="artifact_authority_unavailable",
+            error_message="Artifact authority evidence is temporarily unavailable.",
+            retryable=True,
         ) from exc
     raise _concealed(denial) from denial
 
@@ -287,7 +300,12 @@ async def _read(
         raise invalid_page_cursor('invalid_request') from exc
     except ArtifactOperatorInputError as exc:
         await session.rollback()
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise StructuredHTTPException(
+            status_code=422,
+            detail=str(exc),
+            error_code="invalid_request",
+            error_message=str(exc) or "Invalid artifact operator request.",
+        ) from exc
     except (
         ArtifactOperatorEvidenceError,
         ArtifactOperatorAuthorityUnavailable,
@@ -295,8 +313,12 @@ async def _read(
         SQLAlchemyError,
     ) as exc:
         await session.rollback()
-        raise HTTPException(
-            status_code=503, detail="Artifact authority evidence unavailable"
+        raise StructuredHTTPException(
+            status_code=503,
+            detail="Artifact authority evidence unavailable",
+            error_code="artifact_authority_unavailable",
+            error_message="Artifact authority evidence is temporarily unavailable.",
+            retryable=True,
         ) from exc
 
 
@@ -308,7 +330,7 @@ async def list_artifact_bindings(
     context: Annotated[AuthorizationContext, Depends(get_artifact_authorization_context)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
     authority: Annotated[ArtifactOperatorAuthority, Depends(get_artifact_operator_authority)],
-    cursor: str | None = None,
+    cursor: Annotated[str | None, Query(min_length=1, max_length=512, description="Opaque pagination cursor from the previous page's next_cursor.")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict[str, object]:
     """List artifact bindings visible to the operator using the supplied filters."""
@@ -337,7 +359,7 @@ async def list_artifact_replicas(
     context: Annotated[AuthorizationContext, Depends(get_artifact_authorization_context)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
     authority: Annotated[ArtifactOperatorAuthority, Depends(get_artifact_operator_authority)],
-    cursor: str | None = None,
+    cursor: Annotated[str | None, Query(min_length=1, max_length=512, description="Opaque pagination cursor from the previous page's next_cursor.")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict[str, object]:
     """Inspect the stored replicas for one artifact content ID."""
@@ -363,7 +385,7 @@ async def list_artifact_receipts(
     context: Annotated[AuthorizationContext, Depends(get_artifact_authorization_context)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
     authority: Annotated[ArtifactOperatorAuthority, Depends(get_artifact_operator_authority)],
-    cursor: str | None = None,
+    cursor: Annotated[str | None, Query(min_length=1, max_length=512, description="Opaque pagination cursor from the previous page's next_cursor.")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict[str, object]:
     """Read the receipts retained for one storage replica."""
@@ -439,22 +461,37 @@ async def retry_artifact_verification(
         await _persist_exact_denial(session, authority, exc)
     except (ArtifactOperatorAuthorityUnavailable, SQLAlchemyError) as exc:
         await session.rollback()
-        raise HTTPException(
-            status_code=503, detail="Artifact authority evidence unavailable"
+        raise StructuredHTTPException(
+            status_code=503,
+            detail="Artifact authority evidence unavailable",
+            error_code="artifact_authority_unavailable",
+            error_message="Artifact authority evidence is temporarily unavailable.",
+            retryable=True,
         ) from exc
     except ArtifactAuthorityDeniedError as exc:
         raise _concealed(exc) from exc
     except ArtifactRecoveryNotFoundError as exc:
         raise _concealed(exc) from exc
     except ArtifactRecoveryConflictError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        raise StructuredHTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+            error_code="artifact_recovery_conflict",
+            error_message=str(exc) or "Artifact recovery conflicts with current state.",
+        ) from exc
     except ArtifactRecoveryIneligibleError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
+        raise StructuredHTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+            error_code="artifact_recovery_ineligible",
+            error_message=str(exc) or "Artifact is not eligible for recovery.",
         ) from exc
     except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Invalid recovery request"
+        raise StructuredHTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Invalid recovery request",
+            error_code="invalid_request",
+            error_message="Invalid artifact recovery request.",
         ) from exc
 
 
@@ -488,7 +525,7 @@ async def list_artifact_audit_events(
     context: Annotated[AuthorizationContext, Depends(get_artifact_authorization_context)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
     authority: Annotated[ArtifactOperatorAuthority, Depends(get_artifact_operator_authority)],
-    cursor: str | None = None,
+    cursor: Annotated[str | None, Query(min_length=1, max_length=512, description="Opaque pagination cursor from the previous page's next_cursor.")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict[str, object]:
     """Page through retained artifact audit events for an operator investigation."""
@@ -518,7 +555,7 @@ async def get_artifact_admission_usage(
     session: Annotated[AsyncSession, Depends(get_db_session)],
     authority: Annotated[ArtifactOperatorAuthority, Depends(get_artifact_operator_authority)],
     task_id: UUID | None = None,
-    cursor: str | None = None,
+    cursor: Annotated[str | None, Query(min_length=1, max_length=512, description="Opaque pagination cursor from the previous page's next_cursor.")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> dict[str, object]:
     """Inspect admission usage for a project, optionally narrowed to one task."""

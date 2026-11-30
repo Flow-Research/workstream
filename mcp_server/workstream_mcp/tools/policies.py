@@ -12,7 +12,7 @@ from jsonschema import (  # type: ignore[import-untyped]
 )
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 
-from workstream_mcp.errors import adapter_failure
+from workstream_mcp.errors import adapter_failure, validation_failure
 from workstream_mcp.http_gateway import WorkstreamGateway
 from workstream_mcp.schemas import POLICY_INPUT_SCHEMAS, policy_output_schema
 
@@ -86,8 +86,8 @@ async def invoke(
         return adapter_failure("unknown_tool", status=404)
     try:
         _INPUT_VALIDATORS[contract_name].validate(arguments)
-    except ValidationError:
-        return adapter_failure("invalid_tool_input", status=400)
+    except ValidationError as exc:
+        return validation_failure(exc)
     if not _valid_strict_fields(contract_name, arguments):
         return adapter_failure("invalid_tool_input", status=400)
 

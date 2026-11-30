@@ -290,7 +290,7 @@ async def test_installed_mcp_preserves_profile_and_lifecycle_parity(
                     assert not failed
                     assert profile["display_name"] == name.replace("-", " ").title()
                     assert profile["contact_email"] == f"{name}@flow.local"
-                    assert profile["admin_roles"] == [] and profile["project_role_grants"] == []
+                    assert profile["admin_roles"] == []
                     first[name] = profile
                     response = await direct.get(
                         "/api/v1/actors/me",

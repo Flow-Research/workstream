@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "ec6026884757e27cc9d1dbd58d79e2a06d44fb083449a9a93130ef5836b84ccf",
+  "canonical_sha256": "13f4f635c0c839680975ff93b11bf8b62ebaee1aecb6cbd4920db619265cc23b",
   "components": {
     "schemas": {
       "ApiError": {
@@ -7,19 +7,36 @@
         "description": "Canonical machine-readable API error.",
         "properties": {
           "code": {
+            "title": "Code",
             "type": "string"
           },
           "correlation_id": {
+            "title": "Correlation Id",
             "type": "string"
           },
           "details": {
             "additionalProperties": true,
+            "title": "Details",
             "type": "object"
           },
           "message": {
+            "title": "Message",
             "type": "string"
           },
           "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "$ref": "#/components/schemas/ApiViolation"
+            },
+            "maxItems": 20,
+            "title": "Violations",
+            "type": "array"
+          },
+          "violations_truncated": {
+            "title": "Violations Truncated",
             "type": "boolean"
           }
         },
@@ -28,22 +45,17 @@
           "message",
           "details",
           "correlation_id",
-          "retryable"
+          "retryable",
+          "violations",
+          "violations_truncated"
         ],
+        "title": "ApiError",
         "type": "object"
       },
       "ApiErrorResponse": {
         "additionalProperties": false,
-        "description": "Canonical error plus additive legacy compatibility fields.",
+        "description": "One canonical error envelope.",
         "properties": {
-          "detail": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ]
-          },
           "error": {
             "$ref": "#/components/schemas/ApiError"
           }
@@ -51,25 +63,50 @@
         "required": [
           "error"
         ],
+        "title": "ApiErrorResponse",
         "type": "object"
       },
-      "HTTPValidationError": {
+      "ApiViolation": {
         "additionalProperties": false,
+        "description": "One safe correction to a declared input field or indexed item.",
         "properties": {
-          "detail": {
-            "items": {
-              "type": "object"
-            },
-            "type": "array"
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
           },
-          "error": {
-            "$ref": "#/components/schemas/ApiError"
+          "message": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "maximum": 2147483647.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "Path",
+            "type": "array"
           }
         },
         "required": [
-          "detail",
-          "error"
+          "path",
+          "code",
+          "message"
         ],
+        "title": "ApiViolation",
         "type": "object"
       },
       "SubmissionArtifactPolicyResponse": {
@@ -85,7 +122,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Approved At"
           },
           "approved_by_actor": {
             "anyOf": [
@@ -95,7 +133,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Approved By Actor"
           },
           "approved_by_role": {
             "anyOf": [
@@ -105,7 +144,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Approved By Role"
           },
           "change_summary": {
             "anyOf": [
@@ -115,13 +155,16 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Change Summary"
           },
           "created_at": {
             "format": "date-time",
+            "title": "Created At",
             "type": "string"
           },
           "created_by": {
+            "title": "Created By",
             "type": "string"
           },
           "derivation_agent_name": {
@@ -132,7 +175,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Derivation Agent Name"
           },
           "derivation_agent_version": {
             "anyOf": [
@@ -142,46 +186,59 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Derivation Agent Version"
           },
           "derivation_source": {
+            "title": "Derivation Source",
             "type": "string"
           },
           "guide_id": {
+            "title": "Guide Id",
             "type": "string"
           },
           "guide_version": {
+            "title": "Guide Version",
             "type": "string"
           },
           "id": {
+            "title": "Id",
             "type": "string"
           },
           "lifecycle_status": {
+            "title": "Lifecycle Status",
             "type": "string"
           },
           "policy_body": {
             "additionalProperties": true,
+            "title": "Policy Body",
             "type": "object"
           },
           "policy_hash": {
+            "title": "Policy Hash",
             "type": "string"
           },
           "policy_version": {
+            "title": "Policy Version",
             "type": "string"
           },
           "project_id": {
+            "title": "Project Id",
             "type": "string"
           },
           "source_material_refs": {
             "items": {
               "type": "string"
             },
+            "title": "Source Material Refs",
             "type": "array"
           },
           "source_snapshot_hash": {
+            "title": "Source Snapshot Hash",
             "type": "string"
           },
           "source_snapshot_id": {
+            "title": "Source Snapshot Id",
             "type": "string"
           },
           "superseded_at": {
@@ -193,7 +250,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Superseded At"
           },
           "supersedes_policy_id": {
             "anyOf": [
@@ -203,10 +261,12 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Supersedes Policy Id"
           },
           "updated_at": {
             "format": "date-time",
+            "title": "Updated At",
             "type": "string"
           }
         },
@@ -235,6 +295,7 @@
           "superseded_at",
           "change_summary"
         ],
+        "title": "SubmissionArtifactPolicyResponse",
         "type": "object"
       }
     }
@@ -248,6 +309,7 @@
         "name": "project_id",
         "required": true,
         "schema": {
+          "title": "Project Id",
           "type": "string"
         }
       },
@@ -256,6 +318,7 @@
         "name": "guide_id",
         "required": true,
         "schema": {
+          "title": "Guide Id",
           "type": "string"
         }
       },
@@ -264,6 +327,7 @@
         "name": "policy_id",
         "required": true,
         "schema": {
+          "title": "Policy Id",
           "type": "string"
         }
       },
@@ -430,12 +494,45 @@
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/HTTPValidationError"
+              "$ref": "#/components/schemas/ApiErrorResponse"
             }
           }
         },
         "description": "Validation Error",
         "headers": {
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "429": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        },
+        "description": "Request rate limit reached.",
+        "headers": {
+          "Retry-After": {
+            "description": "When supplied, wait this many seconds before retrying.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
           "X-Correlation-ID": {
             "required": true,
             "schema": {
@@ -516,10 +613,11 @@
     ],
     "x-workstream-action-id": "project.submission_artifact_policy.read"
   },
+  "schema_version": 1,
   "source": {
     "method": "GET",
     "openapi_version": "3.1.0",
     "path": "/api/v1/projects/{project_id}/guides/{guide_id}/submission-artifact-policies/{policy_id}",
-    "repository_sha": "733c752f7c1ecbb74615d42b747dfbda8ff72df5"
+    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
   }
 }

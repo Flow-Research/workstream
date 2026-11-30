@@ -58,53 +58,158 @@ _PUBLIC_ERROR_CODES = frozenset(
         "actor_already_suspended",
         "actor_not_suspended",
         "actor_not_found",
+        "actor_registry_error",
         "actor_suspended",
         "actor_resource_not_found",
-        "identity_link_revoked",
-        "identity_link_already_revoked",
-        "identity_link_not_revoked",
-        "identity_verification_unavailable",
         "admin_role_grant_exists",
-        "grant_not_found",
-        "idempotency_mismatch",
-        "internal_error",
-        "invalid_request",
-        "invalid_token",
-        "missing_token",
-        "permission_not_granted",
-        "pre_submission_checker_failed",
-        "project_authorization_resource_not_found",
-        "project_slug_conflict",
-        "proposal_unavailable",
-        "operation_conflict",
-        "storage_unavailable",
-        "authorization_service_unavailable",
-        "idempotency_pending",
-        "invalid_cursor",
-        "project_role_grant_already_revoked",
-        "project_role_grant_exists",
-        "project_role_grant_replay_state_changed",
-        "policy_precondition_failed",
-        "policy_precondition_invalid",
+        "approval_blocked",
+        "artifact_input_mismatch",
+        "artifact_integrity_failure",
+        "artifact_limit_exceeded",
+        "artifact_object_missing",
+        "artifact_operation_conflict",
+        "artifact_precondition_failed",
+        "artifact_preparation_deadline_exceeded",
+        "artifact_range_invalid",
+        "artifact_scratch_capacity_exhausted",
+        "artifact_scratch_integrity_failure",
+        "artifact_storage_configuration_invalid",
+        "artifact_storage_error",
+        "artifact_storage_unavailable",
+        "attempt_unavailable",
+        "authority_unavailable",
         "authorization_handle_invalid",
+        "authorization_service_unavailable",
+        "checker_recovery_source_not_found",
+        "checker_recovery_unavailable",
+        "checker_retry_request_conflict",
+        "context_unavailable",
+        "contribution_export_cursor_invalid",
         "contribution_export_invalid",
         "contribution_policy_conflict",
         "contribution_policy_not_found",
         "contribution_policy_storage_unavailable",
+        "contributor_read_unavailable",
+        "correction_unsupported",
+        "duplicate_external_task_id",
+        "empty_task_edit",
+        "external_task_id_conflict",
+        "grant_not_found",
+        "guide_document_integrity_unavailable",
+        "guide_document_not_uploaded",
+        "guide_document_parser_rejected",
+        "history_unavailable",
+        "idempotency_mismatch",
+        "idempotency_pending",
+        "identity_link_already_revoked",
+        "identity_link_conflict",
+        "identity_link_not_revoked",
+        "identity_link_revoked",
+        "identity_verification_unavailable",
+        "internal_error",
+        "invalid_cursor",
+        "invalid_idempotency_key",
+        "invalid_if_match",
+        "invalid_interval",
+        "invalid_json",
+        "invalid_request",
+        "invalid_request_identifier",
+        "invalid_role_scope",
+        "invalid_token",
+        "last_access_administrator",
+        "missing_token",
+        "operation_conflict",
+        "output_too_large",
+        "permission_not_granted",
+        "policy_precondition_failed",
+        "policy_precondition_invalid",
+        "policy_selector_invalid",
+        "post_submit_delivery_not_found",
+        "post_submit_delivery_reconciliation_unavailable",
+        "post_submit_delivery_request_conflict",
+        "pre_submission_checker_failed",
+        "project_authorization_resource_not_found",
+        "project_catalogue_unavailable",
+        "project_read_unavailable",
+        "project_role_grant_already_revoked",
+        "project_role_grant_exists",
+        "project_role_grant_replay_state_changed",
+        "project_slug_conflict",
+        "proposal_stale",
+        "proposal_unavailable",
+        "provider_outcome_unresolved",
+        "provider_unavailable",
+        "rate_limit_exceeded",
         "resource_guard_denied",
         "resource_not_found",
-        "rate_limit_exceeded",
+        "revision_context_blocked",
+        "revision_context_changed",
+        "revision_deadline_expired",
+        "revision_limit_reached",
+        "runtime_unavailable",
         "scope_not_authorized",
+        "scope_project_id_mismatch",
         "self_grant_forbidden",
         "self_role_revoke_forbidden",
-        "last_access_administrator",
-        "invalid_role_scope",
+        "service_actor_not_provisioned",
         "service_unavailable",
-        "submission_unavailable",
-        "submission_packet_invalid",
+        "source_state_unavailable",
+        "storage_unavailable",
+        "submission_archive_limit_exceeded",
+        "submission_attestation_missing",
+        "submission_cancelled",
+        "submission_capacity_exceeded",
+        "submission_foreground_expired",
+        "submission_idempotency_conflict",
         "submission_infrastructure_unavailable",
+        "submission_media_type_unsupported",
+        "submission_operation_cancelled",
+        "submission_operation_in_progress",
+        "submission_operation_terminal",
+        "submission_outcome_unknown",
+        "submission_packet_invalid",
+        "submission_summary_missing",
+        "submission_unavailable",
+        "submission_upload_timeout",
+        "task_assignment_conflict",
+        "task_authority_unavailable",
+        "task_batch_publication_failed",
+        "task_batch_transition_custody_invalid",
+        "task_draft_changed",
+        "task_evidence_cursor_invalid",
+        "task_examples_invalid",
+        "task_examples_missing",
+        "task_import_authority_unavailable",
+        "task_import_batch_custody_invalid",
+        "task_import_batch_not_found",
+        "task_import_external_id_conflict",
+        "task_import_idempotency_mismatch",
+        "task_import_json_invalid",
+        "task_import_media_type_invalid",
+        "task_import_original_upload_required",
+        "task_import_source_bytes_unavailable",
+        "task_import_source_custody_invalid",
+        "task_import_source_limit_exceeded",
+        "task_import_source_not_found",
+        "task_import_source_service_unavailable",
+        "task_import_source_unavailable",
+        "task_import_source_unverified",
+        "task_locked_context_invalid",
+        "task_project_not_ready",
+        "task_submission_predecessor_changed",
+        "task_transition_blocked",
+        "task_validation_failed",
         "unsupported_subject_kind",
         "validation_error",
+    }
+)
+_SAFE_ERROR_DETAIL_KEYS = frozenset(
+    {
+        "eligible_to_submit",
+        "missing_capabilities",
+        "next_action",
+        "results",
+        "status",
     }
 )
 
@@ -154,7 +259,6 @@ WORKSPACE_READ_PATHS = {
     "project_assignments_list": "/api/v1/projects/{project_id}/assignments",
     "project_summary_get": "/api/v1/projects/{project_id}/summary",
     "project_task_import_batches_list": "/api/v1/projects/{project_id}/task-import-batches",
-    "project_preparations_list": "/api/v1/projects/{project_id}/submission-bundle-preparations",
     "active_guide_get": "/api/v1/projects/{project_id}/active-guide",
     "ready_tasks_list": "/api/v1/projects/{project_id}/tasks/ready",
 }
@@ -225,9 +329,6 @@ GUIDE_LIFECYCLE_OPERATIONS = {
     "guide_assistance_request": (
         "POST", "/api/v1/projects/{project_id}/guides/{guide_id}/setup", 202,
     ),
-    "guide_requirements_compile": (
-        "POST", "/api/v1/projects/{project_id}/guides/{guide_id}/requirements/compile", 202,
-    ),
     "guide_setup_latest_get": (
         "GET",
         "/api/v1/projects/{project_id}/guides/{guide_id}/setup-runs/latest",
@@ -238,18 +339,8 @@ GUIDE_LIFECYCLE_OPERATIONS = {
         "/api/v1/projects/{project_id}/guides/{guide_id}/submission-artifact-policies",
         200,
     ),
-    "guide_submission_artifact_policy_create": (
-        "POST",
-        "/api/v1/projects/{project_id}/guides/{guide_id}/submission-artifact-policies",
-        201,
-    ),
     "guide_submission_artifact_policy_get": (
         "GET",
-        "/api/v1/projects/{project_id}/guides/{guide_id}/submission-artifact-policies/{policy_id}",
-        200,
-    ),
-    "guide_submission_artifact_policy_update": (
-        "PATCH",
         "/api/v1/projects/{project_id}/guides/{guide_id}/submission-artifact-policies/{policy_id}",
         200,
     ),
@@ -258,19 +349,9 @@ GUIDE_LIFECYCLE_OPERATIONS = {
         "/api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports",
         200,
     ),
-    "guide_sufficiency_report_create": (
-        "POST",
-        "/api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports",
-        201,
-    ),
     "guide_sufficiency_report_get": (
         "GET",
         "/api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports/{report_id}",
-        200,
-    ),
-    "guide_sufficiency_warnings_acknowledge": (
-        "POST",
-        "/api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports/{report_id}/acknowledge-warnings",
         200,
     ),
 }
@@ -325,7 +406,6 @@ CHECKER_ARTIFACT_OPERATIONS = {
         "/api/v1/operations/external-checker-registry",
         201,
     ),
-    "artifact_readiness_get": ("GET", "/api/v1/operator/artifacts/readiness", 200),
     "artifact_bindings_list": ("GET", "/api/v1/operator/artifacts/bindings", 200),
     "artifact_replicas_list": (
         "GET",
@@ -373,24 +453,12 @@ _CHECKER_ARTIFACT_MUTATIONS = frozenset(
 )
 
 TASK_EXECUTION_OPERATIONS = {
-    "preparations_list": (
-        "GET",
-        "/api/v1/tasks/{task_id}/submission-bundle-preparations",
-        200,
-    ),
-    "preparation_get": (
-        "GET",
-        "/api/v1/tasks/{task_id}/submission-bundle-preparations/{preparation_id}",
-        200,
-    ),
     "task_get": ("GET", "/api/v1/tasks/{task_id}", 200),
     "task_submission_requirements_get": (
         "GET",
         "/api/v1/tasks/{task_id}/submission-requirements",
         200,
     ),
-    "task_screen": ("POST", "/api/v1/tasks/{task_id}/screen", 200),
-    "task_release": ("POST", "/api/v1/tasks/{task_id}/release", 200),
     "task_claim": ("POST", "/api/v1/tasks/{task_id}/claim", 200),
     "task_work_context_get": ("GET", "/api/v1/tasks/{task_id}/work-context", 200),
     "task_assignment_get": ("GET", "/api/v1/actors/me/assignments/{assignment_id}", 200),
@@ -434,8 +502,6 @@ TASK_EXECUTION_OPERATIONS = {
 }
 _TASK_EXECUTION_MUTATIONS = frozenset(
     {
-        "task_screen",
-        "task_release",
         "task_claim",
         "submission_create",
     }
@@ -456,14 +522,9 @@ TASK_OPERATIONS = {
         "/api/v1/operations/projects/{project_id}/tasks",
         200,
     ),
-    "task_import_batch_screen": (
+    "task_import_batch_publish": (
         "POST",
-        "/api/v1/projects/{project_id}/task-import-batches/{batch_id}/screen",
-        200,
-    ),
-    "task_import_batch_release": (
-        "POST",
-        "/api/v1/projects/{project_id}/task-import-batches/{batch_id}/release",
+        "/api/v1/projects/{project_id}/task-import-batches/{batch_id}/publish",
         200,
     ),
     "task_import_batch_get": (
@@ -474,6 +535,16 @@ TASK_OPERATIONS = {
     "management_task_get": (
         "GET",
         "/api/v1/projects/{project_id}/tasks/{task_id}",
+        200,
+    ),
+    "management_task_edit_draft": (
+        "PATCH",
+        "/api/v1/projects/{project_id}/tasks/{task_id}",
+        200,
+    ),
+    "management_task_publish": (
+        "POST",
+        "/api/v1/projects/{project_id}/tasks/{task_id}/publish",
         200,
     ),
     "management_task_locked_context_get": (
@@ -522,16 +593,6 @@ TASK_OPERATIONS = {
         "{parent_attempt_id}/recovery-children",
         201,
     ),
-    "task_import_source_declare": (
-        "POST",
-        "/api/v1/projects/{project_id}/task-import-sources",
-        201,
-    ),
-    "task_import_source_content_upload": (
-        "PUT",
-        "/api/v1/projects/{project_id}/task-import-sources/{source_id}/content",
-        200,
-    ),
     "task_import_source_content_get": (
         "GET",
         "/api/v1/projects/{project_id}/task-import-sources/{source_id}/content",
@@ -553,6 +614,7 @@ class GatewayResult:
     data: dict[str, Any] | None = None
     failure: SafeFailure | None = None
     correlation_id: str | None = None
+    etag: str | None = None
 
 
 class ResponseTooLarge(Exception):
@@ -1423,7 +1485,7 @@ class WorkstreamGateway:
         # Initial dispatch receipts intentionally expose no project/guide selectors.
         # The fixed route carries those selectors; the closed output schema validates
         # the operation/run identities without inventing a supplemental lookup.
-        if name in {"guide_assistance_request", "guide_requirements_compile"}:
+        if name == "guide_assistance_request":
             return True
         if name in {"guide_proposal_correct", "guide_pre_submission_approve"}:
             return True
@@ -1451,9 +1513,7 @@ class WorkstreamGateway:
             )
         if name in {
             "guide_submission_artifact_policies_list",
-            "guide_submission_artifact_policy_create",
             "guide_submission_artifact_policy_get",
-            "guide_submission_artifact_policy_update",
         }:
             records = data.get("items") if name.endswith("policies_list") else [data]
             if not isinstance(records, list):
@@ -1463,11 +1523,7 @@ class WorkstreamGateway:
                 and matches(record, "guide_id")
                 and (
                     "policy_id" not in arguments
-                    or (
-                        matches(record, "supersedes_policy_id", "policy_id")
-                        if name == "guide_submission_artifact_policy_update"
-                        else matches(record, "id", "policy_id")
-                    )
+                    or matches(record, "id", "policy_id")
                 )
                 for record in records
             )
@@ -1592,17 +1648,8 @@ class WorkstreamGateway:
         if name == "submission_operation_get":
             selector = "operation_id" if "operation_id" in arguments else "idempotency_key"
             return cls._fields_match(data, {"task_id": task_id, selector: arguments[selector]})
-        if name == "preparations_list":
-            return cls._items_match(data, {"task_id": task_id}, unique="preparation_id")
-        if name == "preparation_get":
-            return cls._fields_match(
-                data,
-                {"task_id": task_id, "preparation_id": arguments["preparation_id"]},
-            )
         if name in {"task_get", "task_submission_requirements_get"}:
             return cls._same_uuid(data.get("task_id"), task_id)
-        if name in {"task_screen", "task_release"}:
-            return cls._same_uuid(data.get("id"), task_id)
         if name == "task_claim":
             task = data.get("task")
             assignment = data.get("assignment")
@@ -1663,15 +1710,13 @@ class WorkstreamGateway:
 
         if name == "task_import_source_content_get":
             return await self._request_import_source_content(path, bearer, correlation_id)
-        if name == "task_import_source_content_upload" and upload is None:
-            return GatewayResult(failure=SafeFailure("invalid_tool_input", status=400))
 
         params = {
             key: str(value)
             for key, value in arguments.items()
             if value is not None
             and key not in selectors
-            and key not in {"body", "content_base64", "idempotency_key"}
+            and key not in {"body", "idempotency_key", "if_match"}
         }
         mutation = name in _TASK_OPERATION_MUTATIONS
         outcome = await self._request(
@@ -1683,12 +1728,10 @@ class WorkstreamGateway:
             json_body=arguments.get("body"),
             params=params or None,
             idempotency_key=arguments.get("idempotency_key"),
+            if_match=arguments.get("if_match"),
             expected_status=expected_status,
             mutation=mutation,
             raw_body=upload,
-            content_type=(
-                "application/json" if name == "task_import_source_content_upload" else None
-            ),
         )
         if outcome.failure is not None:
             return outcome
@@ -1792,9 +1835,11 @@ class WorkstreamGateway:
                 arguments["body"]["service_identity"],
             )
         if name == "task_import_batch_create":
-            return cls._fields_match(
-                data,
-                {"project_id": project_id, "source_id": arguments["body"]["source_id"]},
+            tasks = arguments.get("body", {}).get("tasks")
+            return (
+                isinstance(tasks, list)
+                and cls._same_uuid(data.get("project_id"), project_id)
+                and data.get("row_count") == len(tasks)
             )
         if name in {"management_tasks_list", "operational_tasks_list"}:
             return cls._same_uuid(data.get("project_id"), project_id) and cls._items_match(
@@ -1802,7 +1847,7 @@ class WorkstreamGateway:
             )
         if name == "management_task_create":
             return cls._same_uuid(data.get("project_id"), project_id)
-        if name in {"task_import_batch_screen", "task_import_batch_release"}:
+        if name == "task_import_batch_publish":
             return cls._fields_match(
                 data, {"project_id": project_id, "batch_id": batch_id}
             )
@@ -1813,6 +1858,8 @@ class WorkstreamGateway:
             )
         if name == "management_task_get":
             return cls._fields_match(data, {"project_id": project_id, "task_id": task_id})
+        if name in {"management_task_edit_draft", "management_task_publish"}:
+            return cls._fields_match(data, {"project_id": project_id, "id": task_id})
         if name in {
             "management_task_locked_context_get",
             "operational_task_locked_context_get",
@@ -1843,29 +1890,11 @@ class WorkstreamGateway:
             slot_matches = cls._payload_contains(data.get("slot_key"), body.get("slot"))
             digest_matches = data.get("request_sha256") == body.get("request_sha256")
             return bool(slot_matches and digest_matches)
-        if name in {"task_import_source_declare", "task_import_source_get"}:
+        if name == "task_import_source_get":
             expected: dict[str, str] = {"project_id": project_id}
             if source_id is not None:
                 expected["source_id"] = source_id
-            matches = cls._fields_match(data, expected)
-            if name == "task_import_source_declare":
-                body = arguments["body"]
-                matches = (
-                    matches
-                    and data.get("sha256") == body.get("sha256")
-                    and data.get("byte_count") == body.get("byte_count")
-                )
-            return matches
-        if name == "task_import_source_content_upload":
-            return (
-                upload is not None
-                and source_id is not None
-                and cls._fields_match(
-                    data, {"project_id": project_id, "source_id": source_id}
-                )
-                and data.get("byte_count") == len(upload)
-                and data.get("sha256") == f"sha256:{hashlib.sha256(upload).hexdigest()}"
-            )
+            return cls._fields_match(data, expected)
         return False
 
     async def checker_artifact_operation(
@@ -1931,8 +1960,6 @@ class WorkstreamGateway:
     def _checker_artifact_response_matches(
         cls, name: str, data: dict[str, Any], arguments: dict[str, Any]
     ) -> bool:
-        if name == "artifact_readiness_get":
-            return True
         if name in {"submission_checker_runs_list", "project_checker_runs_list"}:
             return cls._items_match(
                 data, {"submission_id": arguments["submission_id"]}, unique="id"
@@ -2323,7 +2350,11 @@ class WorkstreamGateway:
                                         correlation_id=correlation_id,
                                     )
                                 )
-                        return GatewayResult(data=payload, correlation_id=correlation_id)
+                        return GatewayResult(
+                            data=payload,
+                            correlation_id=correlation_id,
+                            etag=self._etag(response),
+                        )
         except asyncio.CancelledError:
             raise
         except TimeoutError:
@@ -2399,6 +2430,13 @@ class WorkstreamGateway:
             if len(body) > byte_limit:
                 raise ResponseTooLarge
         return bytes(body)
+
+    @staticmethod
+    def _etag(response: httpx.Response) -> str | None:
+        raw = response.headers.get("etag")
+        if isinstance(raw, str) and 0 < len(raw) <= 128 and raw.isprintable():
+            return raw
+        return None
 
     @staticmethod
     def _correlation_id(response: httpx.Response, fallback: str) -> str:
@@ -2488,23 +2526,109 @@ class WorkstreamGateway:
             return failure
 
     @staticmethod
-    def _api_failure(status: int, body: bytes, correlation_id: str) -> SafeFailure:
-        code = None
-        if len(body) <= 8_192:
+    def _safe_violations(raw: object) -> tuple[list[dict[str, Any]] | None, bool]:
+        if not isinstance(raw, list) or not raw:
+            return None, False
+        truncated = len(raw) > 20
+        cleaned: list[dict[str, Any]] = []
+        for item in raw[:20]:
+            if not isinstance(item, dict):
+                continue
+            raw_path = item.get("path")
+            raw_code = item.get("code")
+            raw_message = item.get("message")
+            if (
+                not isinstance(raw_path, list)
+                or len(raw_path) > 8
+                or not isinstance(raw_code, str)
+                or not 0 < len(raw_code) <= 64
+                or not raw_code.isprintable()
+                or not isinstance(raw_message, str)
+                or not 0 < len(raw_message) <= 256
+                or not raw_message.isprintable()
+            ):
+                continue
+            path: list[str | int] = []
+            valid_path = True
+            for part in raw_path:
+                if (
+                    isinstance(part, int)
+                    and not isinstance(part, bool)
+                    and 0 <= part <= 2_147_483_647
+                ):
+                    path.append(part)
+                elif isinstance(part, str) and 0 < len(part) <= 64 and part.isprintable():
+                    path.append(part)
+                else:
+                    valid_path = False
+                    break
+            if valid_path:
+                cleaned.append({"path": path, "code": raw_code, "message": raw_message})
+        return (cleaned or None), truncated
+
+    @classmethod
+    def _api_failure(cls, status: int, body: bytes, correlation_id: str) -> SafeFailure:
+        code: str | None = None
+        message: str | None = None
+        details: dict[str, Any] | None = None
+        violations: list[dict[str, Any]] | None = None
+        violations_truncated: bool | None = None
+        retryable: bool | None = None
+        if len(body) <= 65_536:
             try:
                 payload = json.loads(body)
                 error = payload.get("error") if isinstance(payload, dict) else None
-                candidate = error.get("code") if isinstance(error, dict) else None
-                if isinstance(candidate, str) and candidate in _PUBLIC_ERROR_CODES:
-                    code = candidate
+                if isinstance(error, dict):
+                    candidate = error.get("code")
+                    if isinstance(candidate, str) and candidate in _PUBLIC_ERROR_CODES:
+                        code = candidate
+                    raw_retryable = error.get("retryable")
+                    if isinstance(raw_retryable, bool):
+                        retryable = raw_retryable
+                    # Proxy/5xx errors cannot authorize reflection of upstream diagnostic text.
+                    if 400 <= status < 500:
+                        raw_message = error.get("message")
+                        if (
+                            isinstance(raw_message, str)
+                            and 0 < len(raw_message) <= 512
+                            and raw_message.isprintable()
+                            and "bearer " not in raw_message.lower()
+                        ):
+                            message = raw_message
+                        cleaned_violations, list_truncated = cls._safe_violations(
+                            error.get("violations")
+                        )
+                        if cleaned_violations is not None:
+                            violations = cleaned_violations
+                            raw_truncated = error.get("violations_truncated")
+                            violations_truncated = (
+                                bool(raw_truncated) or list_truncated
+                                if isinstance(raw_truncated, bool)
+                                else list_truncated
+                            )
+                        raw_details = error.get("details")
+                        if isinstance(raw_details, dict):
+                            allowed_details = {
+                                key: value
+                                for key, value in raw_details.items()
+                                if key in _SAFE_ERROR_DETAIL_KEYS
+                            }
+                            if allowed_details:
+                                details = allowed_details
             except (ValueError, RecursionError):
                 pass
+        if retryable is None:
+            retryable = status in {429, 502, 503, 504} or code == "idempotency_pending"
         return SafeFailure(
             "workstream_request_failed",
             status=status,
             code=code,
             correlation_id=correlation_id,
-            retryable=status in {429, 502, 503, 504} or code == "idempotency_pending",
+            retryable=retryable,
+            message=message,
+            details=details,
+            violations=violations,
+            violations_truncated=violations_truncated,
         )
 
 

@@ -233,7 +233,9 @@ def test_checker_artifact_catalogue_is_exact_closed_and_does_not_dispatch(
             tool["inputSchema"], format_checker=FormatChecker()
         ).validate(_arguments(contract_name))
         assert tool["inputSchema"]["additionalProperties"] is False
-        assert tool["annotations"]["readOnlyHint"] is False
+        assert tool["annotations"]["readOnlyHint"] is (
+            contract_name not in checker_artifacts._MUTATIONS
+        )
         assert tool["annotations"]["openWorldHint"] is False
     assert received == []
 
@@ -344,17 +346,11 @@ def test_caller_token_is_forwarded_and_mcp_headers_cannot_supply_arguments(
     adapter: Adapter, call: Call
 ) -> None:
     client, received, upstream = adapter
-    upstream["json"] = {
-        "backend": "s3",
-        "provider_profile": "hosted",
-        "configured": True,
-        "active": True,
-        "status": "ready",
-        "prerequisites": {"bucket": True},
-    }
+    upstream["json"] = {"items": []}
     result = call(
         client,
-        name="workstream_artifact_readiness_get",
+        name="workstream_artifact_admission_usage_get",
+        arguments={"project_id": PROJECT_ID},
         token="operator-token",
         extra_headers={"Idempotency-Key": KEY, "If-Match": '"ignored"'},
     ).json()["result"]
@@ -375,14 +371,15 @@ def test_checker_artifact_upstream_error_is_safely_forwarded(
         json={
             "error": {
                 "code": "permission_not_granted",
-                "message": "private authority detail",
+                "message": "Permission required",
                 "details": {"private": "value"},
             }
         },
     )
     result = call(
         client,
-        name="workstream_artifact_readiness_get",
+        name="workstream_artifact_admission_usage_get",
+        arguments={"project_id": PROJECT_ID},
         token="operator-token",
     ).json()["result"]
     assert len(received) == 1
@@ -393,6 +390,7 @@ def test_checker_artifact_upstream_error_is_safely_forwarded(
         "status": 403,
         "code": "permission_not_granted",
         "correlation_id": ANY,
+        "message": "Permission required",
     }
     assert "private" not in str(result)
 

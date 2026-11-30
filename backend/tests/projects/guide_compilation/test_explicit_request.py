@@ -120,14 +120,26 @@ async def test_rules_compile_public_command_is_provider_free_and_recovers_broker
     path = f'/api/v1/projects/{snapshot["project_id"]}/guides/{snapshot["guide_id"]}'
     key = str(uuid4())
     async with proposal_client(factory, actor) as client:
-        first = await client.post(path + "/requirements/compile", headers={"Idempotency-Key": key})
+        first = await client.post(
+            path + "/setup",
+            headers={"Idempotency-Key": key},
+            json={"mode": "manager_authored"},
+        )
         assert first.status_code == 202, first.text
         assert first.json()["status"] == "enqueue_failed"
-        replay = await client.post(path + "/requirements/compile", headers={"Idempotency-Key": key})
+        replay = await client.post(
+            path + "/setup",
+            headers={"Idempotency-Key": key},
+            json={"mode": "manager_authored"},
+        )
         assert replay.status_code == 202, replay.text
         assert replay.json()["status"] == "queued"
         assert replay.json()["operation_id"] == first.json()["operation_id"]
-        changed = await client.post(path + "/setup", headers={"Idempotency-Key": key})
+        changed = await client.post(
+            path + "/setup",
+            headers={"Idempotency-Key": key},
+            json={"mode": "assistant"},
+        )
         assert changed.status_code == 409, changed.text
         assert len(published) == 2
     async with factory() as session:
@@ -146,8 +158,10 @@ async def test_missing_explicit_key_fails_before_actor_or_database():
     app = create_app()
     app.dependency_overrides[get_authorization_actor] = forbidden
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
-        for suffix in ("setup", "requirements/compile"):
-            response = await client.post(f"/api/v1/projects/{uuid4()}/guides/{uuid4()}/{suffix}")
+        for body in (None, {"mode": "assistant"}, {"mode": "manager_authored"}):
+            response = await client.post(
+                f"/api/v1/projects/{uuid4()}/guides/{uuid4()}/setup", json=body
+            )
             assert response.status_code == 422
 
 
@@ -321,8 +335,10 @@ async def test_unauthorized_and_revoked_initial_commands_conceal_source_and_prof
         assert wrong_project.status_code == 404, wrong_project.text
     await revoke_project_manager(factory, actor, snapshot["project_id"])
     async with proposal_client(factory, actor) as client:
-        for suffix in ("/setup", "/requirements/compile"):
-            response = await client.post(path + suffix, headers={"Idempotency-Key": str(uuid4())})
+        for body in ({"mode": "assistant"}, {"mode": "manager_authored"}):
+            response = await client.post(
+                path + "/setup", headers={"Idempotency-Key": str(uuid4())}, json=body
+            )
             assert response.status_code == 404, response.text
     assert await state_counts(factory) == (0, 0)
 

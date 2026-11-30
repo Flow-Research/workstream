@@ -13,7 +13,7 @@ from jsonschema import (  # type: ignore[import-untyped]
 )
 from mcp.types import CallToolResult, ContentBlock, TextContent, Tool, ToolAnnotations
 
-from workstream_mcp.errors import adapter_failure
+from workstream_mcp.errors import adapter_failure, validation_failure
 from workstream_mcp.http_gateway import WorkstreamGateway
 from workstream_mcp.schemas import WORKSPACE_READ_INPUT_SCHEMAS, workspace_read_output_schema
 
@@ -28,7 +28,6 @@ _DESCRIPTIONS = {
     "project_assignments_list": "List assignments visible through one project.",
     "project_summary_get": "Read one project's work summary.",
     "project_task_import_batches_list": "List one project's retained task import batches.",
-    "project_preparations_list": "List one project's submission bundle preparations.",
     "active_guide_get": "Read the approved active guide for one project.",
     "ready_tasks_list": "List tasks currently ready for the caller in one project.",
 }
@@ -50,7 +49,7 @@ def definitions() -> list[Tool]:
             input_schema=WORKSPACE_READ_INPUT_SCHEMAS[name],
             output_schema=workspace_read_output_schema(name),
             annotations=ToolAnnotations(
-                read_only_hint=False,
+                read_only_hint=True,
                 destructive_hint=False,
                 idempotent_hint=False,
                 open_world_hint=True,
@@ -85,8 +84,8 @@ async def invoke(
     name = tool_name.removeprefix("workstream_")
     try:
         _INPUT_VALIDATORS[name].validate(arguments)
-    except ValidationError:
-        return adapter_failure("invalid_tool_input", status=400)
+    except ValidationError as exc:
+        return validation_failure(exc)
     if not _valid_interval(arguments):
         return adapter_failure("invalid_tool_input", status=400)
     if "limit" in arguments:

@@ -6,7 +6,7 @@ from app.interfaces.guide_document_tools import GuideDocumentMediaType
 from app.modules.projects.api.task_examples import ProjectGuideTaskExamples
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
@@ -28,9 +28,14 @@ class ReviewPolicyInput(BaseModel):
     ] = "optional"
     requires_second_review: Literal[False] = False
     allowed_decisions: list[Literal["accept", "needs_revision", "reject"]] = Field(
-        default_factory=lambda: ["accept", "needs_revision", "reject"]
+        default_factory=lambda: ["accept", "needs_revision", "reject"],
+        min_length=1,
+        max_length=3,
     )
-    minimum_finding_fields: list[str] = Field(default_factory=list)
+    minimum_finding_fields: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(
+        default_factory=list,
+        max_length=50,
+    )
 
 
 class RevisionPolicyInput(BaseModel):
@@ -45,7 +50,12 @@ class RevisionPolicyInput(BaseModel):
         min_length=1,
         max_length=1,
     )
-    reviewer_reassignment_rule: str | None = None
+    reviewer_reassignment_rule: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=100,
+        description="Optional reviewer reassignment preference for revision rounds.",
+    )
 
 
 class ProjectGuideDocumentInput(BaseModel):
@@ -167,7 +177,7 @@ class GuideSufficiencyReportResponse(BaseModel):
     source_snapshot_id: str
     source_snapshot_hash: str
     status: str
-    findings: list[dict[str, Any]]
+    findings: list[GuideSufficiencyFindingInput]
     summary: str | None
     agent_name: str | None
     agent_version: str | None
@@ -371,9 +381,9 @@ class ProjectCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(max_length=200, pattern=r"^[^\x00]*$")
-    slug: str = Field(max_length=120, pattern=r"^[^\x00]*$")
-    description: str | None = Field(default=None, pattern=r"^[^\x00]*$")
+    name: str = Field(min_length=1, max_length=200, pattern=r"^[^\x00]*$")
+    slug: str = Field(min_length=1, max_length=120, pattern=r"^[^\x00]*$")
+    description: str | None = Field(default=None, max_length=10_000, pattern=r"^[^\x00]*$")
 
 
 class ProjectResponse(BaseModel):
@@ -405,7 +415,7 @@ class ProjectGuideCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    version: str = Field(max_length=50, pattern=r"^[^\x00]*$")
+    version: str = Field(min_length=1, max_length=50, pattern=r"^[^\x00]*$")
     change_summary: str | None = Field(default=None, max_length=1000, pattern=r"^[^\x00]*$")
     task_examples: ProjectGuideTaskExamples
     documents: list[ProjectGuideDocumentInput] = Field(min_length=1, max_length=100)

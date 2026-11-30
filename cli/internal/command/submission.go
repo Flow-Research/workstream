@@ -125,10 +125,14 @@ func addSubmissionCommands(root, task *cobra.Command, client func() (*api.Client
 			if value.AcceptedEvidence != nil {
 				fields = append(fields, contextField{"Accepted evidence", value.AcceptedEvidence})
 			}
-			if value.NextCursor != nil {
-				fields = append(fields, contextField{"Next feedback cursor", *value.NextCursor})
+			if err := writeTaskContextFields(stdout, fields); err != nil {
+				return err
 			}
-			return writeTaskContextFields(stdout, fields)
+			if value.NextCursor != nil {
+				_, err = fmt.Fprintf(stdout, "Next feedback cursor: %s\n", safeText(*value.NextCursor))
+				return err
+			}
+			return nil
 		}
 		task.AddCommand(status)
 	}

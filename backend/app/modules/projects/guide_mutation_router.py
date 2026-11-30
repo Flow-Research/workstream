@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps.auth import get_auth_verification_result
@@ -92,10 +92,16 @@ def mutation_conflict_error(code: str) -> StructuredHTTPException:
     )
 
 
-def _error(exc: ProjectServiceError):
+def _error(exc: ProjectServiceError) -> StructuredHTTPException:
     if isinstance(exc, GuideMutationIdempotencyConflict):
         return mutation_conflict_error(str(exc))
-    return HTTPException(status_code=exc.status_code, detail=str(exc))
+    detail = str(exc)
+    return StructuredHTTPException(
+        status_code=exc.status_code,
+        detail=detail,
+        error_code="invalid_request" if exc.status_code in (400, 422) else "guide_mutation_error",
+        error_message=detail or "Guide mutation failed.",
+    )
 
 
 async def _finish(session, outcome):

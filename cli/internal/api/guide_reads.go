@@ -162,7 +162,7 @@ func SameUUID(left, right string) bool { return sameUUID(left, right) }
 // ProjectGuides lists a project's guide versions by creation order.
 func (c *Client) ProjectGuides(ctx context.Context, project string, q PageQuery) (Result[ProjectGuidePage], error) {
 	var result Result[ProjectGuidePage]
-	if q.ProjectID != nil || q.TaskID != nil || q.State != nil || q.UpdatedSince != nil || q.Outcome != nil {
+	if q.ProjectID != nil || q.TaskID != nil || q.State != nil || q.UpdatedSince != nil {
 		return result, errors.New("guides accept only --status")
 	}
 	if q.Status != nil && !oneOf(*q.Status, guideStatuses...) {

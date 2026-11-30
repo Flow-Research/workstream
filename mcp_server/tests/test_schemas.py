@@ -74,3 +74,37 @@ def test_invalid_packaged_document_fails_closed(monkeypatch: pytest.MonkeyPatch)
     with pytest.raises(schemas.ContractError):
         schemas.profile_output_schema()
     schemas._contract_output_schema.cache_clear()  # noqa: SLF001
+
+
+def test_cursor_schemas_require_non_empty_string() -> None:
+    assert schemas.ACCESS_READ_INPUT_SCHEMAS["admin_grants_list"]["properties"]["cursor"][
+        "minLength"
+    ] == 1
+    assert schemas.PROJECT_GRANT_INPUT_SCHEMAS["project_grants_list"]["properties"]["cursor"][
+        "minLength"
+    ] == 1
+
+
+def test_validation_failure_reports_declared_paths_without_reflecting_values() -> None:
+    from jsonschema import Draft202012Validator, ValidationError
+
+    from workstream_mcp.errors import validation_failure
+
+    schema = schemas.ACCESS_READ_INPUT_SCHEMAS["admin_grants_list"]
+    validator = Draft202012Validator(schema)
+    try:
+        validator.validate({"scope_type": "secret-value", "secret_key": "secret-extra"})
+    except ValidationError as exc:
+        result = validation_failure(exc)
+    else:  # pragma: no cover
+        raise AssertionError("expected ValidationError")
+
+    payload = result.structured_content
+    assert payload is not None
+    assert payload["error"] == "invalid_tool_input"
+    assert payload["status"] == 400
+    assert payload["violations"]
+    serialized = json.dumps(payload)
+    assert "secret-value" not in serialized
+    assert "secret_key" not in serialized
+    assert "secret-extra" not in serialized

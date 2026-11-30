@@ -54,12 +54,12 @@ def test_tool_definitions_are_closed_and_use_selected_outputs() -> None:
     assert profile_update.output_schema == profile_update_output_schema()
     assert context_get.input_schema == AUTHORIZATION_CONTEXT_INPUT_SCHEMA
     assert context_get.output_schema == authorization_context_output_schema()
-    # All three calls can write admission/audit state in Workstream.
-    assert all(
-        tool.annotations is not None and tool.annotations.read_only_hint is False
-        for tool in (profile_get, profile_update, context_get)
-    )
+    assert profile_get.annotations is not None
+    assert profile_get.annotations.read_only_hint is True
+    assert context_get.annotations is not None
+    assert context_get.annotations.read_only_hint is True
     assert profile_update.annotations is not None
+    assert profile_update.annotations.read_only_hint is False
     assert profile_update.annotations.destructive_hint is True
     assert profile_update.annotations.idempotent_hint is False
 
@@ -116,7 +116,6 @@ def test_mcp_tool_listing_exposes_exactly_the_chunk_catalogue(
         "workstream_project_assignments_list",
         "workstream_project_summary_get",
         "workstream_project_task_import_batches_list",
-        "workstream_project_preparations_list",
         "workstream_active_guide_get",
         "workstream_ready_tasks_list",
         "workstream_contribution_policies_list",
@@ -143,15 +142,10 @@ def test_mcp_tool_listing_exposes_exactly_the_chunk_catalogue(
         "workstream_guide_pre_submit_checker_policy_get",
         "workstream_guide_setup_latest_get",
         "workstream_guide_assistance_request",
-        "workstream_guide_requirements_compile",
         "workstream_guide_submission_artifact_policies_list",
-        "workstream_guide_submission_artifact_policy_create",
         "workstream_guide_submission_artifact_policy_get",
-        "workstream_guide_submission_artifact_policy_update",
         "workstream_guide_sufficiency_reports_list",
-        "workstream_guide_sufficiency_report_create",
         "workstream_guide_sufficiency_report_get",
-        "workstream_guide_sufficiency_warnings_acknowledge",
         *CHECKER_ARTIFACT_TOOL_NAMES,
         *TASK_EXECUTION_TOOL_NAMES,
         *TASK_OPERATION_TOOL_NAMES,

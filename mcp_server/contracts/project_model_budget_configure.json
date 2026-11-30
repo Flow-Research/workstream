@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "72b36dc90623c05819be2ba49d0a45e0d2723895c5775bdbb670325fe5defd76",
+  "canonical_sha256": "d67389f94a36a9642e1cc10e5118aa14d52b67c08febf24b26c21f83160316f5",
   "components": {
     "schemas": {
       "ApiError": {
@@ -26,6 +26,18 @@
           "retryable": {
             "title": "Retryable",
             "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "$ref": "#/components/schemas/ApiViolation"
+            },
+            "maxItems": 20,
+            "title": "Violations",
+            "type": "array"
+          },
+          "violations_truncated": {
+            "title": "Violations Truncated",
+            "type": "boolean"
           }
         },
         "required": [
@@ -33,24 +45,17 @@
           "message",
           "details",
           "correlation_id",
-          "retryable"
+          "retryable",
+          "violations",
+          "violations_truncated"
         ],
         "title": "ApiError",
         "type": "object"
       },
       "ApiErrorResponse": {
         "additionalProperties": false,
-        "description": "Canonical error plus additive legacy compatibility fields.",
+        "description": "One canonical error envelope.",
         "properties": {
-          "detail": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detail"
-          },
           "error": {
             "$ref": "#/components/schemas/ApiError"
           }
@@ -59,6 +64,49 @@
           "error"
         ],
         "title": "ApiErrorResponse",
+        "type": "object"
+      },
+      "ApiViolation": {
+        "additionalProperties": false,
+        "description": "One safe correction to a declared input field or indexed item.",
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "maximum": 2147483647.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "Path",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "title": "ApiViolation",
         "type": "object"
       },
       "ProjectModelBudgetConfiguration": {
@@ -130,8 +178,7 @@
         "description": "One explicit authorization/reconciliation and metered-ceiling adjustment.\n\nExternally reconciled prior spend excludes usage retained by this ledger. Later\nimmutable versions may only increase that external fact; account counters remain\nlifetime values and are never folded into or reset by this field.",
         "properties": {
           "authorized_total_nanodollars": {
-            "maximum": 9e+18,
-            "minimum": 0.0,
+            "exclusiveMinimum": 0.0,
             "title": "Authorized Total Nanodollars",
             "type": "integer"
           },
@@ -147,8 +194,7 @@
             "type": "integer"
           },
           "lifetime_limit_nanodollars": {
-            "maximum": 9e+18,
-            "minimum": 0.0,
+            "exclusiveMinimum": 0.0,
             "title": "Lifetime Limit Nanodollars",
             "type": "integer"
           },
@@ -414,6 +460,39 @@
           }
         }
       },
+      "429": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        },
+        "description": "Request rate limit reached.",
+        "headers": {
+          "Retry-After": {
+            "description": "When supplied, wait this many seconds before retrying.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
       "500": {
         "content": {
           "application/json": {
@@ -483,6 +562,6 @@
     "method": "POST",
     "openapi_version": "3.1.0",
     "path": "/api/v1/operations/projects/{project_id}/model-budget-configurations",
-    "repository_sha": "f0431385573eb53353c5ffc3c6cdb6a93d206b73"
+    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
   }
 }

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import fields as dataclass_fields, is_dataclass
 from types import UnionType
-from typing import Annotated, Any, Union, get_args, get_origin
+from typing import Annotated, Any, Union, get_args, get_origin, get_type_hints
+from typing_extensions import is_typeddict
 
 from fastapi import Request
 from fastapi.routing import APIRoute
@@ -59,6 +61,13 @@ _MESSAGES = {
     "datetime_from_date_parsing": "Provide a valid date and time in the documented format.",
     "timezone_aware": "Include the UTC offset in this date and time.",
     "submission_operation_selector": "Supply either operation_id or idempotency_key. Use the original upload key to recover a lost receipt.",
+    "model_budget_allowance_exceeded": "externally_reconciled_prior_spend_nanodollars + lifetime_limit_nanodollars must not exceed authorized_total_nanodollars.",
+    "profile_field_invalid_character": "Remove unsupported control characters from this field.",
+    "profile_field_blank": "Provide a non-blank text value.",
+    "profile_update_empty": "Provide at least one editable profile field.",
+    "qualification_reference_uri_forbidden": "Use opaque reference IDs without URI schemes (://).",
+    "qualification_available_shape": "When availability is 'available', provide at least one reference_id and set unavailable_reason to null.",
+    "qualification_unavailable_shape": "When availability is 'unavailable', set reference_ids to [] and provide unavailable_reason.",
 }
 
 
@@ -102,6 +111,29 @@ def declared_path(annotation: Any, location: tuple[object, ...]) -> tuple[str | 
                 break
             path.append(part)
             annotation = field.annotation
+        elif isinstance(annotation, type) and is_dataclass(annotation):
+            if not isinstance(part, str) or len(part) > 64:
+                break
+            try:
+                hints = get_type_hints(annotation, include_extras=True)
+            except Exception:
+                hints = {}
+            dc_field = next((f for f in dataclass_fields(annotation) if f.name == part), None)
+            if dc_field is None:
+                break
+            path.append(part)
+            annotation = hints.get(part, dc_field.type)
+        elif is_typeddict(annotation):
+            if not isinstance(part, str) or len(part) > 64:
+                break
+            try:
+                hints = get_type_hints(annotation, include_extras=True)
+            except Exception:
+                hints = getattr(annotation, "__annotations__", {})
+            if part not in hints:
+                break
+            path.append(part)
+            annotation = hints[part]
         elif type(part) is int and 0 <= part <= 2147483647:
             origin, arguments = get_origin(annotation), get_args(annotation)
             if origin is list and arguments:

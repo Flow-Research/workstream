@@ -154,17 +154,20 @@ def _catalogue(client: TestClient) -> dict[str, Any]:
     return {tool["name"]: tool for tool in response.json()["result"]["tools"]}
 
 
-def test_guide_lifecycle_catalogue_has_26_closed_valid_contracts(adapter: Adapter) -> None:
+def test_guide_lifecycle_catalogue_has_21_closed_valid_contracts(adapter: Adapter) -> None:
     client, received, _ = adapter
     catalogue = _catalogue(client)
-    assert len(guide_lifecycle.TOOL_NAMES) == 26
+    assert len(guide_lifecycle.TOOL_NAMES) == 21
     for name in guide_lifecycle.TOOL_NAMES:
         tool = catalogue[name]
         Draft202012Validator.check_schema(tool["inputSchema"])
         Draft202012Validator.check_schema(tool["outputSchema"])
         assert tool["inputSchema"]["additionalProperties"] is False
         assert tool["outputSchema"]["type"] == "object"
-        assert tool["annotations"]["readOnlyHint"] is False
+        contract_name = name.removeprefix("workstream_")
+        assert tool["annotations"]["readOnlyHint"] is (
+            contract_name not in guide_lifecycle._MUTATIONS
+        )
     assert received == []
 
 
@@ -281,7 +284,7 @@ def test_document_contract_matches_supported_media_and_transport_bounds() -> Non
     assert schema["properties"]["content_base64"]["maxLength"] == (GUIDE_DOCUMENT_MAX_BASE64_CHARS)
     settings = Settings(api_url="http://127.0.0.1:8000")
     assert settings.max_request_bytes > GUIDE_DOCUMENT_MAX_BASE64_CHARS
-    assert settings.max_response_bytes == 65_536
+    assert settings.max_response_bytes == 524_288
     assert settings.max_document_bytes == GUIDE_DOCUMENT_MAX_BYTES
     assert settings.document_timeout_seconds == 120.0
 
@@ -495,16 +498,6 @@ def test_upload_binding_failure_preserves_upstream_correlation(
             {"project_id": PROJECT_ID, "guide_id": GUIDE_ID, "policy_id": POLICY_ID},
         ),
         (
-            "guide_submission_artifact_policy_update",
-            {
-                "project_id": PROJECT_ID,
-                "guide_id": GUIDE_ID,
-                "id": "019a2a00-0000-7000-8000-000000000513",
-                "supersedes_policy_id": POLICY_ID,
-            },
-            {"project_id": PROJECT_ID, "guide_id": GUIDE_ID, "policy_id": POLICY_ID},
-        ),
-        (
             "guide_sufficiency_report_get",
             {
                 "project_id": PROJECT_ID,
@@ -577,7 +570,6 @@ def test_invalid_guide_input_never_dispatches(
 
 _INITIAL_DISPATCH_ROUTES = (
     ("guide_assistance_request", "setup"),
-    ("guide_requirements_compile", "requirements/compile"),
 )
 
 
@@ -687,7 +679,12 @@ def test_initial_dispatch_preserves_safe_public_failures(
     client, received, upstream = adapter
     upstream["status"] = status
     upstream["json"] = {
-        "error": {"code": code, "message": "Private detail", "retryable": status == 503}
+        "error": {
+            "code": code,
+            "message": "Public failure summary",
+            "details": {"private": "secret"},
+            "retryable": status == 503,
+        }
     }
     result = call(
         client, name=f"workstream_{name}", arguments=_initial_dispatch_arguments()
@@ -698,7 +695,10 @@ def test_initial_dispatch_preserves_safe_public_failures(
     assert result["structuredContent"]["retryable"] is False
     if status == 503:
         assert result["structuredContent"]["error"] == "workstream_execution_uncertain"
-    assert "Private detail" not in json.dumps(result)
+        assert "Public failure summary" not in json.dumps(result)
+    else:
+        assert result["structuredContent"]["message"] == "Public failure summary"
+    assert "secret" not in json.dumps(result)
     assert len(received) == 1
 
 
@@ -724,3 +724,19 @@ async def test_initial_dispatch_transport_failure_is_uncertain_and_not_retried(
     assert result.failure.error == "workstream_execution_uncertain"
     assert result.failure.retryable is False
     assert attempts == 1
+
+
+@pytest.mark.parametrize("mode", ("assistant", "manager_authored"))
+def test_guide_setup_forwards_optional_mode_body(
+    adapter: Adapter, call: Call, mode: str
+) -> None:
+    client, received, upstream = adapter
+    upstream["status"] = 202
+    upstream["json"] = _initial_dispatch_receipt()
+    arguments = {**_initial_dispatch_arguments(), "body": {"mode": mode}}
+    result = call(
+        client, name="workstream_guide_assistance_request", arguments=arguments
+    ).json()["result"]
+    assert result["isError"] is False
+    assert len(received) == 1
+    assert json.loads(received[0].content) == {"mode": mode}

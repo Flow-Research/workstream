@@ -291,7 +291,16 @@ def test_policy_conflicts_are_preserved_without_message_or_token_leakage(
     adapter: Adapter, call: Call, code: str
 ) -> None:
     client, received, upstream = adapter
-    upstream.update(status=409, json={"error": {"code": code, "message": "private"}})
+    upstream.update(
+        status=409,
+        json={
+            "error": {
+                "code": code,
+                "message": "Policy precondition conflict",
+                "details": {"private": "secret"},
+            }
+        },
+    )
     result = call(
         client,
         name="workstream_review_policy_put",
@@ -299,9 +308,10 @@ def test_policy_conflicts_are_preserved_without_message_or_token_leakage(
         token="private-token",
     ).json()["result"]
     assert result["structuredContent"]["code"] == code
+    assert result["structuredContent"]["message"] == "Policy precondition conflict"
     serialized = json.dumps(result)
     assert "private-token" not in serialized
-    assert "private" not in serialized
+    assert "secret" not in serialized
     assert len(received) == 1
 
 

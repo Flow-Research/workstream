@@ -10,7 +10,7 @@ from jsonschema import (  # type: ignore[import-untyped]
 )
 from mcp.types import CallToolResult, ContentBlock, TextContent, Tool, ToolAnnotations
 
-from workstream_mcp.errors import adapter_failure
+from workstream_mcp.errors import adapter_failure, validation_failure
 from workstream_mcp.http_gateway import WorkstreamGateway
 from workstream_mcp.schemas import (
     CHECKER_ARTIFACT_CONTRACT_NAMES,
@@ -36,7 +36,6 @@ _DESCRIPTIONS = {
     "post_submit_deliveries_reconcile": "Reconcile one exact uncertain post-submit delivery.",
     "checker_registry_read": "Read one immutable external-checker registry entry.",
     "checker_registry_register": "Register one immutable digest-pinned external checker.",
-    "artifact_readiness_get": "Read artifact subsystem readiness as an operator.",
     "artifact_bindings_list": "List artifact bindings for one exact resource.",
     "artifact_replicas_list": "List replicas for one artifact content record.",
     "artifact_receipts_list": "List operation receipts for one artifact replica.",
@@ -57,7 +56,6 @@ _TITLES = {
     "post_submit_deliveries_reconcile": "Reconcile post-submit delivery",
     "checker_registry_read": "Read checker registry entry",
     "checker_registry_register": "Register external checker",
-    "artifact_readiness_get": "Read artifact readiness",
     "artifact_bindings_list": "List artifact bindings",
     "artifact_replicas_list": "List artifact replicas",
     "artifact_receipts_list": "List artifact receipts",
@@ -89,7 +87,7 @@ def definitions() -> list[Tool]:
             output_schema=checker_artifact_output_schema(name),
             annotations=ToolAnnotations(
                 title=_TITLES[name],
-                read_only_hint=False,
+                read_only_hint=name not in _MUTATIONS,
                 destructive_hint=name in _MUTATIONS,
                 idempotent_hint=name in _MUTATIONS,
                 open_world_hint=False,
@@ -113,8 +111,8 @@ async def invoke(
         Draft202012Validator(
             checker_artifact_input_schema(name), format_checker=FormatChecker()
         ).validate(arguments)
-    except ValidationError:
-        return adapter_failure("invalid_tool_input", status=400)
+    except ValidationError as exc:
+        return validation_failure(exc)
     outcome = await gateway.checker_artifact_operation(
         name, bearer, arguments, correlation_id
     )

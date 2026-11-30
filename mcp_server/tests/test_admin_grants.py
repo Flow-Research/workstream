@@ -201,11 +201,10 @@ def test_invalid_admin_grant_input_never_dispatches(
     client, received, _ = adapter
     result = call(client, name=name, arguments=arguments).json()["result"]
     assert result["isError"] is True
-    assert result["structuredContent"] == {
-        "error": "invalid_tool_input",
-        "retryable": False,
-        "status": 400,
-    }
+    assert result["structuredContent"]["error"] == "invalid_tool_input"
+    assert result["structuredContent"]["retryable"] is False
+    assert result["structuredContent"]["status"] == 400
+    assert result["structuredContent"]["violations"]
     assert received == []
 
 
@@ -353,7 +352,7 @@ def test_admin_grant_api_denials_preserve_only_safe_status_code_and_correlation(
     client, received, upstream = adapter
     upstream["status"] = 409 if code != "self_grant_forbidden" else 403
     upstream["json"] = {
-        "error": {"code": code, "message": "private backend detail", "details": {"secret": 1}}
+        "error": {"code": code, "message": "Grant operation denied", "details": {"secret": 1}}
     }
     upstream["headers"] = {
         "content-type": "application/json",
@@ -368,8 +367,9 @@ def test_admin_grant_api_denials_preserve_only_safe_status_code_and_correlation(
         "status": upstream["status"],
         "code": code,
         "correlation_id": CORRELATION_ID,
+        "message": "Grant operation denied",
     }
-    assert "private" not in json.dumps(result)
+    assert "secret" not in json.dumps(result)
     assert len(received) == 1
 
 

@@ -1104,8 +1104,11 @@ async def test_manager_authored_rules_compile_through_the_live_worker_without_in
     monkeypatch.setattr(setup_queue, "enqueue_project_guide_compilation", lambda **kwargs: kwargs["task_id"])
     guide_path = f"/api/v1/projects/{snapshot['project_id']}/guides/{snapshot['guide_id']}"
     async with proposal_client(factory, actor) as client:
-        requested = await client.post(guide_path + "/requirements/compile",
-                                      headers={"Idempotency-Key": str(uuid4())})
+        requested = await client.post(
+            guide_path + "/setup",
+            headers={"Idempotency-Key": str(uuid4())},
+            json={"mode": "manager_authored"},
+        )
         assert requested.status_code == 202, requested.text
     delivery = await _delivery(factory, setup_id)
 

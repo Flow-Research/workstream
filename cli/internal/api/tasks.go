@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -28,6 +29,8 @@ type TaskSummary struct {
 
 type TaskDetail struct {
 	TaskSummary
+	CanEdit                    bool                        `json:"can_edit"`
+	ETag                       string                      `json:"-"`
 	Description                string                      `json:"description"`
 	AcceptanceCriteria         *string                     `json:"acceptance_criteria"`
 	RejectionCriteria          *string                     `json:"rejection_criteria"`
@@ -71,7 +74,7 @@ type TaskFilters struct {
 }
 
 var taskStatuses = []string{
-	"draft", "screening", "ready", "in_progress", "submitted",
+	"draft", "ready", "in_progress", "submitted",
 	"evaluation_pending", "review_pending", "needs_revision", "accepted",
 }
 
@@ -167,7 +170,7 @@ func (c *Client) Task(ctx context.Context, project, selector string) (Result[Tas
 	if !valid || len(selector) > 100 {
 		return result, errors.New("TASK_ID must be a UUID")
 	}
-	raw, err := c.request(ctx, http.MethodGet, path+"/"+url.PathEscape(selector), "", nil)
+	raw, headers, err := c.requestWithClientHeadersAndResponseHeaders(ctx, c.http, http.MethodGet, path+"/"+url.PathEscape(selector), "", nil, "", http.StatusOK, maxResponseBytes, nil, false)
 	if err != nil {
 		return result, err
 	}
@@ -178,6 +181,10 @@ func (c *Client) Task(ctx context.Context, project, selector string) (Result[Tas
 	validAssignment := true
 	if value.AssignedTo != nil {
 		_, validAssignment = uuidIdentity(*value.AssignedTo)
+	}
+	etag := strings.TrimSpace(headers.Get("ETag"))
+	if etag != "" && c.safeMetadata(etag) {
+		value.ETag = etag
 	}
 	if err != nil || !validTask(value.TaskSummary, project) || !valid || selected != returned || !validCreator || !validAssignment || !validPendingSubmission(value.PendingSubmissionOperation) {
 		return result, &Failure{Code: "invalid_api_response"}
@@ -204,7 +211,7 @@ func decodeTask(raw json.RawMessage, value any, detail bool) error {
 	required = append(required, "skill_tags")
 	if detail {
 		strings = append(strings, "description", "source_type", "created_by")
-		required = append(required, "description", "source_type", "created_by", "pending_submission_operation")
+		required = append(required, "can_edit", "description", "source_type", "created_by", "pending_submission_operation")
 	} else {
 		required = append(required, "task_type", "difficulty", "estimated_time_minutes", "deadline_at")
 	}
