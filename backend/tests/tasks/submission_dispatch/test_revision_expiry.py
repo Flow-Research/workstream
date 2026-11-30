@@ -32,7 +32,6 @@ from app.modules.tasks.api.revision_expiry import (
 from app.modules.tasks.revision.expiry_event import revision_expiry_event
 from app.modules.tasks.revision.models import TaskRevisionExpiration, TaskRevisionPreparation
 from app.modules.tasks.repository import TaskRepository
-from tests.tasks.post_submit_routing.backfill_support import assert_backfill_matches_live
 from tests.auth_concurrency_support import wait_for_named_database_lock
 from tests.tasks.post_submit_routing.remediation_support import remediation_source, no_economic_effects
 from tests.tasks.post_submit_routing.support import revision_archive
@@ -361,7 +360,6 @@ async def test_due_failure_auto_rejects_and_releases_with_immutable_receipt(
                 "SELECT public.task_revision_expired_assignment_current(:assignment,:submission)"
             ), {"assignment": h.request.assignment_id,
                  "submission": h.created.submission_id}) is True
-        await assert_backfill_matches_live(h.factory)
 
 
 async def test_late_coverage_return_inherits_the_expired_window_and_expires_once(

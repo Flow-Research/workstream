@@ -92,7 +92,7 @@ async def test_resend_http_mapping_and_request_privacy(tmp_path, status, body, e
 
 def test_resend_worker_rejects_missing_or_nonprivate_key(tmp_path):
     key = _private_key(tmp_path)
-    settings = Settings(environment="test",
+    settings = Settings(environment="test", auth_provider="flow",
                         token_issuer="https://identity.example.test/realms/flow")
     for path in (None, tmp_path / "absent"):
         with pytest.raises(ExternalServiceConfigurationError):

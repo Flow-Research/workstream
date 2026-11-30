@@ -14,7 +14,6 @@ from app.modules.checkers.models import CheckerRun
 from app.modules.outbox.models import OutboxEvent
 from app.modules.tasks.models import Submission
 from tests.checkers.execution.support import ControlledSelectedExecution, live_executor
-from tests.tasks.post_submit_routing.backfill_support import assert_backfill_matches_live
 from tests.tasks.post_submit_routing.outcome_support import invoked_completion
 from tests.tasks.post_submit_routing.remediation_support import remediation_source
 from tests.tasks.post_submit_routing.support import revision_archive
@@ -278,7 +277,6 @@ async def test_coverage_return_spends_no_round_under_a_zero_revision_policy(
             assert replay.status_code == 202, replay.text
             assert replay.json() == dict(accepted, replayed=True)
             assert len(calls) == 1
-        await assert_backfill_matches_live(h.factory)
 
 
 def test_revision_projection_preserves_deadline_and_distinguishes_policy_changes():

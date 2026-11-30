@@ -10,7 +10,7 @@ from collections.abc import Awaitable
 from typing import Annotated, Literal, TypeVar
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, status
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1050,6 +1050,7 @@ async def read_actor_admin_role_grants(
 )
 async def issue_admin_role_grant(
     payload: AdminRoleGrantIssueBody,
+    background_tasks: BackgroundTasks,
     idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
@@ -1123,6 +1124,37 @@ async def issue_admin_role_grant(
             actor_profile_id=actor_profile_id,
             reason=payload.reason,
         )
+        from app.core.config import get_settings
+        if get_settings().submission_feedback_email_enabled:
+            from app.modules.authorization.welcome_email import (
+                admin_role_grant_welcome_email_event,
+                send_system_admin_grant_welcome_email,
+            )
+
+            if payload.scope_type is AdminScope.PROJECT and payload.scope_project_id is not None:
+                from app.modules.outbox.service import OutboxService
+                from app.modules.projects.models import Project
+
+                project_row = await session.get(Project, str(payload.scope_project_id))
+                project_name = project_row.name if project_row is not None else "your assigned project"
+                await OutboxService(session).append(
+                    admin_role_grant_welcome_email_event(
+                        grant_id=response.resource_id,
+                        project_id=payload.scope_project_id,
+                        actor_profile_id=payload.target_actor_profile_id,
+                        role=payload.role.value,
+                        project_name=project_name,
+                        correlation_id=str(response.resource_id),
+                        causation_event_id=decision.audit_event_id,
+                    )
+                )
+            elif payload.scope_type is AdminScope.SYSTEM:
+                background_tasks.add_task(
+                    send_system_admin_grant_welcome_email,
+                    grant_id=response.resource_id,
+                    actor_profile_id=payload.target_actor_profile_id,
+                    role=payload.role.value,
+                )
         await session.commit()
         return response
     except IntegrityError as exc:

@@ -15,8 +15,12 @@ from workstream_external_services import (
 )
 
 from app.modules.authorization.welcome_email import (
+    ADMIN_ROLE_GRANT_WELCOME_EMAIL_EVENT,
     PROJECT_ROLE_GRANT_WELCOME_EMAIL_EVENT,
+    AdminRoleGrantWelcomeEmailHandler,
     ProjectRoleGrantWelcomeEmailHandler,
+    admin_role_grant_welcome_email_event,
+    build_admin_role_welcome_email,
     build_welcome_email,
     project_role_grant_welcome_email_event,
 )
@@ -95,10 +99,10 @@ def test_welcome_email_templates_differ_for_submitter_vs_reviewer():
     )
     assert "Submitter Invitation" in sub.subject
     assert "Reviewer Access" in rev.subject
-    assert "claim ready tasks" in sub.text
-    assert "governed review decisions" in rev.text
+    assert "claim a ready task" in sub.text
+    assert "structured review decisions" in rev.text
     assert sub.html and "Submitter Access Live" in sub.html
-    assert rev.html and "Reviewer Access Granted" in rev.html
+    assert rev.html and "Reviewer Access Active" in rev.html
     assert str(project_id) in sub.text and str(project_id) in rev.text
 
 
@@ -159,3 +163,68 @@ async def test_handler_sends_for_active_grant_and_skips_revoked_or_unverified():
         adapter=_FakeAdapter(ExternalServiceProtocolError(ident)),
     )
     assert await handler_reject(_envelope(grant_id, project_id, actor_id, "submitter", now)) is HandlerOutcome.REJECT
+
+
+@pytest.mark.asyncio
+async def test_admin_role_welcome_email_templates_and_handler():
+    now = datetime.now(UTC)
+    grant_id, project_id, actor_id = uuid4(), uuid4(), uuid4()
+
+    pm_mail = build_admin_role_welcome_email(
+        event_id=uuid4(),
+        recipient="pm@example.com",
+        role="project_manager",
+        scope_type="project",
+        project_id=project_id,
+        project_name="Project Meridian",
+    )
+    assert pm_mail.subject == "Project Manager Access Granted — Project Meridian"
+    assert pm_mail.html and "Project Manager · Project Scope" in pm_mail.html
+    assert str(project_id) in pm_mail.text
+
+    sys_mail = build_admin_role_welcome_email(
+        event_id=uuid4(),
+        recipient="ops@example.com",
+        role="operator",
+        scope_type="system",
+    )
+    assert sys_mail.subject == "System Operator Access Granted"
+    assert sys_mail.html and "System-wide" in sys_mail.html
+
+    draft = admin_role_grant_welcome_email_event(
+        grant_id=grant_id,
+        project_id=project_id,
+        actor_profile_id=actor_id,
+        role="finance_authority",
+        project_name="Project Meridian",
+        correlation_id=str(grant_id),
+        causation_event_id=None,
+    )
+    assert draft.event_type == ADMIN_ROLE_GRANT_WELCOME_EMAIL_EVENT
+    env = SimpleNamespace(
+        claim=SimpleNamespace(event_id=uuid4(), project_id=project_id),
+        occurred_at=now,
+        payload_json=json.dumps(draft.payload),
+    )
+    active_admin = SimpleNamespace(
+        id=str(grant_id),
+        target_actor_profile_id=str(actor_id),
+        role="finance_authority",
+        scope_type="project",
+        scope_project_id=str(project_id),
+        status="active",
+    )
+    adapter = _FakeAdapter()
+
+    async def verified_mailbox(_session, _actor_id):
+        return "finance@example.com"
+
+    handler = AdminRoleGrantWelcomeEmailHandler(
+        lambda: _FakeSession(active_admin),
+        observer=_FakeObserver(now + timedelta(seconds=5)),
+        recipient=verified_mailbox,
+        adapter=adapter,
+    )
+    assert await handler(env) is HandlerOutcome.ACKNOWLEDGE
+    assert len(adapter.sent) == 1
+    assert adapter.sent[0].subject == "Finance Authority Access Granted — Project Meridian"

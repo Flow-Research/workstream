@@ -123,7 +123,6 @@ def _render_feedback_html(
     heading: str,
     summary: str,
     assignment_id: str,
-    submission_id: str,
     cli_hint: str,
 ) -> str:
     """Render a clean, table-safe HTML feedback notification."""
@@ -145,8 +144,7 @@ def _render_feedback_html(
         '<tr><td style="padding:28px 32px;">'
         f'<p style="margin:0 0 20px 0;font-size:15px;line-height:1.6;color:#334155;">{html.escape(summary)}</p>'
         '<div style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px 16px;margin-bottom:20px;font-size:13px;color:#475569;line-height:1.7;">'
-        f'<strong style="color:#0f172a;">Assignment ID:</strong> <span style="font-family:monospace;">{html.escape(assignment_id)}</span><br/>'
-        f'<strong style="color:#0f172a;">Submission ID:</strong> <span style="font-family:monospace;">{html.escape(submission_id)}</span>'
+        f'<strong style="color:#0f172a;">Assignment:</strong> <span style="font-family:monospace;">{html.escape(assignment_id)}</span>'
         "</div>"
         '<div style="background-color:#0f172a;border-radius:8px;padding:16px 18px;">'
         '<div style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:#94a3b8;margin-bottom:8px;font-weight:600;">Inspect Feedback (CLI)</div>'
@@ -155,7 +153,7 @@ def _render_feedback_html(
         "</div>"
         "</td></tr>"
         '<tr><td style="background-color:#f8fafc;border-top:1px solid #e2e8f0;padding:18px 32px;font-size:12px;color:#64748b;line-height:1.5;">'
-        "Inspect the full check findings and revision deadline in Workstream using the API, CLI, or MCP."
+        "Inspect the full check findings and revision deadline using the CLI, API, or MCP."
         "</td></tr>"
         "</table></td></tr></table></body></html>"
     )
@@ -166,36 +164,34 @@ def _message(
 ) -> SubmissionFeedbackEmail:
     hint = f"workstream task status {manifest.assignment_id}"
     if outcome == "needs_revision":
-        subject = "Action Required — Workstream Submission Feedback Available"
+        subject = "Action Required — Submission Feedback Available"
         status = (
-            f"Your submission ({manifest.submission_id}) on assignment {manifest.assignment_id} "
-            "has been evaluated and requires revisions before it can be accepted. "
-            "Review the detailed findings, update your work, and resubmit before the revision deadline."
+            f"Your submission on assignment {manifest.assignment_id} has been evaluated and requires "
+            "a few revisions before it can be approved. Review the feedback, update your work, "
+            "and resubmit before the revision deadline."
         )
         html_body = _render_feedback_html(
             badge="Action Required · Needs Revision",
             badge_bg="#fef3c7",
             badge_fg="#92400e",
-            heading="Revisions Needed on Your Submission",
+            heading="Your Submission Needs a Few Revisions",
             summary=status,
             assignment_id=str(manifest.assignment_id),
-            submission_id=str(manifest.submission_id),
             cli_hint=hint,
         )
     else:
-        subject = "Workstream Assignment Reached Its Revision Limit"
+        subject = "Submission Closed — Revision Limit Reached"
         status = (
-            f"Your submission ({manifest.submission_id}) on assignment {manifest.assignment_id} "
-            "reached the project's maximum revision limit and has been closed as rejected."
+            f"Your submission on assignment {manifest.assignment_id} has reached the maximum number "
+            "of revision rounds for this project and has been closed."
         )
         html_body = _render_feedback_html(
             badge="Revision Limit Reached",
             badge_bg="#fee2e2",
             badge_fg="#991b1b",
-            heading="Assignment Closed — Revision Limit Reached",
+            heading="Revision Limit Reached",
             summary=status,
             assignment_id=str(manifest.assignment_id),
-            submission_id=str(manifest.submission_id),
             cli_hint=hint,
         )
     return SubmissionFeedbackEmail(
@@ -203,8 +199,8 @@ def _message(
         recipient,
         subject,
         (
-            f"{status}\n\nRead your assignment feedback in Workstream using the API, CLI or MCP.\n\n"
-            f"CLI command\n{hint}\n"
+            f"{status}\n\nReview the full feedback using the CLI, API, or MCP.\n\n"
+            f"CLI command:\n  {hint}\n"
         ),
         html=html_body,
     )

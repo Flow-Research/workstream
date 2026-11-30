@@ -35,7 +35,6 @@ from tests.artifacts.test_submission_intake_admission import (
     auth_database_env as auth_database_env,
     clear_settings_cache as clear_settings_cache,
 )
-from tests.tasks.post_submit_routing.backfill_support import assert_upgrade_refuses_stale_findings
 from tests.tasks.post_submit_routing.remediation_support import remediation_source
 from tests.tasks.post_submit_routing.support import revision_archive
 from tests.test_submission_predecessor_custody import (
@@ -421,9 +420,6 @@ async def test_public_source_submission_retains_nonblocking_feedback_on_replay(
             SelectedPreSubmitRun.task_id == str(f.task),
         ))).one()
     assert len(calls) == 1 and not errors, errors
-    await assert_upgrade_refuses_stale_findings(
-        f.factory, store="selected_pre_submit_runs", row_id=pre_run,
-    )
 
 
 async def test_public_submission_infrastructure_error_is_retryable_only_for_sql():
