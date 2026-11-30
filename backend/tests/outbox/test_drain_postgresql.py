@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import select, text, event as sqlalchemy_event
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.adapters.outbox import outbox_family_drain
+from app.adapters.outbox import outbox_delivery, outbox_family_drain
 from app.modules.outbox.api import (
     DeliveryPersistenceError,
     DeliveryReceipt,
@@ -174,7 +174,9 @@ def _valid_expired_receipt(claim, invoked_at, options):
 async def test_two_registry_partition_blocks_foreign_recovery_and_direct_finalize(
     delivery_harness, invoked: bool
 ):
-    """Foreign registries cannot discover, recover, finalize or replay another registry's claims."""
+    """Foreign, wrong-version, empty and excluded registries cannot mutate another's claims."""
+    from tests.outbox.conftest import TracedPort
+
     h = delivery_harness
     other_calls = []
 
@@ -184,27 +186,61 @@ async def test_two_registry_partition_blocks_foreign_recovery_and_direct_finaliz
 
     foreign = h.build(HandlerRegistry([("OtherFamily", 1, other_handler)]))
     wrong_version = h.build(HandlerRegistry([("ContributionRecorded", 2, other_handler)]))
+    empty = h.build(HandlerRegistry([]))
+    excluded = outbox_delivery(
+        h.factory,
+        authorization_factory=lambda session: TracedPort(h, session),
+        registry=HandlerRegistry([("ContributionRecorded", 1, other_handler)]),
+        options=h.options,
+        excluded_events=frozenset({("ContributionRecorded", 1)}),
+    )
+    intruders = (foreign, wrong_version, empty, excluded)
+
+    # Live (unexpired) claim with a 30s lease: non-owning registries cannot invoke.
+    long_options = h.options.model_copy(update={"lease_seconds": 30, "handler_timeout_seconds": 2})
+    long_owner = outbox_delivery(
+        h.factory,
+        authorization_factory=lambda session: TracedPort(h, session),
+        registry=HandlerRegistry([("ContributionRecorded", 1, h.handle)]),
+        options=long_options,
+    )
+    live_event = await h.append()
+    live_claim = await long_owner.claim(live_event.event_id, h.project, "live-owner")
+    assert live_claim is not None
+    before_live_custody = await _custody_snapshot(h.factory, live_claim.event_id)
+    before_live_consumed = len(h.consumed)
+    for intruder in intruders:
+        assert await intruder._begin_invocation(live_claim) is None
+        assert await intruder.invoke(live_claim) is None
+    assert await _custody_snapshot(h.factory, live_claim.event_id) == before_live_custody
+    assert len(h.consumed) == before_live_consumed
+    async with h.factory() as session:
+        assert await session.scalar(text("select clock_timestamp()")) < live_claim.claim_expires_at
 
     due = await h.append()
     unsupported_ver = await h.append(event_type="ContributionRecorded", event_version=2)
     claim = await h.claim()
+
     invoked_at = None
     if invoked:
-        await h.delivery._begin_invocation(claim)
+        assert await h.delivery._begin_invocation(claim) is not None
         async with h.factory() as session:
             attempt = await DeliveryRepository(session).attempt(claim)
             invoked_at = attempt.invoked_at
+        assert invoked_at is not None
 
     async with h.factory() as session:
         await session.execute(text("select pg_sleep(3.05)"))
 
     assert [item.event_id for item in (await foreign.candidates()).items] == []
+    assert [item.event_id for item in (await empty.candidates()).items] == []
+    assert [item.event_id for item in (await excluded.candidates()).items] == []
     assert [item.event_id for item in (await wrong_version.candidates()).items] == [unsupported_ver.event_id]
     assert {item.event_id for item in (await h.delivery.candidates()).items} == {due.event_id, claim.event_id}
 
     before_custody = await _custody_snapshot(h.factory, claim.event_id)
     before_consumed = len(h.consumed)
-    for intruder in (foreign, wrong_version):
+    for intruder in intruders:
         assert await intruder.recover(claim.event_id, h.project) is None
         assert await intruder.deliver(claim.event_id, h.project, "intruder") is None
         with pytest.raises(DeliveryUnavailable):
@@ -227,9 +263,9 @@ async def test_two_registry_partition_blocks_foreign_recovery_and_direct_finaliz
     )
     assert outcome["delivery_state"] == ("dead_letter" if invoked else "retryable")
 
-    # Foreign registries cannot replay completed finalization either; owner can.
+    # Non-owning registries cannot replay completed finalization either; owner can.
     completed_consumed = len(h.consumed)
-    for intruder in (foreign, wrong_version):
+    for intruder in intruders:
         with pytest.raises(DeliveryUnavailable):
             await intruder.finalize(claim, FinalizationCause.EXPIRED)
         with pytest.raises(DeliveryUnavailable):
@@ -336,6 +372,13 @@ async def test_family_drain_missing_custody_and_sql_failure_preserve_native_guar
                     await observer.observe_family_drain(h.project, ("ContributionRecorded",))
         finally:
             await tx.rollback()
+
+    # Real AsyncSession without an active root transaction refuses before SQL.
+    async with h.factory() as no_tx_session:
+        with pytest.raises(DeliveryUnavailable):
+            await outbox_family_drain(no_tx_session, registry=registry).observe_family_drain(
+                h.project, ("ContributionRecorded",)
+            )
 
     # Normal observation succeeds after rollback.
     async with h.factory() as session, session.begin():

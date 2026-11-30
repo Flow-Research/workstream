@@ -170,7 +170,7 @@ class OutboxDelivery:
         self._sessions = session_factory
         self._authorization = authorization_factory
         self._registry = registry
-        if not excluded_events.issubset(registry.keys):
+        if type(excluded_events) is not frozenset or not excluded_events.issubset(registry.keys):
             raise ValueError("outbox exclusions must be explicitly registered")
         self._excluded_events = excluded_events
         self._options = DeliveryOptions.model_validate(options.model_dump())

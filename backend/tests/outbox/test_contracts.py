@@ -332,6 +332,16 @@ async def test_family_drain_observer_rejects_bad_registry_project_or_transaction
         return HandlerOutcome.ACKNOWLEDGE
 
     registry = HandlerRegistry([("ContributionRecorded", 1, handler)])
+    with pytest.raises(ValueError, match="outbox exclusions must be explicitly registered"):
+        from app.adapters.outbox import outbox_delivery
+
+        outbox_delivery(
+            None,  # type: ignore[arg-type]
+            authorization_factory=lambda s: s,  # type: ignore[arg-type]
+            registry=registry,
+            options=DeliveryOptions(),
+            excluded_events={("ContributionRecorded", 1)},  # type: ignore[arg-type]
+        )
     with pytest.raises(TypeError):
         outbox_family_drain(FakeSession(in_tx=True, nested=False), registry=[("ContributionRecorded", 1)])  # type: ignore[arg-type]
 
