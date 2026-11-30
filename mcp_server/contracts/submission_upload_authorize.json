@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "6eaac41172b32e52173320153289eca8fa5cbcf36be0053b970fda8766ac9486",
+  "canonical_sha256": "b71387930e210484409886f5cfffd4d3134dfee855e5a166f9bd4851891ffca5",
   "components": {
     "schemas": {
       "ApiError": {
@@ -109,272 +109,96 @@
         "title": "ApiViolation",
         "type": "object"
       },
-      "DefaultIntakeCheck": {
+      "SubmissionUploadAuthorizationRequest": {
         "additionalProperties": false,
+        "description": "Metadata-only request to authorize one exact direct raw-ZIP submission upload.",
         "properties": {
-          "check_id": {
-            "enum": [
-              "archive_safe",
-              "received_identity_exact",
-              "high_confidence_secrets_absent",
-              "submission_changed_for_current_rules"
-            ],
-            "title": "Check Id",
-            "type": "string"
-          },
-          "failure_code": {
-            "anyOf": [
-              {
-                "enum": [
-                  "submission_archive_malformed",
-                  "submission_archive_limit_exceeded",
-                  "submission_archive_unsafe_entry",
-                  "submission_archive_collision",
-                  "submission_archive_encrypted",
-                  "high_confidence_secret_detected",
-                  "submission_archive_unchanged",
-                  "submission_manifest_unchanged"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Failure Code"
-          },
-          "finding_count": {
-            "minimum": 0.0,
-            "title": "Finding Count",
-            "type": "integer"
-          },
-          "source": {
-            "const": "workstream_default",
-            "title": "Source",
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "passed",
-              "failed",
-              "not_run"
-            ],
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "check_id",
-          "status",
-          "finding_count",
-          "source"
-        ],
-        "title": "DefaultIntakeCheck",
-        "type": "object"
-      },
-      "DefaultIntakeWarning": {
-        "additionalProperties": false,
-        "properties": {
-          "source": {
-            "const": "workstream_default",
-            "title": "Source",
-            "type": "string"
-          },
-          "status": {
-            "const": "warning",
-            "title": "Status",
-            "type": "string"
-          },
-          "warning_code": {
-            "enum": [
-              "submission_summary_missing",
-              "submission_attestation_missing"
-            ],
-            "title": "Warning Code",
-            "type": "string"
-          }
-        },
-        "required": [
-          "source",
-          "status",
-          "warning_code"
-        ],
-        "title": "DefaultIntakeWarning",
-        "type": "object"
-      },
-      "ExternalCheckerFinding": {
-        "additionalProperties": false,
-        "description": "Sanitized work result; policy later decides whether failure blocks.\n\n``coverage_incomplete`` reports work the checker could not evaluate. It never\nfails the verdict or costs a revision round; locked ReviewPolicy routing sends\nit to a reviewer or back to the contributor.",
-        "properties": {
-          "check_id": {
-            "maxLength": 100,
-            "minLength": 1,
-            "pattern": "^[a-z][a-z0-9_.-]*$",
-            "title": "Check Id",
-            "type": "string"
-          },
-          "code": {
-            "maxLength": 100,
-            "minLength": 1,
-            "pattern": "^[a-z][a-z0-9_.-]*$",
-            "title": "Code",
-            "type": "string"
-          },
-          "level": {
-            "enum": [
-              "info",
-              "warning",
-              "error",
-              "coverage_incomplete"
-            ],
-            "title": "Level",
-            "type": "string"
-          },
-          "line": {
-            "anyOf": [
-              {
-                "maximum": 10000000.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Line"
-          },
-          "message": {
-            "description": "Contributor-visible diagnosis, including useful correction guidance when available.",
-            "maxLength": 4096,
-            "minLength": 1,
-            "title": "Message",
-            "type": "string"
-          },
-          "path": {
-            "anyOf": [
-              {
-                "maxLength": 1000,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Path"
-          }
-        },
-        "required": [
-          "check_id",
-          "code",
-          "level",
-          "message"
-        ],
-        "title": "ExternalCheckerFinding",
-        "type": "object"
-      },
-      "ProjectIntakeCheck": {
-        "additionalProperties": false,
-        "properties": {
-          "findings": {
-            "items": {
-              "$ref": "#/components/schemas/ExternalCheckerFinding"
-            },
-            "maxItems": 256,
-            "title": "Findings",
-            "type": "array"
-          },
-          "registry_entry_digest": {
-            "pattern": "^sha256:[0-9a-f]{64}$",
-            "title": "Registry Entry Digest",
-            "type": "string"
-          },
-          "registry_entry_id": {
-            "format": "uuid",
-            "title": "Registry Entry Id",
-            "type": "string"
-          },
-          "requirement_id": {
-            "maxLength": 100,
-            "minLength": 1,
-            "pattern": "^[a-z][a-z0-9_.-]*$",
-            "title": "Requirement Id",
-            "type": "string"
-          },
-          "source": {
-            "const": "project_external_checker",
-            "title": "Source",
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "passed",
-              "failed"
-            ],
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "source",
-          "requirement_id",
-          "registry_entry_id",
-          "registry_entry_digest",
-          "status",
-          "findings"
-        ],
-        "title": "ProjectIntakeCheck",
-        "type": "object"
-      },
-      "SubmissionAcceptedResponse": {
-        "additionalProperties": false,
-        "description": "Stable T4 snapshot; Submission/evaluation IDs do not exist until T5.",
-        "properties": {
-          "accepted_at": {
-            "format": "date-time",
-            "title": "Accepted At",
-            "type": "string"
-          },
           "assignment_id": {
             "format": "uuid",
             "title": "Assignment Id",
             "type": "string"
           },
-          "operation_id": {
+          "byte_count": {
+            "maximum": 524288000.0,
+            "minimum": 1.0,
+            "title": "Byte Count",
+            "type": "integer"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback"
+          },
+          "sha256": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assignment_id",
+          "byte_count",
+          "sha256"
+        ],
+        "title": "SubmissionUploadAuthorizationRequest",
+        "type": "object"
+      },
+      "SubmissionUploadAuthorizationResponse": {
+        "additionalProperties": false,
+        "description": "Committed single-use upload authorization descriptor returned by the API.",
+        "properties": {
+          "assignment_id": {
             "format": "uuid",
-            "title": "Operation Id",
+            "title": "Assignment Id",
             "type": "string"
           },
-          "pre_submission_results": {
-            "items": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/DefaultIntakeCheck"
-                },
-                {
-                  "$ref": "#/components/schemas/DefaultIntakeWarning"
-                },
-                {
-                  "$ref": "#/components/schemas/ProjectIntakeCheck"
-                }
-              ]
-            },
-            "maxItems": 7,
-            "title": "Pre Submission Results",
-            "type": "array"
-          },
-          "processing_stage_at_acceptance": {
-            "const": "finalization_pending",
-            "title": "Processing Stage At Acceptance",
+          "authorization_id": {
+            "format": "uuid",
+            "title": "Authorization Id",
             "type": "string"
           },
-          "replayed": {
-            "title": "Replayed",
-            "type": "boolean"
+          "byte_count": {
+            "maximum": 524288000.0,
+            "minimum": 1.0,
+            "title": "Byte Count",
+            "type": "integer"
           },
-          "status": {
-            "const": "accepted",
-            "title": "Status",
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback"
+          },
+          "generation": {
+            "minimum": 1.0,
+            "title": "Generation",
+            "type": "integer"
+          },
+          "idempotency_key": {
+            "format": "uuid",
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Sha256",
             "type": "string"
           },
           "task_id": {
@@ -382,31 +206,42 @@
             "title": "Task Id",
             "type": "string"
           },
-          "task_status_at_acceptance": {
-            "const": "evaluation_pending",
-            "title": "Task Status At Acceptance",
+          "token_type": {
+            "const": "SubmissionUpload",
+            "default": "SubmissionUpload",
+            "title": "Token Type",
+            "type": "string"
+          },
+          "upload_path": {
+            "title": "Upload Path",
+            "type": "string"
+          },
+          "upload_token": {
+            "title": "Upload Token",
             "type": "string"
           }
         },
         "required": [
-          "operation_id",
+          "authorization_id",
+          "generation",
           "task_id",
           "assignment_id",
-          "status",
-          "accepted_at",
-          "task_status_at_acceptance",
-          "processing_stage_at_acceptance",
-          "replayed",
-          "pre_submission_results"
+          "idempotency_key",
+          "byte_count",
+          "sha256",
+          "feedback",
+          "expires_at",
+          "upload_token",
+          "upload_path"
         ],
-        "title": "SubmissionAcceptedResponse",
+        "title": "SubmissionUploadAuthorizationResponse",
         "type": "object"
       }
     }
   },
   "operation": {
-    "description": "Acknowledge only committed acceptance, with no fabricated T5 identifiers.",
-    "operationId": "submit_source_api_v1_tasks__task_id__submissions_post",
+    "description": "Issue or rotate a single-use upload credential bound to one exact submission attempt.",
+    "operationId": "authorize_submission_upload_api_v1_tasks__task_id__submission_upload_authorizations_post",
     "parameters": [
       {
         "in": "path",
@@ -424,25 +259,7 @@
         "required": true,
         "schema": {
           "format": "uuid",
-          "type": "string"
-        }
-      },
-      {
-        "in": "header",
-        "name": "X-Task-Assignment-Id",
-        "required": true,
-        "schema": {
-          "format": "uuid",
-          "type": "string"
-        }
-      },
-      {
-        "in": "header",
-        "name": "X-Submission-Feedback",
-        "required": false,
-        "schema": {
-          "description": "Optional project feedback. Printable ASCII without leading or trailing whitespace.",
-          "maxLength": 4096,
+          "title": "Idempotency-Key",
           "type": "string"
         }
       },
@@ -471,21 +288,20 @@
     ],
     "requestBody": {
       "content": {
-        "application/zip": {
+        "application/json": {
           "schema": {
-            "format": "binary",
-            "type": "string"
+            "$ref": "#/components/schemas/SubmissionUploadAuthorizationRequest"
           }
         }
       },
       "required": true
     },
     "responses": {
-      "202": {
+      "200": {
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/SubmissionAcceptedResponse"
+              "$ref": "#/components/schemas/SubmissionUploadAuthorizationResponse"
             }
           }
         },
@@ -541,13 +357,8 @@
             }
           }
         },
-        "description": "Authentication failed.",
+        "description": "Flow authentication required",
         "headers": {
-          "WWW-Authenticate": {
-            "schema": {
-              "type": "string"
-            }
-          },
           "X-Correlation-ID": {
             "required": true,
             "schema": {
@@ -616,32 +427,6 @@
           }
         }
       },
-      "408": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/ApiErrorResponse"
-            }
-          }
-        },
-        "description": "Upload idle or total deadline expired",
-        "headers": {
-          "X-Correlation-ID": {
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          "X-Request-ID": {
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        }
-      },
       "409": {
         "content": {
           "application/json": {
@@ -650,7 +435,7 @@
             }
           }
         },
-        "description": "Operation, idempotency or governed revision conflict",
+        "description": "Idempotency key binding conflict, existing operation, or revision conflict",
         "headers": {
           "X-Correlation-ID": {
             "required": true,
@@ -676,33 +461,7 @@
             }
           }
         },
-        "description": "Raw ZIP exceeds the permitted limit",
-        "headers": {
-          "X-Correlation-ID": {
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          "X-Request-ID": {
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        }
-      },
-      "415": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/ApiErrorResponse"
-            }
-          }
-        },
-        "description": "Unsupported media type or content encoding",
+        "description": "Declared ZIP size exceeds the locked project archive limit",
         "headers": {
           "X-Correlation-ID": {
             "required": true,
@@ -728,7 +487,7 @@
             }
           }
         },
-        "description": "Invalid packet or bounded pre-submission QC feedback",
+        "description": "Invalid upload authorization metadata or Idempotency-Key",
         "headers": {
           "X-Correlation-ID": {
             "required": true,
@@ -754,7 +513,7 @@
             }
           }
         },
-        "description": "Submission capacity exhausted",
+        "description": "Subject rate limit or assignment issuance budget exhausted",
         "headers": {
           "Retry-After": {
             "description": "When supplied, wait this many seconds before retrying.",
@@ -813,33 +572,7 @@
             }
           }
         },
-        "description": "Infrastructure unavailable or acceptance outcome unknown",
-        "headers": {
-          "X-Correlation-ID": {
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          "X-Request-ID": {
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        }
-      },
-      "504": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/ApiErrorResponse"
-            }
-          }
-        },
-        "description": "Pre-submission deadline expired and the operation durably ended",
+        "description": "Infrastructure or rate limiter unavailable",
         "headers": {
           "X-Correlation-ID": {
             "required": true,
@@ -863,17 +596,16 @@
         "HTTPBearer": []
       }
     ],
-    "summary": "Submit Source",
+    "summary": "Authorize Submission Upload",
     "tags": [
       "tasks"
     ],
-    "x-workstream-action-id": "submission.create"
+    "x-workstream-action-id": "submission.upload_authorize"
   },
   "schema_version": 1,
   "source": {
     "method": "POST",
     "openapi_version": "3.1.0",
-    "path": "/api/v1/tasks/{task_id}/submissions",
-    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
+    "path": "/api/v1/tasks/{task_id}/submission-upload-authorizations"
   }
 }

@@ -115,6 +115,7 @@ class ActionId(StrEnum):
     """Closed action identifiers reserved by approved owner chunks."""
 
     SUBMISSION_INTAKE_RESERVE = "submission.intake.reserve"
+    SUBMISSION_UPLOAD_AUTHORIZE = "submission.upload_authorize"
     TASK_SUBMISSION_OPERATION_READ = "task.submission_operation.read"
     PROJECT_TASK_SUBMISSION_OPERATION_READ = "project.task.submission_operation.read"
     TASK_SUBMISSION_LIST = "task.submission.list"
@@ -564,7 +565,7 @@ HISTORICAL_PERMISSION_IDS = PERMISSION_IDS - NEW_PERMISSION_IDS
 
 def _require_catalogue_counts() -> None:
     """Keep the closed action inventory and permission boundary exact."""
-    if len(PERMISSION_IDS) != 95 or len(ACTION_IDS) != 190:
+    if len(PERMISSION_IDS) != 95 or len(ACTION_IDS) != 191:
         raise RuntimeError("authorization catalogue count mismatch")
     if len(HISTORICAL_PERMISSION_IDS) != 49 or len(NEW_PERMISSION_IDS) != 46:
         raise RuntimeError("authorization permission boundary mismatch")
@@ -691,6 +692,7 @@ _ACTIVE_ACTION_BOUNDARY = frozenset(
         ActionId.ARTIFACT_GUIDE_SOURCE_INGEST,
         ActionId.ARTIFACT_GUIDE_SOURCE_READ,
         ActionId.SUBMISSION_INTAKE_RESERVE,
+        ActionId.SUBMISSION_UPLOAD_AUTHORIZE,
         ActionId.ARTIFACT_SUBMISSION_BUNDLE_PREPARE,
         ActionId.SUBMISSION_CREATE,
         ActionId.ARTIFACT_SUBMISSION_BINDING_CREATE,

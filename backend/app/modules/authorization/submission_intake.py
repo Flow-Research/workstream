@@ -29,11 +29,33 @@ from app.modules.authorization.runtime import (
 
 class SubmissionIntakeAuthorization:
     """Reuse exact prepared handles and the current contributor read evaluator."""
-    def __init__(self, session: AsyncSession, context: AuthorizationContext) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        context: AuthorizationContext,
+        *,
+        required_grant_id: UUID | None = None,
+        allow_public_read: bool = True,
+    ) -> None:
         self._session, self._context = session, context
+        self._required_grant_id = required_grant_id
+        self._allow_public_read = allow_public_read
         self._repository = AdminAuthorizationRepository(session)
         self._kernel = AuthorizationService(session, context, admin_repository=self._repository)
         self._prepared = PreparedAuthorizationService(session, context, self._kernel, self._repository)
+
+    async def _require_exact_grant(self, project_id: UUID) -> None:
+        """Enforce exact issuing Submitter grant continuity for upload-credential mode."""
+        if self._required_grant_id is None:
+            return
+        grant = await self._repository.find_active_project_role(
+            project_id=project_id,
+            actor_profile_id=self._context.actor_profile_id,
+            role="submitter",
+            for_update=True,
+        )
+        if grant is None or grant.id != self._required_grant_id:
+            raise IntakeAuthorityDenied("submission intake is unavailable")
 
     async def lock_actor(self, actor_id: UUID, identity_link_id: UUID) -> None:
         """Take actor/link locks after TASK and before PROJECT and grant locks."""
@@ -75,6 +97,7 @@ class SubmissionIntakeAuthorization:
                 or facts.actor_profile_id != self._context.actor_profile_id
                 or facts.identity_link_id != self._context.identity_link_id):
             raise IntakeAuthorityDenied("submission intake is unavailable")
+        await self._require_exact_grant(facts.project_id)
         values = asdict(facts)
         values["resource_id"] = values.pop("operation_id")
         values["scope_project_id"] = values.pop("project_id")
@@ -92,6 +115,7 @@ class SubmissionIntakeAuthorization:
 
     async def prepare(self, facts: IntakeReservationAuthorityFacts) -> object:
         resource = self._resource(facts)
+        await self._require_exact_grant(resource.scope_project_id)
         value = self._input(resource)
         try:
             try:
@@ -136,6 +160,7 @@ class SubmissionIntakeAuthorization:
     async def prepare_acceptance(self, facts: IntakeAcceptanceAuthorityFacts) -> object:
         """Prepare fresh submission.create authority for one exact source operation."""
         resource = self._current_acceptance_resource(facts)
+        await self._require_exact_grant(resource.scope_project_id)
         value = self._input(resource)
         try:
             try:
@@ -186,7 +211,8 @@ class SubmissionIntakeAuthorization:
 
     async def authorize_read(self, facts: IntakeOperationReadFacts, *, manager: bool = False) -> UUID:
         """Read retained ownership under fresh contributor or management authority."""
-        if (not self._session.in_transaction() or self._session.in_nested_transaction()
+        if (not self._allow_public_read
+                or not self._session.in_transaction() or self._session.in_nested_transaction()
                 or type(facts) is not IntakeOperationReadFacts
                 or not isinstance(self._context, HumanAuthorizationContext)):
             raise IntakeAuthorityDenied("submission intake is unavailable")
@@ -202,10 +228,20 @@ class SubmissionIntakeAuthorization:
         except AuthorizationDenied as exc:
             raise IntakeOperationReadDenied("submission intake is unavailable") from exc
 
+    async def validate_foreground_continuation(self, facts: IntakeOperationReadFacts) -> None:
+        """Validate in-flight continuation ownership without granting public read authority."""
+        if (not self._session.in_transaction() or self._session.in_nested_transaction()
+                or type(facts) is not IntakeOperationReadFacts
+                or not isinstance(self._context, HumanAuthorizationContext)
+                or facts.actor_profile_id != self._context.actor_profile_id):
+            raise IntakeAuthorityDenied("submission intake is unavailable")
+
     async def authorize_operation_read(self, facts: IntakeOperationReadFacts) -> IntakeOperationReadAccess:
         """Select public read authority from live grants, not a client role flag."""
         context = self._context
-        if type(facts) is not IntakeOperationReadFacts or not isinstance(context, HumanAuthorizationContext):
+        if (not self._allow_public_read
+                or type(facts) is not IntakeOperationReadFacts
+                or not isinstance(context, HumanAuthorizationContext)):
             raise IntakeAuthorityDenied("submission intake is unavailable")
         await self.lock_actor(context.actor_profile_id, context.identity_link_id)
         manager = await self._repository.find_effective_grant(

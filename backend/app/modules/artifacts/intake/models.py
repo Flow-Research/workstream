@@ -56,6 +56,10 @@ class SubmissionIntakeOperation(Base):
         UniqueConstraint("selected_pre_submit_run_id", name="uq_intake_accepted_pre_run"),
         UniqueConstraint("acceptance_decision_id", name="uq_intake_acceptance_decision"),
         UniqueConstraint("finalization_event_id", name="uq_intake_finalization_event"),
+        UniqueConstraint("upload_authorization_id", name="uq_submission_intake_upload_authorization"),
+        ForeignKeyConstraint(["upload_authorization_id"], ["submission_upload_authorizations.id"], name="fk_submission_intake_upload_authorization", deferrable=True, initially="DEFERRED"),
+        CheckConstraint("(upload_authorization_id is null and expected_raw_byte_count is null and expected_raw_sha256 is null) or (upload_authorization_id is not null and expected_raw_byte_count is not null and expected_raw_byte_count between 1 and maximum_raw_bytes and expected_raw_sha256 is not null and expected_raw_sha256 ~ '^sha256:[0-9a-f]{64}$')", name="upload_authorization_shape"),
+        CheckConstraint("raw_sha256 is null or expected_raw_sha256 is null or (raw_sha256 = expected_raw_sha256 and raw_byte_count = expected_raw_byte_count)", name="eof_matches_expected"),
         Index("uq_submission_intake_active_task", "task_id", unique=True, postgresql_where=text("state in ('receiving','pre_checking','finalization_pending')")),
         Index("ix_submission_intake_cleanup_candidates", "terminal_at", "id",
               postgresql_where=text("state in ('rejected','failed','abandoned','cancelled') "
@@ -115,6 +119,9 @@ class SubmissionIntakeOperation(Base):
     finalization_decision_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False))
     finalized_submission_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False))
     finalized_admission_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False))
+    upload_authorization_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False))
+    expected_raw_byte_count: Mapped[int | None] = mapped_column(BigInteger)
+    expected_raw_sha256: Mapped[str | None] = mapped_column(String(71))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.clock_timestamp())
 
 

@@ -94,6 +94,9 @@ class IntakeAuthorizationPort(Protocol):
     async def authorize_read(self, facts: IntakeOperationReadFacts, *, manager: bool = False) -> UUID:
         """Authorize the requested contributor or management operation view."""
         ...
+    async def validate_foreground_continuation(self, facts: IntakeOperationReadFacts) -> None:
+        """Validate in-flight continuation ownership without granting public read authority."""
+        ...
     async def authorize_operation_read(self, facts: IntakeOperationReadFacts) -> IntakeOperationReadAccess:
         """Resolve current operation-read authority and projection visibility."""
         ...

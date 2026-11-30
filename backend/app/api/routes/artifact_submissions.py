@@ -1,20 +1,53 @@
-"""One raw-ZIP contributor mutation through ART's foreground command."""
+"""Raw-ZIP contributor submission and single-use upload authorization routes."""
+from dataclasses import dataclass
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Query
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials
 
-from app.adapters.artifacts import get_submission_intake_command, get_submission_operation_reader
-from app.api.deps.authorization import get_authorization_actor_identity
-from app.api.submission_intake import SubmissionIntakeHeaders, submission_intake_headers, submission_intake_body
-from app.core.api_controls import error_response
+from app.adapters.artifacts import (
+    ConfiguredSubmissionCommand,
+    ConfiguredUploadCredentialSubmissionCommand,
+    get_submission_operation_reader,
+    get_submission_upload_authorization_command,
+)
+from app.api.deps.api_controls import enforce_submission_upload_authorization_rate_limit
+from app.api.deps.auth import (
+    bearer_scheme,
+    get_application_auth_verifier,
+    unauthorized,
+)
+from app.api.deps.authorization import _authorization_context, resolve_authorization_actor
+from app.api.deps.rate_controls import get_rate_control_service
+from app.api.submission_intake import (
+    SubmissionIntakeHeaders,
+    parse_submission_authorization_header,
+    submission_intake_body,
+    submission_intake_headers,
+)
+from app.core.api_controls import StructuredHTTPException, error_response, request_ids
+from app.db.session import get_session_factory
+from app.interfaces.auth import (
+    AuthVerificationError,
+    AuthVerificationUnavailableError,
+    AuthVerifier,
+)
+from app.modules.api_controls.service import RateControlService
 from app.modules.artifacts.api.submission_command import (
-    SubmissionAcceptedResponse, SubmissionIntakeCommand, SubmissionOperationReader,
-    SubmissionOperationResponse, SubmissionOperationSelector,
+    SubmissionAcceptedResponse,
+    SubmissionOperationReader,
+    SubmissionOperationResponse,
+    SubmissionOperationSelector,
 )
 from app.modules.artifacts.api.submission_intake import SubmissionIntakeFailure
-from app.modules.authorization.api import ActorIdentityFacts
+from app.modules.artifacts.api.submission_upload_authorization import (
+    SubmissionUploadAuthorizationCommand,
+    SubmissionUploadAuthorizationRequest,
+    SubmissionUploadAuthorizationResponse,
+)
+from app.modules.authorization.submission_upload_authorizations import UPLOAD_TOKEN_SCHEME
 
 router = APIRouter(tags=["tasks"])
 
@@ -40,6 +73,11 @@ _FAILURE_MESSAGES = {
     "submission_outcome_unknown": "Check the original submission operation or retry with the same idempotency key",
     "submission_operation_in_progress": "This assignment already has a submission in progress",
     "submission_idempotency_conflict": "This idempotency key was used with different submission inputs",
+    "submission_upload_unauthorized": "Submission upload authorization is invalid",
+    "submission_upload_content_mismatch": "The uploaded ZIP does not match the authorized byte count and SHA-256",
+    "submission_upload_binding_conflict": "This idempotency key is already bound to different submission upload metadata",
+    "submission_operation_exists": "A submission operation already exists for this idempotency key",
+    "submission_upload_authorization_limit": "This assignment has reached its submission upload authorization limit",
     "pre_submission_checker_failed": "The ZIP did not pass the pre-submission checks",
     "revision_deadline_expired": "Your assignment expired. Reclaim the task if it is still available.",
     "revision_limit_reached": "Your assignment has reached its revision limit",
@@ -51,6 +89,8 @@ _FAILURE_MESSAGES = {
 
 def _failure_status(code: str) -> int:
     """Map a closed submission failure code to its public HTTP status."""
+    if code == "submission_upload_unauthorized":
+        return 401
     if code == "submission_unavailable":
         return 404
     if code == "submission_archive_limit_exceeded":
@@ -59,13 +99,130 @@ def _failure_status(code: str) -> int:
         return 408
     if code == "submission_pre_timeout":
         return 504
-    if code == "submission_capacity_exceeded":
+    if code in {"submission_capacity_exceeded", "submission_upload_authorization_limit"}:
         return 429
-    if code in {"submission_packet_invalid", "pre_submission_checker_failed"}:
+    if code in {
+        "submission_packet_invalid",
+        "pre_submission_checker_failed",
+        "submission_upload_content_mismatch",
+    }:
         return 422
     if code in {"submission_infrastructure_unavailable", "submission_outcome_unknown"}:
         return 503
     return 409
+
+
+@dataclass(frozen=True, slots=True)
+class _SubmissionDispatch:
+    """Resolved discriminated dispatch for Flow Bearer or single-use SubmissionUpload."""
+
+    credential_mode: bool
+    command: ConfiguredSubmissionCommand | ConfiguredUploadCredentialSubmissionCommand
+    actor_profile_id: UUID | None = None
+    identity_link_id: UUID | None = None
+
+
+async def _get_submission_dispatch(
+    request: Request,
+    _bearer_openapi: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    verifier: Annotated[AuthVerifier, Depends(get_application_auth_verifier)],
+    rate_control: Annotated[RateControlService, Depends(get_rate_control_service)],
+) -> _SubmissionDispatch:
+    """Select exactly one authentication mode without fabricating Flow identity."""
+    mode, credential = parse_submission_authorization_header(request)
+    request_id, correlation_id = (UUID(value) for value in request_ids(request))
+    if mode == "submission_upload":
+        return _SubmissionDispatch(
+            credential_mode=True,
+            command=ConfiguredUploadCredentialSubmissionCommand(
+                settings=request.app.state.settings,
+                sessions=get_session_factory(),
+                parsed_token=credential,
+                request_id=request_id,
+                correlation_id=correlation_id,
+            ),
+        )
+    try:
+        verified = await verifier.verify(credential)
+    except AuthVerificationUnavailableError as exc:
+        raise StructuredHTTPException(
+            status_code=503,
+            detail="Identity verification unavailable",
+            error_code="auth_unavailable",
+            error_message="Identity verification unavailable",
+            retryable=True,
+        ) from exc
+    except AuthVerificationError as exc:
+        raise unauthorized("Invalid bearer token", error_code="invalid_token") from exc
+    async with get_session_factory()() as session:
+        resolved = await resolve_authorization_actor(request, verified, session, rate_control)
+    context = _authorization_context(resolved, request_id, correlation_id)
+    return _SubmissionDispatch(
+        credential_mode=False,
+        command=ConfiguredSubmissionCommand(
+            settings=request.app.state.settings,
+            sessions=get_session_factory(),
+            context=context,
+        ),
+        actor_profile_id=context.actor_profile_id,
+        identity_link_id=context.identity_link_id,
+    )
+
+
+@router.post(
+    "/tasks/{task_id}/submission-upload-authorizations",
+    response_model=SubmissionUploadAuthorizationResponse,
+    status_code=200,
+    openapi_extra={"x-workstream-action-id": "submission.upload_authorize"},
+    responses={
+        401: {"description": "Flow authentication required"},
+        404: {"description": "Task or contributor authority unavailable"},
+        409: {"description": "Idempotency key binding conflict, existing operation, or revision conflict"},
+        413: {"description": "Declared ZIP size exceeds the locked project archive limit"},
+        422: {"description": "Invalid upload authorization metadata or Idempotency-Key"},
+        429: {"description": "Subject rate limit or assignment issuance budget exhausted"},
+        503: {"description": "Infrastructure or rate limiter unavailable"},
+    },
+)
+async def authorize_submission_upload(
+    task_id: UUID,
+    payload: SubmissionUploadAuthorizationRequest,
+    request: Request,
+    response: Response,
+    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    _rate_limit: Annotated[None, Depends(enforce_submission_upload_authorization_rate_limit)],
+    command: Annotated[
+        SubmissionUploadAuthorizationCommand,
+        Depends(get_submission_upload_authorization_command),
+    ],
+) -> SubmissionUploadAuthorizationResponse | JSONResponse:
+    """Issue or rotate a single-use upload credential bound to one exact submission attempt."""
+    try:
+        result = await command.authorize(
+            task_id=task_id,
+            idempotency_key=idempotency_key,
+            payload=payload,
+        )
+    except SubmissionIntakeFailure as exc:
+        details = None
+        if exc.code == "submission_operation_exists":
+            details = {
+                "next_action": "read_submission_operation",
+                "task_id": str(task_id),
+                "idempotency_key": str(idempotency_key),
+            }
+        err = error_response(
+            request,
+            status_code=_failure_status(exc.code),
+            code=exc.code,
+            message=_FAILURE_MESSAGES.get(exc.code, "Submission upload authorization unavailable"),
+            details=details,
+            retryable=exc.code == "submission_infrastructure_unavailable",
+        )
+        err.headers["Cache-Control"] = "no-store"
+        return err
+    response.headers["Cache-Control"] = "no-store"
+    return result
 
 
 @router.post(
@@ -78,12 +235,13 @@ def _failure_status(code: str) -> int:
         }},
     },
     responses={
+        401: {"description": "Bearer or single-use SubmissionUpload credential invalid"},
         404: {"description": "Task or contributor authority unavailable"},
         408: {"description": "Upload idle or total deadline expired"},
         409: {"description": "Operation, idempotency or governed revision conflict"},
         413: {"description": "Raw ZIP exceeds the permitted limit"},
         415: {"description": "Unsupported media type or content encoding"},
-        422: {"description": "Invalid packet or bounded pre-submission QC feedback"},
+        422: {"description": "Invalid packet, content mismatch, or bounded pre-submission QC feedback"},
         429: {"description": "Submission capacity exhausted"},
         503: {"description": "Infrastructure unavailable or acceptance outcome unknown"},
         504: {"description": "Pre-submission deadline expired and the operation durably ended"},
@@ -93,27 +251,56 @@ async def submit_source(
     task_id: UUID,
     request: Request,
     headers: Annotated[SubmissionIntakeHeaders, Depends(submission_intake_headers)],
-    actor: Annotated[ActorIdentityFacts, Depends(get_authorization_actor_identity)],
-    command: Annotated[SubmissionIntakeCommand, Depends(get_submission_intake_command)],
+    dispatch: Annotated[_SubmissionDispatch, Depends(_get_submission_dispatch)],
 ) -> SubmissionAcceptedResponse | JSONResponse:
     """Acknowledge only committed acceptance, with no fabricated T5 identifiers."""
     try:
-        receipt = await command.submit(
-            headers.metadata, submission_intake_body(request), actor_id=actor.actor_profile_id,
-            identity_link_id=actor.identity_link_id, idempotency_key=headers.idempotency_key,
-            declared_raw_bytes=headers.declared_raw_bytes,
-        )
+        if dispatch.credential_mode:
+            assert isinstance(dispatch.command, ConfiguredUploadCredentialSubmissionCommand)
+            assert headers.declared_raw_bytes is not None
+            receipt = await dispatch.command.submit(
+                headers.metadata,
+                submission_intake_body(request),
+                idempotency_key=headers.idempotency_key,
+                declared_raw_bytes=headers.declared_raw_bytes,
+            )
+        else:
+            assert isinstance(dispatch.command, ConfiguredSubmissionCommand)
+            assert dispatch.actor_profile_id is not None and dispatch.identity_link_id is not None
+            receipt = await dispatch.command.submit(
+                headers.metadata,
+                submission_intake_body(request),
+                actor_id=dispatch.actor_profile_id,
+                identity_link_id=dispatch.identity_link_id,
+                idempotency_key=headers.idempotency_key,
+                declared_raw_bytes=headers.declared_raw_bytes,
+            )
     except SubmissionIntakeFailure as exc:
         details = None
         if exc.code == "pre_submission_checker_failed":
             details = {"status": "failed", "eligible_to_submit": False, "results": exc.pre_submission_results or []}
         elif exc.code == "submission_pre_timeout":
             details = {"next_action": "retry_new_key_after_terminal"}
-        return error_response(
-            request, status_code=_failure_status(exc.code), code=exc.code,
-            message=_FAILURE_MESSAGES.get(exc.code, "Submission could not be completed"),
-            details=details, retryable=exc.code in {"submission_capacity_exceeded", "submission_infrastructure_unavailable", "submission_outcome_unknown", "submission_pre_timeout"},
+        message = _FAILURE_MESSAGES.get(exc.code, "Submission could not be completed")
+        if dispatch.credential_mode and exc.code == "submission_outcome_unknown":
+            message = "Check the original submission operation using the original task and idempotency key"
+        err = error_response(
+            request,
+            status_code=_failure_status(exc.code),
+            code=exc.code,
+            message=message,
+            details=details,
+            retryable=exc.code in {
+                "submission_capacity_exceeded",
+                "submission_infrastructure_unavailable",
+                "submission_outcome_unknown",
+                "submission_pre_timeout",
+            },
         )
+        if exc.code == "submission_upload_unauthorized":
+            err.headers["WWW-Authenticate"] = UPLOAD_TOKEN_SCHEME
+            err.headers["Cache-Control"] = "no-store"
+        return err
     return SubmissionAcceptedResponse.model_validate(receipt)
 
 

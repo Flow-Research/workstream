@@ -72,12 +72,24 @@ class ForegroundSubmissionCommand:
         self, metadata: SubmissionIntakeMetadata, chunks: AsyncIterator[bytes], *,
         actor_id: UUID, identity_link_id: UUID, idempotency_key: UUID,
         declared_raw_bytes: int | None,
+        parsed_upload_token: object | None = None,
+        upload_locator: object | None = None,
     ) -> dict:
         """Return only a positively committed T4 receipt; never wait for T5."""
-        owner = await self._admission.admit(
-            metadata, actor_id=actor_id, identity_link_id=identity_link_id,
-            idempotency_key=idempotency_key, declared_raw_bytes=declared_raw_bytes,
-        )
+        credential_mode = parsed_upload_token is not None
+        if credential_mode:
+            owner = await self._admission.admit_with_upload_token(
+                metadata,
+                parsed_token=parsed_upload_token,
+                locator=upload_locator,
+                idempotency_key=idempotency_key,
+                declared_raw_bytes=declared_raw_bytes,
+            )
+        else:
+            owner = await self._admission.admit(
+                metadata, actor_id=actor_id, identity_link_id=identity_link_id,
+                idempotency_key=idempotency_key, declared_raw_bytes=declared_raw_bytes,
+            )
         if isinstance(owner, IntakeReplay):
             try:
                 replay = await self._admission.replay(
@@ -121,7 +133,7 @@ class ForegroundSubmissionCommand:
             elif isinstance(exc, ArtifactLimitExceededError):
                 code = "submission_archive_limit_exceeded"
             elif isinstance(exc, ArtifactInputMismatchError):
-                code = "submission_packet_invalid"
+                code = "submission_upload_content_mismatch" if credential_mode else "submission_packet_invalid"
             elif isinstance(exc, SubmissionUploadTimeout):
                 code = "submission_upload_timeout"
             try:

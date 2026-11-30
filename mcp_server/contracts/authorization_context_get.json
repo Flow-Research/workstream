@@ -1,11 +1,12 @@
 {
-  "canonical_sha256": "647fa92712b53aa575c833ad81a575f8d54d24f46d20c69bced88d782a62615f",
+  "canonical_sha256": "331ba2245aee83ca55bf0f7abd16fb2d62d007867fe81370bc7b2a603c2043b2",
   "components": {
     "schemas": {
       "ActionId": {
         "description": "Closed action identifiers reserved by approved owner chunks.",
         "enum": [
           "submission.intake.reserve",
+          "submission.upload_authorize",
           "task.submission_operation.read",
           "project.task.submission_operation.read",
           "task.submission.list",

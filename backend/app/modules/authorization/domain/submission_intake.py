@@ -41,6 +41,14 @@ class IntakeReservationResourceContext(_IntakeOperationSelectors):
     task_status: Literal["in_progress", "needs_revision"]
 
 
+class SubmissionUploadAuthorizeResourceContext(_IntakeOperationSelectors):
+    """Exact single-use upload credential issuance or rotation facts."""
+    resource_type: Literal["submission_upload_authorization"] = "submission_upload_authorization"
+    byte_count: int = Field(ge=1, le=524_288_000)
+    sha256: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    generation: int = Field(ge=1)
+
+
 class IntakeAcceptanceResourceContext(_IntakeOperationSelectors):
     """Closed human command acceptance, identified by operation rather than Submission."""
     resource_type: Literal["submission_intake_acceptance"] = "submission_intake_acceptance"
@@ -90,11 +98,15 @@ def intake_preflight_matches(caller_input, resource, scope) -> bool:
 
 
 def parse_intake_binding(action, request, key, invalid_error):
-    """Bind every supplied field and caller key using the strict reservation schema."""
-    if action is not ActionId.SUBMISSION_INTAKE_RESERVE:
+    """Bind every supplied field and caller key using the strict reservation or upload-auth schema."""
+    if action is ActionId.SUBMISSION_INTAKE_RESERVE:
+        model = IntakeReservationResourceContext
+    elif action is ActionId.SUBMISSION_UPLOAD_AUTHORIZE:
+        model = SubmissionUploadAuthorizeResourceContext
+    else:
         return None
     try:
-        resource = IntakeReservationResourceContext.model_validate_json(json.dumps(dict(request)))
+        resource = model.model_validate_json(json.dumps(dict(request)))
         if resource.idempotency_key != key:
             raise ValueError("intake key differs from prepared binding")
         return resource

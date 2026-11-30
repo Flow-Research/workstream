@@ -30,6 +30,7 @@ from workstream_mcp.schemas import (
     profile_update_output_validator,
     project_grant_output_validator,
     project_output_validator,
+    task_execution_api_output_validator,
     task_execution_output_validator,
     task_operation_output_validator,
     workspace_read_output_validator,
@@ -47,7 +48,9 @@ _SUBMISSION_ERROR_CODES = frozenset({
     "submission_archive_limit_exceeded", "submission_upload_timeout",
     "submission_capacity_exceeded",
     "submission_operation_in_progress", "submission_operation_terminal",
-    "submission_idempotency_conflict",
+    "submission_operation_exists", "submission_idempotency_conflict",
+    "submission_upload_binding_conflict", "submission_upload_authorization_limit",
+    "submission_upload_content_mismatch", "submission_upload_unauthorized",
     "pre_submission_checker_failed", "revision_deadline_expired", "revision_limit_reached",
     "revision_context_blocked", "revision_context_changed", "task_submission_predecessor_changed",
 })
@@ -164,13 +167,18 @@ _PUBLIC_ERROR_CODES = frozenset(
         "submission_infrastructure_unavailable",
         "submission_media_type_unsupported",
         "submission_operation_cancelled",
+        "submission_operation_exists",
         "submission_operation_in_progress",
         "submission_operation_terminal",
         "submission_outcome_unknown",
         "submission_packet_invalid",
         "submission_summary_missing",
         "submission_unavailable",
+        "submission_upload_authorization_limit",
+        "submission_upload_binding_conflict",
+        "submission_upload_content_mismatch",
         "submission_upload_timeout",
+        "submission_upload_unauthorized",
         "task_assignment_conflict",
         "task_authority_unavailable",
         "task_batch_publication_failed",
@@ -476,7 +484,11 @@ TASK_EXECUTION_OPERATIONS = {
         200,
     ),
     "submission_operation_get": ("GET", "/api/v1/tasks/{task_id}/submission-operations", 200),
-    "submission_create": ("POST", "/api/v1/tasks/{task_id}/submissions", 202),
+    "submission_upload_authorize": (
+        "POST",
+        "/api/v1/tasks/{task_id}/submission-upload-authorizations",
+        200,
+    ),
     "task_submissions_list": ("GET", "/api/v1/tasks/{task_id}/submissions", 200),
     "submission_get": ("GET", "/api/v1/submissions/{submission_id}", 200),
     "management_task_submissions_list": (
@@ -503,8 +515,11 @@ TASK_EXECUTION_OPERATIONS = {
 _TASK_EXECUTION_MUTATIONS = frozenset(
     {
         "task_claim",
-        "submission_create",
+        "submission_upload_authorize",
     }
+)
+_UPLOAD_TOKEN_RE = re.compile(
+    r"^wsu1\.[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.[A-Za-z0-9_-]{43}$"
 )
 
 TASK_OPERATIONS = {
@@ -1566,9 +1581,10 @@ class WorkstreamGateway:
         excluded = {
             *selectors,
             "body",
-            "zip_base64",
             "assignment_id",
             "idempotency_key",
+            "byte_count",
+            "sha256",
             "feedback",
         }
         if name == "submission_operation_get":
@@ -1578,48 +1594,97 @@ class WorkstreamGateway:
             for key, value in arguments.items()
             if value is not None and key not in excluded
         }
-        extra_headers: dict[str, str] | None = None
-        if name == "submission_create":
-            if upload is None:
-                return GatewayResult(failure=SafeFailure("invalid_tool_input", status=400))
-            extra_headers = {"X-Task-Assignment-Id": arguments["assignment_id"]}
-            feedback = arguments.get("feedback")
-            if isinstance(feedback, str):
-                extra_headers["X-Submission-Feedback"] = feedback
+        json_body = arguments.get("body")
+        if name == "submission_upload_authorize":
+            json_body = {
+                "assignment_id": arguments["assignment_id"],
+                "byte_count": arguments["byte_count"],
+                "sha256": arguments["sha256"],
+                "feedback": arguments.get("feedback"),
+            }
 
         mutation = name in _TASK_EXECUTION_MUTATIONS
+        validator = (
+            task_execution_api_output_validator(name)
+            if name == "submission_upload_authorize"
+            else task_execution_output_validator(name)
+        )
         outcome = await self._request(
             method,
             path,
             bearer,
-            task_execution_output_validator(name),
+            validator,
             correlation_id,
-            json_body=arguments.get("body"),
+            json_body=json_body,
             params=params or None,
             idempotency_key=arguments.get("idempotency_key") if mutation else None,
             expected_status=expected_status,
             mutation=mutation,
-            raw_body=upload,
-            content_type="application/zip" if name == "submission_create" else None,
-            operation_timeout_seconds=(
-                _SUBMISSION_TIMEOUT_SECONDS
-                if name == "submission_create"
-                else None
-            ),
-            extra_headers=extra_headers,
-            submission_upload=name == "submission_create",
         )
         if outcome.failure is not None:
             return outcome
-        if self._task_execution_response_matches(name, outcome.data or {}, arguments):
-            return outcome
-        return GatewayResult(
-            failure=SafeFailure(
-                "workstream_execution_uncertain" if mutation else "invalid_api_response",
-                status=502,
-                correlation_id=outcome.correlation_id or correlation_id,
+        if not self._task_execution_response_matches(name, outcome.data or {}, arguments):
+            return GatewayResult(
+                failure=SafeFailure(
+                    "workstream_execution_uncertain" if mutation else "invalid_api_response",
+                    status=502,
+                    correlation_id=outcome.correlation_id or correlation_id,
+                )
             )
-        )
+        if name == "submission_upload_authorize":
+            descriptor = self._build_upload_descriptor(outcome.data or {}, arguments)
+            try:
+                task_execution_output_validator(name).validate(descriptor)
+            except ValidationError:
+                return GatewayResult(
+                    failure=SafeFailure(
+                        "workstream_execution_uncertain",
+                        status=502,
+                        correlation_id=outcome.correlation_id or correlation_id,
+                    )
+                )
+            return GatewayResult(data=descriptor, correlation_id=outcome.correlation_id)
+        return outcome
+
+    def _build_upload_descriptor(
+        self, data: dict[str, Any], arguments: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Compose the closed public upload descriptor from validated backend facts."""
+        public_origin = self._settings.public_api_url or self._settings.api_url
+        task_id = str(data["task_id"])
+        assignment_id = str(data["assignment_id"])
+        idempotency_key = str(data["idempotency_key"])
+        byte_count = int(data["byte_count"])
+        headers: dict[str, str] = {
+            "Authorization": f"SubmissionUpload {data['upload_token']}",
+            "Content-Type": "application/zip",
+            "Content-Length": str(byte_count),
+            "Idempotency-Key": idempotency_key,
+            "X-Task-Assignment-Id": assignment_id,
+        }
+        feedback = data.get("feedback")
+        if isinstance(feedback, str):
+            headers["X-Submission-Feedback"] = feedback
+        return {
+            "status": "upload_authorized",
+            "authorization_id": str(data["authorization_id"]),
+            "generation": int(data["generation"]),
+            "expires_at": str(data["expires_at"]),
+            "byte_count": byte_count,
+            "sha256": str(data["sha256"]),
+            "upload": {
+                "method": "POST",
+                "url": f"{public_origin}/api/v1/tasks/{task_id}/submissions",
+                "headers": headers,
+            },
+            "recovery": {
+                "tool": "workstream_submission_operation_get",
+                "arguments": {
+                    "task_id": task_id,
+                    "idempotency_key": idempotency_key,
+                },
+            },
+        }
 
     @classmethod
     def _task_execution_response_matches(
@@ -1674,9 +1739,26 @@ class WorkstreamGateway:
                     )
                 )
             )
-        if name == "submission_create":
-            return cls._fields_match(
-                data, {"task_id": task_id, "assignment_id": arguments["assignment_id"]}
+        if name == "submission_upload_authorize":
+            token = data.get("upload_token")
+            expected_path = f"/api/v1/tasks/{task_id}/submissions"
+            return (
+                cls._fields_match(
+                    data,
+                    {
+                        "task_id": task_id,
+                        "assignment_id": arguments["assignment_id"],
+                        "idempotency_key": arguments["idempotency_key"],
+                    },
+                )
+                and type(data.get("byte_count")) is int
+                and data.get("byte_count") == arguments["byte_count"]
+                and data.get("sha256") == arguments["sha256"]
+                and data.get("feedback") == arguments.get("feedback")
+                and data.get("token_type") == "SubmissionUpload"
+                and isinstance(token, str)
+                and _UPLOAD_TOKEN_RE.fullmatch(token) is not None
+                and data.get("upload_path") == expected_path
             )
         if name in {"task_submissions_list", "management_task_submissions_list"}:
             return cls._items_match(data, {"task_id": task_id}, unique="id")

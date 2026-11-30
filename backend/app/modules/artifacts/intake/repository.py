@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.hashing import canonical_json_hash
 from app.core.identifiers import new_record_id
 from app.modules.artifacts.api.submission_intake import (
-    SealedSubmissionSource, SubmissionIntakeMetadata, SubmissionSourceLocation,
+    SealedSubmissionSource, SubmissionIntakeFailure, SubmissionIntakeMetadata, SubmissionSourceLocation,
     SubmissionIntakePreSourceFacts,
     SubmissionSourceCapacityLimits,
     SubmissionSourceCompletion, SubmissionSourceUpload, SubmissionSourceUploadIntent,
@@ -72,6 +72,9 @@ class SubmissionIntakeRepository:
         idempotency_key: UUID, maximum_raw_bytes: int,
         upload_deadline_at: datetime, lease_expires_at: datetime,
         capacity_limits: SubmissionSourceCapacityLimits, declared_raw_bytes: int | None,
+        upload_authorization_id: UUID | None = None,
+        expected_raw_byte_count: int | None = None,
+        expected_raw_sha256: str | None = None,
     ) -> SubmissionIntakeOperation:
         """Reserve command and physical bytes; callers still own AUTH and full T1 admission."""
         self._require_transaction()
@@ -108,6 +111,9 @@ class SubmissionIntakeRepository:
             maximum_raw_bytes=maximum_raw_bytes, state="receiving",
             lease_id=str(new_record_id()), lease_generation=1,
             lease_expires_at=lease_expires_at, upload_deadline_at=upload_deadline_at,
+            upload_authorization_id=str(upload_authorization_id) if upload_authorization_id is not None else None,
+            expected_raw_byte_count=expected_raw_byte_count,
+            expected_raw_sha256=expected_raw_sha256,
         )
         self._session.add(row)
         await self._session.flush()
@@ -244,6 +250,11 @@ class SubmissionIntakeRepository:
                 or completion.upload.intent != await self._upload_intent(row, receipt)
                 or completion.upload.provider_upload_id != receipt.provider_upload_id):
             raise IntakeCustodyConflict("intake_completion_receipt_mismatch")
+        if row.expected_raw_sha256 is not None and (
+            completion.raw_sha256 != row.expected_raw_sha256
+            or completion.raw_byte_count != row.expected_raw_byte_count
+        ):
+            raise SubmissionIntakeFailure("submission_upload_content_mismatch")
         row.raw_sha256, row.raw_byte_count = completion.raw_sha256, completion.raw_byte_count
         row.eof_at = func.clock_timestamp()
         await self._session.flush()

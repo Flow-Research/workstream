@@ -7,7 +7,13 @@ from app.modules.authorization.domain.prepared_service import (
     EXACT_ARTIFACT_RESOURCE_BY_ACTION as _EXACT_ARTIFACT_RESOURCE_BY_ACTION,
 )
 from app.modules.authorization.prepared_preflight import preflight_authority
-from app.modules.authorization.domain.submission_intake import IntakeReservationResourceContext, IntakeReservationPreflightResourceContext, intake_preflight_matches, parse_intake_binding
+from app.modules.authorization.domain.submission_intake import (
+    IntakeReservationPreflightResourceContext,
+    IntakeReservationResourceContext,
+    SubmissionUploadAuthorizeResourceContext,
+    intake_preflight_matches,
+    parse_intake_binding,
+)
 from app.modules.authorization.catalogue import GUIDE_PROPOSAL_ACTION_IDS, POST_POLICY_ACTION_IDS
 from app.modules.authorization.domain.lifecycle import parse_lifecycle_prepare, lifecycle_matches
 from app.modules.authorization.prepared_routing_replay import validate_routing_replay
@@ -229,7 +235,7 @@ class _PreparedAuthorizationBinding:
     policy_mutation_guide_status: str | None = None
     exact_artifact_context: dict | None = None
     exact_artifact_resource_digest: str | None = None
-    intake_reservation_context: IntakeReservationResourceContext | None = None
+    intake_reservation_context: IntakeReservationResourceContext | SubmissionUploadAuthorizeResourceContext | None = None
     submission_preparation_context: dict | None = None
     submission_preparation_resource_digest: str | None = None
     submission_preparation_final_context: dict | None = None
@@ -544,6 +550,11 @@ class PreparedAuthorizationService:
             or issuance.binding.intake_reservation_context != final_resource_context
         ):
             raise PreparedAuthorizationHandleInvalid("invalid prepared intake authorization")
+        if expected_action_id is ActionId.SUBMISSION_UPLOAD_AUTHORIZE and (
+            type(final_resource_context) is not SubmissionUploadAuthorizeResourceContext
+            or issuance.binding.intake_reservation_context != final_resource_context
+        ):
+            raise PreparedAuthorizationHandleInvalid("invalid prepared upload authorization")
         if expected_action_id in TASK_ACTIONS | TASK_IMPORT_BATCH_ACTIONS and (
             not isinstance(final_resource_context, (TaskAuthorityResourceContext, TaskImportBatchResourceContext))
             or issuance.binding.task_authority_context != final_resource_context
@@ -689,6 +700,11 @@ class PreparedAuthorizationService:
             or binding.intake_reservation_context != final_resource_context
         ):
             raise PreparedAuthorizationHandleInvalid("invalid prepared intake denial")
+        if action_id is ActionId.SUBMISSION_UPLOAD_AUTHORIZE and (
+            type(final_resource_context) is not SubmissionUploadAuthorizeResourceContext
+            or binding.intake_reservation_context != final_resource_context
+        ):
+            raise PreparedAuthorizationHandleInvalid("invalid prepared upload authorization denial")
         if isinstance(final_resource_context, ProjectCreateResourceContext) and not (
             _project_create_binding_matches(binding, final_resource_context)
         ):
@@ -832,6 +848,7 @@ class PreparedAuthorizationService:
             return admin_scope
         expected_project_resource = (
             (IntakeReservationResourceContext if action_id is ActionId.SUBMISSION_INTAKE_RESERVE else None)
+            or (SubmissionUploadAuthorizeResourceContext if action_id is ActionId.SUBMISSION_UPLOAD_AUTHORIZE else None)
             or
             PROJECT_MUTATION_RESOURCE_BY_ACTION.get(action_id)
             or GUIDE_PROPOSAL_RESOURCE_BY_ACTION.get(action_id)

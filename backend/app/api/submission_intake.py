@@ -1,7 +1,7 @@
 """Exact HTTP command metadata for the single raw-ZIP submission mutation."""
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import NoReturn
+from typing import Literal, NoReturn
 from uuid import UUID
 
 from starlette.datastructures import Headers
@@ -12,6 +12,11 @@ from app.core.api_validation import ApiViolation
 from app.modules.artifacts.api.submission_archive import MAXIMUM_SUBMISSION_ZIP_BYTES
 from app.modules.artifacts.api.submission_intake import (
     MAXIMUM_INGRESS_CHUNK_BYTES, MAXIMUM_SUBMISSION_FEEDBACK_BYTES, SubmissionIntakeMetadata,
+)
+from app.modules.authorization.submission_upload_authorizations import (
+    ParsedUploadToken,
+    UPLOAD_TOKEN_SCHEME,
+    parse_upload_token,
 )
 
 
@@ -26,6 +31,63 @@ _PACKET_HEADERS = (
     "x-task-assignment-id", "idempotency-key", "x-submission-feedback",
     "content-type", "content-encoding", "content-length", "transfer-encoding",
 )
+
+
+def parse_submission_authorization_header(
+    request: Request,
+) -> tuple[Literal["bearer"], str] | tuple[Literal["submission_upload"], ParsedUploadToken]:
+    """Select exactly one authentication mode without fallback between schemes."""
+    headers = Headers(raw=[(name.lower(), value) for name, value in request.scope["headers"]])
+    values = headers.getlist("authorization")
+    if len(values) == 0:
+        raise StructuredHTTPException(
+            status_code=401,
+            detail="Missing bearer token",
+            error_code="missing_token",
+            error_message="Missing bearer token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if len(values) > 1:
+        raise StructuredHTTPException(
+            status_code=401,
+            detail="Send exactly one Authorization header",
+            error_code="invalid_token",
+            error_message="Send exactly one Authorization header",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    parts = values[0].strip().split(None, 1)
+    if len(parts) != 2 or not parts[1].strip():
+        raise StructuredHTTPException(
+            status_code=401,
+            detail="Invalid authorization header",
+            error_code="invalid_token",
+            error_message="Invalid authorization header",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    scheme, credentials = parts[0].lower(), parts[1].strip()
+    if scheme == "bearer":
+        return "bearer", credentials
+    if scheme == UPLOAD_TOKEN_SCHEME.lower():
+        parsed = parse_upload_token(credentials)
+        if parsed is None:
+            raise StructuredHTTPException(
+                status_code=401,
+                detail="Submission upload authorization is invalid",
+                error_code="submission_upload_unauthorized",
+                error_message="Submission upload authorization is invalid",
+                headers={
+                    "WWW-Authenticate": UPLOAD_TOKEN_SCHEME,
+                    "Cache-Control": "no-store",
+                },
+            )
+        return "submission_upload", parsed
+    raise StructuredHTTPException(
+        status_code=401,
+        detail="Unsupported authorization scheme",
+        error_code="invalid_token",
+        error_message="Unsupported authorization scheme",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 def _reject(code: str, status_code: int, header: str, message: str) -> NoReturn:
@@ -60,7 +122,16 @@ def submission_intake_headers(request: Request, task_id: UUID) -> SubmissionInta
         _reject("submission_media_type_unsupported", 415, "content-type", "Send the ZIP as application/zip.")
     if headers.get("content-encoding", "identity").strip().lower() != "identity":
         _reject("submission_media_type_unsupported", 415, "content-encoding", "Send the original ZIP without content encoding.")
+    auth_value = headers.get("authorization", "").strip()
+    is_upload_credential = auth_value.lower().startswith(f"{UPLOAD_TOKEN_SCHEME.lower()} ")
     length, transfer = headers.get("content-length"), headers.get("transfer-encoding")
+    if is_upload_credential and (transfer is not None or length is None):
+        _reject(
+            "submission_packet_invalid",
+            422,
+            "transfer-encoding" if transfer is not None else "content-length",
+            "SubmissionUpload requests require an exact Content-Length header without Transfer-Encoding.",
+        )
     if transfer is not None and (length is not None or transfer.strip().lower() != "chunked"):
         _reject("submission_packet_invalid", 422, "transfer-encoding", "Use chunked transfer without Content-Length, or supply Content-Length alone.")
     declared = None

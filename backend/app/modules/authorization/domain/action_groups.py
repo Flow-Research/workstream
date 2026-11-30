@@ -157,7 +157,12 @@ def supports_prepared_denial(action_id: ActionId, resource_context: object) -> b
     """Admit only the existing action/context pairs for prepare-time denial evidence."""
     from app.modules.authorization.api.submission_finalization import SubmissionFinalizationResourceContext
     from app.modules.authorization.api.submission_cleanup import SubmissionSourceCleanupResourceContext
-    from app.modules.authorization.domain.submission_intake import IntakeReservationResourceContext, IntakeReservationPreflightResourceContext, IntakeAcceptanceResourceContext
+    from app.modules.authorization.domain.submission_intake import (
+        IntakeAcceptanceResourceContext,
+        IntakeReservationPreflightResourceContext,
+        IntakeReservationResourceContext,
+        SubmissionUploadAuthorizeResourceContext,
+    )
     from app.modules.authorization.domain.task_authority import TASK_ACTIONS, TaskAuthorityResourceContext
     from app.modules.authorization.domain.project_create import ProjectCreateResourceContext
     from app.modules.authorization.domain.checker_retry import (
@@ -173,6 +178,7 @@ def supports_prepared_denial(action_id: ActionId, resource_context: object) -> b
         or (action_id is ActionId.ARTIFACT_SUBMISSION_FINALIZE and type(resource_context) is SubmissionFinalizationResourceContext)
         or (action_id is ActionId.SUBMISSION_CREATE and type(resource_context) is IntakeAcceptanceResourceContext)
         or (action_id is ActionId.SUBMISSION_INTAKE_RESERVE and type(resource_context) in {IntakeReservationResourceContext, IntakeReservationPreflightResourceContext})
+        or (action_id is ActionId.SUBMISSION_UPLOAD_AUTHORIZE and type(resource_context) is SubmissionUploadAuthorizeResourceContext)
         or (
             action_id in checker_outputs.CHECKER_OUTPUT_ACTIONS
             and type(resource_context) is checker_outputs.CheckerOutputResourceContext

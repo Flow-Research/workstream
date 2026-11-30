@@ -11,7 +11,6 @@ from jsonschema import Draft202012Validator, FormatChecker  # type: ignore[impor
 from workstream_mcp.limits import (
     GUIDE_DOCUMENT_MAX_BASE64_CHARS,
     GUIDE_DOCUMENT_MEDIA_TYPES,
-    SUBMISSION_BUNDLE_MAX_BASE64_CHARS,
     TASK_IMPORT_SOURCE_MAX_BASE64_CHARS,
 )
 
@@ -914,21 +913,29 @@ TASK_EXECUTION_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
         "oneOf": [{"required": ["operation_id"]}, {"required": ["idempotency_key"]}],
         "additionalProperties": False,
     },
-    "submission_create": {
+    "submission_upload_authorize": {
         "type": "object",
         "properties": {
             "task_id": _UUID_INPUT,
             "assignment_id": _UUID_INPUT,
-            "zip_base64": {
-                "type": "string",
-                "minLength": 4,
-                "maxLength": SUBMISSION_BUNDLE_MAX_BASE64_CHARS,
-                "pattern": r"^[A-Za-z0-9+/]*={0,2}$",
-            },
             "idempotency_key": _IDEMPOTENCY_KEY_INPUT,
-            "feedback": _SUBMISSION_FEEDBACK_TEXT,
+            "byte_count": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 524_288_000,
+            },
+            "sha256": {
+                "type": "string",
+                "pattern": r"^sha256:[0-9a-f]{64}$",
+            },
+            "feedback": {
+                "anyOf": [
+                    _SUBMISSION_FEEDBACK_TEXT,
+                    {"type": "null"},
+                ]
+            },
         },
-        "required": ["task_id", "assignment_id", "zip_base64", "idempotency_key"],
+        "required": ["task_id", "assignment_id", "idempotency_key", "byte_count", "sha256"],
         "additionalProperties": False,
     },
     "task_submissions_list": {
@@ -1463,12 +1470,90 @@ def checker_artifact_output_validator(name: str) -> Draft202012Validator:
     return _contract_output_validator(name)
 
 
+SUBMISSION_UPLOAD_AUTHORIZE_OUTPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "status": {"const": "upload_authorized"},
+        "authorization_id": {"type": "string", "format": "uuid"},
+        "generation": {"type": "integer", "minimum": 1},
+        "expires_at": {"type": "string", "format": "date-time"},
+        "byte_count": {"type": "integer", "minimum": 1, "maximum": 524_288_000},
+        "sha256": {"type": "string", "pattern": r"^sha256:[0-9a-f]{64}$"},
+        "upload": {
+            "type": "object",
+            "properties": {
+                "method": {"const": "POST"},
+                "url": {"type": "string", "format": "uri"},
+                "headers": {
+                    "type": "object",
+                    "properties": {
+                        "Authorization": {
+                            "type": "string",
+                            "pattern": (
+                                r"^SubmissionUpload wsu1\."
+                                r"[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-"
+                                r"[89ab][0-9a-f]{3}-[0-9a-f]{12}\.[A-Za-z0-9_-]{43}$"
+                            ),
+                        },
+                        "Content-Type": {"const": "application/zip"},
+                        "Content-Length": {"type": "string", "pattern": r"^[1-9][0-9]{0,9}$"},
+                        "Idempotency-Key": {"type": "string", "format": "uuid"},
+                        "X-Task-Assignment-Id": {"type": "string", "format": "uuid"},
+                        "X-Submission-Feedback": _SUBMISSION_FEEDBACK_TEXT,
+                    },
+                    "required": [
+                        "Authorization",
+                        "Content-Type",
+                        "Content-Length",
+                        "Idempotency-Key",
+                        "X-Task-Assignment-Id",
+                    ],
+                    "additionalProperties": False,
+                },
+            },
+            "required": ["method", "url", "headers"],
+            "additionalProperties": False,
+        },
+        "recovery": {
+            "type": "object",
+            "properties": {
+                "tool": {"const": "workstream_submission_operation_get"},
+                "arguments": {
+                    "type": "object",
+                    "properties": {
+                        "task_id": {"type": "string", "format": "uuid"},
+                        "idempotency_key": {"type": "string", "format": "uuid"},
+                    },
+                    "required": ["task_id", "idempotency_key"],
+                    "additionalProperties": False,
+                },
+            },
+            "required": ["tool", "arguments"],
+            "additionalProperties": False,
+        },
+    },
+    "required": [
+        "status",
+        "authorization_id",
+        "generation",
+        "expires_at",
+        "byte_count",
+        "sha256",
+        "upload",
+        "recovery",
+    ],
+    "additionalProperties": False,
+}
+
+
 def task_execution_output_schema(name: str) -> dict[str, Any]:
-    """Load one reviewed task/submission response or the bounded binary projection."""
+    """Load one reviewed task/submission response or the bounded binary/descriptor projection."""
     if name not in TASK_EXECUTION_INPUT_SCHEMAS:
         raise ContractError("unknown task execution contract")
     if name in {"task_guide_document_content_get", "project_contributor_guide_document_get"}:
         return GUIDE_DOCUMENT_CONTENT_OUTPUT_SCHEMA
+    if name == "submission_upload_authorize":
+        return SUBMISSION_UPLOAD_AUTHORIZE_OUTPUT_SCHEMA
     return _contract_output_schema(name)
 
 
@@ -1476,6 +1561,16 @@ def task_execution_output_validator(name: str) -> Draft202012Validator:
     """Validate one task/submission response projection."""
     return Draft202012Validator(
         task_execution_output_schema(name),
+        format_checker=_OUTPUT_FORMAT_CHECKER,
+    )
+
+
+def task_execution_api_output_validator(name: str) -> Draft202012Validator:
+    """Validate the raw Workstream API response against its reviewed OpenAPI contract."""
+    if name not in TASK_EXECUTION_INPUT_SCHEMAS:
+        raise ContractError("unknown task execution contract")
+    return Draft202012Validator(
+        _contract_output_schema(name),
         format_checker=_OUTPUT_FORMAT_CHECKER,
     )
 

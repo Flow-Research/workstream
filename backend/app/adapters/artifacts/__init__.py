@@ -10,7 +10,11 @@ import logging
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.adapters.auth import selected_pre_submit_authority, submission_intake_authority
+from app.adapters.auth import (
+    selected_pre_submit_authority,
+    submission_intake_authority,
+    submission_upload_authorization_service,
+)
 from app.adapters.checkers import selected_pre_submit_checker_execution, selected_pre_submit_coordinator, evaluation_coordinator
 from app.adapters.outbox import outbox_append, finalized_unknown_deliveries
 from app.adapters.tasks import intake_task_custody_port, submission_history_repository
@@ -919,17 +923,35 @@ def create_submission_source_cleanup_provider(*, settings, namespace_claim, uplo
 logger = logging.getLogger(__name__)
 
 
-def _submission_public_failure(exc: Exception) -> SubmissionIntakeFailure:
+def _submission_public_failure(exc: Exception, *, credential_mode: bool = False) -> SubmissionIntakeFailure:
     """Keep private custody/provider diagnostics out of the public error envelope."""
+    from app.modules.authorization.submission_upload_authorizations import (
+        UploadAuthorizationAuthorityDenied,
+        UploadAuthorizationBindingConflict,
+        UploadAuthorizationBudgetExhausted,
+        UploadAuthorizationOperationExists,
+        UploadAuthorizationUnauthorized,
+    )
+
     code = "submission_infrastructure_unavailable"
-    if isinstance(exc, IntakeCommitUnknown):
+    if isinstance(exc, UploadAuthorizationUnauthorized):
+        code = "submission_upload_unauthorized"
+    elif isinstance(exc, UploadAuthorizationBindingConflict):
+        code = "submission_upload_binding_conflict"
+    elif isinstance(exc, UploadAuthorizationOperationExists):
+        code = "submission_operation_exists"
+    elif isinstance(exc, UploadAuthorizationBudgetExhausted):
+        code = "submission_upload_authorization_limit"
+    elif isinstance(exc, UploadAuthorizationAuthorityDenied):
+        code = "submission_unavailable"
+    elif isinstance(exc, IntakeCommitUnknown):
         code = "submission_outcome_unknown"
     elif isinstance(exc, IntakeAuthorityDenied):
         code = "submission_unavailable"
     elif isinstance(exc, ArtifactLimitExceededError):
         code = "submission_archive_limit_exceeded"
     elif isinstance(exc, ArtifactInputMismatchError):
-        code = "submission_packet_invalid"
+        code = "submission_upload_content_mismatch" if credential_mode else "submission_packet_invalid"
     elif isinstance(exc, SubmissionSourceCapacityConflict) and str(exc) == "source_capacity_exhausted":
         code = "submission_capacity_exceeded"
     elif isinstance(exc, IntakeCustodyConflict) and str(exc) in {
@@ -994,6 +1016,7 @@ class ConfiguredSubmissionCommand:
                 maximum_raw_bytes=MAXIMUM_SUBMISSION_ZIP_BYTES,
                 upload_duration=timedelta(seconds=profile.upload_total_seconds),
                 lease_duration=timedelta(seconds=profile.foreground_lease_seconds),
+                upload_credentials=submission_upload_authorization_service,
             )
 
             async def execute(reservation):
@@ -1024,6 +1047,269 @@ class ConfiguredSubmissionCommand:
             return await command.submit(metadata, chunks, **arguments)
         finally:
             bootstrap.close()
+
+
+class ConfiguredUploadCredentialSubmissionCommand:
+    """Execute one direct raw-ZIP submission authenticated by a single-use upload credential."""
+
+    def __init__(self, *, settings, sessions, parsed_token, request_id: UUID, correlation_id: UUID):
+        self._settings = settings
+        self._sessions = sessions
+        self._parsed_token = parsed_token
+        self._request_id = request_id
+        self._correlation_id = correlation_id
+
+    async def submit(self, metadata, chunks, *, idempotency_key: UUID, declared_raw_bytes: int):
+        from app.modules.authorization.submission_upload_authorizations import (
+            UploadAuthorizationError,
+            build_upload_credential_auth_context,
+        )
+
+        try:
+            async with self._sessions() as session:
+                locator = await submission_upload_authorization_service(session).locate(self._parsed_token)
+            if locator is None or locator.task_id != metadata.task_id:
+                raise SubmissionIntakeFailure("submission_upload_unauthorized")
+
+            cred_context = build_upload_credential_auth_context(
+                actor_profile_id=locator.actor_profile_id,
+                identity_link_id=locator.identity_link_id,
+                request_id=self._request_id,
+                correlation_id=self._correlation_id,
+            )
+            return await self._submit_credential(
+                metadata,
+                chunks,
+                cred_context=cred_context,
+                locator=locator,
+                idempotency_key=idempotency_key,
+                declared_raw_bytes=declared_raw_bytes,
+            )
+        except SubmissionIntakeFailure:
+            raise
+        except (
+            UploadAuthorizationError, IntakeCommitUnknown, IntakeAuthorityDenied, IntakeCustodyConflict,
+            SubmissionSourceCapacityConflict, TaskSubmissionContextUnavailable,
+            ProjectLockedPolicyContextUnavailable, ArtifactStoreError, ExternalServiceAdapterError,
+            SQLAlchemyError, ValidationError,
+            SelectedPreSubmitAuthorityUnavailable, SelectedPreSubmitInfrastructureUnavailable,
+            SelectedPreSubmitRequestConflict, SelectedPreSubmitUnavailable,
+        ) as exc:
+            failure = _submission_public_failure(exc, credential_mode=True)
+            if failure.code in {"submission_infrastructure_unavailable", "submission_outcome_unknown"}:
+                logger.exception("Credential submission command unavailable")
+            raise failure from None
+
+    async def _submit_credential(
+        self, metadata, chunks, *, cred_context, locator, idempotency_key: UUID, declared_raw_bytes: int,
+    ):
+        settings, sessions = self._settings, self._sessions
+        profile = SubmissionExecutionProfile.model_validate(
+            settings.submission_execution_profile,
+            context=source_contracts_context(selected_pre_submit_source_contracts()),
+        )
+        bootstrap = create_artifact_store_bootstrap(settings)
+        try:
+            namespace = artifact_storage_namespace_spec(settings, bootstrap)
+            store = bootstrap.initialize_after_namespace_claim(ArtifactStoreNamespaceClaim(
+                adapter_identity=bootstrap.identity, namespace_identity=bootstrap.namespace_identity,
+                namespace_fingerprint=namespace.namespace_fingerprint,
+            ))
+            admission = ForegroundIntakeAdmission(
+                sessions, tasks=intake_task_custody_port, task_contexts=task_submission_context_port,
+                projects=project_locked_policy_context_port,
+                authorization=lambda session: submission_intake_authority(
+                    session,
+                    cred_context,
+                    required_grant_id=locator.issuing_grant_id,
+                    allow_public_read=False,
+                ),
+                events=outbox_append, deliveries=finalized_unknown_deliveries,
+                namespace=namespace, capacity_limits=profile.capacity,
+                maximum_raw_bytes=MAXIMUM_SUBMISSION_ZIP_BYTES,
+                upload_duration=timedelta(seconds=profile.upload_total_seconds),
+                lease_duration=timedelta(seconds=profile.foreground_lease_seconds),
+                upload_credentials=submission_upload_authorization_service,
+                allow_public_read=False,
+            )
+
+            async def execute(reservation):
+                async with sessions() as session:
+                    service = SelectedPreSubmitExecutionService(
+                        session=session, coordinator=selected_pre_submit_coordinator(session),
+                        authority=selected_pre_submit_authority(session),
+                        source_reads=SelectedPreSubmitSourceReads(
+                            session=session, sources=submission_intake_pre_source_port(session), store=store,
+                            authority=PreparedPreSubmitMaterializationAuthorization(
+                                session, request_id=cred_context.request_id, correlation_id=cred_context.correlation_id)),
+                        execution=selected_pre_submit_checker_execution(settings=settings),
+                    )
+                    return await service.execute(reservation=reservation)
+
+            command = ForegroundSubmissionCommand(
+                admission=admission, upload=ForegroundSourceUpload(sessions, intake_task_custody_port, store),
+                lease=ForegroundIntakeLease(sessions, intake_task_custody_port,
+                    lease_duration=timedelta(seconds=profile.foreground_lease_seconds),
+                    heartbeat_interval=timedelta(seconds=profile.heartbeat_seconds)),
+                limits=SubmissionForegroundLimits(part_bytes=profile.part_bytes,
+                    idle_timeout_seconds=profile.upload_idle_seconds,
+                    pre_lease_seconds=profile.foreground_lease_seconds,
+                    replay_duration=timedelta(seconds=profile.replay_total_seconds)),
+                runtime_profile=profile.runtime, execute=execute,
+                checkers=selected_pre_submit_coordinator, outbox=outbox_append,
+            )
+            return await command.submit(
+                metadata,
+                chunks,
+                actor_id=locator.actor_profile_id,
+                identity_link_id=locator.identity_link_id,
+                idempotency_key=idempotency_key,
+                declared_raw_bytes=declared_raw_bytes,
+                parsed_upload_token=self._parsed_token,
+                upload_locator=locator,
+            )
+        finally:
+            bootstrap.close()
+
+
+class ConfiguredSubmissionUploadAuthorizationCommand:
+    """Issue or rotate a single-use upload credential under Flow-backed Submitter authority."""
+
+    def __init__(self, *, sessions, context):
+        self._sessions = sessions
+        self._context = context
+
+    async def authorize(self, *, task_id: UUID, idempotency_key: UUID, payload):
+        from dataclasses import asdict
+        from app.core.identifiers import new_record_id
+        from app.modules.artifacts.api.submission_intake import SubmissionIntakeMetadata
+        from app.modules.artifacts.api.submission_upload_authorization import SubmissionUploadAuthorizationResponse
+        from app.modules.artifacts.intake.repository import SubmissionIntakeRepository
+        from app.modules.artifacts.selected_pre_submit_admission import project_submission_archive_limits
+        from app.modules.authorization.api.submission_intake import IntakeReservationPreflightFacts
+        from app.modules.authorization.runtime import AuthorizationEvidenceUnavailable
+        from app.modules.authorization.submission_upload_authorizations import (
+            UploadAuthorizationAuthorityDenied,
+            UploadAuthorizationError,
+        )
+        from app.modules.checkers.api.external_policy import LockedExternalCheckerPolicies
+        from app.modules.projects.api.locked_policy import ProjectLockedPolicyContextRequest
+        from app.modules.projects.api.policy_lineage import RevisionPolicySemantics
+        from app.modules.tasks.api.submission_context import (
+            TaskSubmissionContextRequest,
+            require_revision_capacity,
+        )
+
+        metadata = SubmissionIntakeMetadata(
+            task_id=task_id,
+            assignment_id=payload.assignment_id,
+            feedback=payload.feedback,
+        )
+        actor_id = self._context.actor_profile_id
+        identity_link_id = self._context.identity_link_id
+
+        async with self._sessions() as session:
+            authority = submission_intake_authority(session, self._context)
+            cred_service = submission_upload_authorization_service(session, self._context)
+            try:
+                async with session.begin():
+                    tasks = intake_task_custody_port(session)
+                    repository = SubmissionIntakeRepository(session, tasks)
+                    project_id = await tasks.lock(task_id)
+                    await authority.lock_actor(actor_id, identity_link_id)
+                    selectors = IntakeReservationPreflightFacts(
+                        new_record_id(), project_id, task_id, payload.assignment_id,
+                        actor_id, identity_link_id, idempotency_key, metadata.metadata_sha256(),
+                    )
+                    await authority.preflight(selectors)
+                    if await repository.find_actor_key(actor_id, idempotency_key) is not None:
+                        raise SubmissionIntakeFailure("submission_operation_exists")
+                    task = await task_submission_context_port(session).lock_submission_context(
+                        TaskSubmissionContextRequest(task_id, payload.assignment_id, actor_id, select_predecessor=True)
+                    )
+                    references = asdict(task.locked_project_context)
+                    references.pop("locked_contribution_policy_version_id")
+                    project = await project_locked_policy_context_port(session).lock_locked_policy_context(
+                        ProjectLockedPolicyContextRequest(**references)
+                    )
+                    if task.predecessor is not None:
+                        revision = project.activation_receipt.command.revision
+                        require_revision_capacity(
+                            task, project_id=project.project_id, policy_id=revision.policy_id,
+                            policy_generation=revision.generation, policy_hash=revision.policy_hash,
+                            max_revision_rounds=RevisionPolicySemantics.model_validate_json(
+                                project.revision_policy.value
+                            ).max_revision_rounds,
+                        )
+                    policies = LockedExternalCheckerPolicies.model_validate_json(
+                        project.external_checker_policies.value
+                    )
+                    if len(policies.pre_submit.entries) != 1 or len(policies.post_submit.entries) != 1:
+                        raise IntakeCustodyConflict("intake_requires_one_pre_and_post_checker")
+                    caps = project_submission_archive_limits(project)
+                    maximum = MAXIMUM_SUBMISSION_ZIP_BYTES
+                    if caps is not None and caps.maximum_archive_size_bytes is not None:
+                        maximum = min(maximum, caps.maximum_archive_size_bytes)
+                    if payload.byte_count > maximum:
+                        raise ArtifactLimitExceededError("submission exceeds the locked project raw ZIP limit")
+                    issued = await cred_service.issue_or_rotate(
+                        project_id=project_id,
+                        task_id=task_id,
+                        assignment_id=payload.assignment_id,
+                        actor_id=actor_id,
+                        identity_link_id=identity_link_id,
+                        idempotency_key=idempotency_key,
+                        byte_count=payload.byte_count,
+                        sha256=payload.sha256,
+                        feedback=payload.feedback,
+                        metadata_sha256=metadata.metadata_sha256(),
+                    )
+                return SubmissionUploadAuthorizationResponse(
+                    authorization_id=issued.authorization_id,
+                    generation=issued.generation,
+                    task_id=issued.task_id,
+                    assignment_id=issued.assignment_id,
+                    idempotency_key=issued.idempotency_key,
+                    byte_count=issued.byte_count,
+                    sha256=issued.sha256,
+                    feedback=issued.feedback,
+                    expires_at=issued.expires_at,
+                    token_type=issued.token_type,
+                    upload_token=issued.upload_token,
+                    upload_path=issued.upload_path,
+                )
+            except SubmissionIntakeFailure:
+                raise
+            except IntakeAuthorityDenied as exc:
+                if await authority.restage_denial(exc):
+                    await session.commit()
+                raise SubmissionIntakeFailure("submission_unavailable") from None
+            except UploadAuthorizationAuthorityDenied as exc:
+                if await cred_service.restage_denial(exc):
+                    await session.commit()
+                raise SubmissionIntakeFailure("submission_unavailable") from None
+            except (
+                UploadAuthorizationError, AuthorizationEvidenceUnavailable,
+                IntakeCustodyConflict, TaskSubmissionContextUnavailable,
+                ProjectLockedPolicyContextUnavailable, ArtifactLimitExceededError,
+                SQLAlchemyError, ValidationError,
+            ) as exc:
+                failure = _submission_public_failure(exc)
+                if failure.code == "submission_infrastructure_unavailable":
+                    logger.exception("Submission upload authorization unavailable")
+                raise failure from None
+            finally:
+                cred_service.close()
+                authority.close()
+
+
+def get_submission_upload_authorization_command(
+    context: Annotated[object, Depends(get_artifact_authorization_context)],
+):
+    return ConfiguredSubmissionUploadAuthorizationCommand(
+        sessions=get_session_factory(),
+        context=context,
+    )
 
 
 def get_submission_intake_command(

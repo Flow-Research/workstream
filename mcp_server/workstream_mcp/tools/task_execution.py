@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import base64
-import binascii
 import json
 from typing import Any
 
@@ -14,12 +12,12 @@ from jsonschema import (  # type: ignore[import-untyped]
 )
 from mcp.types import CallToolResult, ContentBlock, TextContent, Tool, ToolAnnotations
 
-from workstream_mcp.errors import SafeFailure, adapter_failure, validation_failure
+from workstream_mcp.errors import adapter_failure, validation_failure
 from workstream_mcp.http_gateway import WorkstreamGateway
-from workstream_mcp.limits import SUBMISSION_BUNDLE_MAX_BASE64_CHARS, SUBMISSION_BUNDLE_MAX_BYTES
 from workstream_mcp.schemas import (
     TASK_EXECUTION_INPUT_SCHEMAS,
     task_execution_output_schema,
+    task_execution_output_validator,
 )
 
 _DESCRIPTIONS = {
@@ -43,9 +41,9 @@ _DESCRIPTIONS = {
         "Read one authorized submission operation by operation ID or your idempotency key; "
         "never resubmits."
     ),
-    "submission_create": (
-        "Submit one base64 ZIP for initial work or revision. The MCP limit is 64 MiB "
-        "of raw ZIP bytes. A project can set a lower limit."
+    "submission_upload_authorize": (
+        "Authorize one direct raw-ZIP submission upload by metadata (byte_count and sha256) "
+        "and return a single-use upload descriptor. Re-issuing rotates any prior unused credential."
     ),
     "task_submissions_list": "List the current contributor's submissions for one task.",
     "submission_get": "Read one submission visible to the current contributor.",
@@ -63,9 +61,10 @@ TOOL_NAMES = tuple(f"workstream_{name}" for name in _DESCRIPTIONS)
 _MUTATIONS = frozenset(
     {
         "task_claim",
-        "submission_create",
+        "submission_upload_authorize",
     }
 )
+_NON_IDEMPOTENT_MUTATIONS = frozenset({"submission_upload_authorize"})
 _INPUT_VALIDATORS = {
     name: Draft202012Validator(schema, format_checker=FormatChecker())
     for name, schema in TASK_EXECUTION_INPUT_SCHEMAS.items()
@@ -85,34 +84,15 @@ def definitions() -> list[Tool]:
             annotations=ToolAnnotations(
                 read_only_hint=name not in _MUTATIONS,
                 destructive_hint=name in _MUTATIONS,
-                idempotent_hint="idempotency_key"
-                in TASK_EXECUTION_INPUT_SCHEMAS[name]["properties"],
+                idempotent_hint=(
+                    name not in _NON_IDEMPOTENT_MUTATIONS
+                    and "idempotency_key" in TASK_EXECUTION_INPUT_SCHEMAS[name]["properties"]
+                ),
                 open_world_hint=name not in _MUTATIONS,
             ),
         )
         for name, description in _DESCRIPTIONS.items()
     ]
-
-
-def _decode_bundle(arguments: dict[str, Any]) -> bytes | None:
-    encoded = arguments.get("zip_base64")
-    if not isinstance(encoded, str):
-        return None
-    try:
-        content = base64.b64decode(encoded, validate=True)
-    except (ValueError, binascii.Error):
-        return None
-    if not content:
-        return None
-    return content
-
-
-def _oversize_bundle() -> CallToolResult:
-    return SafeFailure(
-        "submission_archive_limit_exceeded", status=413,
-        message=("MCP accepts ZIPs up to 64 MiB of raw bytes. The CLI accepts up to 500 MiB. "
-                 "Project limits also apply."),
-    ).result()
 
 
 async def invoke(
@@ -125,30 +105,16 @@ async def invoke(
     if tool_name not in TOOL_NAMES:
         return adapter_failure("unknown_tool", status=404)
     name = tool_name.removeprefix("workstream_")
-    if name == "submission_create":
-        encoded = arguments.get("zip_base64")
-        if isinstance(encoded, str) and len(encoded) > SUBMISSION_BUNDLE_MAX_BASE64_CHARS:
-            return _oversize_bundle()
     try:
         _INPUT_VALIDATORS[name].validate(arguments)
     except ValidationError as exc:
         return validation_failure(exc)
 
-    upload: bytes | None = None
-    if name == "submission_create":
-        upload = _decode_bundle(arguments)
-        if upload is None:
-            return SafeFailure(
-                "invalid_tool_input", status=400, message="ZIP input must be nonempty base64",
-            ).result()
-        if len(upload) > SUBMISSION_BUNDLE_MAX_BYTES:
-            return _oversize_bundle()
     outcome = await gateway.task_execution_operation(
         name,
         bearer,
         arguments,
         correlation_id,
-        upload=upload,
     )
     if outcome.failure is not None:
         result = outcome.failure.result()
@@ -156,6 +122,12 @@ async def invoke(
             result.content.insert(0, TextContent(type="text", text=_UNTRUSTED_DATA_NOTICE))
         return result
     data = outcome.data or {}
+    if name == "submission_upload_authorize":
+        try:
+            task_execution_output_validator(name).validate(data)
+        except ValidationError:
+            return adapter_failure("workstream_execution_uncertain", status=502)
+        return CallToolResult(content=[], structured_content=data)
     content: list[ContentBlock] = [
         TextContent(type="text", text=json.dumps(data, separators=(",", ":")))
     ]

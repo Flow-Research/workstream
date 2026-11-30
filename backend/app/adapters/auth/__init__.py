@@ -493,11 +493,31 @@ def post_submit_execution_authority(session):
     return PostSubmitExecutionAuthorization(session)
 
 
-def submission_intake_authority(session, context):
+def submission_intake_authority(
+    session,
+    context,
+    *,
+    required_grant_id=None,
+    allow_public_read: bool = True,
+):
     """Compose current contributor reservation and operation-read authority."""
     from app.modules.authorization.submission_intake import SubmissionIntakeAuthorization
 
-    return SubmissionIntakeAuthorization(session, context)
+    return SubmissionIntakeAuthorization(
+        session,
+        context,
+        required_grant_id=required_grant_id,
+        allow_public_read=allow_public_read,
+    )
+
+
+def submission_upload_authorization_service(session, context=None):
+    """Compose AUTH's single-use upload credential lifecycle service."""
+    from app.modules.authorization.submission_upload_authorizations import (
+        SubmissionUploadAuthorizationService,
+    )
+
+    return SubmissionUploadAuthorizationService(session, context)
 
 
 def selected_pre_submit_authority(session):

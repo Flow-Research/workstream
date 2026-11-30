@@ -244,7 +244,7 @@ The contributor task context exposes the locked guide of an eligible ready task
 or an active assignment. `workstream_task_guide_document_content_get` retrieves
 that task's exact original even if a newer project guide is active.
 
-`workstream_submission_create` takes `task_id`, `assignment_id`, `zip_base64`
+`workstream_submission_upload_authorize` takes `task_id`, `assignment_id`, `idempotency_key`, `byte_count`, `sha256`, and optional `feedback`, returning a single-use upload descriptor for direct HTTPS ZIP streaming to `POST /api/v1/tasks/{task_id}/submissions`.
 and a caller-supplied UUID `idempotency_key` for both initial work and revisions.
 MCP accepts up to 64 MiB of raw ZIP bytes. The CLI ceiling is 500 MiB and project
 limits apply to both clients. The optional `feedback` field accepts up to 4096

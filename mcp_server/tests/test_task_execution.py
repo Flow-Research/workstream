@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import base64
+import json
 from typing import Any
 from unittest.mock import ANY
 
@@ -11,7 +11,6 @@ from starlette.testclient import TestClient
 
 from workstream_mcp.config import Settings
 from workstream_mcp.http_gateway import TASK_EXECUTION_OPERATIONS, GatewayResult, WorkstreamGateway
-from workstream_mcp.limits import SUBMISSION_BUNDLE_MAX_BASE64_CHARS
 from workstream_mcp.schemas import TASK_EXECUTION_CONTRACT_NAMES, TASK_EXECUTION_INPUT_SCHEMAS
 from workstream_mcp.tools import task_execution
 
@@ -23,17 +22,21 @@ DOCUMENT_ID = "019a2a00-0000-7000-8000-000000000705"
 SUBMISSION_ID = "019a2a00-0000-7000-8000-000000000706"
 KEY = "019a2a00-0000-7000-8000-000000000708"
 OPERATION_ID = "019a2a00-0000-7000-8000-000000000709"
+AUTH_ID = "019a2a00-0000-7000-8000-000000000710"
+SHA256 = "sha256:" + "a" * 64
+UPLOAD_TOKEN = f"wsu1.{AUTH_ID}." + "A" * 43
 Adapter = tuple[TestClient, list[httpx.Request], dict[str, Any]]
 
 
 def _arguments(name: str) -> dict[str, Any]:
     values: dict[str, dict[str, Any]] = {
         "submission_operation_get": {"task_id": TASK_ID, "operation_id": OPERATION_ID},
-        "submission_create": {
+        "submission_upload_authorize": {
             "task_id": TASK_ID,
             "assignment_id": ASSIGNMENT_ID,
-            "zip_base64": base64.b64encode(b"PK\x03\x04fixture").decode(),
             "idempotency_key": KEY,
+            "byte_count": 1024,
+            "sha256": SHA256,
             "feedback": "ready  for review",
         },
         "preparations_list": {"task_id": TASK_ID, "limit": 25, "cursor": "opaque"},
@@ -76,6 +79,24 @@ def _arguments(name: str) -> dict[str, Any]:
     return values[name]
 
 
+def _upload_authorization_response(**overrides: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "authorization_id": AUTH_ID,
+        "generation": 1,
+        "task_id": TASK_ID,
+        "assignment_id": ASSIGNMENT_ID,
+        "idempotency_key": KEY,
+        "byte_count": 1024,
+        "sha256": SHA256,
+        "feedback": "ready  for review",
+        "expires_at": "2026-11-16T12:10:00Z",
+        "token_type": "SubmissionUpload",
+        "upload_token": UPLOAD_TOKEN,
+        "upload_path": f"/api/v1/tasks/{TASK_ID}/submissions",
+    }
+    return base | overrides
+
+
 def _bound_response(name: str) -> dict[str, Any]:
     if name in {"preparations_list", "task_submissions_list", "management_task_submissions_list"}:
         return {"items": [], "next_cursor": None}
@@ -105,8 +126,8 @@ def _bound_response(name: str) -> dict[str, Any]:
         }
     if name == "submission_operation_get":
         return {"task_id": TASK_ID, "operation_id": OPERATION_ID, "idempotency_key": KEY}
-    if name == "submission_create":
-        return {"task_id": TASK_ID, "assignment_id": ASSIGNMENT_ID}
+    if name == "submission_upload_authorize":
+        return _upload_authorization_response()
     if name in {"submission_get", "management_submission_get"}:
         return {"id": SUBMISSION_ID}
     if name == "management_task_work_context_get":
@@ -117,20 +138,6 @@ def _bound_response(name: str) -> dict[str, Any]:
     if name == "management_task_submission_requirements_get":
         return {"project_id": PROJECT_ID, "task_id": TASK_ID}
     raise AssertionError(name)
-
-
-def _acceptance() -> dict[str, Any]:
-    return {
-        "operation_id": OPERATION_ID,
-        "task_id": TASK_ID,
-        "assignment_id": ASSIGNMENT_ID,
-        "status": "accepted",
-        "accepted_at": "2026-11-16T12:00:00Z",
-        "task_status_at_acceptance": "evaluation_pending",
-        "processing_stage_at_acceptance": "finalization_pending",
-        "replayed": False,
-        "pre_submission_results": [],
-    }
 
 
 def _catalogue(client: TestClient) -> list[dict[str, Any]]:
@@ -162,6 +169,14 @@ def test_task_execution_catalogue_is_exact_closed_and_does_not_dispatch(
         ).validate(_arguments(name))
         assert tool["inputSchema"]["additionalProperties"] is False
         assert tool["annotations"]["readOnlyHint"] is (name not in task_execution._MUTATIONS)
+    auth_tool = catalogue["workstream_submission_upload_authorize"]
+    assert auth_tool["annotations"] == {
+        "readOnlyHint": False,
+        "destructiveHint": True,
+        "idempotentHint": False,
+        "openWorldHint": False,
+    }
+    assert "workstream_submission_create" not in catalogue
     assert "workstream_preparation_create" not in catalogue
     assert received == []
 
@@ -183,16 +198,15 @@ async def test_every_json_operation_forwards_only_its_fixed_request(
 
     monkeypatch.setattr(WorkstreamGateway, "_request", request)
     arguments = _arguments(name)
-    upload = b"PK\x03\x04fixture" if name == "submission_create" else None
     async with httpx.AsyncClient(base_url="http://workstream.test") as client:
         result = await WorkstreamGateway(
-            Settings(api_url="http://127.0.0.1:8000"), client
+            Settings(api_url="http://127.0.0.1:8000", public_api_url="https://api.workstream.test"),
+            client,
         ).task_execution_operation(
             name,
             "Bearer caller-token",
             arguments,
             "request-correlation",
-            upload=upload,
         )
 
     method, path_template, status = TASK_EXECUTION_OPERATIONS[name]
@@ -208,8 +222,22 @@ async def test_every_json_operation_forwards_only_its_fixed_request(
         "request-correlation",
     )
     assert captured["kwargs"]["expected_status"] == status
-    assert captured["kwargs"]["json_body"] == arguments.get("body")
-    assert captured["kwargs"]["idempotency_key"] == arguments.get("idempotency_key")
+    if name == "submission_upload_authorize":
+        assert captured["kwargs"]["json_body"] == {
+            "assignment_id": ASSIGNMENT_ID,
+            "byte_count": 1024,
+            "sha256": SHA256,
+            "feedback": "ready  for review",
+        }
+        assert result.data is not None
+        assert result.data["upload"]["url"] == (
+            f"https://api.workstream.test/api/v1/tasks/{TASK_ID}/submissions"
+        )
+    else:
+        assert captured["kwargs"]["json_body"] == arguments.get("body")
+    assert captured["kwargs"]["idempotency_key"] == (
+        arguments.get("idempotency_key") if name in task_execution._MUTATIONS else None
+    )
 
 
 @pytest.mark.asyncio
@@ -303,13 +331,12 @@ async def test_assigned_guide_document_uses_only_the_fixed_binary_read(
     }
 
 
-def test_submission_upload_decodes_once_and_forwards_only_reviewed_headers(
+def test_submission_upload_authorize_returns_closed_descriptor_without_text_duplication(
     adapter: Adapter,
 ) -> None:
     client, received, upstream = adapter
-    content = b"PK\x03\x04fixture"
-    upstream["status"] = 202
-    upstream["json"] = _acceptance()
+    upstream["status"] = 200
+    upstream["json"] = _upload_authorization_response()
     response = client.post(
         "/mcp",
         headers={
@@ -322,30 +349,48 @@ def test_submission_upload_decodes_once_and_forwards_only_reviewed_headers(
             "id": 1,
             "method": "tools/call",
             "params": {
-                "name": "workstream_submission_create",
-                "arguments": _arguments("submission_create"),
+                "name": "workstream_submission_upload_authorize",
+                "arguments": _arguments("submission_upload_authorize"),
             },
         },
     )
-    assert response.json()["result"]["isError"] is False
+    result = response.json()["result"]
+    assert result["isError"] is False
+    assert result["content"] == []
+    structured = result["structuredContent"]
+    assert structured["status"] == "upload_authorized"
+    assert structured["authorization_id"] == AUTH_ID
+    assert structured["generation"] == 1
+    assert structured["byte_count"] == 1024
+    assert structured["sha256"] == SHA256
+    assert "upload_token" not in structured
+    assert structured["upload"] == {
+        "method": "POST",
+        "url": f"http://127.0.0.1:8000/api/v1/tasks/{TASK_ID}/submissions",
+        "headers": {
+            "Authorization": f"SubmissionUpload {UPLOAD_TOKEN}",
+            "Content-Type": "application/zip",
+            "Content-Length": "1024",
+            "Idempotency-Key": KEY,
+            "X-Task-Assignment-Id": ASSIGNMENT_ID,
+            "X-Submission-Feedback": "ready  for review",
+        },
+    }
+    assert structured["recovery"] == {
+        "tool": "workstream_submission_operation_get",
+        "arguments": {"task_id": TASK_ID, "idempotency_key": KEY},
+    }
     request = received[0]
-    assert request.content == content
-    assert request.headers["authorization"] == 'Bearer api-fixture-token'
-    assert request.headers["content-type"] == "application/zip"
+    assert request.method == "POST"
+    assert request.url.path == f"/api/v1/tasks/{TASK_ID}/submission-upload-authorizations"
+    assert request.headers["authorization"] == "Bearer api-fixture-token"
     assert request.headers["idempotency-key"] == KEY
-    assert request.headers["x-task-assignment-id"] == ASSIGNMENT_ID
-    assert request.headers["x-submission-feedback"] == "ready  for review"
-    assert "x-submission-summary" not in request.headers
-
-
-def test_submission_bundle_contract_fits_inside_mcp_ingress() -> None:
-    schema = TASK_EXECUTION_INPUT_SCHEMAS["submission_create"]
-    assert schema["properties"]["zip_base64"]["maxLength"] == (
-        SUBMISSION_BUNDLE_MAX_BASE64_CHARS
-    )
-    assert Settings(api_url="http://127.0.0.1:8000").max_request_bytes > (
-        SUBMISSION_BUNDLE_MAX_BASE64_CHARS
-    )
+    assert json.loads(request.content) == {
+        "assignment_id": ASSIGNMENT_ID,
+        "byte_count": 1024,
+        "sha256": SHA256,
+        "feedback": "ready  for review",
+    }
 
 
 @pytest.mark.parametrize("text", ["ready\n", " edge", "café", "x" * 4097])
@@ -353,7 +398,7 @@ def test_submission_feedback_rejects_non_wire_text(
     adapter: Adapter, text: str,
 ) -> None:
     client, received, _ = adapter
-    arguments = {**_arguments("submission_create"), "feedback": text}
+    arguments = {**_arguments("submission_upload_authorize"), "feedback": text}
     response = client.post(
         "/mcp",
         headers={
@@ -365,7 +410,7 @@ def test_submission_feedback_rejects_non_wire_text(
             "id": 1,
             "method": "tools/call",
             "params": {
-                "name": "workstream_submission_create",
+                "name": "workstream_submission_upload_authorize",
                 "arguments": arguments,
             },
         },
@@ -380,7 +425,7 @@ def test_submission_feedback_rejects_non_wire_text(
 def test_retired_revision_selector_never_dispatches(adapter: Adapter) -> None:
     client, received, _ = adapter
     arguments = {
-        **_arguments("submission_create"),
+        **_arguments("submission_upload_authorize"),
         "revision_preparation_id": PREPARATION_ID,
     }
     response = client.post(
@@ -394,7 +439,7 @@ def test_retired_revision_selector_never_dispatches(adapter: Adapter) -> None:
             "id": 1,
             "method": "tools/call",
             "params": {
-                "name": "workstream_submission_create",
+                "name": "workstream_submission_upload_authorize",
                 "arguments": arguments,
             },
         },
@@ -403,47 +448,6 @@ def test_retired_revision_selector_never_dispatches(adapter: Adapter) -> None:
     assert result["isError"] is True
     assert result["structuredContent"]["error"] == "invalid_tool_input"
     assert received == []
-
-
-def test_pre_submit_checker_failure_is_a_safe_tool_outcome(adapter: Adapter) -> None:
-    client, received, upstream = adapter
-    upstream["status"] = 422
-    upstream["json"] = {
-        "error": {
-            "code": "pre_submission_checker_failed",
-            "message": "Pre-submission checks failed",
-            "details": {
-                "eligible_to_submit": False, "status": "failed", "results": [{
-                    "source": "workstream_default", "check_id": "archive_safe", "status": "failed",
-                    "failure_code": "submission_archive_malformed", "finding_count": 1,
-                }],
-            },
-            "correlation_id": KEY,
-            "retryable": False,
-        }
-    }
-    response = client.post(
-        "/mcp",
-        headers={
-            "authorization": "Bearer fixture-token",
-            "accept": "application/json, text/event-stream",
-        },
-        json={
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {
-                "name": "workstream_submission_create",
-                "arguments": _arguments("submission_create"),
-            },
-        },
-    )
-    result = response.json()["result"]
-    assert result["isError"] is True
-    assert result["structuredContent"]["status"] == 422
-    assert result["structuredContent"]["code"] == "pre_submission_checker_failed"
-    assert result["structuredContent"]["details"] == upstream["json"]["error"]["details"]
-    assert len(received) == 1
 
 
 @pytest.mark.asyncio
@@ -470,26 +474,28 @@ async def test_substituted_mutation_response_fails_uncertain(
 @pytest.mark.parametrize("change", [
     {"task_id": PROJECT_ID},
     {"assignment_id": PROJECT_ID},
-    {"operation_id": "not-a-uuid"},
-    {"accepted_at": "not-a-timestamp"},
-    {"status": "completed"},
-    {"processing_stage_at_acceptance": "post_pending"},
-    {"replayed": None},
-    {"submission_id": SUBMISSION_ID},
+    {"idempotency_key": OPERATION_ID},
+    {"byte_count": 2048},
+    {"sha256": "sha256:" + "b" * 64},
+    {"feedback": "tampered"},
+    {"token_type": "Bearer"},
+    {"upload_token": "not-a-valid-token"},
+    {"upload_path": "/api/v1/other"},
+    {"extra_field": "unexpected"},
 ])
-def test_submission_acceptance_refuses_substitution_and_invalid_snapshots(
+def test_upload_authorize_refuses_substitution_and_invalid_responses(
     adapter: Adapter, change: dict[str, Any]
 ) -> None:
     client, received, upstream = adapter
-    upstream["status"] = 202
-    upstream["json"] = _acceptance() | change
+    upstream["status"] = 200
+    upstream["json"] = _upload_authorization_response(**change)
     response = client.post(
         "/mcp",
         headers={"authorization": "Bearer fixture-token",
                  "accept": "application/json, text/event-stream"},
         json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-              "params": {"name": "workstream_submission_create",
-                         "arguments": _arguments("submission_create")}},
+              "params": {"name": "workstream_submission_upload_authorize",
+                         "arguments": _arguments("submission_upload_authorize")}},
     )
     result = response.json()["result"]
     assert result["isError"] is True
@@ -501,17 +507,23 @@ def test_submission_acceptance_refuses_substitution_and_invalid_snapshots(
     {"predecessor_submission_id": SUBMISSION_ID},
     {"revision_preparation_id": PREPARATION_ID,
      "revision_preparation_sha256": "sha256:" + "a" * 64},
+    {"zip_base64": "UEsDBAo="},
 ])
-def test_submission_has_no_revision_acknowledgement_inputs(
+def test_submission_has_no_revision_acknowledgement_or_zip_inputs(
     fields: dict[str, Any],
 ) -> None:
     validator = Draft202012Validator(
-        TASK_EXECUTION_INPUT_SCHEMAS["submission_create"], format_checker=FormatChecker()
+        TASK_EXECUTION_INPUT_SCHEMAS["submission_upload_authorize"], format_checker=FormatChecker()
     )
-    assert not validator.is_valid(_arguments("submission_create") | fields)
-    assert validator.is_valid({
-        key: value for key, value in _arguments("submission_create").items() if key != "feedback"
-    })
+    assert not validator.is_valid(_arguments("submission_upload_authorize") | fields)
+    assert validator.is_valid(
+        {
+            key: value
+            for key, value in _arguments("submission_upload_authorize").items()
+            if key != "feedback"
+        }
+    )
+    assert validator.is_valid(_arguments("submission_upload_authorize") | {"feedback": None})
 
 
 def _operation_progress() -> dict[str, Any]:
@@ -626,68 +638,26 @@ def test_operation_progress_rejects_unbound_or_noncontract_response(
     assert len(received) == 1
 
 
-@pytest.mark.parametrize("valid", [True, False])
-def test_submission_pre_timeout_requires_closed_terminal_envelope(
-    adapter: Adapter, valid: bool,
-) -> None:
-    """Forward known timeout guidance while leaving a malformed 504 uncertain."""
-    client, received, upstream = adapter
-    action = {"next_action": "retry_new_key_after_terminal"}
-    upstream["status"] = 504
-    upstream["json"] = {"error": {
-        "code": "submission_pre_timeout",
-        "message": "private runner diagnostic",
-        "details": action if valid else action | {"private": "opaque value"},
-        "correlation_id": "a92cd489-0aef-4e95-97c9-e10b4ae52b68",
-        "retryable": True,
-    }}
-    response = client.post("/mcp", headers={"authorization": "Bearer fixture-token",
-                 "accept": "application/json, text/event-stream"},
-        json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
-            "name": "workstream_submission_create", "arguments": _arguments("submission_create")}})
-    result = response.json()["result"]
-    assert result["isError"] is True and len(received) == 1
-    error = result["structuredContent"]
-    if valid:
-        assert error["error"] == "workstream_request_failed"
-        assert error["code"] == "submission_pre_timeout" and error["details"] == action
-        assert error["retryable"] is True and "new idempotency key" in error["message"]
-    else:
-        assert error["error"] == "workstream_execution_uncertain" and error["retryable"] is False
-        assert "code" not in error and "details" not in error
-    assert "private runner diagnostic" not in response.text and "opaque value" not in response.text
-
-
-@pytest.mark.parametrize("private_message", [False, True])
 @pytest.mark.parametrize(
-    ("code", "message"),
+    ("status_code", "code"),
     [
-        (
-            "submission_outcome_unknown",
-            "Check the original submission operation or retry with the same idempotency key",
-        ),
-        (
-            "submission_infrastructure_unavailable",
-            "Submission processing is temporarily unavailable",
-        ),
+        (409, "submission_upload_binding_conflict"),
+        (409, "submission_operation_exists"),
+        (429, "submission_upload_authorization_limit"),
     ],
 )
-def test_submission_transport_failure_preserves_safe_recovery_guidance(
-    adapter: Adapter,
-    code: str,
-    message: str,
-    private_message: bool,
+def test_upload_authorize_preserves_safe_error_codes(
+    adapter: Adapter, status_code: int, code: str
 ) -> None:
     client, received, upstream = adapter
-    upstream["status"] = 503
-    supplied_message = (
-        "https://private-provider.invalid?token=private-token" if private_message else message
-    )
+    upstream["status"] = status_code
     upstream["json"] = {
         "error": {
             "code": code,
-            "message": supplied_message,
-            "details": {"private_provider_diagnostic": "must not escape"},
+            "message": "Safe error",
+            "details": {},
+            "correlation_id": KEY,
+            "retryable": False,
         }
     }
     response = client.post(
@@ -701,63 +671,13 @@ def test_submission_transport_failure_preserves_safe_recovery_guidance(
             "id": 1,
             "method": "tools/call",
             "params": {
-                "name": "workstream_submission_create",
-                "arguments": _arguments("submission_create"),
+                "name": "workstream_submission_upload_authorize",
+                "arguments": _arguments("submission_upload_authorize"),
             },
         },
     )
     result = response.json()["result"]
     assert result["isError"] is True
-    error = result["structuredContent"]
-    assert (error["status"], error.get("code"), error.get("message"), error["retryable"]) == (
-        503,
-        code,
-        message,
-        False,
-    )
-    assert error["error"] == "workstream_execution_uncertain"
-    assert "details" not in error
-    assert "must not escape" not in response.text
-    assert "private-provider" not in response.text
-    assert "private-token" not in response.text
-    assert len(received) == 1
-
-
-@pytest.mark.parametrize(
-    "malformed_code",
-    [None, 17, ["submission_outcome_unknown"], {"code": "submission_outcome_unknown"}],
-)
-def test_submission_transport_failure_rejects_nonstring_error_code(
-    adapter: Adapter, malformed_code: object
-) -> None:
-    client, received, upstream = adapter
-    upstream["status"] = 503
-    upstream["json"] = {
-        "error": {
-            "code": malformed_code,
-            "message": "private-provider-token",
-            "details": {"private_provider_diagnostic": "must not escape"},
-        }
-    }
-    response = client.post(
-        "/mcp",
-        headers={
-            "authorization": "Bearer fixture-token",
-            "accept": "application/json, text/event-stream",
-        },
-        json={
-            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": {
-                "name": "workstream_submission_create",
-                "arguments": _arguments("submission_create"),
-            },
-        },
-    )
-    result = response.json()["result"]
-    assert result["isError"] is True
-    error = result["structuredContent"]
-    assert error["status"] == 503 and error.get("code") is None
-    assert error["error"] == "workstream_execution_uncertain"
-    assert "private-provider-token" not in response.text
-    assert "must not escape" not in response.text
+    assert result["structuredContent"]["status"] == status_code
+    assert result["structuredContent"]["code"] == code
     assert len(received) == 1

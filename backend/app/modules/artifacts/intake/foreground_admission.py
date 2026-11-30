@@ -37,6 +37,12 @@ from app.modules.authorization.api.submission_intake import (
     IntakeAuthorizationPort, IntakeAuthorityDenied, IntakeOperationReadFacts,
     IntakeReservationAuthorityFacts, IntakeReservationPreflightFacts,
 )
+from app.modules.authorization.submission_upload_authorizations import (
+    ParsedUploadToken,
+    SubmissionUploadAuthorizationService,
+    UploadAuthorizationLocator,
+    UploadAuthorizationUnauthorized,
+)
 from app.modules.checkers.api.external_policy import LockedExternalCheckerPolicies
 from app.modules.checkers.api.selected_pre_submit import SelectedPreSubmitCoordinationPort, SelectedPreSubmitReservationFacts, SelectedPreSubmitRuntimeProfile
 from app.modules.checkers.api.pre_submit_material import SubmissionPacketView
@@ -90,6 +96,8 @@ class ForegroundIntakeAdmission:
         deliveries: Callable[[AsyncSession], FinalizedUnknownDeliveryPort],
         namespace: ArtifactStorageNamespaceSpec, capacity_limits: SubmissionSourceCapacityLimits,
         maximum_raw_bytes: int, upload_duration: timedelta, lease_duration: timedelta,
+        upload_credentials: Callable[[AsyncSession], SubmissionUploadAuthorizationService] | None = None,
+        allow_public_read: bool = True,
     ) -> None:
         """Bind explicit limits and transaction-local owner ports without provider I/O."""
         if (type(maximum_raw_bytes) is not int or not 1 <= maximum_raw_bytes <= MAXIMUM_SUBMISSION_ZIP_BYTES
@@ -102,6 +110,8 @@ class ForegroundIntakeAdmission:
         self._namespace = namespace
         self._capacity = SubmissionSourceCapacityLimits.model_validate(capacity_limits)
         self._maximum, self._upload_duration, self._lease_duration = maximum_raw_bytes, upload_duration, lease_duration
+        self._upload_credentials = upload_credentials
+        self._allow_public_read = allow_public_read
 
     @asynccontextmanager
     async def _root(self):
@@ -166,6 +176,11 @@ class ForegroundIntakeAdmission:
             await authority.preflight(selectors)
             if await repository.find_actor_key(actor_id, key) is not None:
                 raise _ExistingKey()
+            if (
+                self._upload_credentials is not None
+                and await self._upload_credentials(session).has_reserved_key(actor_id, key)
+            ):
+                raise IntakeCustodyConflict("submission_idempotency_conflict")
             _, project = await self._validate_context(session, metadata, actor_id)
             caps = project_submission_archive_limits(project)
             maximum = self._maximum
@@ -186,6 +201,79 @@ class ForegroundIntakeAdmission:
                 task_status=row.eligible_task_status,
             )
             await authority.consume(await authority.prepare(facts), facts)
+            owner = IntakeReservationOwner(UUID(row.id), UUID(row.lease_id), row.lease_generation)
+        return owner
+
+    async def admit_with_upload_token(
+        self,
+        metadata: SubmissionIntakeMetadata,
+        *,
+        parsed_token: ParsedUploadToken,
+        locator: UploadAuthorizationLocator,
+        idempotency_key: UUID,
+        declared_raw_bytes: int,
+    ) -> IntakeReservationOwner:
+        """Atomically verify and permanently consume a single-use upload credential in T1."""
+        metadata = SubmissionIntakeMetadata.model_validate(metadata)
+        if type(declared_raw_bytes) is not int or not 1 <= declared_raw_bytes <= self._maximum:
+            raise ValueError("intake declared byte count is invalid")
+        if self._upload_credentials is None:
+            raise UploadAuthorizationUnauthorized("submission_upload_unauthorized")
+        actor_id = locator.actor_profile_id
+        identity_link_id = locator.identity_link_id
+        async with self._root() as (session, authority):
+            tasks = self._tasks(session)
+            repository = SubmissionIntakeRepository(session, tasks)
+            project_id = await tasks.lock(metadata.task_id)
+            await authority.lock_actor(actor_id, identity_link_id)
+            cred_service = self._upload_credentials(session)
+            cred_row = await cred_service.lock_and_verify_unused(
+                parsed=parsed_token,
+                task_id=metadata.task_id,
+                assignment_id=metadata.assignment_id,
+                idempotency_key=idempotency_key,
+                feedback=metadata.feedback,
+                metadata_sha256=metadata.metadata_sha256(),
+                declared_raw_bytes=declared_raw_bytes,
+            )
+            if (
+                cred_row.actor_profile_id != str(actor_id)
+                or cred_row.identity_link_id != str(identity_link_id)
+                or cred_row.issuing_grant_id != str(locator.issuing_grant_id)
+                or cred_row.project_id != str(project_id)
+            ):
+                raise UploadAuthorizationUnauthorized("submission_upload_unauthorized")
+            selectors = IntakeReservationPreflightFacts(
+                new_record_id(), project_id, metadata.task_id, metadata.assignment_id,
+                actor_id, identity_link_id, idempotency_key, metadata.metadata_sha256(),
+            )
+            await authority.preflight(selectors)
+            if await repository.find_actor_key(actor_id, idempotency_key) is not None:
+                raise UploadAuthorizationUnauthorized("submission_upload_unauthorized")
+            _, project = await self._validate_context(session, metadata, actor_id)
+            caps = project_submission_archive_limits(project)
+            maximum = self._maximum
+            if caps is not None and caps.maximum_archive_size_bytes is not None:
+                maximum = min(maximum, caps.maximum_archive_size_bytes)
+            if declared_raw_bytes > maximum:
+                raise ArtifactLimitExceededError("submission exceeds the locked project raw ZIP limit")
+            now = await session.scalar(select(func.clock_timestamp()))
+            row = await repository.reserve(
+                operation_id=selectors.operation_id, metadata=metadata, actor_id=actor_id,
+                identity_link_id=identity_link_id, idempotency_key=idempotency_key,
+                maximum_raw_bytes=maximum, capacity_limits=self._capacity,
+                declared_raw_bytes=declared_raw_bytes, upload_deadline_at=now + self._upload_duration,
+                lease_expires_at=now + self._lease_duration,
+                upload_authorization_id=UUID(cred_row.id),
+                expected_raw_byte_count=cred_row.byte_count,
+                expected_raw_sha256=cred_row.sha256,
+            )
+            facts = IntakeReservationAuthorityFacts(
+                **asdict(selectors), locked_context_sha256=row.locked_context_sha256,
+                task_status=row.eligible_task_status,
+            )
+            await authority.consume(await authority.prepare(facts), facts)
+            await cred_service.mark_consumed(cred_row, operation_id=selectors.operation_id)
             owner = IntakeReservationOwner(UUID(row.id), UUID(row.lease_id), row.lease_generation)
         return owner
 
@@ -297,6 +385,15 @@ class ForegroundIntakeAdmission:
             await checkers(session).reserve(reservation)
         return reservation
 
+    async def _authorize_continuation(self, authority: IntakeAuthorizationPort, row) -> None:
+        read_facts = IntakeOperationReadFacts(
+            UUID(row.id), UUID(row.project_id), UUID(row.task_id), UUID(row.actor_profile_id),
+        )
+        if self._allow_public_read:
+            await authority.authorize_read(read_facts)
+        else:
+            await authority.validate_foreground_continuation(read_facts)
+
     async def accept(
         self, owner: IntakeReservationOwner, request: SelectedPreSubmitReservationFacts, terminal_digest: str, *,
         checkers: Callable[[AsyncSession], SelectedPreSubmitCoordinationPort],
@@ -311,8 +408,7 @@ class ForegroundIntakeAdmission:
             async with self._root() as (session, authority):
                 repository = SubmissionIntakeRepository(session, self._tasks(session))
                 row = await repository._lock(owner.operation_id)
-                await authority.authorize_read(IntakeOperationReadFacts(
-                    UUID(row.id), UUID(row.project_id), UUID(row.task_id), UUID(row.actor_profile_id)))
+                await self._authorize_continuation(authority, row)
                 self._match_acceptance_command(row, request, terminal_digest, accepted=row.state in {"finalization_pending", "finalized"})
                 if row.state in {"finalization_pending", "finalized"}:
                     return await self._accepted_receipt(session, authority, row)
@@ -326,8 +422,7 @@ class ForegroundIntakeAdmission:
         except IntakeCommitUnknown:
             async with self._root() as (session, authority):
                 row = await SubmissionIntakeRepository(session, self._tasks(session))._lock(owner.operation_id)
-                await authority.authorize_read(IntakeOperationReadFacts(
-                    UUID(row.id), UUID(row.project_id), UUID(row.task_id), UUID(row.actor_profile_id)))
+                await self._authorize_continuation(authority, row)
                 if row.state not in {"finalization_pending", "finalized"}:
                     raise IntakeCommitUnknown("submission acceptance outcome is unresolved")
                 self._match_acceptance_command(row, request, terminal_digest, accepted=True)
@@ -369,8 +464,7 @@ class ForegroundIntakeAdmission:
         async with self._root() as (session, authority):
             repository = SubmissionIntakeRepository(session, self._tasks(session))
             row = await repository._lock(owner.operation_id)
-            await authority.authorize_read(IntakeOperationReadFacts(
-                UUID(row.id), UUID(row.project_id), UUID(row.task_id), UUID(row.actor_profile_id)))
+            await self._authorize_continuation(authority, row)
             if (row.actor_profile_id != str(actor_id) or row.idempotency_key != str(idempotency_key)
                     or not self._matches_public_command(row, metadata)):
                 raise IntakeCustodyConflict("submission_idempotency_conflict")

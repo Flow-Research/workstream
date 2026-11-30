@@ -30,6 +30,7 @@ from app.modules.authorization.models import (  # noqa: F401
     AuthorityIdempotencyRecord,
     ProjectRoleGrant,
     ProjectRoleQualificationSnapshot,
+    SubmissionUploadAuthorization,
 )
 from app.modules.checkers.models import (  # noqa: F401
     CheckerResult,

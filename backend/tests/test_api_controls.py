@@ -735,12 +735,16 @@ def test_openapi_documents_request_error_and_response_context() -> None:
         operation = schema["paths"][path][method.lower()]
         assert operation["x-workstream-action-id"] == action
         assert operation["security"]
-    assert len(route_inventory) == 124
+    assert len(route_inventory) == 125
     contributor_journey_routes = {
         "GET /api/v1/actors/me/assignments/{assignment_id}",
         "GET /api/v1/projects/{project_id}/contributor-guide",
         "GET /api/v1/projects/{project_id}/contributor-guide/{guide_id}/documents/{document_id}/content",
+        "POST /api/v1/tasks/{task_id}/submission-upload-authorizations",
     }
+    upload_auth_op = schema["paths"]["/api/v1/tasks/{task_id}/submission-upload-authorizations"]["post"]
+    assert upload_auth_op["x-workstream-action-id"] == "submission.upload_authorize"
+    assert upload_auth_op["security"]
     retained_routes = sorted(
         set(route_inventory)
         - proposal_routes
@@ -772,7 +776,7 @@ def test_openapi_documents_request_error_and_response_context() -> None:
     assert sha256("\n".join(retained_routes).encode()).hexdigest() == (
         "4f9130c2c9ef58c4af8d48031e979cada99c338331081dc27996d91fc8830382"
     )
-    assert len(protected_inventory) == 123
+    assert len(protected_inventory) == 124
     # API contract hardening regressions:
     project_create_params = schema["paths"]["/api/v1/projects"]["post"]["parameters"]
     assert any(p["name"] == "Idempotency-Key" and p["in"] == "header" and p["required"] for p in project_create_params)
@@ -941,6 +945,7 @@ def test_openapi_documents_request_error_and_response_context() -> None:
             "project.pre_submit_checker_policy.read"
         ),
         "GET /api/v1/projects/{project_id}/active-guide": "project.active_guide.read",
+        "POST /api/v1/tasks/{task_id}/submission-upload-authorizations": "submission.upload_authorize",
     }
     project_read_shapes = {
         "/api/v1/projects/{project_id}/contributor-candidates": (
