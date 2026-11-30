@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.identifiers import new_record_id
@@ -144,9 +144,13 @@ async def add_contributor_bank_account(
     )
     masked_label = f"{created.bank_name} ****{resolved.account_number_last4}"
 
-    # Short DB transaction: lock contributor's active accounts and enforce single default
+    # Short DB transaction: serialize per contributor via advisory lock to enforce single default
     async with session_factory() as session:
         async with session.begin():
+            await session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+                {"lock_key": f"finance_bank:{source_instance_id}:{contributor_id}"},
+            )
             existing_actives = list(
                 (
                     await session.scalars(

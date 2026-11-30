@@ -548,6 +548,20 @@ async def get_task_queue_authorization(
     return task_queue_authorization(authority, request.app.state.settings.pagination_cursor_hmac_secret)
 
 
+async def find_active_finance_authority_grant_id(
+    session: AsyncSession,
+    actor_profile_id: UUID,
+    *,
+    project_id: UUID | None = None,
+) -> UUID | None:
+    """Return the active finance_authority AdminRoleGrant.id covering system or project."""
+    return await AdminAuthorizationRepository(session).find_active_admin_grant_id(
+        actor_profile_id=actor_profile_id,
+        role="finance_authority",
+        project_id=project_id,
+    )
+
+
 async def has_active_finance_authority_grant(
     session: AsyncSession,
     actor_profile_id: UUID,
@@ -555,8 +569,9 @@ async def has_active_finance_authority_grant(
     project_id: UUID | None = None,
 ) -> bool:
     """Check active human finance_authority grant via the canonical AUTH repository."""
-    return await AdminAuthorizationRepository(session).has_active_admin_role(
-        actor_profile_id=actor_profile_id,
-        role="finance_authority",
-        project_id=project_id,
+    return (
+        await find_active_finance_authority_grant_id(
+            session, actor_profile_id, project_id=project_id
+        )
+        is not None
     )

@@ -10,9 +10,13 @@ from workstream_external_services import (
 )
 
 from app.adapters.finance.paystack import (
+    MAX_WEBHOOK_BODY_BYTES,
     PAYSTACK_PRODUCTION_ORIGIN,
     PaystackAdapterConfig,
     PaystackPayoutAdapter,
+    PaystackWebhookAuthError,
+    PaystackWebhookPayloadError,
+    verify_paystack_webhook_signature,
 )
 from app.core.config import PRODUCTION_LIKE_ENVIRONMENTS, Settings
 from app.interfaces.finance_payout import (
@@ -78,3 +82,16 @@ def create_finance_router():
     from app.modules.finance.router import router
 
     return router
+
+
+__all__ = [
+    "DestinationCryptoError",
+    "FinanceError",
+    "MAX_WEBHOOK_BODY_BYTES",
+    "PaystackWebhookAuthError",
+    "PaystackWebhookPayloadError",
+    "create_finance_router",
+    "decode_aes256_key",
+    "finance_payout_adapter_factory",
+    "verify_paystack_webhook_signature",
+]

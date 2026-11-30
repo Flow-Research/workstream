@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.adapters.finance.paystack import (
+from app.adapters.finance import (
     MAX_WEBHOOK_BODY_BYTES,
     PaystackWebhookAuthError,
     PaystackWebhookPayloadError,

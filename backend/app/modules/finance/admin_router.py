@@ -852,7 +852,7 @@ async def authorize_obligation_transfer(
                 expected_previous_attempt_id=body.expected_previous_attempt_id,
                 authorizer_actor_id=actor.actor_id,
                 authorizer_identity_link_id=actor.identity_link_id,
-                authorizer_grant_id=new_record_id(),
+                authorizer_grant_id=actor.grant_id or new_record_id(),
                 authorization_decision_id=new_record_id(),
                 source_evidence_digest=body.expected_source_award_digest,
             )

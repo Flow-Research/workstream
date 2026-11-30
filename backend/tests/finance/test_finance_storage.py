@@ -40,6 +40,7 @@ EXPECTED_FINANCE_TABLES = frozenset(
         "finance_source_instances",
         "finance_transfer_attempts",
         "finance_transfer_observations",
+        "finance_contributor_bank_accounts",
     }
 )
 
@@ -58,7 +59,7 @@ def test_finance_models_have_no_cross_owner_foreign_keys() -> None:
 
 def test_expected_schema_revision_derives_sole_alembic_head(monkeypatch: pytest.MonkeyPatch) -> None:
     """expected_schema_revision returns the sole head and fails closed on multi/empty heads."""
-    assert expected_schema_revision() == "0076_finance_authority"
+    assert expected_schema_revision() == "0077_contributor_bank_accounts"
 
     class _FakeScript:
         def __init__(self, heads: list[str]) -> None:
@@ -83,7 +84,7 @@ async def test_schema_readiness_fails_closed_on_mismatched_or_missing_version(
     engine = create_async_engine(isolated_database_env)
     try:
         async with engine.connect() as conn:
-            assert await verify_schema_readiness(conn) == "0076_finance_authority"
+            assert await verify_schema_readiness(conn) == "0077_contributor_bank_accounts"
 
         for mutation in (
             "UPDATE public.alembic_version SET version_num = '0074_fulfillment_evidence'",

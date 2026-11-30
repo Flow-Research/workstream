@@ -17,8 +17,8 @@ from app.adapters.finance import (
     finance_payout_adapter_factory,
 )
 from app.api.deps.authorization import (
+    find_active_finance_authority_grant_id,
     get_authorization_actor_identity,
-    has_active_finance_authority_grant,
 )
 from app.core.api_controls import StructuredHTTPException
 from app.core.config import Settings
@@ -36,6 +36,7 @@ class FinanceCallerPrincipal:
     identity_link_id: UUID
     kind: str
     service_identity: str | None
+    grant_id: UUID | None = None
 
 
 def finance_http_error(exc: FinanceError) -> StructuredHTTPException:
@@ -147,12 +148,24 @@ def get_paystack_webhook_secrets(request: Request) -> tuple[str, tuple[str, ...]
             error_message="Webhook secret unavailable.",
             retryable=True,
         )
-    secret = secret_path.read_text(encoding="utf-8").strip()
+    try:
+        secret = secret_path.read_text(encoding="utf-8").strip()
+    except OSError:
+        raise StructuredHTTPException(
+            status_code=503,
+            detail="Webhook secret unavailable.",
+            error_code="service_unavailable",
+            error_message="Webhook secret unavailable.",
+            retryable=True,
+        ) from None
     return mode, (), secret or None
 
 
-def _principal_from_identity(identity) -> FinanceCallerPrincipal:
-    kind_val = identity.kind.value if hasattr(identity.kind, "value") else str(identity.kind)
+def _principal_from_identity(identity, *, grant_id: UUID | None = None) -> FinanceCallerPrincipal:
+    raw_kind = getattr(identity, "actor_kind", None)
+    if raw_kind is None:
+        raw_kind = getattr(identity, "kind", "")
+    kind_val = raw_kind.value if hasattr(raw_kind, "value") else str(raw_kind)
     svc_val = (
         identity.service_identity.value
         if hasattr(identity.service_identity, "value")
@@ -163,13 +176,16 @@ def _principal_from_identity(identity) -> FinanceCallerPrincipal:
         identity_link_id=UUID(str(identity.identity_link_id)),
         kind=kind_val,
         service_identity=svc_val,
+        grant_id=grant_id,
     )
 
 
 async def require_human_contributor(
     identity=Depends(get_authorization_actor_identity),
+    session: AsyncSession = Depends(get_db_session),
 ) -> FinanceCallerPrincipal:
     """Require an active human actor profile for contributor self-service bank routes."""
+    await session.rollback()
     principal = _principal_from_identity(identity)
     if principal.kind != "human":
         raise StructuredHTTPException(
@@ -183,8 +199,10 @@ async def require_human_contributor(
 
 async def require_compensation_executor(
     identity=Depends(get_authorization_actor_identity),
+    session: AsyncSession = Depends(get_db_session),
 ) -> FinanceCallerPrincipal:
     """Require the exact Workstream compensation-fulfillment executor service identity."""
+    await session.rollback()
     principal = _principal_from_identity(identity)
     if (
         principal.kind != "service"
@@ -200,23 +218,36 @@ async def require_compensation_executor(
 
 
 async def require_finance_authority_human(
+    request: Request,
     identity=Depends(get_authorization_actor_identity),
     session: AsyncSession = Depends(get_db_session),
 ) -> FinanceCallerPrincipal:
-    """Require an active human actor holding an active finance_authority grant."""
+    """Require an active human actor holding a system or matching-project finance_authority grant."""
     principal = _principal_from_identity(identity)
     if principal.kind != "human":
+        await session.rollback()
         raise StructuredHTTPException(
             status_code=403,
             detail="Finance authority human grant required.",
             error_code="permission_denied",
             error_message="Finance authority human grant required.",
         )
-    if not await has_active_finance_authority_grant(session, principal.actor_id):
+    raw_project_id = request.path_params.get("project_id") or request.query_params.get("project_id")
+    scoped_project_id: UUID | None = None
+    if raw_project_id:
+        try:
+            scoped_project_id = UUID(str(raw_project_id))
+        except ValueError:
+            scoped_project_id = None
+    grant_id = await find_active_finance_authority_grant_id(
+        session, principal.actor_id, project_id=scoped_project_id
+    )
+    await session.rollback()
+    if grant_id is None:
         raise StructuredHTTPException(
             status_code=403,
             detail="Finance authority grant required.",
             error_code="permission_denied",
             error_message="Finance authority grant required.",
         )
-    return principal
+    return _principal_from_identity(identity, grant_id=grant_id)

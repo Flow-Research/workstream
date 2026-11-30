@@ -13,7 +13,12 @@ import httpx
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.api.deps.finance import FinanceCallerPrincipal, require_human_contributor
+from app.api.deps.finance import (
+    FinanceCallerPrincipal,
+    _principal_from_identity,
+    require_human_contributor,
+)
+from app.modules.authorization.api import ActorIdentityFacts, ActorKind as PublicActorKind
 from app.core.config import Settings
 from app.core.identifiers import new_record_id
 from app.db.session import get_db_session
@@ -104,7 +109,18 @@ async def test_finance_me_bank_accounts_and_paystack_webhook_http_postgresql(
             transport=ASGITransport(app=app),
             base_url="http://testserver",
         ) as client:
-            # 1) Unauthenticated contributor & admin routes return 401
+            # 1) Principal extraction from real ActorIdentityFacts.actor_kind works
+            extracted = _principal_from_identity(
+                ActorIdentityFacts(
+                    actor_profile_id=contributor_id,
+                    identity_link_id=link_id,
+                    actor_kind=PublicActorKind.HUMAN,
+                    service_identity=None,
+                )
+            )
+            assert extracted.kind == "human" and extracted.actor_id == contributor_id
+
+            # Unauthenticated contributor & admin routes return 401
             assert (await client.get("/api/v1/finance/me/bank-accounts")).status_code == 401
             assert (await client.get(f"/api/v1/finance/admin/obligations?project_id={new_record_id()}")).status_code == 401
 
