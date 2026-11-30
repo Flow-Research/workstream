@@ -72,12 +72,18 @@ definition or ownership boundary of Workstream.
   the integration risk requires them.
   Simplicity must preserve authorization, locked lineage and atomicity.
 - Keep the engineering loop separate from the Workstream product lifecycle. Workstream product review decisions remain `accept`, `needs_revision`, and `reject`; internal engineering reviewer findings are process evidence, not product decisions.
-- Codex-discoverable repository skills live under `.agents/skills/`.
-- Codex custom reviewer agents live under `.codex/agents/`.
-- The lead uses the repository's Astra default; delegated work uses Sol with
-  high reasoning. `.codex/config.toml` and the custom agent files own executable
-  settings. Explicit user/session selections take precedence; do not silently
-  escalate models or claim an existing session changed model after editing TOML.
+- Shared repository skills live under `.agents/skills/` (discovered by both
+  Codex and Antigravity/Gemini).
+- Codex custom reviewer agents live under `.codex/agents/`; Antigravity/Gemini
+  sessions use `.agents/rules/antigravity-reviewers.md` and
+  `.agents/skills/antigravity-reviewer-dispatch/SKILL.md` to dispatch the same
+  canonical reviewer tracks from `.ci/reviewer-evidence/REVIEWER_MATRIX.md`.
+- For Codex sessions, the lead uses the repository's Astra default and
+  delegated work uses Sol with high reasoning; `.codex/config.toml` and the
+  custom agent files own Codex executable settings. Antigravity/Gemini sessions
+  use the active session's selected Gemini model. Explicit user/session
+  selections take precedence; do not silently escalate models or claim an
+  existing session changed model after editing TOML.
 - Durable engineering context uses the smallest applicable Commitrail record
   under `.commitrail/`. `.commitrail/INDEX.md` is durable navigation; GitHub
   open pull requests are the transient-work view. Review evidence is never an
@@ -191,7 +197,7 @@ definition or ownership boundary of Workstream.
   Ask for direction only when a material decision or new authority is missing;
   a repair counter, planning artifact, or reviewer session error is not a new
   permission boundary.
-- For architecture, CI/workflow, docs, or reuse-sensitive chunks, add the matching reviewer track from `.codex/agents/`.
+- For architecture, CI/workflow, docs, or reuse-sensitive chunks, add the matching reviewer track from `.codex/agents/` (in Codex sessions) or via `.agents/skills/antigravity-reviewer-dispatch/SKILL.md` (in Antigravity/Gemini sessions).
 - Do not report work complete while requested reviewer agents are still running. Wait for them, address valid findings, and close any open sub-agent sessions.
 - CodeRabbit, CI, and GitHub review are external checks. They supplement internal reviewer agents; they do not replace them.
 - Contributors may open a draft PR while work or review is ongoing. Do not mark

@@ -24,7 +24,7 @@ project membership and scoped authorization-context reads expose actual grants
 and effective permissions under their existing authorization.
 
 The public API has one process-response check, `GET /api/v1/health`. It does not
-claim PostgreSQL, storage or worker readiness. The duplicate `/health` route is
+claim PostgreSQL, storage or background-job readiness. The duplicate `/health` route is
 removed; hosted probes use the canonical versioned URL.
 
 The former PILOT-04 execution harness and simulated hosted issuer are retired.

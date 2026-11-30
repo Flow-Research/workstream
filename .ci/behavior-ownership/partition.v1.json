@@ -1,4 +1,6 @@
 {
+  "schema": "workstream.behavior-ownership-partition.v1",
+  "protected_base_commit": "7676ce4347db0c9694962a9b587a20765e16eac6",
   "assignments": [
     {
       "group": "artifacts",
@@ -2326,6 +2328,10 @@
     },
     {
       "group": "lifecycle",
+      "target": "backend/app/modules/tasks/api/task_input.py"
+    },
+    {
+      "group": "lifecycle",
       "target": "backend/app/modules/tasks/api/transition_audit.py"
     },
     {
@@ -2681,6 +2687,10 @@
       "target": "backend/scripts/identifier_inventory.py"
     },
     {
+      "group": "lifecycle",
+      "target": "backend/scripts/incident_submission_api_drill.py"
+    },
+    {
       "group": "shared",
       "target": "backend/scripts/issue_local_flow_token.py"
     },
@@ -2745,7 +2755,5 @@
       "target": "backend/scripts/validate_test_lane_evidence.py"
     }
   ],
-  "authority_digest": "2c6f83954716f1b40b1e58b00a54b0d4bfc12dcf0090ab4a8e981e375ca8aa0d",
-  "protected_base_commit": "7676ce4347db0c9694962a9b587a20765e16eac6",
-  "schema": "workstream.behavior-ownership-partition.v1"
+  "authority_digest": "beb7c10494928eedf7000346c3faf621d78b4a131aa587fb94e7960d2ba91f72"
 }

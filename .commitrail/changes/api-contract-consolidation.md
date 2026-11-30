@@ -316,10 +316,10 @@ Current checklist (API implementation only):
 - [x] Incorporate #708 through `7330ad3cb`, including its hosted recovery evidence. This includes renewable POST lifetimes, the outbox inspection test and PRE qualification updates. The earlier raw-ZIP timeout/error proof covered `bbe144620`; the combined public HTTP journey still needs verification.
 - [x] Implement health/preparation/readiness/profile removals and focused regressions.
 - [x] Implement shared safe validation/error foundation and focused TASK/AUTH proofs.
-- [ ] Finish guide removals, canonical fixture/drill callers, inventories and docs (in progress).
+- [x] Finish guide removals, canonical fixture/drill callers, inventories and docs.
 - [ ] Finish PM selection proof. Published terms are exposed through activation context. Four PostgreSQL workflow/concurrency tests passed before reconciliation. A separate real PostgreSQL manager-read test verified the exact compensated submission and unpaid review terms of the Finance-published version. Full journey verification remains open.
-- [x] Implement atomic single/bulk task creation, draft editing and publication. Remaining race and migration verification is tracked below.
-- [ ] Reconcile remaining reads/status/contracts and current documentation.
+- [x] Implement atomic single/bulk task creation, draft editing and publication, including real `0097_task_draft_edit -> 0098_task_publication -> head` PostgreSQL migration proof.
+- [x] Reconcile remaining reads/status/contracts, test lane catalogue, behavior-ownership partition and current documentation.
 - [ ] Complete public backend journey/failure/replay qualification and final reviews.
 
 Each step is a reviewable commit group, not authorization for an additional PR.
@@ -933,3 +933,21 @@ The contribution export tests verify that changed filters, scopes, callers and
 expired or malformed cursors retain their existing failure boundary. Invalid
 date intervals now identify `query.recorded_before`. Two real PostgreSQL HTTP
 tests for these filter and authorization cases passed.
+
+Forward migration `0098_task_publication` is now proved against real PostgreSQL
+in `backend/tests/migrations/test_task_publication.py` (`0097_task_draft_edit ->
+0098_task_publication -> head`): a stored `screening` task migrates to
+nonclaimable `draft` with all 17 locked policy stamps intact, `ready` tasks
+survive unchanged, post-0098 SQL guards reject `screening` status and retained
+lock mutations, manager detail reports `can_edit=False`, `PATCH` returns `409`,
+submitter claim returns concealed `403 permission_not_granted`, and `/publish`
+transitions both the retained-lock draft and an unlocked draft to `ready` with
+`TaskPublished` audit custody. The remaining retired `/screen` and `/release`
+callers in `backend/tests/authorization/task_reads/` and
+`backend/tests/tasks/test_task_import_batches.py` now use `/publish` and pass
+against isolated PostgreSQL/MinIO (72 cases). The CI lane catalogue (61 tests),
+behavior-ownership partition (`task_input.py` and
+`incident_submission_api_drill.py`), module boundaries, and all deterministic
+Agent Gates pass. Antigravity/Gemini dual-runtime rules and cost-tiered
+impact-routed reviewer dispatch live under `.agents/rules/` and
+`.agents/skills/antigravity-reviewer-dispatch/` without modifying `.codex/`.

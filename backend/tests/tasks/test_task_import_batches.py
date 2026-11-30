@@ -127,10 +127,11 @@ async def test_replay_keeps_original_facts_after_advancement_without_provider_or
     assert imported.status_code == 201, imported.text
     result = imported.json()
     first = result["tasks"][0]["id"]
-    for action in ("screen", "release"):
-        payload = {"reason": "Release the screened imported Task"} if action == "release" else {}
-        advanced = await client.post(f"/api/v1/tasks/{first}/{action}", headers=auth_headers(), json=payload)
-        assert advanced.status_code == 200, advanced.text
+    advanced = await client.post(
+        f"/api/v1/projects/{project}/tasks/{first}/publish", headers=auth_headers(),
+        json={"reason": "Publish the imported task"},
+    )
+    assert advanced.status_code == 200, advanced.text
     async with db_session.get_session_factory()() as session, session.begin():
         header = await session.get(TaskImportBatch, result["batch_id"])
         replica = await session.get(ArtifactReplica, header.replica_id)

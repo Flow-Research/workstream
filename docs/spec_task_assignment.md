@@ -673,7 +673,7 @@ and public intake are delivered by PILOT-04 and ARCH-02I-B respectively.
 The contributor uploads the raw ZIP to `POST /api/v1/tasks/{task_id}/submissions`
 with the assignment ID and an idempotency key. ART binds the verified source
 and PRE findings to the intake operation. A successful upload returns HTTP 202
-with the operation ID. The finalization worker creates the immutable Submission.
+with the operation ID. Background finalization creates the immutable Submission.
 If the upload response is lost, the contributor can read
 `GET /api/v1/tasks/{task_id}/submission-operations` with the original
 `idempotency_key`. A caller holding the receipt can use `operation_id` instead.

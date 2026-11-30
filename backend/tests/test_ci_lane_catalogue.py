@@ -332,12 +332,12 @@ def test_semantic_family_membership_has_an_independent_fingerprint() -> None:
     """A catalogue-internal move across semantic families must fail this contract."""
     expected = {
         "shared": (
-            277,
-            "f034941a5a69b4c1fc2d69ec5a351267ea1ced856e758d37cb4498c83e9f03a3",
+            278,
+            "9d1befd63d191988bfc61640a3792d018eb1f992be8a2207a1ac256a5ba19bc5",
         ),
         "project": (
-            258,
-            "39504157bb06c4da278a8682230d5e76ce820d7ce3c88cd59af08f8693f293c6",
+            244,
+            "ccb862ebac9898fdf770e7b561249afb467e131cf189cbeee5f61d0eb3939261",
         ),
         "task": (
             95,
@@ -409,9 +409,9 @@ def test_project_lane_ownership_has_an_independent_fingerprint() -> None:
         )
         + "\n"
     )
-    assert len(catalogue.PROJECT_PARTITIONED_MODULES) == 258
+    assert len(catalogue.PROJECT_PARTITIONED_MODULES) == 244
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        "c19e85ce7e623252d6de97f6707225b92a88514dc11ef36fd16e51d5531b9020"
+        "a252259dfaa4da93769df57d9a1cb64eee79e0df058d9f6754097d4e9198d4a4"
     )
 
 
@@ -870,19 +870,7 @@ def test_former_coverage_reruns_remain_in_full_suite_lanes() -> None:
         "tests/projects/guide_compilation/finalization/test_replay.py",
         "tests/projects/guide_compilation/finalization/test_service.py",
         "tests/projects/guide_compilation/finalization/test_structure.py",
-        "tests/projects/submission_policy_mutations/test_authority.py",
-        "tests/projects/submission_policy_mutations/test_commands.py",
-        "tests/projects/submission_policy_mutations/test_lineage.py",
-        "tests/projects/submission_policy_mutations/test_public_routes.py",
-        "tests/projects/submission_policy_mutations/test_replay.py",
         "tests/projects/submission_policy_mutations/test_repository.py",
-        "tests/projects/sufficiency_mutations/test_acknowledgement.py",
-        "tests/projects/sufficiency_mutations/test_authority.py",
-        "tests/projects/sufficiency_mutations/test_lineage.py",
-        "tests/projects/sufficiency_mutations/test_public_routes.py",
-        "tests/projects/sufficiency_mutations/test_replay.py",
-        "tests/projects/sufficiency_mutations/test_replay_repository.py",
-        "tests/projects/sufficiency_mutations/test_report_create.py",
         "tests/projects/test_active_guide_read_composition.py",
         "tests/projects/test_diagnostic_read_composition.py",
         "tests/projects/test_diagnostic_read_rejections.py",
