@@ -26,7 +26,7 @@ if [ "$role" = "model-proxy" ]; then
         echo "model proxy requires the pinned agents SDK environment" >&2
         exit 1
     fi
-elif [ "$role" != "parser" ]; then
+elif [ "$role" != "parser" ] && [ "$role" != "finance-worker" ]; then
     case "$runtime:$sdk_environment" in
         openai_agents_sdk:agents|omnicore_agent:omnicore)
             ;;
@@ -96,6 +96,14 @@ if [ "$role" != "worker" ] && { [ -n "${WORKSTREAM_GITHUB_APP_ID:-}" ] \
     || [ -n "${WORKSTREAM_GITHUB_APP_PRIVATE_KEY_FILE:-}" ] \
     || [ -n "${WORKSTREAM_GITHUB_APP_INSTALLATION_ID:-}" ]; }; then
     echo "GitHub App settings require the worker release role" >&2
+    exit 1
+fi
+
+if [ "$role" != "api" ] && [ "$role" != "finance-worker" ] && { \
+    [ -n "${WORKSTREAM_FINANCE_PAYSTACK_SECRET_KEY_FILE:-}" ] \
+    || [ -n "${WORKSTREAM_FINANCE_ENCRYPTION_KEY_FILE:-}" ] \
+    || [ -n "${WORKSTREAM_FINANCE_PAYSTACK_SIGNING_KEYS_FILE:-}" ]; }; then
+    echo "Finance provider/encryption secrets are disallowed in release role: ${role}" >&2
     exit 1
 fi
 
@@ -169,6 +177,18 @@ case "$role" in
             load_required_secret OPENROUTER_API_KEY "$openrouter_key_file"
         fi
         unset openai_key_file openrouter_key_file
+        ;;
+    finance-worker)
+        if [ "${WORKSTREAM_WORKER_PROFILE:-}" != "finance" ]; then
+            echo "finance-worker release role requires WORKSTREAM_WORKER_PROFILE=finance" >&2
+            exit 1
+        fi
+        if [ -n "${WORKSTREAM_FINANCE_SENDER_CLIENT_SECRET_FILE:-}" ]; then
+            echo "finance-worker cannot receive compensation sender credentials" >&2
+            exit 1
+        fi
+        load_required_secret WORKSTREAM_DATABASE_URL "${WORKSTREAM_DATABASE_URL_FILE:-}"
+        load_required_secret WORKSTREAM_CELERY_BROKER_URL "${WORKSTREAM_CELERY_BROKER_URL_FILE:-}"
         ;;
     beat)
         load_required_secret WORKSTREAM_DATABASE_URL "${WORKSTREAM_DATABASE_URL_FILE:-}"
