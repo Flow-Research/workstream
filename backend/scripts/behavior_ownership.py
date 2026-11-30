@@ -867,6 +867,9 @@ POL_04B_REMOVED_TARGETS = frozenset({
 API_CONTRACT_CONSOLIDATION_TARGETS = frozenset({
     "backend/app/core/api_validation.py",
     "backend/app/api/task_import.py",
+    "backend/app/modules/artifacts/api/submission_upload_authorization.py",
+    "backend/app/modules/authorization/api/submission_upload_authorization.py",
+    "backend/app/modules/authorization/submission_upload_authorizations.py",
     "backend/app/modules/authorization/welcome_email.py",
     "backend/app/modules/tasks/api/task_input.py",
     "backend/app/modules/tasks/http_errors.py",

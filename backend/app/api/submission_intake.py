@@ -13,7 +13,7 @@ from app.modules.artifacts.api.submission_archive import MAXIMUM_SUBMISSION_ZIP_
 from app.modules.artifacts.api.submission_intake import (
     MAXIMUM_INGRESS_CHUNK_BYTES, MAXIMUM_SUBMISSION_FEEDBACK_BYTES, SubmissionIntakeMetadata,
 )
-from app.modules.authorization.submission_upload_authorizations import (
+from app.modules.authorization.api.submission_upload_authorization import (
     ParsedUploadToken,
     UPLOAD_TOKEN_SCHEME,
     parse_upload_token,

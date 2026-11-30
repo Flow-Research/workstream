@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "faf08b9b9f8bc8ef13f7703255b271a9357c45ea68cdf7862b9e7449d18b684f",
+  "canonical_sha256": "a99e8bcada5785f556b0d21364012b6efe348d1c3b965607de322ba72ae42185",
   "components": {
     "schemas": {
       "ApiError": {

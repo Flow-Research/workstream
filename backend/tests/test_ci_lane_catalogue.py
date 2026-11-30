@@ -329,8 +329,8 @@ def test_semantic_family_membership_has_an_independent_fingerprint() -> None:
             "37e3d38324b0d5f02b0b305a26c1d4598537d92923dbbf1a8577b52daf8ab296",
         ),
         "task": (
-            89,
-            "dacb3215806e5016d51be5f540deeff5b6d65ab6e8f763f89e35a8da9c72ccc3",
+            90,
+            "c4d86d224bd884dcdcb3f54ed2bfc5a6724c047aa00ddd2b145b4e0c2fd42d11",
         ),
     }
     actual = {

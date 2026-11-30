@@ -3,11 +3,8 @@
 from __future__ import annotations
 
 import base64
-from dataclasses import dataclass
-from datetime import datetime, timedelta
-import hashlib
+from datetime import timedelta
 import hmac
-import re
 import secrets
 from uuid import UUID
 
@@ -15,6 +12,22 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.identifiers import new_record_id
+from app.modules.authorization.api.errors import AuthorizationUnavailable
+from app.modules.authorization.api.submission_upload_authorization import (
+    ConsumedUploadAuthorization,
+    IssuedUploadAuthorization,
+    ParsedUploadToken,
+    UPLOAD_TOKEN_PREFIX,
+    UPLOAD_TOKEN_SCHEME,
+    UploadAuthorizationAuthorityDenied,
+    UploadAuthorizationBindingConflict,
+    UploadAuthorizationBudgetExhausted,
+    UploadAuthorizationError,
+    UploadAuthorizationLocator,
+    UploadAuthorizationOperationExists,
+    UploadAuthorizationUnauthorized,
+    hash_upload_token,
+)
 from app.modules.authorization.catalogue import ActionId
 from app.modules.authorization.domain.submission_intake import SubmissionUploadAuthorizeResourceContext
 from app.modules.authorization.kernel import AuthorizationService
@@ -26,6 +39,7 @@ from app.modules.authorization.runtime import (
     ActorStatus,
     AuthorizationContext,
     AuthorizationDenied,
+    AuthorizationEvidenceUnavailable,
     HumanAuthorizationContext,
     IdentityLinkStatus,
     PreparedAuthorizationHandleInvalid,
@@ -35,126 +49,9 @@ from app.modules.authorization.runtime import (
     PreparedAuthorityScopeKind,
 )
 
-UPLOAD_TOKEN_SCHEME = "SubmissionUpload"
-UPLOAD_TOKEN_PREFIX = "wsu1"
 UPLOAD_TOKEN_TTL = timedelta(minutes=10)
-UPLOAD_TOKEN_DOMAIN = b"workstream:submission-upload:credential:v1\x00"
 MAX_AUTHORIZATIONS_PER_ASSIGNMENT = 64
 MAX_GENERATIONS_PER_ASSIGNMENT = 256
-
-_UUID_LOWER_RE = r"[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
-_TOKEN_RE = re.compile(rf"^wsu1\.({_UUID_LOWER_RE})\.([A-Za-z0-9_-]{{43}})$")
-
-
-class UploadAuthorizationError(RuntimeError):
-    """Base error for single-use upload credential lifecycle."""
-
-
-class UploadAuthorizationAuthorityDenied(UploadAuthorizationError):
-    """Caller lacks current Submitter authority or visibility."""
-
-
-class UploadAuthorizationBindingConflict(UploadAuthorizationError):
-    """Idempotency key is already bound to different submission inputs."""
-
-
-class UploadAuthorizationOperationExists(UploadAuthorizationError):
-    """Idempotency key already owns a submission intake operation."""
-
-
-class UploadAuthorizationBudgetExhausted(UploadAuthorizationError):
-    """Assignment retained authorization key or generation budget is exhausted."""
-
-
-class UploadAuthorizationUnauthorized(UploadAuthorizationError):
-    """Presented upload token is invalid, expired, revoked, spent, or mismatched."""
-
-
-@dataclass(frozen=True, slots=True)
-class ParsedUploadToken:
-    """Syntax-validated token locator and digest; never grants authority."""
-
-    authorization_id: UUID
-    token_hash: str
-
-
-@dataclass(frozen=True, slots=True)
-class UploadAuthorizationLocator:
-    """Non-authoritative locator facts used to establish canonical T1 lock order."""
-
-    authorization_id: UUID
-    project_id: UUID
-    task_id: UUID
-    assignment_id: UUID
-    actor_profile_id: UUID
-    identity_link_id: UUID
-    idempotency_key: UUID
-    issuing_grant_id: UUID
-    byte_count: int
-    sha256: str
-    feedback: str | None
-    metadata_sha256: str
-    generation: int
-
-
-@dataclass(frozen=True, slots=True)
-class IssuedUploadAuthorization:
-    """Committed issuance result; upload_token is excluded from repr."""
-
-    authorization_id: UUID
-    generation: int
-    task_id: UUID
-    assignment_id: UUID
-    idempotency_key: UUID
-    byte_count: int
-    sha256: str
-    feedback: str | None
-    expires_at: datetime
-    token_type: str
-    upload_token: str = ""
-    upload_path: str = ""
-
-    def __repr__(self) -> str:
-        return (
-            f"IssuedUploadAuthorization(authorization_id={self.authorization_id!r}, "
-            f"generation={self.generation!r}, task_id={self.task_id!r})"
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class ConsumedUploadAuthorization:
-    """Exact consumed credential binding persisted atomically in T1."""
-
-    authorization_id: UUID
-    generation: int
-    issuing_grant_id: UUID
-    byte_count: int
-    sha256: str
-
-
-def hash_upload_token(raw_token: str) -> str:
-    """Compute the domain-separated SHA-256 digest of a raw ASCII upload token."""
-    digest = hashlib.sha256(UPLOAD_TOKEN_DOMAIN + raw_token.encode("ascii")).hexdigest()
-    return f"sha256:{digest}"
-
-
-def parse_upload_token(raw_token: str) -> ParsedUploadToken | None:
-    """Validate bounded syntax and return locator + digest without touching the DB."""
-    if not isinstance(raw_token, str) or len(raw_token) != 85:
-        return None
-    match = _TOKEN_RE.fullmatch(raw_token)
-    if match is None:
-        return None
-    try:
-        authorization_id = UUID(match.group(1))
-    except ValueError:
-        return None
-    if authorization_id.version != 7:
-        return None
-    return ParsedUploadToken(
-        authorization_id=authorization_id,
-        token_hash=hash_upload_token(raw_token),
-    )
 
 
 def _generate_upload_token(authorization_id: UUID) -> tuple[str, str]:
@@ -366,6 +263,8 @@ class SubmissionUploadAuthorizationService:
             PreparedAuthorizationUnsupported,
         ) as exc:
             raise UploadAuthorizationAuthorityDenied("upload authorization unavailable") from exc
+        except AuthorizationEvidenceUnavailable:
+            raise AuthorizationUnavailable("authorization evidence unavailable") from None
 
         if decision.matched_grant_id is None:
             raise UploadAuthorizationAuthorityDenied("upload authorization unavailable")

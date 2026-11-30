@@ -37,9 +37,9 @@ from app.modules.authorization.api.submission_intake import (
     IntakeAuthorizationPort, IntakeAuthorityDenied, IntakeOperationReadFacts,
     IntakeReservationAuthorityFacts, IntakeReservationPreflightFacts,
 )
-from app.modules.authorization.submission_upload_authorizations import (
+from app.modules.authorization.api.submission_upload_authorization import (
     ParsedUploadToken,
-    SubmissionUploadAuthorizationService,
+    SubmissionUploadAuthorizationPort,
     UploadAuthorizationLocator,
     UploadAuthorizationUnauthorized,
 )
@@ -96,7 +96,7 @@ class ForegroundIntakeAdmission:
         deliveries: Callable[[AsyncSession], FinalizedUnknownDeliveryPort],
         namespace: ArtifactStorageNamespaceSpec, capacity_limits: SubmissionSourceCapacityLimits,
         maximum_raw_bytes: int, upload_duration: timedelta, lease_duration: timedelta,
-        upload_credentials: Callable[[AsyncSession], SubmissionUploadAuthorizationService] | None = None,
+        upload_credentials: Callable[[AsyncSession], SubmissionUploadAuthorizationPort] | None = None,
         allow_public_read: bool = True,
     ) -> None:
         """Bind explicit limits and transaction-local owner ports without provider I/O."""

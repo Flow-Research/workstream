@@ -1,6 +1,4 @@
 {
-  "schema": "workstream.behavior-ownership-partition.v1",
-  "protected_base_commit": "7676ce4347db0c9694962a9b587a20765e16eac6",
   "assignments": [
     {
       "group": "artifacts",
@@ -593,6 +591,10 @@
     {
       "group": "artifacts",
       "target": "backend/app/modules/artifacts/api/submission_recovery.py"
+    },
+    {
+      "group": "artifacts",
+      "target": "backend/app/modules/artifacts/api/submission_upload_authorization.py"
     },
     {
       "group": "artifacts",
@@ -1361,6 +1363,10 @@
     {
       "group": "auth",
       "target": "backend/app/modules/authorization/submission_recovery.py"
+    },
+    {
+      "group": "auth",
+      "target": "backend/app/modules/authorization/submission_upload_authorizations.py"
     },
     {
       "group": "auth",
@@ -2759,5 +2765,7 @@
       "target": "backend/scripts/validate_test_lane_evidence.py"
     }
   ],
-  "authority_digest": "be4f556df21a2c7440cdfdee20ddb1bd31948510cc6b61d7642f847f54d4abfb"
+  "authority_digest": "42a92165d37a0c756dff85364faa84f9a958998c8335274e6fd29238c5932b52",
+  "protected_base_commit": "7676ce4347db0c9694962a9b587a20765e16eac6",
+  "schema": "workstream.behavior-ownership-partition.v1"
 }

@@ -520,6 +520,20 @@ def submission_upload_authorization_service(session, context=None):
     return SubmissionUploadAuthorizationService(session, context)
 
 
+def upload_credential_auth_context(*, actor_profile_id, identity_link_id, request_id, correlation_id):
+    """Compose the narrow internal auth context after AUTH verifies an upload credential."""
+    from app.modules.authorization.submission_upload_authorizations import (
+        build_upload_credential_auth_context,
+    )
+
+    return build_upload_credential_auth_context(
+        actor_profile_id=actor_profile_id,
+        identity_link_id=identity_link_id,
+        request_id=request_id,
+        correlation_id=correlation_id,
+    )
+
+
 def selected_pre_submit_authority(session):
     """Compose fixed selected-PRE execute/finalize authority."""
     from app.modules.authorization.pre_submit_authorization import (

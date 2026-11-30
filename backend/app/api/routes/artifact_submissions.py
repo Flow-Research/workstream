@@ -34,7 +34,6 @@ from app.interfaces.auth import (
     AuthVerificationUnavailableError,
     AuthVerifier,
 )
-from app.modules.api_controls.service import RateControlService
 from app.modules.artifacts.api.submission_command import (
     SubmissionAcceptedResponse,
     SubmissionOperationReader,
@@ -47,7 +46,7 @@ from app.modules.artifacts.api.submission_upload_authorization import (
     SubmissionUploadAuthorizationRequest,
     SubmissionUploadAuthorizationResponse,
 )
-from app.modules.authorization.submission_upload_authorizations import UPLOAD_TOKEN_SCHEME
+from app.modules.authorization.api.submission_upload_authorization import UPLOAD_TOKEN_SCHEME
 
 router = APIRouter(tags=["tasks"])
 
@@ -126,7 +125,7 @@ async def _get_submission_dispatch(
     request: Request,
     _bearer_openapi: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     verifier: Annotated[AuthVerifier, Depends(get_application_auth_verifier)],
-    rate_control: Annotated[RateControlService, Depends(get_rate_control_service)],
+    rate_control: Annotated[object, Depends(get_rate_control_service)],
 ) -> _SubmissionDispatch:
     """Select exactly one authentication mode without fabricating Flow identity."""
     mode, credential = parse_submission_authorization_header(request)

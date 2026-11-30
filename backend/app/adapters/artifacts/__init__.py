@@ -14,6 +14,7 @@ from app.adapters.auth import (
     selected_pre_submit_authority,
     submission_intake_authority,
     submission_upload_authorization_service,
+    upload_credential_auth_context,
 )
 from app.adapters.checkers import selected_pre_submit_checker_execution, selected_pre_submit_coordinator, evaluation_coordinator
 from app.adapters.outbox import outbox_append, finalized_unknown_deliveries
@@ -925,7 +926,7 @@ logger = logging.getLogger(__name__)
 
 def _submission_public_failure(exc: Exception, *, credential_mode: bool = False) -> SubmissionIntakeFailure:
     """Keep private custody/provider diagnostics out of the public error envelope."""
-    from app.modules.authorization.submission_upload_authorizations import (
+    from app.modules.authorization.api.submission_upload_authorization import (
         UploadAuthorizationAuthorityDenied,
         UploadAuthorizationBindingConflict,
         UploadAuthorizationBudgetExhausted,
@@ -1060,9 +1061,8 @@ class ConfiguredUploadCredentialSubmissionCommand:
         self._correlation_id = correlation_id
 
     async def submit(self, metadata, chunks, *, idempotency_key: UUID, declared_raw_bytes: int):
-        from app.modules.authorization.submission_upload_authorizations import (
+        from app.modules.authorization.api.submission_upload_authorization import (
             UploadAuthorizationError,
-            build_upload_credential_auth_context,
         )
 
         try:
@@ -1071,7 +1071,7 @@ class ConfiguredUploadCredentialSubmissionCommand:
             if locator is None or locator.task_id != metadata.task_id:
                 raise SubmissionIntakeFailure("submission_upload_unauthorized")
 
-            cred_context = build_upload_credential_auth_context(
+            cred_context = upload_credential_auth_context(
                 actor_profile_id=locator.actor_profile_id,
                 identity_link_id=locator.identity_link_id,
                 request_id=self._request_id,
@@ -1186,9 +1186,9 @@ class ConfiguredSubmissionUploadAuthorizationCommand:
         from app.modules.artifacts.api.submission_upload_authorization import SubmissionUploadAuthorizationResponse
         from app.modules.artifacts.intake.repository import SubmissionIntakeRepository
         from app.modules.artifacts.selected_pre_submit_admission import project_submission_archive_limits
+        from app.modules.authorization.api.errors import AuthorizationUnavailable
         from app.modules.authorization.api.submission_intake import IntakeReservationPreflightFacts
-        from app.modules.authorization.runtime import AuthorizationEvidenceUnavailable
-        from app.modules.authorization.submission_upload_authorizations import (
+        from app.modules.authorization.api.submission_upload_authorization import (
             UploadAuthorizationAuthorityDenied,
             UploadAuthorizationError,
         )
@@ -1289,7 +1289,7 @@ class ConfiguredSubmissionUploadAuthorizationCommand:
                     await session.commit()
                 raise SubmissionIntakeFailure("submission_unavailable") from None
             except (
-                UploadAuthorizationError, AuthorizationEvidenceUnavailable,
+                UploadAuthorizationError, AuthorizationUnavailable,
                 IntakeCustodyConflict, TaskSubmissionContextUnavailable,
                 ProjectLockedPolicyContextUnavailable, ArtifactLimitExceededError,
                 SQLAlchemyError, ValidationError,
