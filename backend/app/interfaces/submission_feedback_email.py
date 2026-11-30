@@ -30,6 +30,7 @@ class SubmissionFeedbackEmail:
     recipient: str = field(repr=False)
     subject: str
     text: str = field(repr=False)
+    html: str | None = field(default=None, repr=False)
 
 
 class SubmissionFeedbackEmailAdapter(ExternalServiceAdapter, Protocol):

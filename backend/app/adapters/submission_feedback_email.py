@@ -62,6 +62,14 @@ class ResendSubmissionFeedbackEmailAdapter:
         """Map only safe outcomes, keeping response content out of errors and logs."""
         if not is_single_mailbox(message.recipient):
             raise ExternalServiceProtocolError(self.identity)
+        payload: dict[str, object] = {
+            "from": _SENDER,
+            "to": [message.recipient],
+            "subject": message.subject,
+            "text": message.text,
+        }
+        if message.html:
+            payload["html"] = message.html
         try:
             async with asyncio.timeout(_TIMEOUT_SECONDS), httpx.AsyncClient(
                 transport=self._transport, timeout=_TIMEOUT_SECONDS,
@@ -73,8 +81,7 @@ class ResendSubmissionFeedbackEmailAdapter:
                     "Idempotency-Key": f"workstream-submission-feedback/{message.event_id}",
                     "Accept-Encoding": "identity",
                 },
-                json={"from": _SENDER, "to": [message.recipient],
-                      "subject": message.subject, "text": message.text},
+                json=payload,
             ) as response:
                 await _require_acceptance(response)
         except (httpx.TransportError, TimeoutError):

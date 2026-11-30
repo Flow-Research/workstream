@@ -96,7 +96,9 @@ def test_welcome_email_templates_differ_for_submitter_vs_reviewer():
     assert "Submitter Invitation" in sub.subject
     assert "Reviewer Access" in rev.subject
     assert "claim ready tasks" in sub.text
-    assert "review queue" in rev.text
+    assert "governed review decisions" in rev.text
+    assert sub.html and "Submitter Access Live" in sub.html
+    assert rev.html and "Reviewer Access Granted" in rev.html
     assert str(project_id) in sub.text and str(project_id) in rev.text
 
 
