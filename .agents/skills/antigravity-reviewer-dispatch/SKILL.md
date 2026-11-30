@@ -103,10 +103,11 @@ resolve threads, or spawn additional agents. Return findings to the lead.
 
 ### 3+ Reviewer Tracks (`run_workflow`)
 
-When fanning out across three or more independent reviewer tracks, read the
-`run-workflow` skill and run a parallel workflow (`parallel(...)`) where each
-branch invokes one reviewer specialty with its bounded handoff packet, then
-collects all receipts before batching repairs.
+When fanning out across three or more independent reviewer tracks, use
+Antigravity's built-in `run-workflow` skill (when available in the runtime) to
+run a parallel workflow (`parallel(...)`) where each branch invokes one reviewer
+specialty with its bounded handoff packet, then collects all receipts before
+batching repairs.
 
 ## Collection, Replay, and Closure
 

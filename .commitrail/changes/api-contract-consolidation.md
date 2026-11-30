@@ -937,12 +937,14 @@ tests for these filter and authorization cases passed.
 Forward migration `0098_task_publication` is now proved against real PostgreSQL
 in `backend/tests/migrations/test_task_publication.py` (`0097_task_draft_edit ->
 0098_task_publication -> head`): a stored `screening` task migrates to
-nonclaimable `draft` with all 17 locked policy stamps intact, `ready` tasks
-survive unchanged, post-0098 SQL guards reject `screening` status and retained
-lock mutations, manager detail reports `can_edit=False`, `PATCH` returns `409`,
-submitter claim returns concealed `403 permission_not_granted`, and `/publish`
-transitions both the retained-lock draft and an unlocked draft to `ready` with
-`TaskPublished` audit custody. The remaining retired `/screen` and `/release`
+nonclaimable `draft` with all 18 locked context fields intact, `ready` tasks
+and historical `project.task.screen` / `project.task.release` receipts and audit
+evidence survive unchanged, post-0098 SQL guards reject `screening` status and
+retained lock mutations against a real successor `v2` guide, manager detail
+reports `can_edit=False`, `PATCH` returns `409`, submitter claim returns
+concealed `403 permission_not_granted`, `/publish` preserves retained `v1`
+stamps on the migrated task while binding an unlocked draft to `v2` with
+`TaskPublished` audit custody, and the published task becomes claimable. The remaining retired `/screen` and `/release`
 callers in `backend/tests/authorization/task_reads/` and
 `backend/tests/tasks/test_task_import_batches.py` now use `/publish` and pass
 against isolated PostgreSQL/MinIO (72 cases). The CI lane catalogue (61 tests),
