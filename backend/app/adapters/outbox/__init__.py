@@ -175,18 +175,24 @@ def production_outbox_delivery(
             ),
         ),
     ]
+    welcome_key = ("ProjectRoleGrantWelcomeEmailRequested", 1)
     if settings.submission_feedback_email_enabled:
+        observer = CommittedInvocationReader(session_factory)
         entries.append((*feedback_key, submission_feedback_email_handler(
-            session_factory, observer=CommittedInvocationReader(session_factory), settings=settings,
+            session_factory, observer=observer, settings=settings,
+        )))
+        entries.append((*welcome_key, _project_role_welcome_email_handler(
+            session_factory, observer=observer, settings=settings,
         )))
     finalization_keys = frozenset({("SubmissionFinalizationRequested", 1), (FINALIZATION_RECOVERY_EVENT, 1)})
-    replay_safe = finalization_keys | {
+    feedback_keys = frozenset({feedback_key, welcome_key})
+    replay_safe = finalization_keys | feedback_keys | {
         (REVISION_EXPIRY_EVENT, 1), (REVISION_EXPIRED_EVENT, 1), (REVISION_CONTEXT_BLOCKED_EVENT, 1),
-        (REVISION_EXHAUSTED_EVENT, 1), feedback_key,
+        (REVISION_EXHAUSTED_EVENT, 1),
     }
     groups = {
-        "finalization": finalization_keys, "feedback": {feedback_key},
-        "post": {(kind, version) for kind, version, _handler in entries} - finalization_keys - {feedback_key},
+        "finalization": finalization_keys, "feedback": feedback_keys,
+        "post": {(kind, version) for kind, version, _handler in entries} - finalization_keys - feedback_keys,
     }
     if worker_group is not None:
         entries = [entry for entry in entries if entry[:2] in groups[worker_group]]
@@ -202,6 +208,7 @@ def production_outbox_delivery(
         ("SubmissionFinalizationRequested", 1): finalization_options,
         (FINALIZATION_RECOVERY_EVENT, 1): finalization_options,
         feedback_key: feedback_options,
+        welcome_key: feedback_options,
         (REQUEST_EVENT, 1): post_options,
         (RECONCILIATION_EVENT, 1): post_options,
     }
@@ -217,6 +224,35 @@ def outbox_append(session: AsyncSession) -> OutboxAppendPort:
     from app.modules.outbox.service import OutboxService
 
     return OutboxService(session)
+
+
+def _project_role_welcome_email_handler(sessions, *, observer, settings):
+    """Compose the project-role welcome email handler behind the shared Resend adapter."""
+    from workstream_external_services import ExternalServiceConfigurationError
+
+    from app.adapters.actors import verified_notification_email
+    from app.adapters.submission_feedback_email import submission_feedback_email_factory
+    from app.interfaces.submission_feedback_email import RESEND_PROVIDER
+    from app.modules.authorization.welcome_email import ProjectRoleGrantWelcomeEmailHandler
+    from app.modules.outbox.api import HandlerOutcome
+
+    issuer = settings.token_issuer
+
+    async def recipient(session, actor_id):
+        if issuer is None:
+            return None
+        return await verified_notification_email(session, actor_id, issuer)
+
+    async def handle(envelope):
+        try:
+            adapter = submission_feedback_email_factory(settings).create(RESEND_PROVIDER)
+        except ExternalServiceConfigurationError:
+            return HandlerOutcome.REJECT
+        return await ProjectRoleGrantWelcomeEmailHandler(
+            sessions, observer=observer, recipient=recipient, adapter=adapter,
+        )(envelope)
+
+    return handle
 
 
 def committed_invocation_reader(sessions):

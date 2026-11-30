@@ -1407,6 +1407,25 @@ async def issue_project_role_grant(
                 reason=payload.reason,
             ),
         )
+        from app.core.config import get_settings
+        if get_settings().submission_feedback_email_enabled:
+            from app.modules.authorization.welcome_email import project_role_grant_welcome_email_event
+            from app.modules.outbox.service import OutboxService
+
+            await _database_call(
+                session,
+                OutboxService(session).append(
+                    project_role_grant_welcome_email_event(
+                        grant_id=response.grant.grant_id,
+                        project_id=project_id,
+                        actor_profile_id=payload.target_actor_profile_id,
+                        role=payload.role.value,
+                        project_name=project.name,
+                        correlation_id=str(response.grant.grant_id),
+                        causation_event_id=decision.audit_event_id,
+                    )
+                ),
+            )
         await _commit_or_unavailable(session)
         return response
     except ProjectRoleGrantConflict as exc:

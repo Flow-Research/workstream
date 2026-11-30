@@ -117,6 +117,7 @@ def _scan_pending(self, after=None):
                 "SubmissionFinalizationRequested": finalize_submission,
                 FINALIZATION_RECOVERY_EVENT: finalize_submission,
                 SUBMISSION_FEEDBACK_EMAIL_EVENT: send_submission_feedback_email,
+                "ProjectRoleGrantWelcomeEmailRequested": send_submission_feedback_email,
             }.get(candidate.event_type, deliver_event)
             task.apply_async(args=(str(candidate.event_id), str(candidate.project_id)))
             published += 1
