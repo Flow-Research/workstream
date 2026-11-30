@@ -2,15 +2,7 @@
   "assignments": [
     {
       "group": "artifacts",
-      "target": "backend/app/adapters/artifacts/aws_live_proof.py"
-    },
-    {
-      "group": "artifacts",
-      "target": "backend/app/adapters/artifacts/aws_roles_anywhere.py"
-    },
-    {
-      "group": "artifacts",
-      "target": "backend/app/adapters/artifacts/aws_roles_anywhere_proof.py"
+      "target": "backend/app/adapters/artifacts/aws_direct_user.py"
     },
     {
       "group": "artifacts",
@@ -354,10 +346,6 @@
     },
     {
       "group": "shared",
-      "target": "backend/app/core/aws_roles_anywhere.py"
-    },
-    {
-      "group": "shared",
       "target": "backend/app/core/cancellation.py"
     },
     {
@@ -453,10 +441,6 @@
       "target": "backend/app/interfaces/external_checker_execution.py"
     },
     {
-      "group": "artifacts",
-      "target": "backend/app/interfaces/external_services.py"
-    },
-    {
       "group": "shared",
       "target": "backend/app/interfaces/forge_facts.py"
     },
@@ -511,10 +495,6 @@
     {
       "group": "lifecycle",
       "target": "backend/app/modules/actors/contribution_labels.py"
-    },
-    {
-      "group": "shared",
-      "target": "backend/app/modules/actors/legacy_classification.py"
     },
     {
       "group": "shared",
@@ -631,10 +611,6 @@
     {
       "group": "artifacts",
       "target": "backend/app/modules/artifacts/preparation_reads.py"
-    },
-    {
-      "group": "artifacts",
-      "target": "backend/app/modules/artifacts/provider_activation.py"
     },
     {
       "group": "artifacts",
@@ -2514,15 +2490,15 @@
     },
     {
       "group": "shared",
-      "target": "backend/scripts/aws_artifact_provider_proof.py"
-    },
-    {
-      "group": "shared",
-      "target": "backend/scripts/aws_roles_anywhere_config.py"
+      "target": "backend/scripts/aws_direct_user_config.py"
     },
     {
       "group": "shared",
       "target": "backend/scripts/behavior_ownership.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/scripts/behavior_source.py"
     },
     {
       "group": "shared",
@@ -2578,10 +2554,6 @@
     },
     {
       "group": "shared",
-      "target": "backend/scripts/legacy_actor_classification.py"
-    },
-    {
-      "group": "shared",
       "target": "backend/scripts/local_flow_tokens.py"
     },
     {
@@ -2591,10 +2563,6 @@
     {
       "group": "shared",
       "target": "backend/scripts/module_boundaries.py"
-    },
-    {
-      "group": "shared",
-      "target": "backend/scripts/mutation_policy.py"
     },
     {
       "group": "shared",
@@ -2645,7 +2613,7 @@
       "target": "backend/scripts/validate_test_lane_evidence.py"
     }
   ],
-  "authority_digest": "ead245012e80f31d416f4b65a9b92362134b7207c5c882dc60554a090e02738d",
+  "authority_digest": "674a91e17cae723523840d92415aa13ee0134b09afbf72a7fa801fc74544993a",
   "protected_base_commit": "7676ce4347db0c9694962a9b587a20765e16eac6",
   "schema": "workstream.behavior-ownership-partition.v1"
 }

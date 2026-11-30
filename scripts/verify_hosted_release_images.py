@@ -8,7 +8,6 @@ import importlib.metadata
 import json
 import os
 from pathlib import Path
-import platform
 import re
 import resource
 import stat
@@ -32,12 +31,6 @@ MAX_BYTES = 64 * 1024 * 1024
 OUTPUT_LIMIT = 2 * 1024 * 1024
 LOADER = "/usr/local/bin/workstream-release-entrypoint"
 SDK_ENVIRONMENT_MARKER = "/etc/workstream/project-agent-sdk-environment"
-ROLES_ANYWHERE_HELPER = "/usr/local/bin/aws_signing_helper"
-PROOF_COMMAND_TIMEOUT = "/usr/bin/timeout"
-ROLES_ANYWHERE_HELPER_SHA256 = {
-    "x86_64": "beec9ed1c492d93db809890f16713e3556353294b823c2184ad4e891f1b2b54d",
-    "aarch64": "3d131aa888cd56da446f9c6bb460b1f0569f6c7edc74eae6193a2fe3928883ba",
-}
 CHECKER = "/usr/local/bin/workstream-checker-service"
 CHECKER_ERROR = "external checker service unavailable: configuration unavailable\n"
 
@@ -60,25 +53,27 @@ def file_hash(path: Path) -> str:
         return hashlib.sha256(content).hexdigest()
 
 
-def source_inventory(root: Path) -> dict[str, str]:
+def source_inventory(root: Path, shared_root: Path | None = None) -> dict[str, str]:
     found: dict[str, str] = {}
     total = 0
 
-    def visit(path: Path) -> None:
+    def visit(path: Path, base: Path, prefix: str = "") -> None:
         nonlocal total
         info = path.lstat()
         require(not stat.S_ISLNK(info.st_mode), "source symlink refused")
         if stat.S_ISDIR(info.st_mode):
             for child in sorted(path.iterdir()):
-                visit(child)
+                visit(child, base, prefix)
             return
         require(stat.S_ISREG(info.st_mode), "source special file refused")
         total += info.st_size
         require(len(found) < MAX_FILES and total <= MAX_BYTES, "source inventory limit")
-        found[str(path.relative_to(root))] = file_hash(path)
+        found[prefix + str(path.relative_to(base))] = file_hash(path)
 
     for relative in SOURCE_PATHS:
-        visit(root / relative)
+        visit(root / relative, root)
+    if shared_root is not None:
+        visit(shared_root, shared_root, "shared-adapter/")
     return found
 
 
@@ -144,6 +139,15 @@ def expected_packages(root: Path, sdk_environment: str) -> dict[str, str]:
     project = tomllib.loads((root / "backend/pyproject.toml").read_text())["project"]
     expected = {canonical_name(project["name"]): project["version"]}
     for line in exported.splitlines():
+        path, separator, marker = line.partition(";")
+        if path.strip() == "../packages/external-services":
+            shared = tomllib.loads((root / "packages/external-services/pyproject.toml").read_text())["project"]
+            name, version = canonical_name(shared["name"]), shared["version"]
+            require(name == "workstream-external-services", "shared adapter package identity differs")
+            require(any(entry["name"] == name and entry["version"] == version
+                        and entry.get("source") == {"directory": "../packages/external-services"}
+                        for entry in lock["package"]), "shared adapter lock differs")
+            line = f"{name}=={version}" + (";" + marker if separator else "")
         requirement = Requirement(line)
         if requirement.marker and not requirement.marker.evaluate():
             continue
@@ -187,31 +191,15 @@ def read_sdk_environment_marker() -> str:
 def inside_backend() -> dict:
     require(os.getuid() == 10001, "backend runtime user changed")
     require(stat.S_IMODE(Path(LOADER).lstat().st_mode) == 0o555, "loader mode changed")
-    helper = Path(ROLES_ANYWHERE_HELPER)
-    machine = platform.machine()
-    require(machine in ROLES_ANYWHERE_HELPER_SHA256, "helper architecture unsupported")
-    require(stat.S_IMODE(helper.lstat().st_mode) == 0o555, "helper mode changed")
-    timeout = Path(PROOF_COMMAND_TIMEOUT)
-    try:
-        timeout_info = timeout.lstat()
-    except OSError as exc:
-        raise ValueError("proof timeout command unavailable") from exc
-    require(
-        stat.S_ISREG(timeout_info.st_mode) and os.access(timeout, os.X_OK),
-        "proof timeout command unavailable",
-    )
-    helper_hash = file_hash(helper)
-    require(
-        helper_hash == ROLES_ANYWHERE_HELPER_SHA256[machine],
-        "helper identity changed",
-    )
     checked(["/bin/uv", "--no-cache", "pip", "check", "--python", sys.executable])
     sdk_environment = read_sdk_environment_marker()
     return {
-        "source": source_inventory(Path("/workspace/backend")),
+        "source": source_inventory(
+            Path("/workspace/backend"),
+            Path(importlib.metadata.distribution("workstream-external-services").locate_file(
+                "workstream_external_services")),
+        ),
         "loader": file_hash(Path(LOADER)),
-        "roles_anywhere_helper": helper_hash,
-        "proof_command_timeout": True,
         "packages": installed_packages(),
         "sdk_environment": sdk_environment,
     }
@@ -244,13 +232,6 @@ def verify_backend(
     require(
         actual["sdk_environment"] == sdk_environment,
         "backend SDK environment marker differs",
-    )
-    require(
-        actual["roles_anywhere_helper"] in ROLES_ANYWHERE_HELPER_SHA256.values(),
-        "Roles Anywhere helper differs",
-    )
-    require(
-        actual["proof_command_timeout"] is True, "proof timeout command unavailable"
     )
 
 
@@ -373,9 +354,6 @@ def inspect_image(image: str, role: str, owner: str) -> dict:
                 b"ValueError: source symlink refused": "source symlink refused",
                 b"ValueError: source special file refused": "source special file refused",
                 b"ValueError: loader mode changed": "loader mode changed",
-                b"ValueError: proof timeout command unavailable": (
-                    "proof timeout command unavailable"
-                ),
                 b"ValueError: backend runtime user changed": "runtime user changed",
                 b"ValueError: checker runtime user changed": "runtime user changed",
             }
@@ -463,7 +441,6 @@ def write_evidence(path: Path, evidence: dict) -> None:
         "backend_source_sha256",
         "backend_lock_sha256",
         "loader_sha256",
-        "roles_anywhere_helper_sha256",
     }
     if scope == "all-release-images":
         keys.update(
@@ -535,7 +512,7 @@ def main() -> None:
     head = checked(["git", "rev-parse", "HEAD"]).decode().strip()
     require(head == args.expected_head, "proof checkout differs from requested head")
     require(not checked(["git", "status", "--porcelain"]), "proof checkout is dirty")
-    inventory = source_inventory(root / "backend")
+    inventory = source_inventory(root / "backend", root / "packages/external-services/workstream_external_services")
     agents_packages = expected_packages(root, "agents")
     omnicore_packages = expected_packages(root, "omnicore")
     loader = file_hash(root / "docker/backend/release-entrypoint.sh")
@@ -560,7 +537,6 @@ def main() -> None:
         ).hexdigest(),
         "backend_lock_sha256": inventory["uv.lock"],
         "loader_sha256": loader,
-        "roles_anywhere_helper_sha256": backend_agents["roles_anywhere_helper"],
     }
     if args.scope == "all-release-images":
         checker_id = image_metadata(args.checker_image, "checker")

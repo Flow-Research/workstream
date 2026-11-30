@@ -32,31 +32,10 @@ HISTORICAL_PREFIXES = (
 # Prefixes above remain useful for review/reference trees, while this set covers
 # standalone closed records and implemented plans outside those trees.
 HISTORICAL_PATHS = {
-    "docs/checker_trial_failure_catalog.md",
-    "docs/internal_reviews/2026-06-11_chunk9_pre_review_gate.md",
-    "docs/internal_reviews/2026-06-11_revision_context_rebase.md",
-    "docs/internal_reviews/2026-06-12_chunk10_checker_trial.md",
-    "docs/internal_reviews/2026-06-12_week2_closeout_real_api_drill.md",
-    "docs/internal_reviews/2026-06-13_week1_week2_deterministic_hardening.md",
-    "docs/internal_reviews/2026-06-16_submission_artifact_policy_architecture.md",
     "docs/reference_specs/WS-AUTH-001-actor-profile-role-and-authorization-service-specification.md",
     "docs/reference_specs/WS-CON-001-contribution-record-and-compensation-boundary-specification.md",
     "docs/reference_specs/WS-IMP-001-workstream-v0.1-coding-agent-implementation-specification.md",
     "docs/reference_specs/WS-REV-001-review-lifecycle-specification.md",
-    "docs/roadmap_30_day_master_plan.md",
-    "docs/roadmap_day_by_day_execution_plan.md",
-    "docs/roadmap_pilot_plan.md",
-    "docs/roadmap_week1_backend_plan.md",
-    "docs/spec_chunk_1_backend_scaffold.md",
-    "docs/spec_chunk_3_project_guide_foundation.md",
-    "docs/spec_chunk_4_task_queue_assignment.md",
-    "docs/spec_chunk_5_submission_packet_foundation.md",
-    "docs/spec_chunk_6_checker_contract_records.md",
-    "docs/spec_chunk_7_checker_runner_registry.md",
-    "docs/spec_chunk_8_submission_artifact_policy_checkers.md",
-    "docs/spec_chunk_9_pre_review_gate.md",
-    "docs/spec_chunk_10_checker_trial.md",
-    "docs/spec_week2_checker_framework.md",
 }
 TEXT_SUFFIXES = {
     ".html",
@@ -605,7 +584,14 @@ def scan(root: Path = ROOT, phase: str | None = None) -> list[str]:
     failures: list[str] = []
     for path in discover_paths(root):
         try:
-            text = path.read_text(encoding="utf-8")
+            content = path.read_bytes()
+            # Static image assets are not runtime text. Require both their image
+            # suffix and file signature; unreadable source/configuration still fails.
+            if (path.suffix.lower() == ".png" and content.startswith(b"\x89PNG\r\n\x1a\n")) or (
+                path.suffix.lower() == ".ico" and content.startswith(b"\x00\x00\x01\x00")
+            ):
+                continue
+            text = content.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
         except (OSError, UnicodeDecodeError) as exc:
             relative_path = path.relative_to(root).as_posix()
             failures.append(f"{relative_path}:0: UNREADABLE_ACTIVE_TEXT ({type(exc).__name__})")

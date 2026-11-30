@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 import hashlib
+import ipaddress
 from decimal import Decimal, InvalidOperation
 import json
 import os
@@ -22,6 +23,7 @@ from urllib.parse import urlsplit
 
 
 COMPOSE_PATH = Path(__file__).with_name("compose.yml")
+NATIVE_CHECKER_COMPOSE_PATH = Path(__file__).with_name("compose.native-checker.yml")
 INFERENCE_COMPOSE_PATH = Path(__file__).with_name("compose.inference.yml")
 TRIAL_COMPOSE_PATH = Path(__file__).with_name("compose.trials.yml")
 TRIAL_MANIFEST_TARGET = Path("/etc/workstream/trial-authority.json")
@@ -32,7 +34,7 @@ TRIAL_KEYS = (
 MODEL_OPENAI_COMPOSE_PATH = Path(__file__).with_name("compose.model-openai.yml")
 MODEL_OPENROUTER_COMPOSE_PATH = Path(__file__).with_name("compose.model-openrouter.yml")
 MCP_COMPOSE_PATH = Path(__file__).with_name("compose.mcp.yml")
-DEMO_IDENTITY_COMPOSE_PATH = Path(__file__).with_name("compose.demo-identity.yml")
+IDENTITY_COMPOSE_PATH = Path(__file__).with_name("compose.identity.yml")
 LOCAL_DATA_COMPOSE_PATH = Path(__file__).with_name("compose.local-data.yml")
 LOCAL_DATA_KEYS = (
     "WORKSTREAM_POSTGRES_IMAGE", "WORKSTREAM_REDIS_IMAGE",
@@ -40,19 +42,13 @@ LOCAL_DATA_KEYS = (
     "WORKSTREAM_POSTGRES_PASSWORD_FILE", "WORKSTREAM_REDIS_CONFIG_FILE",
     "WORKSTREAM_POSTGRES_INIT_SQL_FILE",
 )
-DEMO_IDENTITY_KEYS = (
-    "DEMO_IDENTITY_IMAGE",
-    "DEMO_IDENTITY_ISSUER",
-    "DEMO_IDENTITY_AUDIENCE",
-    "DEMO_IDENTITY_HOSTNAME",
-    "DEMO_IDENTITY_DATA_DIR",
-    "DEMO_IDENTITY_TLS_CERT_FILE",
-    "DEMO_IDENTITY_TLS_KEY_FILE",
+IDENTITY_KEYS = (
+    "FLOW_IDENTITY_IMAGE", "FLOW_IDENTITY_HOSTNAME",
+    "FLOW_IDENTITY_DATABASE_PASSWORD_FILE", "FLOW_IDENTITY_TLS_CERT_FILE",
+    "FLOW_IDENTITY_TLS_KEY_FILE", "FLOW_IDENTITY_PROXY_ADDRESS",
 )
-DEMO_IDENTITY_OPTIONAL_KEYS = (
-    "DEMO_IDENTITY_PUBLISHED_BIND",
-    "DEMO_IDENTITY_PUBLISHED_PORT",
-)
+IDENTITY_FILE_KEYS = IDENTITY_KEYS[2:5]
+MCP_OAUTH_KEYS = ("WORKSTREAM_MCP_RESOURCE_URL", "WORKSTREAM_MCP_EXCHANGE_SECRET_FILE")
 GITHUB_COMPOSE_PATH = Path(__file__).with_name("compose.github.yml")
 GITHUB_APP_KEYS = (
     "WORKSTREAM_GITHUB_APP_ID",
@@ -65,6 +61,22 @@ INTAKE_DIGEST_KEYS = (
     "WORKSTREAM_ARTIFACT_INTAKE_IMAGE_DIGEST",
     "WORKSTREAM_ARTIFACT_INTAKE_CONFIG_DIGEST",
 )
+HOSTED_PROFILE_KEY = "WORKSTREAM_HOSTED_PROFILE"
+NATIVE_REQUIRED_KEYS = (
+    "WORKSTREAM_CHECKER_CONFIG_FILE",
+    "WORKSTREAM_CHECKER_SERVICE_BINARY_SHA256",
+    *INTAKE_DIGEST_KEYS,
+)
+NATIVE_ENVIRONMENT_KEYS = (
+    "WORKSTREAM_EXTERNAL_CHECKER_MATERIAL_ROOT",
+    "WORKSTREAM_EXTERNAL_CHECKER_SERVICE_SOCKET",
+    "WORKSTREAM_ARTIFACT_INTAKE_SERVICE_SOCKET",
+    *INTAKE_DIGEST_KEYS,
+)
+
+
+def local_checker_enabled(values: dict[str, str]) -> bool:
+    return values.get(HOSTED_PROFILE_KEY, "single-host") == "single-host"
 
 
 @dataclass(frozen=True)
@@ -121,15 +133,19 @@ def checker_service_binary(values: dict[str, str]) -> Path:
 GUIDE_PARSER_UID = 10002
 GUIDE_PARSER_GID = 10001
 DOCKER_SOCKET = Path("/var/run/docker.sock")
-ROLES_ANYWHERE_CERTIFICATE_TARGET = Path(
-    "/run/workstream-roles-anywhere/certificate.pem"
+DIRECT_USER_CREDENTIAL_TARGET = Path(
+    "/run/workstream-artifact-credentials/aws-access-key.json"
 )
-ROLES_ANYWHERE_PRIVATE_KEY_TARGET = Path(
-    "/run/workstream-roles-anywhere/private-key.pem"
+DIRECT_USER_CREDENTIAL_HOST_FILE_KEY = (
+    "WORKSTREAM_ARTIFACT_S3_DIRECT_USER_CREDENTIAL_HOST_FILE"
 )
+DIRECT_USER_CREDENTIAL_FILE_KEY = "WORKSTREAM_ARTIFACT_S3_DIRECT_USER_CREDENTIAL_FILE"
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 IMAGE_REFERENCE = re.compile(r"[^\s@]+@sha256:[0-9a-f]{64}\Z")
 ENVIRONMENT_KEY = re.compile(r"[A-Z][A-Z0-9_]*\Z")
+IAM_USER_ARN = re.compile(
+    r"arn:(?:aws|aws-us-gov|aws-cn):iam::[0-9]{12}:user/[A-Za-z0-9+=,.@_/-]{1,512}\Z"
+)
 
 BASE_SECRET_FILE_KEYS = (
     "WORKSTREAM_DATABASE_URL_FILE",
@@ -228,7 +244,6 @@ FORBIDDEN_RENDERED_KEYS = tuple(
     key for key in FORBIDDEN_RELEASE_KEYS if key != "WORKSTREAM_DEBUG"
 )
 EXACT_RELEASE_VALUES = {
-    "WORKSTREAM_ARTIFACT_S3_AWS_WORKLOAD_IDENTITY_METHOD": {"roles-anywhere"},
     "WORKSTREAM_TOKEN_INTROSPECTION_MODE": {"disabled"},
     "WORKSTREAM_MODEL_PROXY_ENABLED": {"true", "false"},
     "WORKSTREAM_PROJECT_AGENT_RUNTIME": {
@@ -274,46 +289,14 @@ TIMEOUT_KEYS = (
     "WORKSTREAM_ARTIFACT_COMPLETE_READ_DEADLINE_SECONDS",
     "WORKSTREAM_ARTIFACT_TERMINAL_PERSISTENCE_MARGIN_SECONDS",
 )
-AWS_S3_EVIDENCE_KEYS = (
+AWS_S3_IDENTITY_KEYS = (
     "WORKSTREAM_RELEASE_ID",
-    "WORKSTREAM_ARTIFACT_S3_RUNTIME_ROLE_ARN",
-    "WORKSTREAM_ARTIFACT_S3_RUNTIME_TRUST_POLICY_SHA256",
-    "WORKSTREAM_ARTIFACT_S3_RUNTIME_POLICY_ARN",
-    "WORKSTREAM_ARTIFACT_S3_READINESS_ROLE_ARN",
-    "WORKSTREAM_ARTIFACT_S3_READINESS_TRUST_POLICY_SHA256",
-    "WORKSTREAM_ARTIFACT_S3_READINESS_POLICY_ARN",
-    "WORKSTREAM_ARTIFACT_S3_NEGATIVE_ROLE_ARN",
-    "WORKSTREAM_ARTIFACT_S3_NEGATIVE_TRUST_POLICY_SHA256",
-    "WORKSTREAM_ARTIFACT_S3_BOOTSTRAP_PRINCIPAL_ARN",
-    "WORKSTREAM_ARTIFACT_S3_BUCKET_POLICY_SHA256",
-    "WORKSTREAM_ARTIFACT_S3_ROLES_ANYWHERE_TRUST_ANCHOR_ARN",
-    "WORKSTREAM_ARTIFACT_S3_ROLES_ANYWHERE_TRUST_ANCHOR_SHA256",
-    "WORKSTREAM_ARTIFACT_S3_ROLES_ANYWHERE_PROFILE_ARN",
-    "WORKSTREAM_ARTIFACT_S3_ROLES_ANYWHERE_PROFILE_SHA256",
+    "WORKSTREAM_ARTIFACT_S3_RUNTIME_USER_ARN",
 )
-ROLES_ANYWHERE_HOST_FILE_KEYS = (
-    "WORKSTREAM_ARTIFACT_S3_ROLES_ANYWHERE_RUNTIME_CERTIFICATE_HOST_FILE",
-    "WORKSTREAM_ARTIFACT_S3_ROLES_ANYWHERE_RUNTIME_PRIVATE_KEY_HOST_FILE",
-    "WORKSTREAM_ARTIFACT_S3_ROLES_ANYWHERE_READINESS_CERTIFICATE_HOST_FILE",
-    "WORKSTREAM_ARTIFACT_S3_ROLES_ANYWHERE_READINESS_PRIVATE_KEY_HOST_FILE",
-    "WORKSTREAM_ARTIFACT_S3_ROLES_ANYWHERE_NEGATIVE_CERTIFICATE_HOST_FILE",
-    "WORKSTREAM_ARTIFACT_S3_ROLES_ANYWHERE_NEGATIVE_PRIVATE_KEY_HOST_FILE",
-)
-PROOF_SERVICES = {
-    "aws-proof-runtime": "runtime_immutability",
-    "aws-proof-readiness": "readiness",
-    "aws-proof-negative": "negative_access",
-    "aws-proof-coordinate": "coordinate",
-}
-PROOF_GROUP_TIMEOUT_SECONDS = 120.0
-PROOF_CLEANUP_RESERVE_SECONDS = 10.0
-PROOF_INNER_KILL_AFTER_SECONDS = 5
-PROOF_TIMEOUT_RETURN_CODE = 124
 REQUIRED_RELEASE_KEYS = (
     "COMPOSE_PROJECT_NAME",
     "WORKSTREAM_BACKEND_IMAGE",
     "WORKSTREAM_MODEL_PROXY_IMAGE",
-    "WORKSTREAM_CHECKER_SERVICE_BINARY_SHA256",
     "WORKSTREAM_MODEL_PROXY_ENABLED",
     "WORKSTREAM_RUNTIME_UID",
     "WORKSTREAM_RUNTIME_GID",
@@ -328,20 +311,19 @@ REQUIRED_RELEASE_KEYS = (
     "WORKSTREAM_ARTIFACT_S3_REGION",
     "WORKSTREAM_ARTIFACT_S3_BUCKET",
     "WORKSTREAM_ARTIFACT_S3_PRIVATE_PREFIX",
-    "WORKSTREAM_ARTIFACT_S3_AWS_WORKLOAD_IDENTITY_METHOD",
-    "WORKSTREAM_CHECKER_CONFIG_FILE",
+    DIRECT_USER_CREDENTIAL_HOST_FILE_KEY,
     *PROJECT_AGENT_CONFIGURATION_KEYS,
-    *INTAKE_DIGEST_KEYS,
-    *ROLES_ANYWHERE_HOST_FILE_KEYS,
-    *AWS_S3_EVIDENCE_KEYS,
+    *AWS_S3_IDENTITY_KEYS,
     *TIMEOUT_KEYS,
     *BASE_SECRET_FILE_KEYS,
 )
 OPTIONAL_RELEASE_KEYS = (
+    HOSTED_PROFILE_KEY,
+    *NATIVE_REQUIRED_KEYS,
     *LOCAL_DATA_KEYS,
     "WORKSTREAM_MCP_IMAGE",
-    *DEMO_IDENTITY_KEYS,
-    *DEMO_IDENTITY_OPTIONAL_KEYS,
+    *IDENTITY_KEYS,
+    *MCP_OAUTH_KEYS,
     *GITHUB_APP_KEYS,
     "WORKSTREAM_DEPLOYMENT_ROOT",
     "WORKSTREAM_CHECKER_SERVICE_BINARY",
@@ -413,119 +395,89 @@ def _positive_decimal(values: dict[str, str], key: str) -> Decimal:
     return value
 
 
-def validate_demo_identity_environment(values: dict[str, str]) -> None:
-    selected = any(
-        key in values for key in (*DEMO_IDENTITY_KEYS, *DEMO_IDENTITY_OPTIONAL_KEYS)
-    )
-    if not selected:
+def validate_identity_environment(values: dict[str, str]) -> None:
+    if not any(key in values for key in IDENTITY_KEYS):
         return
-    for key in DEMO_IDENTITY_KEYS:
+    for key in IDENTITY_KEYS:
         _required(values, key)
-    if not IMAGE_REFERENCE.fullmatch(values["DEMO_IDENTITY_IMAGE"]):
-        raise PreflightError("demo identity image must be digest-qualified")
-    hostname = values["DEMO_IDENTITY_HOSTNAME"]
-    if (
-        len(hostname) > 253
-        or not re.fullmatch(
-            r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+",
-            hostname,
-        )
-        or any(len(label) > 63 for label in hostname.split("."))
-    ):
-        raise PreflightError("demo identity hostname must be a canonical DNS name")
+    if not values.get("WORKSTREAM_POSTGRES_IMAGE"):
+        raise PreflightError("the hosted identity provider requires local PostgreSQL")
+    if not IMAGE_REFERENCE.fullmatch(values["FLOW_IDENTITY_IMAGE"]):
+        raise PreflightError("identity image must be digest-qualified")
+    hostname = values["FLOW_IDENTITY_HOSTNAME"]
+    if (len(hostname) > 253 or not re.fullmatch(
+            r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+", hostname)
+            or any(len(label) > 63 for label in hostname.split("."))):
+        raise PreflightError("identity hostname must be a canonical DNS name")
+    issuer = f"https://{hostname}/realms/flow"
+    if (values.get("WORKSTREAM_TOKEN_ISSUER") != issuer
+            or values.get("WORKSTREAM_TOKEN_AUDIENCE") != "workstream-api"
+            or values.get("WORKSTREAM_TOKEN_JWKS_URL") != issuer + "/protocol/openid-connect/certs"
+            or values.get("WORKSTREAM_TOKEN_ALGORITHMS") != "RS256"):
+        raise PreflightError("Keycloak and Workstream verifier pins must match")
     try:
-        origin = urlsplit(values["DEMO_IDENTITY_ISSUER"])
-        port = origin.port
+        proxy = ipaddress.ip_address(values["FLOW_IDENTITY_PROXY_ADDRESS"])
+        if proxy.is_unspecified or proxy.is_multicast:
+            raise ValueError
     except ValueError as exc:
-        raise PreflightError("demo identity issuer origin is invalid") from exc
-    expected = f"https://{hostname}" + (f":{port}" if port is not None else "")
-    if values["DEMO_IDENTITY_ISSUER"] != expected or (
-        port is not None and not 1 <= port <= 65535
-    ):
-        raise PreflightError("demo identity issuer must use its canonical HTTPS origin")
-    if (
-        values.get("WORKSTREAM_TOKEN_ISSUER") != values["DEMO_IDENTITY_ISSUER"]
-        or values.get("WORKSTREAM_TOKEN_AUDIENCE") != values["DEMO_IDENTITY_AUDIENCE"]
-        or values.get("WORKSTREAM_TOKEN_JWKS_URL")
-        != values["DEMO_IDENTITY_ISSUER"] + "/jwks.json"
-        or values.get("WORKSTREAM_TOKEN_ALGORITHMS") != "RS256"
-    ):
-        raise PreflightError("demo identity and Workstream verifier pins must match")
-    if values.get("DEMO_IDENTITY_PUBLISHED_BIND", "127.0.0.1") != "127.0.0.1":
-        raise PreflightError("demo identity publication must remain loopback")
-    if values.get("DEMO_IDENTITY_PUBLISHED_PORT", "8443") != "8443":
-        raise PreflightError("demo identity publication must use port 8443")
-    paths = [values[key] for key in DEMO_IDENTITY_KEYS[-3:]]
-    for raw in paths:
-        path = Path(raw)
-        if (
-            not path.is_absolute()
-            or path != path.resolve(strict=False)
-            or any(c in raw for c in (",", "\n", "\r", "\0"))
-        ):
-            raise PreflightError("demo identity paths must be canonical absolute paths")
-    if len(set(paths)) != 3 or any(
-        Path(raw).is_relative_to(Path(paths[0])) for raw in paths[1:]
-    ):
-        raise PreflightError("demo identity state and TLS files must be separate")
+        raise PreflightError("identity proxy trust requires one observed IP, not a subnet") from exc
+    _identity_file_paths(values, IDENTITY_FILE_KEYS)
+
+
+def _identity_file_paths(values: dict[str, str], keys: tuple[str, ...]) -> None:
+    paths = [Path(_required(values, key)) for key in keys]
     hosted = deployment_paths(values)
-    shared_roots = (
-        hosted.scratch,
-        hosted.socket_root,
-        hosted.guide_root,
-        hosted.model_root,
-        hosted.model_relays,
-    )
-    if any(
-        Path(raw).is_relative_to(root) or root.is_relative_to(Path(raw))
-        for raw in paths
-        for root in shared_roots
-    ):
-        raise PreflightError(
-            "demo identity custody must remain outside shared runtime roots"
-        )
+    roots = (hosted.scratch, hosted.socket_root, hosted.guide_root, hosted.model_root, hosted.model_relays)
+    for path in paths:
+        if (not path.is_absolute() or path != path.resolve(strict=False)
+                or any(c.isspace() or c in ",:" for c in str(path))
+                or any(path.is_relative_to(root) or root.is_relative_to(path) for root in roots)):
+            raise PreflightError("identity files require canonical private paths outside processing roots")
+    if len(set(paths)) != len(paths):
+        raise PreflightError("identity private files must be distinct")
 
 
-def validate_demo_identity_host_inputs(values: dict[str, str]) -> None:
-    if not values.get("DEMO_IDENTITY_IMAGE"):
+def validate_mcp_environment(values: dict[str, str]) -> None:
+    if not values.get("WORKSTREAM_MCP_IMAGE"):
+        if any(key in values for key in MCP_OAUTH_KEYS):
+            raise PreflightError("MCP OAuth settings require the MCP release image")
         return
-    data = Path(values["DEMO_IDENTITY_DATA_DIR"])
-    _private_metadata(data, kind="directory", uid=12001, gid=12001, mode=0o700)
-    for name in ("accounts.db", "signer.pem"):
-        _private_metadata(data / name, kind="file", uid=12001, gid=12001, mode=0o600)
-    for key in ("DEMO_IDENTITY_TLS_CERT_FILE", "DEMO_IDENTITY_TLS_KEY_FILE"):
-        _private_metadata(
-            Path(values[key]), kind="file", uid=12001, gid=12001, mode=0o400
-        )
-    protected = [
-        data / "signer.pem",
-        data / "accounts.db",
-        *(Path(values[key]) for key in DEMO_IDENTITY_KEYS[-2:]),
-    ]
-    if any(
-        os.path.samestat(a.stat(), b.stat())
-        for i, a in enumerate(protected)
-        for b in protected[i + 1 :]
-    ):
-        raise PreflightError("demo identity private files must be distinct")
+    resource = _required(values, "WORKSTREAM_MCP_RESOURCE_URL")
+    try:
+        url = urlsplit(resource)
+        port = url.port
+    except ValueError as exc:
+        raise PreflightError("MCP resource URL is invalid") from exc
+    if (url.scheme != "https" or not url.hostname or url.username or url.password
+            or url.query or url.fragment or url.path != "/mcp"
+            or port is not None and not 1 <= port <= 65535
+            or any(c.isspace() for c in resource) or len(resource) > 256):
+        raise PreflightError("MCP resource must be its exact HTTPS /mcp URL")
+    _identity_file_paths(values, ("WORKSTREAM_MCP_EXCHANGE_SECRET_FILE",))
+
+
+def validate_identity_host_inputs(values: dict[str, str]) -> None:
+    keys = list(IDENTITY_FILE_KEYS) if values.get("FLOW_IDENTITY_IMAGE") else []
+    if values.get("WORKSTREAM_MCP_IMAGE"):
+        keys.append("WORKSTREAM_MCP_EXCHANGE_SECRET_FILE")
+    protected = [Path(values[key]) for key in keys]
+    for path in protected:
+        _private_metadata(path, kind="file", uid=1000, gid=1000, mode=0o400)
     backend_files = [
         Path(values[key])
-        for key in (*BASE_SECRET_FILE_KEYS, *ROLES_ANYWHERE_HOST_FILE_KEYS)
+        for key in (
+            *BASE_SECRET_FILE_KEYS,
+            DIRECT_USER_CREDENTIAL_HOST_FILE_KEY,
+            "WORKSTREAM_POSTGRES_PASSWORD_FILE",
+        )
         if values.get(key)
     ]
     try:
-        if any(
-            b.exists() and os.path.samestat(a.stat(), b.stat())
-            for a in protected
-            for b in backend_files
-        ):
-            raise PreflightError(
-                "demo identity must not reuse Workstream private files"
-            )
+        if any(os.path.samestat(a.stat(), b.stat()) for i, a in enumerate(protected)
+               for b in protected[i + 1:] + backend_files if b.exists()):
+            raise PreflightError("identity files must not reuse each other or Workstream credentials")
     except OSError as exc:
-        raise PreflightError(
-            "demo identity private file identity is unavailable"
-        ) from exc
+        raise PreflightError("identity file custody is unavailable") from exc
 
 
 def validate_environment(values: dict[str, str]) -> None:
@@ -535,9 +487,17 @@ def validate_environment(values: dict[str, str]) -> None:
         raise PreflightError(
             f"release environment contains an unsupported key: {unknown[0]}"
         )
+    if values.get(HOSTED_PROFILE_KEY, "single-host") not in {"single-host", "app"}:
+        raise PreflightError("unsupported hosted profile")
+    local_checker = local_checker_enabled(values)
+    if not local_checker and any(values.get(key) for key in (
+        *NATIVE_REQUIRED_KEYS, "WORKSTREAM_CHECKER_SERVICE_BINARY", *TRIAL_KEYS,
+    )):
+        raise PreflightError("app profile cannot configure a native checker or trial authority")
     if "WORKSTREAM_MCP_IMAGE" in values and not IMAGE_REFERENCE.fullmatch(values["WORKSTREAM_MCP_IMAGE"]):
         raise PreflightError("MCP image must be digest-qualified")
-    validate_demo_identity_environment(values)
+    validate_identity_environment(values)
+    validate_mcp_environment(values)
     validate_local_data_environment(values)
     github_app_id, github_key_file, github_installation_id = (
         values.get(key, "") for key in GITHUB_APP_KEYS
@@ -561,11 +521,11 @@ def validate_environment(values: dict[str, str]) -> None:
             raise PreflightError("GitHub App key file must use a canonical absolute path")
     root = deployment_paths(values).root
     binary = checker_service_binary(values)
-    if values.get("WORKSTREAM_DEPLOYMENT_ROOT", str(root)) != str(root) or values.get(
-        "WORKSTREAM_CHECKER_SERVICE_BINARY", str(binary)
-    ) != str(binary):
+    if values.get("WORKSTREAM_DEPLOYMENT_ROOT", str(root)) != str(root) or (
+        local_checker and values.get("WORKSTREAM_CHECKER_SERVICE_BINARY", str(binary)) != str(binary)
+    ):
         raise PreflightError("deployment paths must use canonical spelling")
-    for path in (root, binary):
+    for path in (root, binary) if local_checker else (root,):
         if (
             not path.is_absolute()
             or path != path.resolve(strict=False)
@@ -573,7 +533,7 @@ def validate_environment(values: dict[str, str]) -> None:
             or len(path.parts) < 3
         ):
             raise PreflightError("deployment paths must be canonical absolute paths")
-    if root == binary or binary.is_relative_to(root) or root.is_relative_to(binary):
+    if local_checker and (root == binary or binary.is_relative_to(root) or root.is_relative_to(binary)):
         raise PreflightError("native service asset overlaps deployment data")
     for key in REQUIRED_RELEASE_KEYS:
         _required(values, key)
@@ -588,9 +548,11 @@ def validate_environment(values: dict[str, str]) -> None:
         "WORKSTREAM_RUNTIME_GID",
     ):
         _positive_id(values, key)
-    for key in (*INTAKE_DIGEST_KEYS, "WORKSTREAM_CHECKER_SERVICE_BINARY_SHA256"):
-        if not DIGEST.fullmatch(values[key]):
-            raise PreflightError(f"trusted intake requires a pinned digest: {key}")
+    if local_checker:
+        for key in NATIVE_REQUIRED_KEYS:
+            value = _required(values, key)
+            if key != "WORKSTREAM_CHECKER_CONFIG_FILE" and not DIGEST.fullmatch(value):
+                raise PreflightError(f"trusted intake requires a pinned digest: {key}")
     for key in FORBIDDEN_RELEASE_KEYS:
         if values.get(key):
             raise PreflightError(
@@ -719,11 +681,19 @@ def validate_environment(values: dict[str, str]) -> None:
     endpoint = values.get("WORKSTREAM_OBSERVABILITY_OTLP_ENDPOINT", "")
     if endpoint and not endpoint.startswith("https://"):
         raise PreflightError("production observability endpoint must use HTTPS")
-    identities = [Path(values[key]) for key in ROLES_ANYWHERE_HOST_FILE_KEYS]
-    if any(not path.is_absolute() for path in identities):
-        raise PreflightError("Roles Anywhere host identity paths must be absolute")
-    if len(set(identities)) != len(identities):
-        raise PreflightError("Roles Anywhere host identity paths must be distinct")
+    if IAM_USER_ARN.fullmatch(values["WORKSTREAM_ARTIFACT_S3_RUNTIME_USER_ARN"]) is None:
+        raise PreflightError("artifact runtime user must use an exact IAM user ARN")
+    credential_path = Path(values[DIRECT_USER_CREDENTIAL_HOST_FILE_KEY])
+    if (
+        not credential_path.is_absolute()
+        or credential_path != credential_path.resolve(strict=False)
+        or any(character.isspace() or character in ",:" for character in str(credential_path))
+        or credential_path.is_relative_to(root)
+        or root.is_relative_to(credential_path)
+    ):
+        raise PreflightError(
+            "direct IAM user credentials require one canonical private host path"
+        )
 
 
 def load_checker_config(path: Path) -> dict[str, Any]:
@@ -785,7 +755,7 @@ def validate_checker_config(config: dict[str, Any], values: dict[str, str]) -> N
         Path(smol["guest_binary"]),
         *(
             Path(values[key])
-            for key in (*_secret_file_keys(values), *ROLES_ANYWHERE_HOST_FILE_KEYS)
+            for key in (*_secret_file_keys(values), DIRECT_USER_CREDENTIAL_HOST_FILE_KEY)
         ),
     ]
     protected_inputs.extend(
@@ -1134,24 +1104,27 @@ def validate_private_host_inputs(
     values: dict[str, str], *, require_node: bool = True
 ) -> None:
     """Inspect metadata only; do not read application secret contents."""
-    validate_demo_identity_host_inputs(values)
+    validate_identity_host_inputs(values)
     validate_local_data_host_inputs(values)
     paths = deployment_paths(values)
     uid = _positive_id(values, "WORKSTREAM_RUNTIME_UID")
     gid = _positive_id(values, "WORKSTREAM_RUNTIME_GID")
     _private_metadata(paths.root, kind="directory", uid=uid, gid=gid, mode=0o700)
     _private_metadata(paths.scratch, kind="directory", uid=uid, gid=gid, mode=0o700)
-    _private_metadata(paths.socket_root, kind="directory", uid=uid, gid=gid, mode=0o700)
-    if require_node:
-        _validate_native_socket(paths.socket, uid, gid)
+    local_checker = local_checker_enabled(values)
+    if local_checker:
+        _private_metadata(paths.socket_root, kind="directory", uid=uid, gid=gid, mode=0o700)
+        if require_node:
+            _validate_native_socket(paths.socket, uid, gid)
     model_proxy_enabled = values["WORKSTREAM_MODEL_PROXY_ENABLED"] == "true"
     if model_proxy_enabled:
         _private_metadata(
             paths.model_root, kind="directory", uid=uid, gid=gid, mode=0o700
         )
-        _private_metadata(
-            paths.model_relays, kind="directory", uid=uid, gid=gid, mode=0o700
-        )
+        if local_checker:
+            _private_metadata(
+                paths.model_relays, kind="directory", uid=uid, gid=gid, mode=0o700
+            )
     _private_metadata(
         paths.guide_root,
         kind="directory",
@@ -1191,22 +1164,24 @@ def validate_private_host_inputs(
         ):
             raise PreflightError("model proxy socket has unsafe retained state")
     private_paths = [
-        Path(values["WORKSTREAM_CHECKER_CONFIG_FILE"]),
+        *((Path(values["WORKSTREAM_CHECKER_CONFIG_FILE"]),) if local_checker else ()),
         *((Path(values[TRIAL_KEYS[0]]),) if values.get(TRIAL_KEYS[0]) else ()),
         *(Path(values[key]) for key in _secret_file_keys(values)),
-        *(Path(values[key]) for key in ROLES_ANYWHERE_HOST_FILE_KEYS),
+        Path(values[DIRECT_USER_CREDENTIAL_HOST_FILE_KEY]),
     ]
     for path in private_paths:
         _private_metadata(path, kind="file", uid=uid, gid=gid, mode=0o400)
     try:
         shared_roots = [
             paths.scratch.resolve(strict=True),
-            paths.socket_root.resolve(strict=True),
             paths.guide_root.resolve(strict=True),
         ]
+        if local_checker:
+            shared_roots.append(paths.socket_root.resolve(strict=True))
         if model_proxy_enabled:
             shared_roots.append(paths.model_root.resolve(strict=True))
-            shared_roots.append(paths.model_relays.resolve(strict=True))
+            if local_checker:
+                shared_roots.append(paths.model_relays.resolve(strict=True))
         resolved_paths = [path.resolve(strict=True) for path in private_paths]
     except (OSError, RuntimeError) as exc:
         raise PreflightError("private host input identity is unavailable") from exc
@@ -1260,12 +1235,14 @@ def _run_json(
 
 def _compose_file_arguments(values: dict[str, str]) -> list[str]:
     arguments = ["--file", str(COMPOSE_PATH)]
+    if local_checker_enabled(values):
+        arguments.extend(("--file", str(NATIVE_CHECKER_COMPOSE_PATH)))
     if values.get("WORKSTREAM_POSTGRES_IMAGE"):
         arguments.extend(("--file", str(LOCAL_DATA_COMPOSE_PATH)))
     if values.get("WORKSTREAM_MCP_IMAGE"):
         arguments.extend(("--file", str(MCP_COMPOSE_PATH)))
-    if values.get("DEMO_IDENTITY_IMAGE"):
-        arguments.extend(("--file", str(DEMO_IDENTITY_COMPOSE_PATH)))
+    if values.get("FLOW_IDENTITY_IMAGE"):
+        arguments.extend(("--file", str(IDENTITY_COMPOSE_PATH)))
     if values.get(GITHUB_APP_KEYS[0]):
         arguments.extend(("--file", str(GITHUB_COMPOSE_PATH)))
     if values["WORKSTREAM_MODEL_PROXY_ENABLED"] == "true":
@@ -1290,8 +1267,6 @@ def render_compose(environment_path: Path, values: dict[str, str]) -> dict[str, 
             "--env-file",
             str(environment_path),
             *_compose_file_arguments(values),
-            "--profile",
-            "aws-proof",
             "config",
             "--format",
             "json",
@@ -1318,19 +1293,19 @@ def run_compose(
         compose_arguments = ["up", "--detach", "--no-deps", "--wait",
                              "--wait-timeout", "120", "postgres", "redis"]
         command_timeout = 150
-    elif compose_arguments == ["start", "demo-identity"]:
-        if not values.get("DEMO_IDENTITY_IMAGE"):
-            raise PreflightError("demo identity bootstrap requires the issuer overlay")
+    elif compose_arguments == ["start", "identity"]:
+        if not values.get("FLOW_IDENTITY_IMAGE"):
+            raise PreflightError("identity startup requires the Keycloak overlay")
         compose_arguments = [
             "up",
             "--detach",
             "--no-deps",
             "--wait",
             "--wait-timeout",
-            "60",
-            "demo-identity",
+            "360",
+            "identity",
         ]
-        command_timeout = 120
+        command_timeout = 390
     elif compose_arguments == ["migrate"]:
         compose_arguments = [
             "run",
@@ -1368,8 +1343,8 @@ def run_compose(
     # MCP attached to a retired API namespace after a Compose-managed update.
     selected_services = set(compose_arguments) & {
         "postgres", "redis",
-        "api", "mcp", "worker", "beat", "model-proxy", "demo-identity",
-        "guide-document-parser", *PROOF_SERVICES,
+        "api", "mcp", "worker", "beat", "model-proxy", "identity",
+        "guide-document-parser",
     }
     targets_api = not selected_services or "api" in selected_services or (
         "--no-deps" not in compose_arguments
@@ -1386,8 +1361,8 @@ def run_compose(
                                  "guide-document-parser"]
             if values.get("WORKSTREAM_POSTGRES_IMAGE"):
                 compose_arguments.extend(("postgres", "redis"))
-            if values.get("DEMO_IDENTITY_IMAGE"):
-                compose_arguments.append("demo-identity")
+            if values.get("FLOW_IDENTITY_IMAGE"):
+                compose_arguments.append("identity")
             if values["WORKSTREAM_MODEL_PROXY_ENABLED"] == "true":
                 compose_arguments.append("model-proxy")
         else:
@@ -1558,8 +1533,8 @@ def run_shutdown(environment_path: Path, values: dict[str, str]) -> int:
     if values["WORKSTREAM_MODEL_PROXY_ENABLED"] == "true":
         phases.append(["stop", "--timeout", "7320", "model-proxy"])
     phases.append(["stop", "guide-document-parser"])
-    if values.get("DEMO_IDENTITY_IMAGE"):
-        phases.append(["stop", "demo-identity"])
+    if values.get("FLOW_IDENTITY_IMAGE"):
+        phases.append(["stop", "identity"])
     if values.get("WORKSTREAM_POSTGRES_IMAGE"):
         phases.append(["stop", "--timeout", "60", "redis", "postgres"])
     for arguments in phases:
@@ -1578,79 +1553,6 @@ def run_shutdown(environment_path: Path, values: dict[str, str]) -> int:
             )
         except OSError as exc:
             raise PreflightError("hosted Compose shutdown could not start") from exc
-        if completed.returncode != 0:
-            return completed.returncode
-    return 0
-
-
-def run_proof_group(
-    environment_path: Path, values: dict[str, str], group_nonce: UUID
-) -> int:
-    """Run the fixed proof sequence within one bounded, cleanup-reserved window."""
-    deadline = time.monotonic() + PROOF_GROUP_TIMEOUT_SECONDS
-    for service, mode in PROOF_SERVICES.items():
-        container_name = f"workstream-proof-{group_nonce.hex}-{service}"
-        try:
-            command_timeout = (
-                deadline - time.monotonic() - PROOF_CLEANUP_RESERVE_SECONDS
-            )
-            if command_timeout <= PROOF_INNER_KILL_AFTER_SECONDS + 1:
-                return PROOF_TIMEOUT_RETURN_CODE
-            inner_timeout = max(
-                1,
-                int(command_timeout - PROOF_INNER_KILL_AFTER_SECONDS - 1),
-            )
-            completed = subprocess.run(
-                [
-                    "docker",
-                    "compose",
-                    "--env-file",
-                    str(environment_path),
-                    *_compose_file_arguments(values),
-                    "--profile",
-                    "aws-proof",
-                    "run",
-                    "--rm",
-                    "--no-deps",
-                    "--name",
-                    container_name,
-                    service,
-                    "/usr/bin/timeout",
-                    "--signal=TERM",
-                    f"--kill-after={PROOF_INNER_KILL_AFTER_SECONDS}s",
-                    f"{inner_timeout}s",
-                    "python",
-                    "-m",
-                    "scripts.aws_artifact_provider_proof",
-                    mode,
-                    "--group-nonce",
-                    str(group_nonce),
-                ],
-                check=False,
-                env=compose_environment(values),
-                timeout=command_timeout,
-            )
-        except subprocess.TimeoutExpired:
-            return PROOF_TIMEOUT_RETURN_CODE
-        except OSError as exc:
-            raise PreflightError("hosted AWS proof job could not start") from exc
-        finally:
-            cleanup_timeout = min(
-                PROOF_CLEANUP_RESERVE_SECONDS,
-                max(0.0, deadline - time.monotonic()),
-            )
-            if cleanup_timeout > 0:
-                try:
-                    subprocess.run(
-                        ["docker", "rm", "--force", container_name],
-                        check=False,
-                        env=compose_environment(values),
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        timeout=cleanup_timeout,
-                    )
-                except (OSError, subprocess.TimeoutExpired):
-                    pass
         if completed.returncode != 0:
             return completed.returncode
     return 0
@@ -1697,117 +1599,71 @@ def _validate_exact_bind_mounts(
             )
 
 
-def demo_identity_healthcheck(values: dict[str, str]) -> list[str]:
-    host = values["DEMO_IDENTITY_HOSTNAME"]
-    return [
-        "CMD",
-        "curl",
-        "--fail",
-        "--silent",
-        "--show-error",
-        "--max-time",
-        "5",
-        "--cacert",
-        "/run/tls/cert.pem",
-        "--resolve",
-        f"{host}:8443:127.0.0.1",
-        f"https://{host}:8443/jwks.json",
-    ]
+def identity_healthcheck() -> list[str]:
+    return ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/9000; "
+            "printf 'GET /health/ready HTTP/1.0\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3; "
+            'IFS= read -r status <&3; [[ "$$status" == *\' 200 \'* ]]']
 
 
-def validate_demo_identity_compose(
-    rendered: dict[str, Any], values: dict[str, str]
-) -> None:
+def validate_identity_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
     services = rendered["services"]
-    enabled = bool(values.get("DEMO_IDENTITY_IMAGE"))
-    for name, service in services.items():
-        expected_hosts = (
-            [values["DEMO_IDENTITY_HOSTNAME"] + "=host-gateway"]
-            if enabled and name == "api" else []
-        )
-        if (service.get("extra_hosts") or []) != expected_hosts:
-            raise PreflightError("demo identity host mapping differs from its profile")
-        networks = service.get("networks") or {}
-        if "demo_identity" in networks and (
-            not enabled or name != "demo-identity"
-        ):
-            raise PreflightError("demo identity network escaped its issuer boundary")
-    if not enabled:
+    for service in services.values():
+        if service.get("extra_hosts"):
+            raise PreflightError("identity resolution must use the configured public DNS")
+    if not values.get("FLOW_IDENTITY_IMAGE"):
         return
-    network = rendered.get("networks", {}).get("demo_identity", {})
-    if (
-        network.get("driver") != "bridge"
-        or network.get("internal", False) is not False
-        or network.get("ipam")
-        or set(network) - {"name", "driver", "internal", "ipam"}
-    ):
-        raise PreflightError("demo identity network must use the dedicated publishing bridge")
-    issuer = services["demo-identity"]
+    bridge = rendered.get("networks", {}).get("default", {})
+    if (bridge.get("driver", "bridge") != "bridge" or bridge.get("internal", False)
+            or bridge.get("ipam") or set(bridge) - {"name", "driver", "ipam", "internal"}):
+        raise PreflightError("identity requires the private publishing bridge")
+    issuer = services["identity"]
     expected_environment = {
-        "DEMO_IDENTITY_ISSUER": values["DEMO_IDENTITY_ISSUER"],
-        "DEMO_IDENTITY_AUDIENCE": values["DEMO_IDENTITY_AUDIENCE"],
-        "DEMO_IDENTITY_TLS_CERT": "/run/tls/cert.pem",
-        "DEMO_IDENTITY_TLS_KEY": "/run/tls/key.pem",
-        "DEMO_IDENTITY_BIND": "0.0.0.0:8443",
+        "KC_DB": "postgres", "KC_DB_URL": "jdbc:postgresql://postgres:5432/flow_identity",
+        "KC_DB_USERNAME": "flow_identity", "KC_DB_PASSWORD_FILE": "/run/identity/database-password",
+        "KC_DB_POOL_INITIAL_SIZE": "1", "KC_DB_POOL_MIN_SIZE": "1", "KC_DB_POOL_MAX_SIZE": "10",
+        "KC_HOSTNAME": "https://" + values["FLOW_IDENTITY_HOSTNAME"],
+        "KC_HOSTNAME_STRICT": "true", "KC_HOSTNAME_BACKCHANNEL_DYNAMIC": "false",
+        "KC_PROXY_HEADERS": "xforwarded", "KC_PROXY_TRUSTED_ADDRESSES": values["FLOW_IDENTITY_PROXY_ADDRESS"],
+        "KC_HTTPS_CERTIFICATE_FILE": "/run/identity/tls-cert.pem",
+        "KC_HTTPS_CERTIFICATE_KEY_FILE": "/run/identity/tls-key.pem",
+        "KC_CACHE": "local", "KC_HTTP_MANAGEMENT_SCHEME": "http",
+        "JAVA_OPTS_KC_HEAP": "-XX:MaxRAMPercentage=60 -XX:InitialRAMPercentage=30",
     }
-    if (
-        issuer.get("image") != values["DEMO_IDENTITY_IMAGE"]
-        or issuer.get("user") != "12001:12001"
-        or issuer.get("environment") != expected_environment
-        or issuer.get("command") != ["serve", "/data"]
-        or issuer.get("entrypoint") is not None
-        or issuer.get("secrets")
-        or issuer.get("network_mode")
-        or issuer.get("privileged")
-        or issuer.get("devices")
-        or issuer.get("tmpfs")
-        or issuer.get("restart") != "on-failure:5"
-        or str(issuer.get("mem_limit")) != "268435456"
-        or issuer.get("cpus") != 1
-        or issuer.get("pids_limit") != 64
-        or issuer.get("init") is not True
-        or issuer.get("pull_policy") != "always"
-    ):
-        raise PreflightError("demo identity process differs from its bounded profile")
-    if issuer.get("healthcheck") != {
-        "test": demo_identity_healthcheck(values),
-        "interval": "10s",
-        "timeout": "6s",
-        "retries": 3,
-        "start_period": "10s",
-    }:
-        raise PreflightError(
-            "demo identity HTTPS readiness differs from its bounded profile"
-        )
+    if (issuer.get("image") != values["FLOW_IDENTITY_IMAGE"]
+            or issuer.get("user") != "1000:1000"
+            or issuer.get("environment") != expected_environment
+            or issuer.get("command") or issuer.get("entrypoint") or issuer.get("secrets")
+            or issuer.get("network_mode") or issuer.get("privileged") or issuer.get("devices")
+            or issuer.get("restart") != "on-failure:5"
+            or str(issuer.get("mem_limit")) != "1610612736"
+            or str(issuer.get("memswap_limit")) != "1610612736"
+            or issuer.get("cpus") != 1 or issuer.get("pids_limit") != 256
+            or issuer.get("init") is not True or issuer.get("pull_policy") != "always"
+            or issuer.get("stop_grace_period") != "1m0s"
+            or issuer.get("networks") != {"default": None}):
+        raise PreflightError("Keycloak process differs from its bounded profile")
+    if issuer.get("tmpfs") != [
+        "/tmp:uid=1000,gid=1000,mode=0700,size=134217728,noexec,nosuid,nodev",
+        "/opt/keycloak/data:uid=1000,gid=1000,mode=0700,size=134217728,nosuid,nodev",
+    ]:
+        raise PreflightError("Keycloak temporary storage must be private and bounded")
+    if issuer.get("healthcheck") != {"test": identity_healthcheck(), "interval": "10s",
+                                      "timeout": "5s", "retries": 12, "start_period": "3m0s"}:
+        raise PreflightError("Keycloak must use its private readiness endpoint")
     ports = issuer.get("ports", [])
-    if (
-        len(ports) != 1
-        or ports[0].get("host_ip") != "127.0.0.1"
-        or str(ports[0].get("published")) != "8443"
-        or ports[0].get("target") != 8443
-        or ports[0].get("protocol") != "tcp"
-    ):
-        raise PreflightError("demo identity port must remain loopback")
-    if (
-        set(issuer.get("networks", {})) != {"demo_identity"}
-        or issuer["networks"]["demo_identity"] is not None
-    ):
-        raise PreflightError(
-            "demo identity network attachments differ from its profile"
-        )
-    _validate_exact_bind_mounts(
-        "demo-identity",
-        issuer,
-        {
-            "/data": (values["DEMO_IDENTITY_DATA_DIR"], False),
-            "/run/tls/cert.pem": (values["DEMO_IDENTITY_TLS_CERT_FILE"], True),
-            "/run/tls/key.pem": (values["DEMO_IDENTITY_TLS_KEY_FILE"], True),
-        },
-    )
+    if (len(ports) != 1 or ports[0].get("host_ip") != "127.0.0.1"
+            or str(ports[0].get("published")) != "18443" or ports[0].get("target") != 8443
+            or ports[0].get("protocol") != "tcp"):
+        raise PreflightError("Keycloak upstream TLS must remain loopback-only")
+    _validate_exact_bind_mounts("identity", issuer, {
+        "/run/identity/database-password": (values["FLOW_IDENTITY_DATABASE_PASSWORD_FILE"], True),
+        "/run/identity/tls-cert.pem": (values["FLOW_IDENTITY_TLS_CERT_FILE"], True),
+        "/run/identity/tls-key.pem": (values["FLOW_IDENTITY_TLS_KEY_FILE"], True),
+    })
 
 
 def validate_mcp_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
-    """Keep the private client beside API without handing it runtime secrets."""
+    """Keep MCP beside API with only its own identity-exchange credential."""
     services = rendered["services"]
     mcp = services.get("mcp")
     api_ports = services["api"].get("ports", [])
@@ -1838,6 +1694,11 @@ def validate_mcp_compose(rendered: dict[str, Any], values: dict[str, str]) -> No
                 "WORKSTREAM_MCP_PORT": "8080",
                 "WORKSTREAM_MCP_MAX_IN_FLIGHT": "1",
                 "WORKSTREAM_MCP_ALLOWED_HOSTS": "127.0.0.1:8080,localhost:8080",
+                "WORKSTREAM_MCP_TOKEN_ISSUER": values["WORKSTREAM_TOKEN_ISSUER"],
+                "WORKSTREAM_MCP_RESOURCE_URL": values["WORKSTREAM_MCP_RESOURCE_URL"],
+                "WORKSTREAM_MCP_EXCHANGE_CLIENT_ID": "workstream-mcp",
+                "WORKSTREAM_MCP_API_AUDIENCE": values["WORKSTREAM_TOKEN_AUDIENCE"],
+                "WORKSTREAM_MCP_EXCHANGE_SECRET_FILE": "/run/secrets/mcp-exchange-secret",
             }
             or mcp.get("pull_policy") != "always"
             or mcp.get("init") is not True
@@ -1850,15 +1711,21 @@ def validate_mcp_compose(rendered: dict[str, Any], values: dict[str, str]) -> No
             or mcp.get("read_only") is not True
             or mcp.get("cap_drop") != ["ALL"]
             or mcp.get("security_opt") != ["no-new-privileges:true"]
-            or mcp.get("healthcheck", {}).get("disable") is True
-            or not mcp.get("healthcheck", {}).get("test")
+            or mcp.get("healthcheck") != {
+                "test": ["CMD", "python", "-m", "workstream_mcp.healthcheck"],
+                "interval": "10s", "timeout": "7s", "retries": 3, "start_period": "10s",
+            }
             or any(mcp.get(key) for key in (
-                "volumes", "secrets", "configs", "networks", "ports", "extra_hosts",
+                "secrets", "configs", "networks", "ports", "extra_hosts",
                 "privileged", "devices", "device_cgroup_rules", "cap_add", "group_add",
                 "pid", "ipc", "uts", "userns_mode", "cgroup", "use_api_socket",
                 "credential_spec", "command", "entrypoint", "tmpfs",
             ))):
         raise PreflightError("MCP isolation or caller-token boundary is invalid")
+
+    _validate_exact_bind_mounts("mcp", mcp, {
+        "/run/secrets/mcp-exchange-secret": (values["WORKSTREAM_MCP_EXCHANGE_SECRET_FILE"], True),
+    })
 
 
 def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
@@ -1870,13 +1737,12 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
         "worker",
         "beat",
         "guide-document-parser",
-        *PROOF_SERVICES,
     }
     model_proxy_enabled = values["WORKSTREAM_MODEL_PROXY_ENABLED"] == "true"
     if model_proxy_enabled:
         expected_services.add("model-proxy")
-    if values.get("DEMO_IDENTITY_IMAGE"):
-        expected_services.add("demo-identity")
+    if values.get("FLOW_IDENTITY_IMAGE"):
+        expected_services.add("identity")
     if values.get("WORKSTREAM_MCP_IMAGE"):
         expected_services.add("mcp")
     if values.get("WORKSTREAM_POSTGRES_IMAGE"):
@@ -1886,7 +1752,7 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
             "release Compose services differ from the bounded topology"
         )
     validate_mcp_compose(rendered, values)
-    validate_demo_identity_compose(rendered, values)
+    validate_identity_compose(rendered, values)
     validate_local_data_compose(rendered, values)
     for name, service in services.items():
         if not isinstance(service, dict) or service.get("build") is not None:
@@ -1925,7 +1791,6 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
         "api",
         "worker",
         "beat",
-        *PROOF_SERVICES,
     }
     if model_proxy_enabled:
         backend_runtime_services.add("model-proxy")
@@ -1945,47 +1810,33 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
         raise PreflightError(
             "API, worker, Beat and guide parser must use one exact backend image"
         )
-    if any(services[name]["image"] != backend_image for name in PROOF_SERVICES):
-        raise PreflightError("AWS proof jobs must use the exact backend image")
     if (
         model_proxy_enabled
         and services["model-proxy"]["image"] != values["WORKSTREAM_MODEL_PROXY_IMAGE"]
     ):
         raise PreflightError("model proxy must use the exact agents backend image")
-    if any(services[name].get("pull_policy") != "never" for name in PROOF_SERVICES):
-        raise PreflightError(
-            "AWS proof jobs must use the cached release image without pulling"
-        )
     for name in (
         "api",
         "worker",
         "beat",
         "guide-document-parser",
-        *PROOF_SERVICES,
         *({"model-proxy"} if model_proxy_enabled else set()),
     ):
         if services[name].get("entrypoint") is not None:
             raise PreflightError(f"backend image entrypoint is overridden: {name}")
-    runtime_identity_mounts = {
-        str(ROLES_ANYWHERE_CERTIFICATE_TARGET): (
-            values[
-                "WORKSTREAM_ARTIFACT_S3_ROLES_ANYWHERE_RUNTIME_CERTIFICATE_HOST_FILE"
-            ],
-            True,
-        ),
-        str(ROLES_ANYWHERE_PRIVATE_KEY_TARGET): (
-            values[
-                "WORKSTREAM_ARTIFACT_S3_ROLES_ANYWHERE_RUNTIME_PRIVATE_KEY_HOST_FILE"
-            ],
+    direct_user_credential_mount = {
+        str(DIRECT_USER_CREDENTIAL_TARGET): (
+            values[DIRECT_USER_CREDENTIAL_HOST_FILE_KEY],
             True,
         ),
     }
     shared_backend_mounts = {
         str(paths.scratch): (str(paths.scratch), False),
-        str(paths.socket_root): (str(paths.socket_root), True),
     }
+    if local_checker_enabled(values):
+        shared_backend_mounts[str(paths.socket_root)] = (str(paths.socket_root), True)
     expected_mounts = {
-        "api": shared_backend_mounts | runtime_identity_mounts,
+        "api": shared_backend_mounts | direct_user_credential_mount,
         "worker": shared_backend_mounts
         | {str(paths.guide_root): (str(paths.guide_root), True)}
         | (
@@ -1993,47 +1844,17 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
             if model_proxy_enabled
             else {}
         )
-        | runtime_identity_mounts,
+        | direct_user_credential_mount,
         "beat": {},
         "guide-document-parser": {
             str(paths.guide_root): (str(paths.guide_root), False),
         },
-        "aws-proof-runtime": runtime_identity_mounts,
-        "aws-proof-readiness": {
-            str(ROLES_ANYWHERE_CERTIFICATE_TARGET): (
-                values[
-                    "WORKSTREAM_ARTIFACT_S3_ROLES_ANYWHERE_READINESS_CERTIFICATE_HOST_FILE"
-                ],
-                True,
-            ),
-            str(ROLES_ANYWHERE_PRIVATE_KEY_TARGET): (
-                values[
-                    "WORKSTREAM_ARTIFACT_S3_ROLES_ANYWHERE_READINESS_PRIVATE_KEY_HOST_FILE"
-                ],
-                True,
-            ),
-        },
-        "aws-proof-negative": {
-            str(ROLES_ANYWHERE_CERTIFICATE_TARGET): (
-                values[
-                    "WORKSTREAM_ARTIFACT_S3_ROLES_ANYWHERE_NEGATIVE_CERTIFICATE_HOST_FILE"
-                ],
-                True,
-            ),
-            str(ROLES_ANYWHERE_PRIVATE_KEY_TARGET): (
-                values[
-                    "WORKSTREAM_ARTIFACT_S3_ROLES_ANYWHERE_NEGATIVE_PRIVATE_KEY_HOST_FILE"
-                ],
-                True,
-            ),
-        },
-        "aws-proof-coordinate": {},
     }
     if model_proxy_enabled:
         expected_mounts["model-proxy"] = {
             str(paths.scratch): (str(paths.scratch), False),
             str(paths.model_root): (str(paths.model_root), False),
-            **runtime_identity_mounts,
+            **direct_user_credential_mount,
         }
     if values.get(TRIAL_KEYS[0]):
         expected_mounts["model-proxy"][str(TRIAL_MANIFEST_TARGET)] = (
@@ -2180,51 +2001,6 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
             ]
         ):
             raise PreflightError("model proxy delivery profile is invalid")
-    for name in ("aws-proof-runtime", "aws-proof-readiness", "aws-proof-negative"):
-        service = services[name]
-        if service.get("profiles") != ["aws-proof"]:
-            raise PreflightError(f"{name} is not isolated behind the proof profile")
-    coordinator = services["aws-proof-coordinate"]
-    if coordinator.get("profiles") != ["aws-proof"]:
-        raise PreflightError("AWS proof coordinator must remain credential-free")
-    expected_roles = {
-        "aws-proof-runtime": "WORKSTREAM_ARTIFACT_S3_RUNTIME_ROLE_ARN",
-        "aws-proof-readiness": "WORKSTREAM_ARTIFACT_S3_READINESS_ROLE_ARN",
-        "aws-proof-negative": "WORKSTREAM_ARTIFACT_S3_NEGATIVE_ROLE_ARN",
-    }
-    for name, role_key in expected_roles.items():
-        environment = services[name].get("environment")
-        if (
-            not isinstance(environment, dict)
-            or environment.get("WORKSTREAM_RELEASE_ROLE") != "proof"
-            or environment.get("WORKSTREAM_DATABASE_URL_FILE")
-            != "/run/secrets/database_url"
-            or environment.get("WORKSTREAM_ARTIFACT_S3_ROLES_ANYWHERE_ROLE_ARN")
-            != environment.get(role_key)
-        ):
-            raise PreflightError(f"{name} selects the wrong proof identity")
-    coordinator_environment = coordinator.get("environment")
-    if (
-        not isinstance(coordinator_environment, dict)
-        or coordinator_environment.get("WORKSTREAM_RELEASE_ROLE") != "proof"
-        or coordinator_environment.get("WORKSTREAM_DATABASE_URL_FILE")
-        != "/run/secrets/database_url"
-    ):
-        raise PreflightError("AWS proof coordinator environment is invalid")
-    for name in PROOF_SERVICES:
-        mounted = services[name].get("secrets")
-        service_uid, service_gid = services[name]["user"].split(":", maxsplit=1)
-        if (
-            not isinstance(mounted, list)
-            or len(mounted) != 1
-            or not isinstance(mounted[0], dict)
-            or mounted[0].get("source") != "database_url"
-            or mounted[0].get("target") != "database_url"
-            or mounted[0].get("uid") != service_uid
-            or mounted[0].get("gid") != service_gid
-            or mounted[0].get("mode") not in (0o400, "0400")
-        ):
-            raise PreflightError(f"{name} must receive only the database secret")
     environments: dict[str, dict[str, Any]] = {}
     active_roles = ("api", "worker", "beat") + (
         ("model-proxy",) if model_proxy_enabled else ()
@@ -2235,6 +2011,15 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
             raise PreflightError(f"{role} release environment is unavailable")
         if environment.get("WORKSTREAM_RELEASE_ROLE") != role:
             raise PreflightError(f"{role} has an unsafe release role")
+        expected_direct_credential = (
+            str(DIRECT_USER_CREDENTIAL_TARGET)
+            if role in {"api", "worker", "model-proxy"}
+            else None
+        )
+        if environment.get(DIRECT_USER_CREDENTIAL_FILE_KEY) != expected_direct_credential:
+            raise PreflightError(
+                f"{role} direct IAM user credential selector differs from its release role"
+            )
         required_file_keys = set(_role_secret_file_keys(role, values))
         for key, (_, target) in SECRET_FILE_TARGETS.items():
             if key in required_file_keys:
@@ -2277,6 +2062,8 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
                     "WORKSTREAM_RELEASE_ROLE",
                     "WORKSTREAM_GUIDE_DOCUMENT_PARSER_SOCKET",
                     "WORKSTREAM_CHECKER_MODEL_PROXY_SOCKET",
+                    DIRECT_USER_CREDENTIAL_FILE_KEY,
+                    *NATIVE_ENVIRONMENT_KEYS,
                     *TRIAL_KEYS,
                     *GITHUB_APP_KEYS,
                 }
@@ -2293,20 +2080,11 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
         "WORKSTREAM_ENVIRONMENT": "production",
         "WORKSTREAM_ARTIFACT_STORE_BACKEND": "s3_compatible",
         "WORKSTREAM_ARTIFACT_S3_PROVIDER_PROFILE": "aws_s3",
-        "WORKSTREAM_ARTIFACT_S3_CREDENTIAL_MODE": "aws_workload_identity",
+        "WORKSTREAM_ARTIFACT_S3_CREDENTIAL_MODE": "aws_access_key",
         "WORKSTREAM_ARTIFACT_S3_ADDRESSING_STYLE": "virtual",
-        "WORKSTREAM_ARTIFACT_S3_AWS_WORKLOAD_IDENTITY_METHOD": "roles-anywhere",
-        "WORKSTREAM_ARTIFACT_S3_ROLES_ANYWHERE_CERTIFICATE_FILE": str(
-            ROLES_ANYWHERE_CERTIFICATE_TARGET
-        ),
-        "WORKSTREAM_ARTIFACT_S3_ROLES_ANYWHERE_PRIVATE_KEY_FILE": str(
-            ROLES_ANYWHERE_PRIVATE_KEY_TARGET
-        ),
+        DIRECT_USER_CREDENTIAL_FILE_KEY: str(DIRECT_USER_CREDENTIAL_TARGET),
         "WORKSTREAM_ARTIFACT_SCRATCH_ROOT": str(paths.scratch),
-        "WORKSTREAM_EXTERNAL_CHECKER_MATERIAL_ROOT": str(paths.scratch),
-        "WORKSTREAM_EXTERNAL_CHECKER_SERVICE_SOCKET": str(paths.socket),
-        "WORKSTREAM_ARTIFACT_INTAKE_SERVICE_SOCKET": str(paths.socket),
-        **{key: values[key] for key in INTAKE_DIGEST_KEYS},
+        HOSTED_PROFILE_KEY: values.get(HOSTED_PROFILE_KEY, "single-host"),
     }
     for key, value in exact.items():
         if str(environment.get(key, "")).lower() != value:
@@ -2315,7 +2093,6 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
         "api",
         "worker",
         "beat",
-        *PROOF_SERVICES,
         *(("model-proxy",) if model_proxy_enabled else ()),
     ):
         service_environment = services[name].get("environment")
@@ -2334,6 +2111,18 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
                 )
     for name, service in services.items():
         environment = service.get("environment") or {}
+        expected_native = (
+            {
+                "WORKSTREAM_EXTERNAL_CHECKER_MATERIAL_ROOT": str(paths.scratch),
+                "WORKSTREAM_EXTERNAL_CHECKER_SERVICE_SOCKET": str(paths.socket),
+                "WORKSTREAM_ARTIFACT_INTAKE_SERVICE_SOCKET": str(paths.socket),
+                **{key: values[key] for key in INTAKE_DIGEST_KEYS},
+            }
+            if local_checker_enabled(values) and name in {"api", "worker"}
+            else {}
+        )
+        if {key: environment[key] for key in NATIVE_ENVIRONMENT_KEYS if key in environment} != expected_native:
+            raise PreflightError(f"rendered native checker environment is unsafe: {name}")
         expected_trial = (
             {
                 TRIAL_KEYS[0]: str(TRIAL_MANIFEST_TARGET),
@@ -2361,7 +2150,7 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
         "WORKSTREAM_CHECKER_MODEL_PROXY_SOCKET"
     ) != str(paths.model_socket):
         raise PreflightError("model proxy lacks its fixed socket")
-    for name in ("api", "beat", *PROOF_SERVICES):
+    for name in ("api", "beat"):
         service_environment = services[name].get("environment") or {}
         if not isinstance(service_environment, dict):
             raise PreflightError(f"{name} release environment is invalid")
@@ -2406,12 +2195,6 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
                 raise PreflightError(
                     f"secret value was interpolated into Compose: {name}.{key}"
                 )
-    if environment.get(
-        "WORKSTREAM_ARTIFACT_S3_ROLES_ANYWHERE_ROLE_ARN"
-    ) != environment.get("WORKSTREAM_ARTIFACT_S3_RUNTIME_ROLE_ARN"):
-        raise PreflightError(
-            "hosted Roles Anywhere identity must select the runtime role"
-        )
     for key in FORBIDDEN_RENDERED_KEYS:
         if environment.get(key):
             raise PreflightError(
@@ -2658,10 +2441,10 @@ def main() -> int:
     try:
         values = parse_environment(args.env_file)
         validate_environment(values)
-        checker_config = load_checker_config(
-            Path(values["WORKSTREAM_CHECKER_CONFIG_FILE"])
-        )
-        validate_checker_config(checker_config, values)
+        checker_config = None
+        if local_checker_enabled(values):
+            checker_config = load_checker_config(Path(values["WORKSTREAM_CHECKER_CONFIG_FILE"]))
+            validate_checker_config(checker_config, values)
         validate_compose(render_compose(args.env_file, values), values)
         if args.configuration_only:
             print(
@@ -2669,12 +2452,13 @@ def main() -> int:
             )
             return 0
         validate_private_host_inputs(values)
-        validate_smol_runtime(checker_config, values)
-        validate_trusted_intake(values)
+        if checker_config is not None:
+            validate_smol_runtime(checker_config, values)
+            validate_trusted_intake(values)
     except PreflightError as exc:
         print(f"hosted release preflight failed: {exc}", file=sys.stderr)
         return 1
-    print("hosted release configuration and native Smol prerequisites are valid")
+    print("hosted release configuration and selected host prerequisites are valid")
     return 0
 
 

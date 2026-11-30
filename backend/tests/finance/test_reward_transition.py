@@ -14,7 +14,7 @@ from tests.migration_fixtures import current_schema_revision
 
 
 def _admit(connection):
-    migration = Path(__file__).resolve().parents[2] / "alembic/versions/0069_sized_reward_policy.py"
+    migration = Path(__file__).resolve().parents[2] / "alembic/versions/0070_sized_reward_policy.py"
     with Operations.context(MigrationContext.configure(connection)):
         run_path(str(migration))["_admit_transition"]()
 
