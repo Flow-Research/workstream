@@ -106,6 +106,14 @@ FINANCE_WORKER_TARGETS = frozenset({
     "backend/app/workers/finance.py",
     "backend/app/workers/finance_topology.py",
 })
+FINANCE_CORE_AND_PAYSTACK_TARGETS = frozenset({
+    "backend/app/adapters/finance/paystack.py",
+    "backend/app/interfaces/finance_payout.py",
+    "backend/app/modules/compensation/api/currentness.py",
+    "backend/app/modules/compensation/fulfillment/currentness.py",
+    "backend/app/modules/finance/conversion.py",
+    "backend/app/modules/finance/crypto.py",
+})
 PILOT_08_REVISION_TARGETS = frozenset({
     "backend/app/modules/tasks/api/assignment_outcome.py",
     "backend/app/modules/tasks/post_submit_routing/terminal_replay.py",
@@ -1172,6 +1180,7 @@ def _validate_additive_partition_transition(
         | FULFILLMENT_EVIDENCE_TARGETS
         | FINANCE_STORAGE_TARGETS
         | FINANCE_WORKER_TARGETS
+        | FINANCE_CORE_AND_PAYSTACK_TARGETS
         | PILOT_READ_1_TARGETS
         | AWS_DIRECT_USER_TARGETS
         | AUTH_ART_OPERATOR_TARGETS

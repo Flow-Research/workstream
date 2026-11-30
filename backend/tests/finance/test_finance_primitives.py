@@ -1,0 +1,204 @@
+"""Unit tests for Finance destination crypto, exact conversion, plan hashing, and references."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+import os
+from uuid import uuid4
+
+import pytest
+
+from app.core.identifiers import new_record_id
+from app.modules.finance.conversion import (
+    MAX_PROVIDER_KOBO,
+    FinanceConversionError,
+    SettlementPlanHashInput,
+    build_settlement_plan_hash,
+    compute_money_ngn_payout,
+    compute_points_to_ngn_payout,
+    provider_transfer_reference,
+    validate_ngn_per_point,
+)
+from app.modules.finance.crypto import (
+    DestinationCryptoError,
+    decode_aes256_key,
+    decrypt_destination_recipient,
+    encrypt_destination_recipient,
+    mask_recipient_code,
+)
+
+
+def test_destination_crypto_round_trip_and_aad_binding() -> None:
+    """Ciphertext decrypts only under exact source/project/payee AAD and untampered bytes."""
+    key = os.urandom(32)
+    assert decode_aes256_key(key.hex()) == key
+    src, proj, payee = new_record_id(), new_record_id(), new_record_id()
+
+    encrypted = encrypt_destination_recipient(
+        recipient_code="RCP_1234567890abcd",
+        currency="NGN",
+        source_instance_id=src,
+        project_id=proj,
+        payee_id=payee,
+        key_id="k1",
+        key=key,
+    )
+    assert encrypted.key_id == "k1"
+    assert encrypted.masked_descriptor == "RCP_****abcd"
+    assert encrypted.destination_digest.startswith("sha256:")
+    assert "RCP_1234567890abcd" not in encrypted.ciphertext
+    assert "RCP_1234567890abcd" not in encrypted.masked_descriptor
+
+    decrypted = decrypt_destination_recipient(
+        ciphertext=encrypted.ciphertext,
+        source_instance_id=src,
+        project_id=proj,
+        payee_id=payee,
+        key=key,
+    )
+    assert decrypted == "RCP_1234567890abcd"
+
+    # Cross-project transplant must fail closed
+    with pytest.raises(DestinationCryptoError, match="authentication failed"):
+        decrypt_destination_recipient(
+            ciphertext=encrypted.ciphertext,
+            source_instance_id=src,
+            project_id=new_record_id(),
+            payee_id=payee,
+            key=key,
+        )
+    # Wrong key must fail closed
+    with pytest.raises(DestinationCryptoError, match="authentication failed"):
+        decrypt_destination_recipient(
+            ciphertext=encrypted.ciphertext,
+            source_instance_id=src,
+            project_id=proj,
+            payee_id=payee,
+            key=os.urandom(32),
+        )
+    assert mask_recipient_code("short") == "****"
+
+
+def test_money_ngn_conversion_exact_and_rejects_fractional_kobo() -> None:
+    """Money/NGN requires exact integer kobo without rounding and enforces provider bounds."""
+    res = compute_money_ngn_payout("1500.5", min_kobo=100, max_kobo=1_000_000)
+    assert res.exact_ngn_product == "1500.5"
+    assert res.payout_ngn == "1500.5"
+    assert res.payout_kobo == 150_050
+
+    with pytest.raises(FinanceConversionError) as exc:
+        compute_money_ngn_payout("10.005", min_kobo=100, max_kobo=1_000_000)
+    assert exc.value.code == "fractional_kobo_rejected"
+
+    with pytest.raises(FinanceConversionError) as exc:
+        compute_money_ngn_payout("0.5", min_kobo=100, max_kobo=1_000_000)
+    assert exc.value.code == "payout_out_of_provider_bounds"
+
+    with pytest.raises(FinanceConversionError) as exc:
+        compute_money_ngn_payout("100", min_kobo=100, max_kobo=MAX_PROVIDER_KOBO + 1)
+    assert exc.value.code == "invalid_provider_bounds"
+
+
+def test_points_to_ngn_conversion_spec_example_and_precision() -> None:
+    """§12.2 example: 3 FLOW at NGN 1.005 -> exact 3.015, rounded once HALF_UP -> 3.02 / 302 kobo."""
+    res = compute_points_to_ngn_payout("3", "1.005", min_kobo=100, max_kobo=1_000_000)
+    assert res.exact_ngn_product == "3.015"
+    assert res.payout_ngn == "3.02"
+    assert res.payout_kobo == 302
+
+    # High-precision 18-fractional-digit rate: 10^16 * 10^-18 = 0.01 NGN = 1 kobo
+    hi = compute_points_to_ngn_payout(
+        "10000000000000000", "0.000000000000000001", min_kobo=1, max_kobo=1_000_000
+    )
+    assert hi.exact_ngn_product == "0.01"
+    assert hi.payout_ngn == "0.01"
+    assert hi.payout_kobo == 1
+
+
+def test_points_to_ngn_rejects_sub_kobo_and_bad_rates() -> None:
+    with pytest.raises(FinanceConversionError) as exc:
+        compute_points_to_ngn_payout("1", "0.004", min_kobo=1, max_kobo=1_000_000)
+    assert exc.value.code == "payout_out_of_provider_bounds"
+
+    with pytest.raises(FinanceConversionError):
+        validate_ngn_per_point("1.50")  # trailing zero noncanonical
+    with pytest.raises(FinanceConversionError):
+        validate_ngn_per_point("0")
+
+
+def test_settlement_plan_hash_and_transfer_reference() -> None:
+    """Plan hash covers all 21 fields deterministically and enforces mode-specific nullability."""
+    now = datetime(2026, 5, 1, 12, 0, 0, tzinfo=UTC)
+    base = dict(
+        plan_id=new_record_id(),
+        obligation_id=new_record_id(),
+        plan_version=1,
+        source_award_digest="sha256:" + "a" * 64,
+        finance_rule_version_id=new_record_id(),
+        arrangement_version_id=new_record_id(),
+        payee_id=new_record_id(),
+        payee_project_profile_id=new_record_id(),
+        original_instrument_type="project_points",
+        original_unit_code="FLOW",
+        original_quantity="3",
+        created_at=now,
+    )
+    pc_payload, pc_hash = build_settlement_plan_hash(
+        SettlementPlanHashInput(
+            **base,
+            mode="points_credit",
+            destination_id=None,
+            destination_digest=None,
+            ngn_per_point=None,
+            exact_ngn_product=None,
+            payout_ngn=None,
+            payout_kobo=None,
+            agreement_reference=None,
+            agreement_sha256=None,
+        )
+    )
+    assert len(pc_payload) == 21
+    assert pc_hash.startswith("sha256:")
+    assert pc_payload["destination_id"] is None
+
+    p2n_payload, p2n_hash = build_settlement_plan_hash(
+        SettlementPlanHashInput(
+            **base,
+            mode="points_to_ngn",
+            destination_id=new_record_id(),
+            destination_digest="sha256:" + "b" * 64,
+            ngn_per_point="1.005",
+            exact_ngn_product="3.015",
+            payout_ngn="3.02",
+            payout_kobo=302,
+            agreement_reference="AGR-2026-001",
+            agreement_sha256="sha256:" + "c" * 64,
+        )
+    )
+    assert p2n_hash != pc_hash
+    assert p2n_payload["payout_kobo"] == 302
+
+    with pytest.raises(FinanceConversionError) as exc:
+        build_settlement_plan_hash(
+            SettlementPlanHashInput(
+                **base,
+                mode="points_credit",
+                destination_id=new_record_id(),
+                destination_digest=None,
+                ngn_per_point=None,
+                exact_ngn_product=None,
+                payout_ngn=None,
+                payout_kobo=None,
+                agreement_reference=None,
+                agreement_sha256=None,
+            )
+        )
+    assert exc.value.code == "points_credit_forbids_transfer_fields"
+
+    attempt_id = new_record_id()
+    ref = provider_transfer_reference(attempt_id)
+    assert len(ref) == 35
+    assert ref == f"fs_{attempt_id.hex}"
+    assert ref.islower()
+    with pytest.raises(FinanceConversionError):
+        provider_transfer_reference(uuid4())

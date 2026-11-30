@@ -56,6 +56,8 @@ SHARED_FOUNDATION_MODULES = (
     "tests/finance/test_policy_contract.py",
     "tests/finance/test_reward_policy_storage.py",
     "tests/finance/test_reward_selection_contract.py",
+    "tests/finance/test_finance_primitives.py",
+    "tests/finance/test_paystack_adapter.py",
     "tests/reviews/lifecycle/test_transitions.py",
     "tests/reviews/lifecycle/test_authority_binding.py",
     "tests/artifacts/test_review_packet_contract.py",

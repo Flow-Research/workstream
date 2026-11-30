@@ -166,6 +166,27 @@ class Settings(BaseSettings):
     celery_broker_url: str | None = None
     hosted_profile: Literal["single-host", "app"] = "single-host"
     worker_profile: Literal["general", "finance"] = "general"
+    finance_api_origin: str | None = None
+    finance_workstream_origin: str | None = None
+    finance_route_keys_file: Path | None = None
+    finance_token_endpoint: str | None = None
+    finance_sender_client_id: str | None = None
+    finance_sender_client_secret_file: Path | None = None
+    finance_reporter_client_id: str | None = None
+    finance_reporter_client_secret_file: Path | None = None
+    finance_encryption_key_file: Path | None = None
+    finance_encryption_key_id: str = "k1"
+    finance_paystack_secret_key_file: Path | None = None
+    finance_paystack_webhook_auth_mode: Literal["timestamped", "legacy_hmac"] = "timestamped"
+    finance_paystack_signing_keys_file: Path | None = None
+    finance_paystack_expected_domain: Literal["test", "live"] = "test"
+    finance_paystack_integration_id: str | None = None
+    finance_paystack_min_transfer_kobo: int = Field(default=10_000, ge=1, le=9_007_199_254_740_991)
+    finance_paystack_max_transfer_kobo: int = Field(
+        default=100_000_000, ge=1, le=9_007_199_254_740_991
+    )
+    finance_paystack_api_base_url: str = "https://api.paystack.co"
+    finance_paystack_request_timeout_seconds: float = Field(default=15.0, ge=1.0, le=60.0)
     celery_result_backend_url: str | None = None
     celery_task_always_eager: bool = False
     observability_log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

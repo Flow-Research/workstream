@@ -2874,3 +2874,23 @@ def test_finance_worker_partition_additions_are_exact() -> None:
         ownership._validate_additive_partition_transition(
             _partition(sorted([retained, *targets, "backend/app/workers/other.py"])), trusted,
         )
+
+
+def test_finance_core_and_paystack_partition_additions_are_exact() -> None:
+    """Finance core primitives and Paystack adapter registration admits only exact 5A files."""
+    targets = {
+        "backend/app/adapters/finance/paystack.py",
+        "backend/app/interfaces/finance_payout.py",
+        "backend/app/modules/compensation/api/currentness.py",
+        "backend/app/modules/compensation/fulfillment/currentness.py",
+        "backend/app/modules/finance/conversion.py",
+        "backend/app/modules/finance/crypto.py",
+    }
+    assert ownership.FINANCE_CORE_AND_PAYSTACK_TARGETS == targets
+    retained = "backend/app/modules/tasks/revision/exhaustion.py"
+    trusted = _partition([retained])
+    ownership._validate_additive_partition_transition(_partition(sorted([retained, *targets])), trusted)
+    with pytest.raises(ownership.BehaviorOwnershipError, match="untrusted_partition_change"):
+        ownership._validate_additive_partition_transition(
+            _partition(sorted([retained, *targets, "backend/app/adapters/finance/other.py"])), trusted,
+        )

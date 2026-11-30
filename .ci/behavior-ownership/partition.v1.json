@@ -78,6 +78,10 @@
     },
     {
       "group": "shared",
+      "target": "backend/app/adapters/finance/paystack.py"
+    },
+    {
+      "group": "shared",
       "target": "backend/app/adapters/github/app_facts.py"
     },
     {
@@ -443,6 +447,10 @@
     {
       "group": "artifacts",
       "target": "backend/app/interfaces/external_checker_execution.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/interfaces/finance_payout.py"
     },
     {
       "group": "shared",
@@ -1442,6 +1450,10 @@
     },
     {
       "group": "shared",
+      "target": "backend/app/modules/compensation/api/currentness.py"
+    },
+    {
+      "group": "shared",
       "target": "backend/app/modules/compensation/api/fulfillment.py"
     },
     {
@@ -1471,6 +1483,10 @@
     {
       "group": "shared",
       "target": "backend/app/modules/compensation/awards/read_repository.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/compensation/fulfillment/currentness.py"
     },
     {
       "group": "shared",
@@ -1643,6 +1659,14 @@
     {
       "group": "shared",
       "target": "backend/app/modules/finance/api/fulfillment_contracts.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/conversion.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/crypto.py"
     },
     {
       "group": "shared",
@@ -2629,7 +2653,7 @@
       "target": "backend/scripts/validate_test_lane_evidence.py"
     }
   ],
-  "authority_digest": "f73bea525331e2ad6e20bcb2f006fe991840573b9c4cb9f872d79cffda7965c0",
+  "authority_digest": "60ac88431b374cfa73a8ba5f8b2ebf5de359636a6d132cda6ed185a6da54ddd0",
   "protected_base_commit": "7676ce4347db0c9694962a9b587a20765e16eac6",
   "schema": "workstream.behavior-ownership-partition.v1"
 }
