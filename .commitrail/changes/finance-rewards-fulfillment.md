@@ -2730,3 +2730,25 @@ Implemented Slice 4A (`workstream_finance_exec.md` §2.2, §11.1, §18.2):
   Finance-only FK isolation, `expected_schema_revision`, `verify_schema_readiness`, and
   native singleton/attempt/event constraints. No Finance routes, actions, or workers are
   activated in this slice; the full combined Finance change remains `Planned`.
+
+
+### Chunk 4B: Finance & Compensation service identities and closed AUTH catalogue
+
+Implemented Slice 4B (`workstream_finance_exec.md` §8.2, §8.3):
+- `backend/app/modules/actors/api/service_identities.py`: added
+  `ServiceIdentity.COMPENSATION_FULFILLMENT_EXECUTOR`
+  (`workstream.compensation.fulfillment_executor`) and
+  `ServiceIdentity.FINANCE_FULFILLMENT_EXECUTOR`
+  (`workstream.finance.fulfillment_executor`).
+- `backend/app/modules/authorization/{catalogue.py,action_definitions.py,policy.py,admin_schemas.py}`:
+  declared all 27 new `PermissionId`s (total 124) and 40 new `ActionId`s (total 233;
+  active remains 168, planned becomes 65) under `ActionOwner.FINANCE_FULFILLMENT`,
+  mapped human permissions to `FINANCE_AUTHORITY`, `PROJECT_MANAGER`, and `OPERATOR`,
+  and registered the exact 14 new service-identity action memberships (total 59). All 40
+  new actions remain `ActionAvailability.PLANNED` (deny-by-default) until their concrete
+  routes/evaluators activate in Chunks 5–6.
+- `backend/alembic/versions/0076_finance_authority.py`: extended
+  `ck_actor_profiles_kind_service_identity` on `public.actor_profiles` with both new
+  service identities; updated `alembic/env.py`, `conftest.py` (`EXPECTED_PUBLIC_SCHEMA_SHA256`),
+  CLI (`cli/internal/api/admin_inspection.go`), and MCP OpenAPI contract snapshots
+  (`authorization_context_get`, `permissions_list`, `admin_roles_list`, `actor_get`).

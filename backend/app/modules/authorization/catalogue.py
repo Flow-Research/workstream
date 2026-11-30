@@ -85,6 +85,33 @@ class PermissionId(StrEnum):
     COMPENSATION_FULFILLMENT_REPORT = "compensation.fulfillment.report"
     COMPENSATION_FULFILLMENT_EXCEPTION_REPORT = "compensation.fulfillment.exception.report"
     COMPENSATION_FULFILLMENT_SOURCE_READ = "compensation.fulfillment.source.read"
+    COMPENSATION_FULFILLMENT_READ = "compensation.fulfillment.read"
+    COMPENSATION_FULFILLMENT_RECONCILE = "compensation.fulfillment.reconcile"
+    COMPENSATION_FULFILLMENT_DISPATCH = "compensation.fulfillment.dispatch"
+    COMPENSATION_FULFILLMENT_RECONCILE_EXECUTE = "compensation.fulfillment.reconcile.execute"
+    FINANCE_SOURCE_READ = "finance.source.read"
+    FINANCE_SOURCE_CONFIGURE = "finance.source.configure"
+    FINANCE_BINDING_MANAGE = "finance.binding.manage"
+    FINANCE_PAYEE_MANAGE = "finance.payee.manage"
+    FINANCE_DESTINATION_MANAGE = "finance.destination.manage"
+    FINANCE_RULE_MANAGE = "finance.rule.manage"
+    FINANCE_ARRANGEMENT_MANAGE = "finance.arrangement.manage"
+    FINANCE_OBLIGATION_READ = "finance.obligation.read"
+    FINANCE_OBLIGATION_PLAN = "finance.obligation.plan"
+    FINANCE_FULFILLMENT_AUTHORIZE = "finance.fulfillment.authorize"
+    FINANCE_TRANSFER_OTP_SUBMIT = "finance.transfer.otp.submit"
+    FINANCE_RECONCILIATION_REQUEST = "finance.reconciliation.request"
+    FINANCE_OBLIGATION_ADMIT = "finance.obligation.admit"
+    FINANCE_CAPABILITY_READ = "finance.capability.read"
+    FINANCE_EQUIVALENT_READ = "finance.equivalent.read"
+    FINANCE_OBLIGATION_PLAN_EXECUTE = "finance.obligation.plan.execute"
+    FINANCE_DESTINATION_VERIFY = "finance.destination.verify"
+    FINANCE_POINTS_CREDIT_EXECUTE = "finance.points.credit.execute"
+    FINANCE_TRANSFER_DISPATCH = "finance.transfer.dispatch"
+    FINANCE_TRANSFER_OBSERVE = "finance.transfer.observe"
+    FINANCE_TRANSFER_RECONCILE_EXECUTE = "finance.transfer.reconcile.execute"
+    FINANCE_CALLBACK_DISPATCH = "finance.callback.dispatch"
+    FINANCE_PROVIDER_EVENT_ADMIT = "finance.provider_event.admit"
     OPERATIONS_STATUS_READ = "operations.status.read"
     OPERATIONS_TIMER_RUN = "operations.timer.run"
     OPERATIONS_RECONCILE_RUN = "operations.reconcile.run"
@@ -294,6 +321,46 @@ class ActionId(StrEnum):
     COMPENSATION_FULFILLMENT_REPORT = "compensation.fulfillment.report"
     COMPENSATION_FULFILLMENT_EXCEPTION_REPORT = "compensation.fulfillment.exception.report"
     COMPENSATION_FULFILLMENT_SOURCE_READ = "compensation.fulfillment.source.read"
+    COMPENSATION_FULFILLMENT_READ = "compensation.fulfillment.read"
+    COMPENSATION_FULFILLMENT_RECONCILE_REQUEST = "compensation.fulfillment.reconcile.request"
+    COMPENSATION_FULFILLMENT_RECONCILE_READ = "compensation.fulfillment.reconcile.read"
+    COMPENSATION_FULFILLMENT_DISPATCH = "compensation.fulfillment.dispatch"
+    COMPENSATION_FULFILLMENT_RECONCILE_EXECUTE = "compensation.fulfillment.reconcile.execute"
+    FINANCE_SOURCE_READ = "finance.source.read"
+    FINANCE_SOURCE_CONFIGURE = "finance.source.configure"
+    FINANCE_BINDING_READ = "finance.binding.read"
+    FINANCE_BINDING_CONFIGURE = "finance.binding.configure"
+    FINANCE_PROJECT_EXECUTION_CONFIGURE = "finance.project.execution.configure"
+    FINANCE_PAYEE_CREATE = "finance.payee.create"
+    FINANCE_PAYEE_READ = "finance.payee.read"
+    FINANCE_PAYEE_SUSPENSION_CONFIGURE = "finance.payee.suspension.configure"
+    FINANCE_DESTINATION_CREATE = "finance.destination.create"
+    FINANCE_DESTINATION_ACTIVATE = "finance.destination.activate"
+    FINANCE_DESTINATION_REVOKE = "finance.destination.revoke"
+    FINANCE_RULE_CREATE_DRAFT = "finance.rule.create_draft"
+    FINANCE_RULE_UPDATE_DRAFT = "finance.rule.update_draft"
+    FINANCE_RULE_PUBLISH = "finance.rule.publish"
+    FINANCE_RULE_READ = "finance.rule.read"
+    FINANCE_RULE_LIST = "finance.rule.list"
+    FINANCE_ARRANGEMENT_CREATE = "finance.arrangement.create"
+    FINANCE_OBLIGATION_LIST = "finance.obligation.list"
+    FINANCE_OBLIGATION_READ = "finance.obligation.read"
+    FINANCE_OBLIGATION_PLAN_REQUEST = "finance.obligation.plan.request"
+    FINANCE_PLAN_REPLACE = "finance.plan.replace"
+    FINANCE_FULFILLMENT_AUTHORIZE = "finance.fulfillment.authorize"
+    FINANCE_RECONCILIATION_REQUEST = "finance.reconciliation.request"
+    FINANCE_TRANSFER_OTP_SUBMIT = "finance.transfer.otp.submit"
+    FINANCE_OBLIGATION_ADMIT = "finance.obligation.admit"
+    FINANCE_CAPABILITY_READ = "finance.capability.read"
+    FINANCE_EQUIVALENT_READ = "finance.equivalent.read"
+    FINANCE_OBLIGATION_PLAN_EXECUTE = "finance.obligation.plan.execute"
+    FINANCE_DESTINATION_VERIFY = "finance.destination.verify"
+    FINANCE_POINTS_CREDIT_EXECUTE = "finance.points.credit.execute"
+    FINANCE_TRANSFER_DISPATCH = "finance.transfer.dispatch"
+    FINANCE_TRANSFER_OBSERVE = "finance.transfer.observe"
+    FINANCE_TRANSFER_RECONCILE_EXECUTE = "finance.transfer.reconcile.execute"
+    FINANCE_CALLBACK_DISPATCH = "finance.callback.dispatch"
+    FINANCE_PROVIDER_EVENT_ADMIT = "finance.provider_event.admit"
     CONTRIBUTION_POLICY_READ = "contribution.policy.read"
     CONTRIBUTION_POLICY_CREATE_DRAFT = "contribution.policy.create_draft"
     CONTRIBUTION_POLICY_UPDATE_DRAFT = "contribution.policy.update_draft"
@@ -461,6 +528,7 @@ class ActionOwner(StrEnum):
     ARCH_CP01B = "WS-ARCH-001-CP01B"
     PROJECT_POINTS_UNIT_CREATION = "project-points-unit-creation"
     COMPENSATION_FULFILLMENT = "compensation-fulfillment"
+    FINANCE_FULFILLMENT = "finance-fulfillment"
 
 
 @unique
@@ -566,6 +634,33 @@ NEW_PERMISSION_IDS = frozenset(
         PermissionId.ARTIFACT_CHECKER_INPUT_MATERIALIZE,
         PermissionId.ARTIFACT_CHECKER_OUTPUT_WRITE,
         PermissionId.ARTIFACT_REVIEW_PACKET_MATERIALIZE,
+        PermissionId.COMPENSATION_FULFILLMENT_READ,
+        PermissionId.COMPENSATION_FULFILLMENT_RECONCILE,
+        PermissionId.COMPENSATION_FULFILLMENT_DISPATCH,
+        PermissionId.COMPENSATION_FULFILLMENT_RECONCILE_EXECUTE,
+        PermissionId.FINANCE_SOURCE_READ,
+        PermissionId.FINANCE_SOURCE_CONFIGURE,
+        PermissionId.FINANCE_BINDING_MANAGE,
+        PermissionId.FINANCE_PAYEE_MANAGE,
+        PermissionId.FINANCE_DESTINATION_MANAGE,
+        PermissionId.FINANCE_RULE_MANAGE,
+        PermissionId.FINANCE_ARRANGEMENT_MANAGE,
+        PermissionId.FINANCE_OBLIGATION_READ,
+        PermissionId.FINANCE_OBLIGATION_PLAN,
+        PermissionId.FINANCE_FULFILLMENT_AUTHORIZE,
+        PermissionId.FINANCE_TRANSFER_OTP_SUBMIT,
+        PermissionId.FINANCE_RECONCILIATION_REQUEST,
+        PermissionId.FINANCE_OBLIGATION_ADMIT,
+        PermissionId.FINANCE_CAPABILITY_READ,
+        PermissionId.FINANCE_EQUIVALENT_READ,
+        PermissionId.FINANCE_OBLIGATION_PLAN_EXECUTE,
+        PermissionId.FINANCE_DESTINATION_VERIFY,
+        PermissionId.FINANCE_POINTS_CREDIT_EXECUTE,
+        PermissionId.FINANCE_TRANSFER_DISPATCH,
+        PermissionId.FINANCE_TRANSFER_OBSERVE,
+        PermissionId.FINANCE_TRANSFER_RECONCILE_EXECUTE,
+        PermissionId.FINANCE_CALLBACK_DISPATCH,
+        PermissionId.FINANCE_PROVIDER_EVENT_ADMIT,
     }
 )
 HISTORICAL_PERMISSION_IDS = PERMISSION_IDS - NEW_PERMISSION_IDS
@@ -573,9 +668,9 @@ HISTORICAL_PERMISSION_IDS = PERMISSION_IDS - NEW_PERMISSION_IDS
 
 def _require_catalogue_counts() -> None:
     """Keep the closed action inventory and permission boundary exact."""
-    if len(PERMISSION_IDS) != 97 or len(ACTION_IDS) != 193:
+    if len(PERMISSION_IDS) != 124 or len(ACTION_IDS) != 233:
         raise RuntimeError("authorization catalogue count mismatch")
-    if len(HISTORICAL_PERMISSION_IDS) != 49 or len(NEW_PERMISSION_IDS) != 48:
+    if len(HISTORICAL_PERMISSION_IDS) != 49 or len(NEW_PERMISSION_IDS) != 75:
         raise RuntimeError("authorization permission boundary mismatch")
 
 
@@ -795,6 +890,24 @@ _SERVICE_ACTIONS = {
         ActionId.COMPENSATION_FULFILLMENT_EXCEPTION_REPORT,
         ActionId.COMPENSATION_FULFILLMENT_SOURCE_READ,
     }),
+    ServiceIdentity.COMPENSATION_FULFILLMENT_EXECUTOR: frozenset({
+        ActionId.COMPENSATION_FULFILLMENT_DISPATCH,
+        ActionId.COMPENSATION_FULFILLMENT_RECONCILE_EXECUTE,
+        ActionId.FINANCE_OBLIGATION_ADMIT,
+        ActionId.FINANCE_OBLIGATION_READ,
+        ActionId.FINANCE_CAPABILITY_READ,
+        ActionId.FINANCE_EQUIVALENT_READ,
+    }),
+    ServiceIdentity.FINANCE_FULFILLMENT_EXECUTOR: frozenset({
+        ActionId.FINANCE_OBLIGATION_PLAN_EXECUTE,
+        ActionId.FINANCE_DESTINATION_VERIFY,
+        ActionId.FINANCE_POINTS_CREDIT_EXECUTE,
+        ActionId.FINANCE_TRANSFER_DISPATCH,
+        ActionId.FINANCE_TRANSFER_OBSERVE,
+        ActionId.FINANCE_TRANSFER_RECONCILE_EXECUTE,
+        ActionId.FINANCE_CALLBACK_DISPATCH,
+        ActionId.FINANCE_PROVIDER_EVENT_ADMIT,
+    }),
     ServiceIdentity.TASK_POST_SUBMIT_ROUTER: frozenset({ActionId.TASK_POST_SUBMIT_ROUTE}),
     ServiceIdentity.CHECKER_PRE_SUBMIT: frozenset(
         {ActionId.CHECKER_PRE_SUBMIT_EXECUTE, ActionId.CHECKER_PRE_SUBMIT_FINALIZE}
@@ -874,6 +987,20 @@ _EXPECTED_SERVICE_ACTION_MEMBERSHIPS = frozenset(
         (ServiceIdentity.COMPENSATION_ADAPTER, ActionId.COMPENSATION_FULFILLMENT_REPORT),
         (ServiceIdentity.COMPENSATION_ADAPTER, ActionId.COMPENSATION_FULFILLMENT_EXCEPTION_REPORT),
         (ServiceIdentity.COMPENSATION_ADAPTER, ActionId.COMPENSATION_FULFILLMENT_SOURCE_READ),
+        (ServiceIdentity.COMPENSATION_FULFILLMENT_EXECUTOR, ActionId.COMPENSATION_FULFILLMENT_DISPATCH),
+        (ServiceIdentity.COMPENSATION_FULFILLMENT_EXECUTOR, ActionId.COMPENSATION_FULFILLMENT_RECONCILE_EXECUTE),
+        (ServiceIdentity.COMPENSATION_FULFILLMENT_EXECUTOR, ActionId.FINANCE_OBLIGATION_ADMIT),
+        (ServiceIdentity.COMPENSATION_FULFILLMENT_EXECUTOR, ActionId.FINANCE_OBLIGATION_READ),
+        (ServiceIdentity.COMPENSATION_FULFILLMENT_EXECUTOR, ActionId.FINANCE_CAPABILITY_READ),
+        (ServiceIdentity.COMPENSATION_FULFILLMENT_EXECUTOR, ActionId.FINANCE_EQUIVALENT_READ),
+        (ServiceIdentity.FINANCE_FULFILLMENT_EXECUTOR, ActionId.FINANCE_OBLIGATION_PLAN_EXECUTE),
+        (ServiceIdentity.FINANCE_FULFILLMENT_EXECUTOR, ActionId.FINANCE_DESTINATION_VERIFY),
+        (ServiceIdentity.FINANCE_FULFILLMENT_EXECUTOR, ActionId.FINANCE_POINTS_CREDIT_EXECUTE),
+        (ServiceIdentity.FINANCE_FULFILLMENT_EXECUTOR, ActionId.FINANCE_TRANSFER_DISPATCH),
+        (ServiceIdentity.FINANCE_FULFILLMENT_EXECUTOR, ActionId.FINANCE_TRANSFER_OBSERVE),
+        (ServiceIdentity.FINANCE_FULFILLMENT_EXECUTOR, ActionId.FINANCE_TRANSFER_RECONCILE_EXECUTE),
+        (ServiceIdentity.FINANCE_FULFILLMENT_EXECUTOR, ActionId.FINANCE_CALLBACK_DISPATCH),
+        (ServiceIdentity.FINANCE_FULFILLMENT_EXECUTOR, ActionId.FINANCE_PROVIDER_EVENT_ADMIT),
         (ServiceIdentity.TASK_POST_SUBMIT_ROUTER, ActionId.TASK_POST_SUBMIT_ROUTE),
         (ServiceIdentity.CHECKER_PRE_SUBMIT, ActionId.CHECKER_PRE_SUBMIT_EXECUTE),
         (ServiceIdentity.CHECKER_PRE_SUBMIT, ActionId.CHECKER_PRE_SUBMIT_FINALIZE),

@@ -32,6 +32,8 @@ class ServiceIdentity(StrEnum):
     )
     REVIEW_PROJECTION = "workstream.review.projection"
     COMPENSATION_ADAPTER = "workstream.compensation.adapter"
+    COMPENSATION_FULFILLMENT_EXECUTOR = "workstream.compensation.fulfillment_executor"
+    FINANCE_FULFILLMENT_EXECUTOR = "workstream.finance.fulfillment_executor"
 
 
 SERVICE_IDENTITIES = frozenset(ServiceIdentity)

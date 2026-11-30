@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "848b53dfc7e18cee10df67bac79612aefe2e4dd0c217b110e50980dd12b804c9",
+  "canonical_sha256": "300bc138c7a886d179b91ed18b3e17fbf908916960c1bb1488cbeed1816ee0a0",
   "components": {
     "schemas": {
       "ActorProfileAdminResponse": {
@@ -234,7 +234,9 @@
           "workstream.review.reconciliation",
           "workstream.review.artifact_reference_reconciliation",
           "workstream.review.projection",
-          "workstream.compensation.adapter"
+          "workstream.compensation.adapter",
+          "workstream.compensation.fulfillment_executor",
+          "workstream.finance.fulfillment_executor"
         ],
         "title": "ServiceIdentity",
         "type": "string"

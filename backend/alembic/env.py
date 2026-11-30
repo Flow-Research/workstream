@@ -21,7 +21,7 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 _BASELINE_REVISION = "0001_uuid7_v01"
-_CURRENT_HEAD_REVISION = "0075_finance_storage"
+_CURRENT_HEAD_REVISION = "0076_finance_authority"
 _RECREATE_GUIDANCE = (
     "Workstream v0.1 requires a fresh database; recreate this database before "
     "running the 0001_uuid7_v01 migration"
@@ -129,6 +129,7 @@ def do_run_migrations(connection: Connection) -> None:
             ("0072_selected_task_reward",),
             ("0073_fulfillment_roots",),
             ("0074_fulfillment_evidence",),
+            ("0075_finance_storage",),
             (_CURRENT_HEAD_REVISION,),
         ):
             raise RuntimeError(_RECREATE_GUIDANCE)

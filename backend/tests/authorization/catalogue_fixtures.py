@@ -8,6 +8,24 @@ FIXED_SERVICE_ACTION_EXPECTATIONS = {
         "compensation.fulfillment.report", "compensation.fulfillment.exception.report",
         "compensation.fulfillment.source.read",
     },
+    ServiceIdentity.COMPENSATION_FULFILLMENT_EXECUTOR: {
+        "compensation.fulfillment.dispatch",
+        "compensation.fulfillment.reconcile.execute",
+        "finance.obligation.admit",
+        "finance.obligation.read",
+        "finance.capability.read",
+        "finance.equivalent.read",
+    },
+    ServiceIdentity.FINANCE_FULFILLMENT_EXECUTOR: {
+        "finance.obligation.plan.execute",
+        "finance.destination.verify",
+        "finance.points.credit.execute",
+        "finance.transfer.dispatch",
+        "finance.transfer.observe",
+        "finance.transfer.reconcile.execute",
+        "finance.callback.dispatch",
+        "finance.provider_event.admit",
+    },
     ServiceIdentity.TASK_REVISION_EXPIRER: {"task.revision.expire", "task.revision.recover"},
     ServiceIdentity.TASK_POST_SUBMIT_ROUTER: {"task.post_submit.route"},
     ServiceIdentity.TASK_ASSIGNMENT_RECONCILER: {"task.assignment.authority_reconcile"},
@@ -279,6 +297,16 @@ new_permissions = frozenset(
     """
     compensation.fulfillment.report compensation.fulfillment.exception.report
     compensation.fulfillment.source.read
+    compensation.fulfillment.read compensation.fulfillment.reconcile
+    compensation.fulfillment.dispatch compensation.fulfillment.reconcile.execute
+    finance.source.read finance.source.configure finance.binding.manage
+    finance.payee.manage finance.destination.manage finance.rule.manage
+    finance.arrangement.manage finance.obligation.read finance.obligation.plan
+    finance.fulfillment.authorize finance.transfer.otp.submit finance.reconciliation.request
+    finance.obligation.admit finance.capability.read finance.equivalent.read
+    finance.obligation.plan.execute finance.destination.verify finance.points.credit.execute
+    finance.transfer.dispatch finance.transfer.observe finance.transfer.reconcile.execute
+    finance.callback.dispatch finance.provider_event.admit
     task.revision.expire task.revision.recover task.post_submit.route checker.pre_submit.execute checker.pre_submit.finalize checker.post_submit.execute checker.post_submit.finalize task.assignment.authority_reconcile outbox.dispatch project.setup_diagnostic.read project.effective_policy.read
     operations.submission_gate.repair
     operations.checker.retry artifact.binding.read artifact.replica.read
@@ -303,6 +331,46 @@ expected = {
     "compensation.fulfillment.report": ("compensation.fulfillment.report", "compensation-fulfillment"),
     "compensation.fulfillment.exception.report": ("compensation.fulfillment.exception.report", "compensation-fulfillment"),
     "compensation.fulfillment.source.read": ("compensation.fulfillment.source.read", "compensation-fulfillment"),
+    "compensation.fulfillment.read": ("compensation.fulfillment.read", "finance-fulfillment"),
+    "compensation.fulfillment.reconcile.request": ("compensation.fulfillment.reconcile", "finance-fulfillment"),
+    "compensation.fulfillment.reconcile.read": ("compensation.fulfillment.reconcile", "finance-fulfillment"),
+    "compensation.fulfillment.dispatch": ("compensation.fulfillment.dispatch", "finance-fulfillment"),
+    "compensation.fulfillment.reconcile.execute": ("compensation.fulfillment.reconcile.execute", "finance-fulfillment"),
+    "finance.source.read": ("finance.source.read", "finance-fulfillment"),
+    "finance.source.configure": ("finance.source.configure", "finance-fulfillment"),
+    "finance.binding.read": ("finance.binding.manage", "finance-fulfillment"),
+    "finance.binding.configure": ("finance.binding.manage", "finance-fulfillment"),
+    "finance.project.execution.configure": ("finance.binding.manage", "finance-fulfillment"),
+    "finance.payee.create": ("finance.payee.manage", "finance-fulfillment"),
+    "finance.payee.read": ("finance.payee.manage", "finance-fulfillment"),
+    "finance.payee.suspension.configure": ("finance.payee.manage", "finance-fulfillment"),
+    "finance.destination.create": ("finance.destination.manage", "finance-fulfillment"),
+    "finance.destination.activate": ("finance.destination.manage", "finance-fulfillment"),
+    "finance.destination.revoke": ("finance.destination.manage", "finance-fulfillment"),
+    "finance.rule.create_draft": ("finance.rule.manage", "finance-fulfillment"),
+    "finance.rule.update_draft": ("finance.rule.manage", "finance-fulfillment"),
+    "finance.rule.publish": ("finance.rule.manage", "finance-fulfillment"),
+    "finance.rule.read": ("finance.rule.manage", "finance-fulfillment"),
+    "finance.rule.list": ("finance.rule.manage", "finance-fulfillment"),
+    "finance.arrangement.create": ("finance.arrangement.manage", "finance-fulfillment"),
+    "finance.obligation.list": ("finance.obligation.read", "finance-fulfillment"),
+    "finance.obligation.read": ("finance.obligation.read", "finance-fulfillment"),
+    "finance.obligation.plan.request": ("finance.obligation.plan", "finance-fulfillment"),
+    "finance.plan.replace": ("finance.obligation.plan", "finance-fulfillment"),
+    "finance.fulfillment.authorize": ("finance.fulfillment.authorize", "finance-fulfillment"),
+    "finance.reconciliation.request": ("finance.reconciliation.request", "finance-fulfillment"),
+    "finance.transfer.otp.submit": ("finance.transfer.otp.submit", "finance-fulfillment"),
+    "finance.obligation.admit": ("finance.obligation.admit", "finance-fulfillment"),
+    "finance.capability.read": ("finance.capability.read", "finance-fulfillment"),
+    "finance.equivalent.read": ("finance.equivalent.read", "finance-fulfillment"),
+    "finance.obligation.plan.execute": ("finance.obligation.plan.execute", "finance-fulfillment"),
+    "finance.destination.verify": ("finance.destination.verify", "finance-fulfillment"),
+    "finance.points.credit.execute": ("finance.points.credit.execute", "finance-fulfillment"),
+    "finance.transfer.dispatch": ("finance.transfer.dispatch", "finance-fulfillment"),
+    "finance.transfer.observe": ("finance.transfer.observe", "finance-fulfillment"),
+    "finance.transfer.reconcile.execute": ("finance.transfer.reconcile.execute", "finance-fulfillment"),
+    "finance.callback.dispatch": ("finance.callback.dispatch", "finance-fulfillment"),
+    "finance.provider_event.admit": ("finance.provider_event.admit", "finance-fulfillment"),
     "actor.project.list": ("actor.profile.read_self", "PILOT-READ-2"),
     "project.catalogue.list": ("project.read", "WS-CLI-001-46"),
     **dict.fromkeys(
@@ -770,17 +838,23 @@ ADMIN_ROLE_PERMISSION_EXPECTATIONS = {
         project.model_call.recovery_child.authorize artifact.binding.read
         artifact.replica.read artifact.receipt.read artifact.verification_job.read
         artifact.verification_job.retry artifact.recovery_attempt.read artifact.audit.read
-        audit.read""".split(),
+        compensation.fulfillment.reconcile audit.read""".split(),
     AdminRole.PROJECT_MANAGER: """project.create project.read project.setup_diagnostic.read
         project.effective_policy.read project.update project.archive project.guide.manage
         project.guide_compilation.request project.effective_policy.manage project.task.manage
         project.review_policy.manage project.role_grant.read project.role_grant.manage
         artifact.guide_source.ingest
         review.queue.inspect contribution.read_project compensation.award.read
-        compensation.policy.manage audit.read""".split(),
+        compensation.policy.manage compensation.fulfillment.read audit.read""".split(),
     AdminRole.FINANCE_AUTHORITY: """project.read contribution.read_project
         compensation.policy.manage compensation.adapter_binding.manage
-        compensation.award.read compensation.delivery.reconcile audit.read""".split(),
+        compensation.award.read compensation.delivery.reconcile
+        compensation.fulfillment.read compensation.fulfillment.reconcile
+        finance.source.read finance.source.configure finance.binding.manage
+        finance.payee.manage finance.destination.manage finance.rule.manage
+        finance.arrangement.manage finance.obligation.read finance.obligation.plan
+        finance.fulfillment.authorize finance.transfer.otp.submit finance.reconciliation.request
+        audit.read""".split(),
     AdminRole.AUDIT_AUTHORITY: """actor.profile.read_any actor.identity_link.read
         admin_role.read project.read project.setup_diagnostic.read
         project.effective_policy.read project.role_grant.read review.queue.inspect
