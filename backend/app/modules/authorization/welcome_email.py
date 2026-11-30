@@ -59,7 +59,7 @@ _ADMIN_ROLE_META: dict[str, tuple[str, str, str, list[tuple[str, str]], list[str
             ("1. Manage checker registry & model profiles", "Register verified checker container digests and provision project model profiles/budgets."),
             ("2. Monitor operational health", "Inspect artifact custody, checker retries, and delivery reconciliation."),
         ],
-        ["workstream whoami", "workstream ops tasks list <PROJECT_ID>"],
+        ["workstream whoami", "workstream operations task list <PROJECT_ID>"],
     ),
     "access_administrator": (
         "Access Administrator",
@@ -69,7 +69,7 @@ _ADMIN_ROLE_META: dict[str, tuple[str, str, str, list[tuple[str, str]], list[str
             ("1. Govern administrative access", "Issue or revoke system and project administrative role grants with explicit reasons."),
             ("2. Manage actor lifecycle", "Inspect actor profiles, suspend/reactivate accounts, and provision service actors."),
         ],
-        ["workstream whoami", "workstream admin grants list --scope-type system"],
+        ["workstream whoami", "workstream admin role-grants --scope system"],
     ),
 }
 
@@ -363,7 +363,7 @@ def build_welcome_email(
         ]
         cli_commands = [
             "workstream me projects",
-            f"workstream project task-list {project_id}",
+            f"workstream project tasks {project_id}",
         ]
         html_body = _render_html(
             badge="Reviewer Access Active",
@@ -397,7 +397,7 @@ def build_welcome_email(
         ]
         cli_commands = [
             "workstream me projects",
-            f"workstream project tasks ready {project_id}",
+            f"workstream task ready {project_id}",
         ]
         html_body = _render_html(
             badge="Submitter Access Live",

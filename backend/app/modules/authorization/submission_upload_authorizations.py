@@ -16,6 +16,7 @@ from app.modules.authorization.api.errors import AuthorizationUnavailable
 from app.modules.authorization.api.submission_upload_authorization import (
     ConsumedUploadAuthorization,
     IssuedUploadAuthorization,
+    LockedUploadAuthorization,
     ParsedUploadToken,
     UPLOAD_TOKEN_PREFIX,
     UPLOAD_TOKEN_SCHEME,
@@ -113,7 +114,7 @@ class SubmissionUploadAuthorizationService:
                 SubmissionUploadAuthorization.id == str(parsed.authorization_id),
             )
         )
-        if row is None:
+        if row is None or not hmac.compare_digest(row.token_hash, parsed.token_hash):
             return None
         return UploadAuthorizationLocator(
             authorization_id=UUID(row.id),
@@ -330,7 +331,7 @@ class SubmissionUploadAuthorizationService:
         feedback: str | None,
         metadata_sha256: str,
         declared_raw_bytes: int,
-    ) -> SubmissionUploadAuthorization:
+    ) -> LockedUploadAuthorization:
         """Lock credential row in T1 and verify hash, unused state, expiry, and exact bindings."""
         self._require_transaction()
         row = await self._session.scalar(
@@ -357,16 +358,27 @@ class SubmissionUploadAuthorizationService:
             or row.byte_count != declared_raw_bytes
         ):
             raise UploadAuthorizationUnauthorized("submission_upload_unauthorized")
-        return row
+        return LockedUploadAuthorization(
+            authorization_id=UUID(row.id),
+            project_id=UUID(row.project_id),
+            actor_profile_id=UUID(row.actor_profile_id),
+            identity_link_id=UUID(row.identity_link_id),
+            issuing_grant_id=UUID(row.issuing_grant_id),
+            byte_count=row.byte_count,
+            sha256=row.sha256,
+        )
 
     async def mark_consumed(
         self,
-        row: SubmissionUploadAuthorization,
+        authorization_id: UUID,
         *,
         operation_id: UUID,
     ) -> ConsumedUploadAuthorization:
         """Recheck database-clock expiry after any lock waits and permanently consume token."""
         self._require_transaction()
+        row = await self._session.get(SubmissionUploadAuthorization, str(authorization_id))
+        if row is None:
+            raise UploadAuthorizationUnauthorized("submission_upload_unauthorized")
         now = await self._session.scalar(select(func.clock_timestamp()))
         if (
             row.consumed_at is not None

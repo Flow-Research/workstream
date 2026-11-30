@@ -256,7 +256,13 @@ async def submit_source(
     try:
         if dispatch.credential_mode:
             assert isinstance(dispatch.command, ConfiguredUploadCredentialSubmissionCommand)
-            assert headers.declared_raw_bytes is not None
+            if headers.declared_raw_bytes is None:
+                raise StructuredHTTPException(
+                    status_code=422,
+                    detail="SubmissionUpload requests require an exact Content-Length header without Transfer-Encoding.",
+                    error_code="submission_packet_invalid",
+                    error_message="SubmissionUpload requests require an exact Content-Length header without Transfer-Encoding.",
+                )
             receipt = await dispatch.command.submit(
                 headers.metadata,
                 submission_intake_body(request),

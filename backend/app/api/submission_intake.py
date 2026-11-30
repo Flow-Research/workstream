@@ -122,8 +122,10 @@ def submission_intake_headers(request: Request, task_id: UUID) -> SubmissionInta
         _reject("submission_media_type_unsupported", 415, "content-type", "Send the ZIP as application/zip.")
     if headers.get("content-encoding", "identity").strip().lower() != "identity":
         _reject("submission_media_type_unsupported", 415, "content-encoding", "Send the original ZIP without content encoding.")
-    auth_value = headers.get("authorization", "").strip()
-    is_upload_credential = auth_value.lower().startswith(f"{UPLOAD_TOKEN_SCHEME.lower()} ")
+    auth_parts = headers.get("authorization", "").strip().split(None, 1)
+    is_upload_credential = (
+        len(auth_parts) == 2 and auth_parts[0].lower() == UPLOAD_TOKEN_SCHEME.lower()
+    )
     length, transfer = headers.get("content-length"), headers.get("transfer-encoding")
     if is_upload_credential and (transfer is not None or length is None):
         _reject(

@@ -84,14 +84,14 @@ def test_current_installed_head_admits_noop_upgrade(isolated_database_env, migra
 
 
 def test_v01_graph_has_one_root_and_head() -> None:
-    """Assert a single clean v0.1 baseline revision is both root and head."""
+    """Assert a clean linear v0.1 migration chain from baseline root to current head."""
     config = _alembic_config()
     script = ScriptDirectory.from_config(config)
     revisions = list(script.walk_revisions())
 
-    assert [revision.revision for revision in revisions] == [BASELINE_REVISION]
-    assert HEAD_REVISION == BASELINE_REVISION
-    assert script.get_heads() == [BASELINE_REVISION]
+    assert [revision.revision for revision in revisions] == [HEAD_REVISION, BASELINE_REVISION]
+    assert HEAD_REVISION == "0002_submission_upload_auth"
+    assert script.get_heads() == [HEAD_REVISION]
     assert script.get_bases() == [BASELINE_REVISION]
 
 

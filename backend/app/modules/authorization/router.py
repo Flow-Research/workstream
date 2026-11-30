@@ -1126,11 +1126,10 @@ async def issue_admin_role_grant(
         )
         from app.core.config import get_settings
         if get_settings().submission_feedback_email_enabled:
-            from app.adapters.auth import send_system_admin_grant_welcome_email
-            from app.adapters.outbox import outbox_append
-            from app.modules.authorization.welcome_email import admin_role_grant_welcome_email_event
-
             if payload.scope_type is AdminScope.PROJECT and payload.scope_project_id is not None:
+                from app.adapters.outbox import outbox_append
+                from app.modules.authorization.welcome_email import admin_role_grant_welcome_email_event
+
                 project_row = await ProjectRepository(session).get_project(str(payload.scope_project_id))
                 project_name = project_row.name if project_row is not None else "your assigned project"
                 await outbox_append(session).append(
@@ -1140,11 +1139,13 @@ async def issue_admin_role_grant(
                         actor_profile_id=payload.target_actor_profile_id,
                         role=payload.role.value,
                         project_name=project_name,
-                        correlation_id=str(response.resource_id),
-                        causation_event_id=decision.audit_event_id,
+                        correlation_id=str(decision.correlation_id),
+                        causation_event_id=decision.decision_id,
                     )
                 )
             elif payload.scope_type is AdminScope.SYSTEM:
+                from app.adapters.auth import send_system_admin_grant_welcome_email
+
                 background_tasks.add_task(
                     send_system_admin_grant_welcome_email,
                     grant_id=response.resource_id,
@@ -1444,13 +1445,13 @@ async def issue_project_role_grant(
                 session,
                 outbox_append(session).append(
                     project_role_grant_welcome_email_event(
-                        grant_id=response.grant.grant_id,
+                        grant_id=response.id,
                         project_id=project_id,
                         actor_profile_id=payload.target_actor_profile_id,
                         role=payload.role.value,
                         project_name=project.name,
-                        correlation_id=str(response.grant.grant_id),
-                        causation_event_id=decision.audit_event_id,
+                        correlation_id=str(decision.correlation_id),
+                        causation_event_id=decision.decision_id,
                     )
                 ),
             )

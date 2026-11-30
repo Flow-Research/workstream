@@ -227,7 +227,7 @@ class ForegroundIntakeAdmission:
             project_id = await tasks.lock(metadata.task_id)
             await authority.lock_actor(actor_id, identity_link_id)
             cred_service = self._upload_credentials(session)
-            cred_row = await cred_service.lock_and_verify_unused(
+            cred = await cred_service.lock_and_verify_unused(
                 parsed=parsed_token,
                 task_id=metadata.task_id,
                 assignment_id=metadata.assignment_id,
@@ -237,10 +237,10 @@ class ForegroundIntakeAdmission:
                 declared_raw_bytes=declared_raw_bytes,
             )
             if (
-                cred_row.actor_profile_id != str(actor_id)
-                or cred_row.identity_link_id != str(identity_link_id)
-                or cred_row.issuing_grant_id != str(locator.issuing_grant_id)
-                or cred_row.project_id != str(project_id)
+                cred.actor_profile_id != actor_id
+                or cred.identity_link_id != identity_link_id
+                or cred.issuing_grant_id != locator.issuing_grant_id
+                or cred.project_id != project_id
             ):
                 raise UploadAuthorizationUnauthorized("submission_upload_unauthorized")
             selectors = IntakeReservationPreflightFacts(
@@ -264,16 +264,16 @@ class ForegroundIntakeAdmission:
                 maximum_raw_bytes=maximum, capacity_limits=self._capacity,
                 declared_raw_bytes=declared_raw_bytes, upload_deadline_at=now + self._upload_duration,
                 lease_expires_at=now + self._lease_duration,
-                upload_authorization_id=UUID(cred_row.id),
-                expected_raw_byte_count=cred_row.byte_count,
-                expected_raw_sha256=cred_row.sha256,
+                upload_authorization_id=cred.authorization_id,
+                expected_raw_byte_count=cred.byte_count,
+                expected_raw_sha256=cred.sha256,
             )
             facts = IntakeReservationAuthorityFacts(
                 **asdict(selectors), locked_context_sha256=row.locked_context_sha256,
                 task_status=row.eligible_task_status,
             )
             await authority.consume(await authority.prepare(facts), facts)
-            await cred_service.mark_consumed(cred_row, operation_id=selectors.operation_id)
+            await cred_service.mark_consumed(cred.authorization_id, operation_id=selectors.operation_id)
             owner = IntakeReservationOwner(UUID(row.id), UUID(row.lease_id), row.lease_generation)
         return owner
 

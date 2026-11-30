@@ -228,3 +228,60 @@ async def test_admin_role_welcome_email_templates_and_handler():
     assert await handler(env) is HandlerOutcome.ACKNOWLEDGE
     assert len(adapter.sent) == 1
     assert adapter.sent[0].subject == "Finance Authority Access Granted — Project Meridian"
+
+
+def test_welcome_email_cli_commands_match_current_cli_surface():
+    project_id = uuid4()
+    sub = build_welcome_email(
+        event_id=uuid4(),
+        recipient="sub@example.com",
+        project_id=project_id,
+        project_name="Terminus 3",
+        role="submitter",
+    )
+    rev = build_welcome_email(
+        event_id=uuid4(),
+        recipient="rev@example.com",
+        project_id=project_id,
+        project_name="Terminus 3",
+        role="reviewer",
+    )
+    op = build_admin_role_welcome_email(
+        event_id=uuid4(),
+        recipient="op@example.com",
+        role="operator",
+        scope_type="system",
+    )
+    aa = build_admin_role_welcome_email(
+        event_id=uuid4(),
+        recipient="aa@example.com",
+        role="access_administrator",
+        scope_type="system",
+    )
+    assert f"workstream task ready {project_id}" in sub.text
+    assert f"workstream project tasks {project_id}" in rev.text
+    assert "workstream operations task list <PROJECT_ID>" in op.text
+    assert "workstream admin role-grants --scope system" in aa.text
+
+
+def test_submission_upload_tab_whitespace_header_requires_content_length():
+    from starlette.requests import Request
+    from app.api.submission_intake import submission_intake_headers
+    from app.core.api_controls import StructuredHTTPException
+
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": f"/api/v1/tasks/{uuid4()}/submissions",
+        "headers": [
+            (b"authorization", b"SubmissionUpload\twsu1.01950000-0000-7000-8000-000000000001.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"),
+            (b"x-task-assignment-id", str(uuid4()).encode("ascii")),
+            (b"idempotency-key", str(uuid4()).encode("ascii")),
+            (b"content-type", b"application/zip"),
+            (b"transfer-encoding", b"chunked"),
+        ],
+    }
+    with pytest.raises(StructuredHTTPException) as exc_info:
+        submission_intake_headers(Request(scope), uuid4())
+    assert exc_info.value.status_code == 422
+    assert exc_info.value.error_code == "submission_packet_invalid"

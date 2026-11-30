@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 import hashlib
 import re
-from typing import Any, Protocol
+from typing import Protocol
 from uuid import UUID
 
 UPLOAD_TOKEN_SCHEME = "SubmissionUpload"
@@ -93,6 +93,19 @@ class IssuedUploadAuthorization:
 
 
 @dataclass(frozen=True, slots=True)
+class LockedUploadAuthorization:
+    """Verified, FOR UPDATE-locked credential facts returned to ART in T1."""
+
+    authorization_id: UUID
+    project_id: UUID
+    actor_profile_id: UUID
+    identity_link_id: UUID
+    issuing_grant_id: UUID
+    byte_count: int
+    sha256: str
+
+
+@dataclass(frozen=True, slots=True)
 class ConsumedUploadAuthorization:
     """Exact consumed credential binding persisted atomically in T1."""
 
@@ -143,6 +156,11 @@ class SubmissionUploadAuthorizationPort(Protocol):
         feedback: str | None,
         metadata_sha256: str,
         declared_raw_bytes: int,
-    ) -> Any: ...
+    ) -> LockedUploadAuthorization: ...
 
-    async def mark_consumed(self, row: Any, *, operation_id: UUID) -> ConsumedUploadAuthorization: ...
+    async def mark_consumed(
+        self,
+        authorization_id: UUID,
+        *,
+        operation_id: UUID,
+    ) -> ConsumedUploadAuthorization: ...

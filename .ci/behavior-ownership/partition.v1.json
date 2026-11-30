@@ -914,6 +914,10 @@
     },
     {
       "group": "auth",
+      "target": "backend/app/modules/authorization/api/submission_upload_authorization.py"
+    },
+    {
+      "group": "auth",
       "target": "backend/app/modules/authorization/api/task_queues.py"
     },
     {
@@ -2765,7 +2769,7 @@
       "target": "backend/scripts/validate_test_lane_evidence.py"
     }
   ],
-  "authority_digest": "42a92165d37a0c756dff85364faa84f9a958998c8335274e6fd29238c5932b52",
+  "authority_digest": "6c75346978678f2bcebf67ce10818d793ed93338a9a18ef4d743fa48d0b7e3a4",
   "protected_base_commit": "7676ce4347db0c9694962a9b587a20765e16eac6",
   "schema": "workstream.behavior-ownership-partition.v1"
 }
