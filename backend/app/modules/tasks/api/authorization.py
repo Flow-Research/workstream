@@ -8,8 +8,8 @@ from uuid import UUID
 
 class TaskAuthorityOperation(StrEnum):
     CREATE = "project.task.create"
-    SCREEN = "project.task.screen"
-    RELEASE = "project.task.release"
+    EDIT_DRAFT = "project.task.edit_draft"
+    PUBLISH = "project.task.publish"
     REVISION_REPAIR = "project.task.revision.repair"
     READ = "task.read"
     REQUIREMENTS = "task.submission_requirements.read"

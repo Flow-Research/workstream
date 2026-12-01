@@ -79,8 +79,8 @@ class DirectIamUserCredentialProvider:
         self._region = region
         self._session = session
         self._client_config = AioConfig(
-            connect_timeout=min(settings.artifact_s3_connect_timeout_seconds, 5.0),
-            read_timeout=min(settings.artifact_s3_read_timeout_seconds, 5.0),
+            connect_timeout=min(settings.artifact_s3_operation_total_timeout_seconds, 5.0),
+            read_timeout=min(settings.artifact_s3_operation_total_timeout_seconds, 5.0),
             retries={"total_max_attempts": 1, "mode": "standard"},
             proxies={},
         )

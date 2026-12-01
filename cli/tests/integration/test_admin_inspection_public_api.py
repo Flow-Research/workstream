@@ -53,7 +53,7 @@ async def test_admin_inspection_follows_real_authority_and_scope(
     env["WORKSTREAM_ARTIFACT_SCRATCH_ROOT"] = str(tmp_path / "artifact-scratch")
     assert env["WORKSTREAM_DATABASE_URL"] == clean_postgres_database
     env["WORKSTREAM_E2E_FLOW_ISSUER"] = "https://identity.flowresearch.tech"
-    env["WORKSTREAM_FLOW_AUTH_ISSUER"] = env["WORKSTREAM_E2E_FLOW_ISSUER"]
+    env["WORKSTREAM_TOKEN_ISSUER"] = env["WORKSTREAM_E2E_FLOW_ISSUER"]
     assert_isolated_database_url(env["WORKSTREAM_DATABASE_URL"])
     issuer, audience, secret = flow_settings(env)
     tokens = {
@@ -197,7 +197,7 @@ async def test_admin_inspection_follows_real_authority_and_scope(
                     assert value == expected.json()
                 assert (
                     inspected(cli, origin, tokens["auditor"], "permissions")["total"]
-                    == 124
+                    == 125
                 )
                 assert (
                     inspected(cli, origin, tokens["auditor"], "role-definitions")[

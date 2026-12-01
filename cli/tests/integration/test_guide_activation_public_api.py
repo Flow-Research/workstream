@@ -46,7 +46,7 @@ async def test_guide_activation_public_socket_replay_and_fresh_authority(
 ):
     env = api_environment()
     env["WORKSTREAM_E2E_FLOW_ISSUER"] = "https://identity.flowresearch.tech"
-    env["WORKSTREAM_FLOW_AUTH_ISSUER"] = env["WORKSTREAM_E2E_FLOW_ISSUER"]
+    env["WORKSTREAM_TOKEN_ISSUER"] = env["WORKSTREAM_E2E_FLOW_ISSUER"]
     env["WORKSTREAM_CELERY_TASK_ALWAYS_EAGER"] = "false"
     assert env["WORKSTREAM_CELERY_BROKER_URL"] == "memory://"
     assert_isolated_database_url(env["WORKSTREAM_DATABASE_URL"])
@@ -63,7 +63,7 @@ async def test_guide_activation_public_socket_replay_and_fresh_authority(
 
     # Canonical source/compilation prerequisites, not live inference certification.
     async with source_case(clean_postgres_database) as (
-        _,
+        values,
         factory,
         command,
         actor,
@@ -253,8 +253,14 @@ async def test_guide_activation_public_socket_replay_and_fresh_authority(
                     headers=headers | {"Idempotency-Key": str(uuid4())},
                     json={
                         "target": proposal["target"],
-                        "pre_submit_attachments": [],
-                        "post_submit_attachments": [],
+                        "pre_submit_attachments": [
+                            item.model_dump(mode="json")
+                            for item in values["pre_submit_attachments"]
+                        ],
+                        "post_submit_attachments": [
+                            item.model_dump(mode="json")
+                            for item in values["post_submit_attachments"]
+                        ],
                         "acknowledged_warning_hashes": proposal["warning_hashes"],
                     },
                 )

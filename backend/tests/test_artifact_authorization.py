@@ -15,7 +15,6 @@ from app.modules.artifacts.operator import (
     ArtifactOperatorEvidenceError,
     ArtifactOperatorNotFound,
     ArtifactOperatorService,
-    artifact_provider_readiness,
 )
 from app.modules.artifacts.models import ArtifactAdmissionScope
 from app.modules.artifacts.metrics import InProcessArtifactAdmissionMetrics, pressure_band
@@ -143,8 +142,8 @@ async def test_operator_service_rejects_mismatched_authority_evidence() -> None:
             ActionId.ARTIFACT_REPLICA_READ,
             ArtifactOperatorResourceType.CONTENT,
             str(new_record_id()),
-            (),
-            None,
+            (new_record_id(),),
+            new_record_id(),
         )
 
 
@@ -161,25 +160,6 @@ def test_admission_metrics_are_bounded_and_classified() -> None:
         metrics.pressure("credential", 1, 2)
 
 
-def test_readiness_is_static_and_aws_never_active() -> None:
-    disabled = artifact_provider_readiness(
-        Settings.model_construct(artifact_store_backend="disabled")
-    )
-    assert disabled["status"] == "inactive_disabled"
-    assert disabled["active"] is False
-
-    aws = Settings.model_construct(
-        artifact_store_backend="s3_compatible",
-        artifact_s3_provider_profile="aws_s3",
-        artifact_admission_task_maximum_bytes=1,
-        artifact_admission_producer_maximum_bytes=1,
-        artifact_admission_project_maximum_bytes=1,
-        artifact_admission_deployment_maximum_bytes=1,
-        artifact_scratch_root=None,
-    )
-    readiness = artifact_provider_readiness(aws)
-    assert readiness["status"] == "configured_inactive"
-    assert readiness["active"] is False
 
 
 async def test_quota_reconciliation_is_configuration_driven_and_rollback_safe() -> None:

@@ -31,6 +31,7 @@ from app.modules.tasks.api.authorization import (
 from app.modules.tasks.api.task_detail import (
     ContributorTaskDetail, ContributorTaskDetailRequest, ManagementTaskDetail, ManagementTaskDetailRequest,
 )
+from app.modules.tasks.api.task_input import TaskDraftChanges
 from app.modules.tasks.api.guide_documents import (
     TaskGuideDocumentsPort, TaskGuideDocumentNotFound, VerifiedTaskGuideRead, TaskGuideSelection,
 )
@@ -42,6 +43,9 @@ from app.modules.tasks.models import TaskAssignment, TaskCommandReceipt, Workstr
 from app.modules.tasks.api.submission_context import TaskSubmissionContextUnavailable
 from app.modules.tasks.command_replay import TaskCommandReplay, TaskReplayConflict
 from app.modules.tasks.repository import TaskRepository
+from app.modules.tasks.api.pending_submission import (
+    PendingSubmissionOperationReadPort, PendingSubmissionOperationUnavailable,
+)
 from app.modules.tasks.revision.models import TaskRevisionPreparation
 from app.modules.tasks.revision.expiry_event import revision_preparation_event
 from app.modules.outbox.api import OutboxAppendPort
@@ -66,6 +70,9 @@ from app.modules.tasks.service import (
     LOCKED_CONTEXT_HASH_FIELDS,
     LockedTaskContext,
     TaskAssignmentConflict,
+    TaskDraftChanged,
+    EmptyTaskDraftEdit,
+    TaskTransitionBlocked,
     TaskNotFound,
     TaskProjectNotReady,
     TaskServiceError,
@@ -121,6 +128,7 @@ class TaskRevisionRepairError(TaskServiceError):
     """A stale or ineligible revision source cannot produce a repair child."""
 
     status_code = 409
+    message = "The revision source is no longer eligible for repair. Read its current status before requesting another repair."
 
     def __init__(self, code: str) -> None:
         self.code = code
@@ -141,6 +149,7 @@ class AuthorizedTaskCommands:
         guide_documents: TaskGuideDocumentsPort,
         compensation_terms: LockedCompensationTermsPort | None = None,
         outbox: OutboxAppendPort | None = None,
+        pending_submissions: PendingSubmissionOperationReadPort | None = None,
     ) -> None:
         self._session = session
         self._authorization = authorization
@@ -150,6 +159,7 @@ class AuthorizedTaskCommands:
         self._contexts = contexts
         self._guide_documents = guide_documents
         self._outbox = outbox
+        self._pending_submissions = pending_submissions
         self._replay = TaskCommandReplay(session)
         self._transition_context_owner = object()
 
@@ -220,6 +230,13 @@ class AuthorizedTaskCommands:
             decision = await self.authorize_creation(prepared)
             return await self.stage_creation(prepared, decision)
 
+    @staticmethod
+    def _creation_values(payload: TaskCreate | ImportedTaskCreate, *, mode="python") -> dict:
+        values = payload.model_dump(mode=mode)
+        if not isinstance(payload, ImportedTaskCreate):
+            values.update(source_type="manual", source_ref=None, source_payload_hash=None, import_batch_id=None)
+        return values
+
     async def prepare_creation(
         self, project_id: UUID, payload: TaskCreate | ImportedTaskCreate, *, idempotency_key: UUID,
     ) -> TaskCreationPreparation:
@@ -229,11 +246,11 @@ class AuthorizedTaskCommands:
         operation = TaskAuthorityOperation.CREATE
         receipt, digest, reserved = await self._replay.reserve(
             self._actor_id, operation, idempotency_key, new_record_id(), None,
-            request_value={"project_id": str(project_id), "payload": payload.model_dump(mode="json")},
+            request_value={"project_id": str(project_id), "payload": self._creation_values(payload, mode="json")},
         )
         current = await self._repo.get_task(receipt.task_id, for_update=True) if not reserved else None
         proposed = WorkstreamTask(id=receipt.task_id, project_id=str(project_id), status="draft",
-                                 created_by=str(self._actor_id), **payload.model_dump())
+                                 created_by=str(self._actor_id), **self._creation_values(payload))
         facts = replace(
             self._facts(proposed, None, operation, None, idempotency_key), request_digest=digest,
             replay_command_id=self._replay.manager_replay(
@@ -262,7 +279,7 @@ class AuthorizedTaskCommands:
                 or prepared.facts.actor_profile_id != self._actor_id):
             raise RuntimeError("task creation staging requires its original caller transaction")
         payload = TypeAdapter(TaskCreate | ImportedTaskCreate).validate_json(prepared.payload_json)
-        digest = canonical_json_hash({"project_id": str(prepared.project_id), "payload": payload.model_dump(mode="json")})
+        digest = canonical_json_hash({"project_id": str(prepared.project_id), "payload": self._creation_values(payload, mode="json")})
         if digest != prepared.request_digest or prepared.receipt.task_id != str(prepared.task_id):
             raise TaskValidationError("task creation preparation changed")
         project = await self._contexts._project_contexts.read_project_display(prepared.project_id)
@@ -270,7 +287,7 @@ class AuthorizedTaskCommands:
             raise TaskProjectNotReady("project not found")
         task = prepared.current if prepared.current is not None else WorkstreamTask(
             id=str(prepared.task_id), project_id=str(prepared.project_id), status="draft",
-            created_by=str(self._actor_id), **payload.model_dump(),
+            created_by=str(self._actor_id), **self._creation_values(payload),
         )
         facts = self._facts(task, None, TaskAuthorityOperation.CREATE, None)
         replayed = await self._replay.recover(
@@ -290,11 +307,47 @@ class AuthorizedTaskCommands:
         await self._session.flush()
         return response
 
-    async def screen(self, task_id: UUID, reason: str | None, *, idempotency_key: UUID) -> TaskResponse:
-        return await self._manage_transition(task_id, TaskAuthorityOperation.SCREEN, reason, idempotency_key)
+    @staticmethod
+    def edit_etag(task_id: UUID, updated_at: datetime) -> str:
+        return f'"{task_id}.{updated_at.astimezone(UTC).isoformat(timespec="microseconds")}"'
 
-    async def release(self, task_id: UUID, reason: str | None, *, idempotency_key: UUID) -> TaskResponse:
-        return await self._manage_transition(task_id, TaskAuthorityOperation.RELEASE, reason, idempotency_key)
+    async def edit_draft(
+        self, project_id: UUID, task_id: UUID, changes: TaskDraftChanges, *,
+        if_match: str, idempotency_key: UUID,
+    ) -> TaskResponse:
+        operation = TaskAuthorityOperation.EDIT_DRAFT
+        async with self._session.begin():
+            adapter = TypeAdapter(TaskDraftChanges)
+            changes = adapter.validate_python(changes)
+            if not changes:
+                raise EmptyTaskDraftEdit()
+            receipt, digest, reserved = await self._replay.reserve(
+                self._actor_id, operation, idempotency_key, task_id, None,
+                request_value={"project_id": str(project_id), "task_id": str(task_id),
+                               "if_match": if_match, "changes": adapter.dump_python(changes, mode="json")},
+            )
+            task, assignment, decision = await self._locked_task(
+                task_id, operation, project_id=project_id, idempotency_key=idempotency_key,
+                receipt=receipt, request_digest=digest,
+            )
+            facts = self._facts(task, assignment, operation, None)
+            recovered = self._replay.recover(receipt, digest, facts, task, assignment, reserved=reserved)
+            if recovered is not None:
+                return recovered
+            if task.status != "draft" or assignment is not None or any(
+                getattr(task, field) is not None for field in LOCKED_CONTEXT_REQUIRED_FIELDS
+            ):
+                raise TaskTransitionBlocked("Only an unlocked draft can be edited")
+            if if_match != self.edit_etag(task_id, task.updated_at):
+                raise TaskDraftChanged()
+            for field, value in changes.items():
+                setattr(task, field, value)
+            await self._session.flush()
+            await self._session.refresh(task)
+            await self._record_management(task, operation, decision, "draft", None)
+            response = self._contexts.task_response_for_authority(task, can_manage=True)
+            self._replay.complete(receipt, None, facts, response)
+            return response
 
     async def repair_revision_context(
         self, project_id: UUID, task_id: UUID, request: TaskRevisionRepairRequest,
@@ -593,11 +646,12 @@ class AuthorizedTaskCommands:
             await self._session.flush()
             return await project_current_revision(self._session, child)
 
-    async def _manage_transition(
-        self, task_id: UUID, operation: TaskAuthorityOperation, reason: str | None, key: UUID,
+    async def publish(
+        self, project_id: UUID, task_id: UUID, reason: str | None, *, idempotency_key: UUID,
     ) -> TaskResponse:
         async with self._session.begin():
-            prepared = await self.prepare_transition(task_id, operation, reason, idempotency_key=key)
+            prepared = await self.prepare_transition(task_id, TaskAuthorityOperation.PUBLISH, reason,
+                                                     project_id=project_id, idempotency_key=idempotency_key)
             decision = await self.authorize_transition(prepared)
             response = await self.stage_transition(prepared, decision)
         return response
@@ -608,8 +662,8 @@ class AuthorizedTaskCommands:
         batch_transition_receipt_id: UUID | None = None,
     ) -> TaskTransitionPreparation:
         """Reserve canonical retry custody and lock TASK before the caller takes AUTH."""
-        if operation not in {TaskAuthorityOperation.SCREEN, TaskAuthorityOperation.RELEASE}:
-            raise ValueError("task transition participant supports SCREEN/RELEASE only")
+        if operation is not TaskAuthorityOperation.PUBLISH:
+            raise ValueError("task transition participant requires task publication")
         transaction = self._session.get_transaction()
         if transaction is None or not transaction.is_active:
             raise RuntimeError("task transition preparation requires the caller transaction")
@@ -652,7 +706,18 @@ class AuthorizedTaskCommands:
     async def authorize_transition(self, prepared: TaskTransitionPreparation) -> TaskAuthorityDecision:
         """Consume fresh exact per-Task authority after all caller preparation locks."""
         self._validate_transition_preparation(prepared)
-        return await self._authorize_facts(prepared.facts)
+        if prepared.facts.replay_command_id is None and (
+            prepared.task.status != "draft" or prepared.assignment is not None or prepared.task.assigned_to is not None
+        ):
+            # State-specific guidance is visible only after a live, scoped manager read.
+            await self._authorize_facts(self._facts(
+                prepared.task, prepared.assignment, TaskAuthorityOperation.MANAGEMENT_READ, None,
+            ))
+            raise TaskTransitionBlocked()
+        decision = await self._authorize_facts(prepared.facts)
+        if prepared.reserved:
+            self._contexts._validate_task_contract_fields(prepared.task)
+        return decision
 
     async def prepare_transition_context(
         self, prepared: TaskTransitionPreparation,
@@ -667,7 +732,7 @@ class AuthorizedTaskCommands:
             or not prepared.transaction.is_active
         ):
             raise RuntimeError("task transition context requires the caller transaction")
-        if prepared.operation is TaskAuthorityOperation.SCREEN:
+        if not any(getattr(prepared.task, field) is not None for field in LOCKED_CONTEXT_REQUIRED_FIELDS):
             facts = await self._contexts._load_active_policy_context(str(project_id))
         else:
             self._contexts._ensure_locked_context(prepared.task)
@@ -724,31 +789,18 @@ class AuthorizedTaskCommands:
         if replayed is not None:
             return replayed
         before = task.status
-        target = "screening" if operation is TaskAuthorityOperation.SCREEN else "ready"
-        self._contexts._ensure_transition_allowed(before, target)
-        if operation is TaskAuthorityOperation.SCREEN:
-            context = (
-                await self._contexts._load_active_policy_context(task.project_id)
-                if transition_context is None
-                else self._transition_context(prepared, transition_context)
-            )
-            self._contexts._validate_task_contract_fields(task)
+        self._contexts._ensure_transition_allowed(before, "ready")
+        if transition_context is None:
+            transition_context = await self.prepare_transition_context(prepared)
+        context = self._transition_context(prepared, transition_context)
+        self._contexts._validate_installed_plans(context)
+        if any(getattr(task, field) is not None for field in LOCKED_CONTEXT_REQUIRED_FIELDS):
+            self._contexts._validate_locked_task_context(task, context)
+            await self._contexts.resolve_task_reward(task)
+        else:
             self._contexts._stamp_locked_context(task, context)
             await self._contexts.resolve_task_reward(task, select=True)
-        else:
-            if not reason or not reason.strip():
-                raise TaskValidationError("release decision reason is required")
-            self._contexts._ensure_locked_context(task)
-            context = (
-                await self._contexts._load_locked_task_context(task)
-                if transition_context is None
-                else self._contexts._validate_locked_task_context(
-                    task, self._transition_context(prepared, transition_context)
-                )
-            )
-            self._contexts._validate_installed_plans(context.facts)
-            await self._contexts.resolve_task_reward(task)
-        task.status = target
+        task.status = "ready"
         await self._session.flush()
         await self._record_management(task, operation, decision, before, reason)
         await self._session.flush()
@@ -771,7 +823,7 @@ class AuthorizedTaskCommands:
             locked_lineage=TaskPolicyLineage.model_validate_json(json.dumps({
                 field: str(getattr(task, field)) if isinstance(getattr(task, field), UUID) else getattr(task, field)
                 for field in TaskPolicyLineage.model_fields}))
-            if operation is not TaskAuthorityOperation.CREATE else None,
+            if operation is TaskAuthorityOperation.PUBLISH else None,
         ))
 
     async def claim(
@@ -880,6 +932,14 @@ class AuthorizedTaskCommands:
                 raise TaskValidationError("task audit evidence is invalid") from None
         return response
 
+    async def _with_pending_submission(self, task, detail, *, visible):
+        if not visible or task.active_submission_operation_id is None:
+            return detail
+        if self._pending_submissions is None:
+            raise PendingSubmissionOperationUnavailable("pending submission reader is unavailable")
+        pending = await self._pending_submissions.read(UUID(task.id), UUID(task.active_submission_operation_id))
+        return replace(detail, pending_submission_operation=pending)
+
     async def _read_task_projection(self, task_id: UUID, operation: TaskAuthorityOperation, project_id: UUID | None = None):
         """Consume exact authority and serialize detached facts before committing evidence."""
         if not isinstance(task_id, UUID) or (
@@ -897,7 +957,7 @@ class AuthorizedTaskCommands:
             TaskAuthorityOperation.AUDIT_LOCKED_CONTEXT: AuditTaskLockedContext,
         }[operation]
         async with self._session.begin():
-            task, _, _ = await self._locked_task(task_id, operation, project_id=project_id)
+            task, assignment, _ = await self._locked_task(task_id, operation, project_id=project_id)
             exact_project = UUID(task.project_id)
             if operation is TaskAuthorityOperation.READ:
                 response = await self._repo.read_contributor_task_detail(
@@ -917,6 +977,11 @@ class AuthorizedTaskCommands:
                     response = response_type(**self._contexts._locked_context_reference_values(task))
             if response is None:
                 raise TaskNotFound("task not found")
+            if operation in {TaskAuthorityOperation.READ, TaskAuthorityOperation.MANAGEMENT_READ}:
+                own = assignment is not None and assignment.contributor_id == str(self._actor_id) and task.assigned_to == str(self._actor_id)
+                response = await self._with_pending_submission(
+                    task, response, visible=operation is TaskAuthorityOperation.MANAGEMENT_READ or own,
+                )
             adapter = TypeAdapter(response_type)
             response = adapter.validate_json(adapter.dump_json(response, warnings="error"))
         return response
@@ -939,6 +1004,7 @@ class AuthorizedTaskCommands:
                 and task.assigned_to == str(self._actor_id)
             )
             actions = ()
+            detail = await self._with_pending_submission(task, detail, visible=own_assignment)
             if task.status == "ready" and assignment is None and task.assigned_to is None:
                 actions = ("claim",)
             selection = context.facts.activation_receipt.command
@@ -952,7 +1018,7 @@ class AuthorizedTaskCommands:
                 revision_context=(await read_contributor_revision(self._session, task, assignment))
                 if own_assignment else None,
                 guide_documents=(await self._guide_documents.list(task_id, self._guide_request(task, context)))
-                if own_assignment else (),
+                if own_assignment or actions else (),
             )
         return response
 
@@ -994,6 +1060,7 @@ class AuthorizedTaskCommands:
             detail = await self._repo.read_management_task_detail(ManagementTaskDetailRequest(project_id, task_id))
             if detail is None:
                 raise TaskNotFound("task not found")
+            detail = await self._with_pending_submission(task, detail, visible=True)
             selection = context.facts.activation_receipt.command
             response = ManagementTaskWorkContext(
                 task=detail, project=context.facts.project, guide=context.facts.guide,

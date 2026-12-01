@@ -21,7 +21,7 @@ async def test_missing_bearer_token_is_rejected() -> None:
         response = await client.get("/api/v1/actors/me")
 
     assert response.status_code == 401
-    assert response.json()["detail"] == "Missing bearer token"
+    assert response.json()["error"]["message"] == "Missing bearer token"
     assert response.headers["www-authenticate"] == "Bearer"
     assert response.json()["error"] == {
         "code": "missing_token",
@@ -29,6 +29,8 @@ async def test_missing_bearer_token_is_rejected() -> None:
         "details": {},
         "correlation_id": response.headers["x-correlation-id"],
         "retryable": False,
+        "violations": [],
+        "violations_truncated": False,
     }
 
 
@@ -50,7 +52,7 @@ async def test_invalid_bearer_token_is_rejected(monkeypatch: pytest.MonkeyPatch)
         )
 
     assert response.status_code == 401
-    assert response.json()["detail"] == "Invalid bearer token"
+    assert response.json()["error"]["message"] == "Invalid bearer token"
     assert response.json()["error"]["code"] == "invalid_token"
     assert response.json()["error"]["retryable"] is False
 
@@ -74,6 +76,6 @@ async def test_invalid_production_verifier_configuration_is_service_unavailable(
         )
 
     assert response.status_code == 503
-    assert response.json()["detail"] == "Identity verification unavailable"
+    assert response.json()["error"]["message"] == "Identity verification unavailable"
     assert response.json()["error"]["code"] == "identity_verification_unavailable"
     assert response.json()["error"]["retryable"] is True

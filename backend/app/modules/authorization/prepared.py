@@ -1,6 +1,19 @@
 """Transaction-bound, single-use authorization for sensitive mutations."""
 
 from __future__ import annotations
+from app.modules.authorization.api.submission_finalization import SubmissionFinalizationResourceContext
+from app.modules.authorization.api.submission_cleanup import SubmissionSourceCleanupResourceContext
+from app.modules.authorization.domain.prepared_service import (
+    EXACT_ARTIFACT_RESOURCE_BY_ACTION as _EXACT_ARTIFACT_RESOURCE_BY_ACTION,
+)
+from app.modules.authorization.prepared_preflight import preflight_authority
+from app.modules.authorization.domain.submission_intake import (
+    IntakeReservationPreflightResourceContext,
+    IntakeReservationResourceContext,
+    SubmissionUploadAuthorizeResourceContext,
+    intake_preflight_matches,
+    parse_intake_binding,
+)
 from app.modules.authorization.catalogue import GUIDE_PROPOSAL_ACTION_IDS, POST_POLICY_ACTION_IDS
 from app.modules.authorization.domain.lifecycle import parse_lifecycle_prepare, lifecycle_matches
 from app.modules.authorization.domain.fulfillment_evidence import (
@@ -53,7 +66,6 @@ from app.modules.authorization.domain.checker_retry import (
 )
 from app.modules.authorization.domain.prepared_checker_runtime import checker_runtime_binding_matches, parse_checker_runtime_bindings
 from app.modules.checkers.api.execution import CheckerRetryPreparation
-from app.modules.authorization.domain.prepared_submission_policy import parse_submission_policy_prepare
 from app.modules.authorization.domain.prepared_compilation import prepared_compilation_matches
 from app.modules.authorization.domain.contribution_policies import (
     CONTRIBUTION_POLICY_MUTATION_ACTIONS, ContributionPolicyMutationResourceContext,
@@ -71,8 +83,12 @@ from app.modules.authorization.domain.prepared_adapter_bindings import (
     prepared_adapter_binding_matches,
 )
 from app.modules.authorization.domain.prepared_service import (
-    project_setup_resource_matches, prepared_fixed_service_bindings,
+    project_setup_resource_matches,
+    prepared_fixed_service_bindings,
     prepared_service_resource_scope,
+)
+from app.modules.authorization.domain.guide_compilation_projections import (
+    ProjectGuideProjectionResourceContext,
 )
 from app.modules.authorization.domain.prepared_guide_mutations import parse_prepared_guide_mutation
 from app.modules.authorization.prepared_proposal_replay import (
@@ -98,9 +114,9 @@ from app.modules.authorization.runtime import (
     ArtifactPendingWorkResourceContext,
     ArtifactPutAttemptResourceContext,
     ArtifactVerificationJobResourceContext,
-    GuideSourceReadResourceContext,
     SubmissionBindingResourceContext,
     SubmissionCreationResourceContext,
+    IntakeAcceptanceResourceContext,
     GuideSourceIngestResourceContext,
     TaskImportSourceResourceContext,
     PreSubmitCheckerInputResourceContext,
@@ -118,11 +134,8 @@ from app.modules.authorization.runtime import (
     PROJECT_MUTATION_RESOURCE_BY_ACTION,
     ProjectCreateResourceContext,
     ProjectGuideMutationResourceContext,
-    ProjectGuideSufficiencyMutationResourceContext,
-    ProjectSubmissionArtifactPolicyMutationResourceContext,
     ProjectGuideMutationPrepareDenialResourceContext,
     ProjectGuideSourceSnapshotMutationResourceContext,
-    ProjectSetupServiceCustodyContext,
     ProjectPolicyMutationPrepareDenialResourceContext,
     ProjectReviewPolicyMutationResourceContext,
     ProjectRevisionPolicyMutationResourceContext,
@@ -187,21 +200,6 @@ class PreparedAuthorizationHandle:
 
 _HANDLE_CONSTRUCTOR_TOKEN = object()
 
-_EXACT_ARTIFACT_RESOURCE_BY_ACTION = {
-    ActionId.ARTIFACT_GUIDE_SOURCE_READ: (
-        "guide_source_read",
-        GuideSourceReadResourceContext,
-    ),
-    ActionId.ARTIFACT_PRE_SUBMIT_CHECKER_INPUT_MATERIALIZE: (
-        "pre_submit_checker_input",
-        PreSubmitCheckerInputResourceContext,
-    ),
-    ActionId.ARTIFACT_SUBMISSION_BINDING_CREATE: (
-        "submission_binding",
-        SubmissionBindingResourceContext,
-    ),
-}
-
 
 @dataclass(frozen=True, slots=True)
 class _PreparedAuthorizationBinding:
@@ -243,24 +241,9 @@ class _PreparedAuthorizationBinding:
     policy_mutation_predecessor_generation: int | None = None
     policy_mutation_predecessor_digest: str | None = None
     policy_mutation_guide_status: str | None = None
-    sufficiency_project_id: UUID | None = None
-    sufficiency_guide_id: UUID | None = None
-    sufficiency_guide_version: str | None = None
-    sufficiency_snapshot_id: UUID | None = None
-    sufficiency_snapshot_hash: str | None = None
-    sufficiency_report_id: UUID | None = None
-    sufficiency_operation_id: UUID | None = None
-    sufficiency_request_digest: str | None = None
-    sufficiency_target_kind: str | None = None
-    sufficiency_execution_kind: str | None = None
-    sufficiency_setup_generation: int | None = None
-    sufficiency_stale_output_digest: str | None = None
-    sufficiency_material_digest: str | None = None
-    sufficiency_setup_service_custody: dict | None = None
-    submission_policy_context: dict | None = None
-    submission_policy_resource_digest: str | None = None
     exact_artifact_context: dict | None = None
     exact_artifact_resource_digest: str | None = None
+    intake_reservation_context: IntakeReservationResourceContext | SubmissionUploadAuthorizeResourceContext | None = None
     submission_preparation_context: dict | None = None
     submission_preparation_resource_digest: str | None = None
     submission_preparation_final_context: dict | None = None
@@ -373,42 +356,8 @@ def _policy_mutation_denial_binding_matches(
     )
 
 
-def _sufficiency_binding_matches(
-    binding: _PreparedAuthorizationBinding,
-    resource: ProjectGuideSufficiencyMutationResourceContext,
-) -> bool:
-    """Return whether final sufficiency lineage matches every prepared fact."""
-    custody = (
-        resource.setup_service_custody.model_dump(mode="json")
-        if resource.setup_service_custody is not None
-        else None
-    )
-    return (
-        binding.sufficiency_project_id == resource.scope_project_id
-        and binding.sufficiency_guide_id == resource.guide_id
-        and binding.sufficiency_guide_version == resource.guide_version
-        and binding.sufficiency_snapshot_id == resource.source_snapshot_id
-        and binding.sufficiency_snapshot_hash == resource.source_snapshot_hash
-        and binding.sufficiency_report_id == resource.sufficiency_report_id
-        and binding.sufficiency_operation_id == resource.operation_id
-        and binding.sufficiency_request_digest == resource.request_digest
-        and binding.sufficiency_target_kind == resource.target_kind
-        and binding.sufficiency_execution_kind == resource.execution_kind
-        and binding.sufficiency_setup_generation == resource.setup_generation
-        and binding.sufficiency_stale_output_digest == resource.stale_output_digest
-        and binding.sufficiency_material_digest == resource.material_digest
-        and binding.sufficiency_setup_service_custody == custody
-    )
 
 
-def _submission_policy_binding_matches(
-    binding: _PreparedAuthorizationBinding,
-    resource: ProjectSubmissionArtifactPolicyMutationResourceContext,
-) -> bool:
-    """Return whether final submission-policy facts exactly match preparation."""
-    return binding.submission_policy_context == resource.model_dump(
-        mode="json"
-    ) and binding.submission_policy_resource_digest == authorization_resource_digest(resource)
 
 
 def _submission_preparation_binding_matches(
@@ -428,69 +377,6 @@ def _submission_preparation_binding_matches(
 _CONSUMED = _Consumed()
 
 
-def _sufficiency_prepare_binding(action_id, caller_input, setup_bindings):
-    """Parse existing sufficiency custody separately from capability binding."""
-    sufficiency: dict[str, object] = {}
-    if not setup_bindings.get("guide_projection_prepare_context") and action_id in {
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_REPORT_CREATE,
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN,
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_WARNINGS_ACKNOWLEDGE,
-    }:
-        try:
-            raw_report_id = caller_input.request_value["report_id"]
-            raw_custody = caller_input.request_value["setup_service_custody"]
-            custody = None
-            if raw_custody:
-                custody_value = dict(raw_custody)
-                for field in (
-                    "setup_run_id",
-                    "scope_project_id",
-                    "guide_id",
-                    "source_snapshot_id",
-                    "task_id",
-                    "correlation_id",
-                ):
-                    custody_value[field] = UUID(str(custody_value[field]))
-                custody = ProjectSetupServiceCustodyContext.model_validate(custody_value)
-            sufficiency = {
-                "project_id": UUID(str(caller_input.request_value["project_id"])),
-                "guide_id": UUID(str(caller_input.request_value["guide_id"])),
-                "guide_version": str(caller_input.request_value["guide_version"]),
-                "snapshot_id": UUID(str(caller_input.request_value["source_snapshot_id"])),
-                "snapshot_hash": str(caller_input.request_value["source_snapshot_hash"]),
-                "report_id": UUID(str(raw_report_id)) if raw_report_id else None,
-                "operation_id": UUID(str(caller_input.request_value["operation_id"])),
-                "request_digest": str(caller_input.request_value["request_digest"]),
-                "target_kind": str(caller_input.request_value["target_kind"]),
-                "execution_kind": str(caller_input.request_value["execution_kind"]),
-                "setup_generation": int(caller_input.request_value["setup_generation"]),
-                "stale_output_digest": caller_input.request_value["stale_output_digest"],
-                "material_digest": caller_input.request_value["material_digest"],
-                "setup_service_custody": custody,
-            }
-            ProjectGuideSufficiencyMutationResourceContext(
-                resource_type="project_guide_sufficiency_mutation",
-                resource_id=sufficiency["report_id"] or sufficiency["snapshot_id"],
-                scope_project_id=sufficiency["project_id"],
-                guide_id=sufficiency["guide_id"],
-                guide_version=sufficiency["guide_version"],
-                source_snapshot_id=sufficiency["snapshot_id"],
-                source_snapshot_hash=sufficiency["snapshot_hash"],
-                sufficiency_report_id=sufficiency["report_id"],
-                operation_id=sufficiency["operation_id"],
-                request_digest=sufficiency["request_digest"],
-                target_kind=sufficiency["target_kind"],
-                execution_kind=sufficiency["execution_kind"],
-                setup_generation=sufficiency["setup_generation"],
-                stale_output_digest=sufficiency["stale_output_digest"],
-                material_digest=sufficiency["material_digest"],
-                setup_service_custody=sufficiency["setup_service_custody"],
-            )
-        except (KeyError, TypeError, ValueError) as exc:
-            raise PreparedAuthorizationHandleInvalid(
-                "invalid prepared authorization handle"
-            ) from exc
-    return sufficiency
 
 
 class PreparedAuthorizationService:
@@ -554,48 +440,11 @@ class PreparedAuthorizationService:
         return handle
 
     async def preflight(
-        self,
-        action_id: ActionId,
-        caller_input: PreparedAuthorizationInput,
-        scope: PreparedAuthorityScope,
-        resource: AuthorizationResourceContext,
+        self, action_id: ActionId, caller_input: PreparedAuthorizationInput,
+        scope: PreparedAuthorityScope, resource: AuthorizationResourceContext,
     ) -> None:
         """Revalidate current authority without issuing a handle or staging evidence."""
-        self._root_transaction()
-        binding = self._binding(action_id, caller_input, scope)
-        scope_matches = self._scope_from_resource(action_id, resource) == scope
-        if isinstance(resource, SubmissionBundlePreparationPreflightResourceContext):
-            resource_matches = _submission_preparation_binding_matches(binding, resource)
-        else:
-            resource_matches = prepared_compilation_matches(
-                binding.guide_compilation_context,
-                binding.guide_compilation_resource_digest,
-                resource,
-            )
-        if not scope_matches or not resource_matches:
-            raise PreparedAuthorizationHandleInvalid("invalid prepared authorization preflight")
-        authority = await self._authorization._prepare_prelocked(
-            self._consumer_token, action_id, scope
-        )
-        try:
-            setup_match = project_setup_resource_matches(
-                action_id, resource, authority.scope_project_id
-            )
-            if setup_match is False or (
-                setup_match is None
-                and action_id is not ActionId.ARTIFACT_SUBMISSION_BUNDLE_PREPARE
-                and not (
-                    action_id is ActionId.PROJECT_GUIDE_COMPILATION_REQUEST
-                    and isinstance(resource, ProjectGuideCompilationRequestResourceContext)
-                    and resource.trigger == "project_manager"
-                    and resource.scope_project_id == authority.scope_project_id
-                )
-            ):
-                raise PreparedAuthorizationUnsupported(
-                    AuthorizationDenialCode.RESOURCE_GUARD_DENIED
-                )
-        finally:
-            self._authorization._discard_prelocked(authority)
+        await preflight_authority(self, action_id, caller_input, scope, resource)
 
     def _live_issuance(self, handle: PreparedAuthorizationHandle) -> _Issuance:
         """Reject foreign, consumed and closed-session handles at the shared entry boundary."""
@@ -612,6 +461,9 @@ class PreparedAuthorizationService:
         """Bind consumption to its issued request, root transaction and exact resource."""
         if expected_action_id is not issuance.binding.action_id:
             raise PreparedAuthorizationHandleInvalid("invalid prepared authorization handle")
+        if (type(final_resource_context) is IntakeAcceptanceResourceContext
+                and issuance.binding.idempotency_key != final_resource_context.idempotency_key):
+            raise PreparedAuthorizationHandleInvalid("invalid prepared acceptance key")
         rebound = self._binding(expected_action_id, caller_input, issuance.binding.scope)
         if rebound != issuance.binding:
             raise PreparedAuthorizationHandleInvalid("invalid prepared authorization handle")
@@ -684,6 +536,21 @@ class PreparedAuthorizationService:
         if checker_runtime_matches is False:
             raise PreparedAuthorizationHandleInvalid("invalid prepared checker runtime authority")
 
+    def _validate_artifact_consumption(self, issuance, final_resource_context):
+        """Require the exact artifact custody facts sealed at preparation."""
+        if isinstance(
+            final_resource_context,
+            (
+                PreSubmitCheckerInputResourceContext, SubmissionBindingResourceContext,
+                SubmissionCreationResourceContext, IntakeAcceptanceResourceContext,
+                SubmissionSourceCleanupResourceContext, SubmissionFinalizationResourceContext, TaskImportSourceResourceContext,
+            ),
+        ) and not exact_artifact_binding_matches(
+            issuance.binding.exact_artifact_context,
+            issuance.binding.exact_artifact_resource_digest, final_resource_context,
+        ):
+            raise PreparedAuthorizationHandleInvalid("invalid prepared authorization handle")
+
     async def consume(
         self,
         handle: PreparedAuthorizationHandle,
@@ -694,6 +561,16 @@ class PreparedAuthorizationService:
         """Consume one exact capability before evaluating and evidencing final facts."""
         issuance = self._live_issuance(handle)
         self._validate_consumption(issuance, expected_action_id, caller_input, final_resource_context)
+        if expected_action_id is ActionId.SUBMISSION_INTAKE_RESERVE and (
+            type(final_resource_context) is not IntakeReservationResourceContext
+            or issuance.binding.intake_reservation_context != final_resource_context
+        ):
+            raise PreparedAuthorizationHandleInvalid("invalid prepared intake authorization")
+        if expected_action_id is ActionId.SUBMISSION_UPLOAD_AUTHORIZE and (
+            type(final_resource_context) is not SubmissionUploadAuthorizeResourceContext
+            or issuance.binding.intake_reservation_context != final_resource_context
+        ):
+            raise PreparedAuthorizationHandleInvalid("invalid prepared upload authorization")
         if expected_action_id in TASK_ACTIONS | TASK_IMPORT_BATCH_ACTIONS and (
             not isinstance(final_resource_context, (TaskAuthorityResourceContext, TaskImportBatchResourceContext))
             or issuance.binding.task_authority_context != final_resource_context
@@ -732,27 +609,7 @@ class PreparedAuthorizationService:
             ),
         ) and not _policy_mutation_binding_matches(issuance.binding, final_resource_context):
             raise PreparedAuthorizationHandleInvalid("invalid prepared authorization handle")
-        if isinstance(
-            final_resource_context, ProjectGuideSufficiencyMutationResourceContext
-        ) and not _sufficiency_binding_matches(issuance.binding, final_resource_context):
-            raise PreparedAuthorizationHandleInvalid("invalid prepared authorization handle")
-        if isinstance(
-            final_resource_context, ProjectSubmissionArtifactPolicyMutationResourceContext
-        ) and not _submission_policy_binding_matches(issuance.binding, final_resource_context):
-            raise PreparedAuthorizationHandleInvalid("invalid prepared authorization handle")
-        if isinstance(
-            final_resource_context,
-            (
-                PreSubmitCheckerInputResourceContext,
-                SubmissionBindingResourceContext,
-                SubmissionCreationResourceContext,
-                TaskImportSourceResourceContext,
-            ),
-        ) and not exact_artifact_binding_matches(
-            issuance.binding.exact_artifact_context,
-            issuance.binding.exact_artifact_resource_digest, final_resource_context,
-        ):
-            raise PreparedAuthorizationHandleInvalid("invalid prepared authorization handle")
+        self._validate_artifact_consumption(issuance, final_resource_context)
         if isinstance(
             final_resource_context, SubmissionBundlePreparationResourceContext
         ) and not _submission_preparation_binding_matches(issuance.binding, final_resource_context):
@@ -830,6 +687,16 @@ class PreparedAuthorizationService:
         denial: PreparedAuthorizationUnsupported,
     ) -> NoReturn:
         """Evidence an exact prepare-time denial without issuing a handle."""
+        if action_id is ActionId.SUBMISSION_INTAKE_RESERVE and type(final_resource_context) is IntakeReservationPreflightResourceContext:
+            self._root_transaction()
+            scope = PreparedAuthorityScope(kind=PreparedAuthorityScopeKind.PROJECT,
+                                           project_id=final_resource_context.scope_project_id)
+            if caller_input is None or not intake_preflight_matches(caller_input, final_resource_context, scope):
+                raise PreparedAuthorizationHandleInvalid("invalid intake preflight denial")
+            await self._authorization._complete_prepared_denial(
+                self._consumer_token, action_id, final_resource_context, denial.denial_code,
+            )
+            raise RuntimeError("denied intake preflight unexpectedly returned")
         if type(final_resource_context) is ContributionPolicyMutationScopeDenialResourceContext:
             self._root_transaction()
             if caller_input is not None or action_id != final_resource_context.requested_action:
@@ -846,6 +713,16 @@ class PreparedAuthorizationService:
             else self._scope_from_resource(action_id, final_resource_context)
         )
         binding = self._binding(action_id, caller_input, scope)
+        if action_id is ActionId.SUBMISSION_INTAKE_RESERVE and (
+            type(final_resource_context) is not IntakeReservationResourceContext
+            or binding.intake_reservation_context != final_resource_context
+        ):
+            raise PreparedAuthorizationHandleInvalid("invalid prepared intake denial")
+        if action_id is ActionId.SUBMISSION_UPLOAD_AUTHORIZE and (
+            type(final_resource_context) is not SubmissionUploadAuthorizeResourceContext
+            or binding.intake_reservation_context != final_resource_context
+        ):
+            raise PreparedAuthorizationHandleInvalid("invalid prepared upload authorization denial")
         if isinstance(final_resource_context, ProjectCreateResourceContext) and not (
             _project_create_binding_matches(binding, final_resource_context)
         ):
@@ -853,14 +730,6 @@ class PreparedAuthorizationService:
         if isinstance(
             final_resource_context, ProjectPolicyMutationPrepareDenialResourceContext
         ) and not _policy_mutation_denial_binding_matches(binding, final_resource_context):
-            raise PreparedAuthorizationHandleInvalid("invalid prepared authorization handle")
-        if isinstance(
-            final_resource_context, ProjectGuideSufficiencyMutationResourceContext
-        ) and not _sufficiency_binding_matches(binding, final_resource_context):
-            raise PreparedAuthorizationHandleInvalid("invalid prepared authorization handle")
-        if isinstance(
-            final_resource_context, ProjectSubmissionArtifactPolicyMutationResourceContext
-        ) and not _submission_policy_binding_matches(binding, final_resource_context):
             raise PreparedAuthorizationHandleInvalid("invalid prepared authorization handle")
         if type(final_resource_context) is CheckerRetryPrepareDenialResourceContext and not (
             checker_retry_denial_resource_matches(
@@ -930,10 +799,6 @@ class PreparedAuthorizationService:
             operation_id, project_id, operation_generation = parse_project_create_binding(
                 dict(caller_input.request_value), PreparedAuthorizationHandleInvalid
             )
-        submission_policy_context, submission_policy_resource_digest = parse_submission_policy_prepare(
-            action_id, caller_input.request_value, setup_bindings.get("guide_projection_prepare_context"),
-        )
-        sufficiency = _sufficiency_prepare_binding(action_id, caller_input, setup_bindings)
         return _PreparedAuthorizationBinding(
             action_id=action_id,
             actor_ref_kind=ActorReferenceKind.ACTOR_PROFILE,
@@ -949,27 +814,10 @@ class PreparedAuthorizationService:
             project_create_project_id=project_id,
             project_create_generation=operation_generation,
             **parse_prepared_guide_mutation(action_id, caller_input.request_value),
-            sufficiency_project_id=sufficiency.get("project_id"),
-            sufficiency_guide_id=sufficiency.get("guide_id"),
-            sufficiency_guide_version=sufficiency.get("guide_version"),
-            sufficiency_snapshot_id=sufficiency.get("snapshot_id"),
-            sufficiency_snapshot_hash=sufficiency.get("snapshot_hash"),
-            sufficiency_report_id=sufficiency.get("report_id"),
-            sufficiency_operation_id=sufficiency.get("operation_id"),
-            sufficiency_request_digest=sufficiency.get("request_digest"),
-            sufficiency_target_kind=sufficiency.get("target_kind"),
-            sufficiency_execution_kind=sufficiency.get("execution_kind"),
-            sufficiency_setup_generation=sufficiency.get("setup_generation"),
-            sufficiency_stale_output_digest=sufficiency.get("stale_output_digest"),
-            sufficiency_material_digest=sufficiency.get("material_digest"),
-            sufficiency_setup_service_custody=(
-                sufficiency["setup_service_custody"].model_dump(mode="json")
-                if sufficiency.get("setup_service_custody") is not None
-                else None
-            ),
-            submission_policy_context=submission_policy_context,
-            submission_policy_resource_digest=submission_policy_resource_digest,
             lifecycle_command=parse_lifecycle_prepare(action_id, caller_input, scope, self._context),
+            intake_reservation_context=parse_intake_binding(
+                action_id, caller_input.request_value, caller_input.idempotency_key, PreparedAuthorizationHandleInvalid,
+            ),
             task_authority_context=parse_task_authority_binding(
                 action_id, caller_input.request_value, PreparedAuthorizationHandleInvalid,
                 caller_input.idempotency_key,
@@ -1003,7 +851,11 @@ class PreparedAuthorizationService:
         if admin_scope := _admin_prepared_scope(action_id, resource):
             return admin_scope
         expected_project_resource = (
-            PROJECT_MUTATION_RESOURCE_BY_ACTION.get(action_id)
+            {
+                ActionId.SUBMISSION_INTAKE_RESERVE: IntakeReservationResourceContext,
+                ActionId.SUBMISSION_UPLOAD_AUTHORIZE: SubmissionUploadAuthorizeResourceContext,
+            }.get(action_id)
+            or PROJECT_MUTATION_RESOURCE_BY_ACTION.get(action_id)
             or GUIDE_PROPOSAL_RESOURCE_BY_ACTION.get(action_id)
             or COMPILATION_RESOURCE_BY_ACTION.get(action_id)
             or (TaskAuthorityResourceContext if action_id in TASK_ACTIONS else None)
@@ -1012,13 +864,8 @@ class PreparedAuthorizationService:
         )
         if action_id in CONTRIBUTION_POLICY_MUTATION_ACTIONS and isinstance(resource, ContributionPolicyMutationResourceContext):
             return PreparedAuthorityScope(kind=PreparedAuthorityScopeKind.PROJECT, project_id=resource.scope_project_id)
-        if action_id in ADAPTER_BINDING_MUTATION_ACTIONS and isinstance(
-            resource, AdapterBindingMutationResourceContext
-        ):
-            return PreparedAuthorityScope(
-                kind=PreparedAuthorityScopeKind.PROJECT,
-                project_id=resource.scope_project_id,
-            )
+        if action_id in ADAPTER_BINDING_MUTATION_ACTIONS and isinstance(resource, AdapterBindingMutationResourceContext):
+            return PreparedAuthorityScope(kind=PreparedAuthorityScopeKind.PROJECT, project_id=resource.scope_project_id)
         if action_id in {
             ActionId.PROJECT_GUIDE_CREATE,
             ActionId.PROJECT_GUIDE_UPDATE,
@@ -1071,7 +918,7 @@ class PreparedAuthorizationService:
                 kind=PreparedAuthorityScopeKind.PROJECT,
                 project_id=resource.scope_project_id,
             )
-        if isinstance(resource, SubmissionCreationResourceContext):
+        if isinstance(resource, (SubmissionCreationResourceContext, IntakeAcceptanceResourceContext)):
             return PreparedAuthorityScope(
                 kind=PreparedAuthorityScopeKind.PROJECT,
                 project_id=resource.scope_project_id,

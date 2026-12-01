@@ -43,7 +43,7 @@ async def test_operator_task_cli_public_socket_and_fresh_authority(
 ):
     env = api_environment()
     env["WORKSTREAM_E2E_FLOW_ISSUER"] = "https://identity.flowresearch.tech"
-    env["WORKSTREAM_FLOW_AUTH_ISSUER"] = env["WORKSTREAM_E2E_FLOW_ISSUER"]
+    env["WORKSTREAM_TOKEN_ISSUER"] = env["WORKSTREAM_E2E_FLOW_ISSUER"]
     assert env["WORKSTREAM_DATABASE_URL"] == clean_postgres_database
     assert_isolated_database_url(env["WORKSTREAM_DATABASE_URL"])
     issuer, audience, secret = flow_settings(env)
@@ -160,13 +160,12 @@ async def test_operator_task_cli_public_socket_and_fresh_authority(
                     )
                     assert created.status_code == 201, created.text
                     task = created.json()["id"]
-                    for action in ("screen", "release"):
-                        transitioned = await direct.post(
-                            f"/api/v1/tasks/{task}/{action}",
-                            headers=manager_headers | {"Idempotency-Key": str(uuid4())},
-                            json={"reason": "Prepare Operator task CLI public proof"},
-                        )
-                        assert transitioned.status_code in (200, 201), transitioned.text
+                    published = await direct.post(
+                        f"/api/v1/projects/{project}/tasks/{task}/publish",
+                        headers=manager_headers | {"Idempotency-Key": str(uuid4())},
+                        json={"reason": "Prepare Operator task CLI public proof"},
+                    )
+                    assert published.status_code in (200, 201), published.text
                     tasks.append(task)
                 claimed = await direct.post(
                     f"/api/v1/tasks/{tasks[0]}/claim",

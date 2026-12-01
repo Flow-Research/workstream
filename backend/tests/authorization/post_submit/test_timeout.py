@@ -68,7 +68,7 @@ async def test_outer_deadline_revalidates_material_after_cleanup(tmp_path, isola
                 assert after[0][0]["status"] == "infrastructure_failed"
                 assert after[0][0]["material_custody"] is None
                 assert after[1] == before[1] + 1  # finalization only; no second read allow
-                assert after[2:] == before[2:]
+                assert after[2] == before[2] and after[3] == before[3] + 1
             else:
                 with pytest.raises(PostSubmissionMaterializationUnavailable):
                     await asyncio.wait_for(task, 10)
@@ -83,18 +83,16 @@ async def test_outer_deadline_revalidates_material_after_cleanup(tmp_path, isola
 
 
 def controlled_deadline(monkeypatch, execution):
-    """Use the real timeout, armed only after the boundary under test is reached."""
-    # This budget also determines the durable lease. Keep its finalization margin
-    # inside the installed one-hour lease guard while disarming only this timer.
-    controlled_seconds = 300
-    original_timeout, deadlines = asyncio.timeout, []
-    def timeout(seconds):
-        timer = original_timeout(None if seconds == controlled_seconds else seconds)
-        if seconds == controlled_seconds:
+    """Arm a controlled timeout around _materialize_while_owned after the boundary is reached."""
+    deadlines = []
+    original = execution.PostSubmissionExecutor._materialize_while_owned
+
+    async def timed_materialize(self, request, lease):
+        async with asyncio.timeout(None) as timer:
             deadlines.append(timer)
-        return timer
-    monkeypatch.setattr(execution.PostSubmissionExecutor, "_execution_budget_seconds", staticmethod(lambda request: controlled_seconds))
-    monkeypatch.setattr(asyncio, "timeout", timeout)
+            return await original(self, request, lease)
+
+    monkeypatch.setattr(execution.PostSubmissionExecutor, "_materialize_while_owned", timed_materialize)
     return deadlines
 
 

@@ -23,13 +23,19 @@ from scripts.run_isolated_tests import LOOPBACK, NAME_RE, ROLE_RE
 DDL_LOCK_DIRECTORY = Path("/tmp")
 # Match the PostgreSQL 16 engine used by Backend CI. Catalog identity rendering
 # differs across major versions; regenerate only after comparing actual objects.
-EXPECTED_PUBLIC_SCHEMA_SHA256 = "f204b89f25c35831910b6c9d0811371d43aade37f0204a7a6a23d68b51c2e874"
+EXPECTED_PUBLIC_SCHEMA_SHA256 = "f84ea2bab9a7d5e170665e3ea0976b967f67b37959a6e3b122f8f539ebd5df0c"
 PROTECTED_TEST_TABLES = (
-    "actor_profile_migration_state",
     "alembic_version",
     "iso_4217_currency_codes",
 )
 RESETTABLE_TEST_TABLES = (
+    "guide_document_upload_authorizations",
+    "submission_upload_authorizations",
+    "submission_source_upload_receipts",
+    "submission_source_cleanup_claims",
+    "submission_source_capacity_profiles",
+    "submission_source_charges",
+    "submission_intake_operations",
     "joint_lifecycle_release_control",
     "joint_lifecycle_transitions",
     "actor_identity_links",
@@ -95,15 +101,10 @@ RESETTABLE_TEST_TABLES = (
     "guide_sufficiency_reports",
     "guide_sufficiency_report_source_usages",
     "guide_sufficiency_mutation_idempotency_records",
-    "legacy_actor_identities",
-    "legacy_workflow_eligibility",
     "outbox_delivery_attempts",
     "outbox_events",
     "policy_mutation_idempotency_records",
     "pre_submit_checker_policies",
-    "pre_submit_evidence_results",
-    "pre_submit_evidence_sets",
-    "pre_submit_execution_attempts",
     "project_compensation_adapter_bindings",
     "project_compensation_units",
     "project_compensation_unit_creation_events",
@@ -184,6 +185,11 @@ RESETTABLE_TEST_TABLES = (
     "workstream_tasks",
 )
 TRUNCATE_GUARDED_TABLES = (
+    "submission_intake_operations",
+    "submission_source_capacity_profiles",
+    "submission_source_charges",
+    "submission_source_upload_receipts",
+    "submission_source_cleanup_claims",
     "artifact_task_import_sources",
     "external_checker_registry_entries",
     "joint_lifecycle_release_control",
@@ -241,9 +247,6 @@ TRUNCATE_GUARDED_TABLES = (
     "outbox_delivery_attempts",
     "outbox_events",
     "policy_mutation_idempotency_records",
-    "pre_submit_evidence_results",
-    "pre_submit_evidence_sets",
-    "pre_submit_execution_attempts",
     "contribution_award_definitions",
     "contribution_policies",
     "contribution_policy_versions",

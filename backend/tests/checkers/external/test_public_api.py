@@ -225,7 +225,7 @@ async def test_registration_commit_boundary_db_failure_rolls_back_and_same_key_r
 
     assert failed.status_code == 503, failed.text
     error = failed.json()["error"]
-    assert set(error) == {"code", "message", "retryable", "correlation_id", "details"}
+    assert set(error) == {"code", "message", "retryable", "correlation_id", "details", "violations", "violations_truncated"}
     assert error["code"] == "external_checker_registry_unavailable"
     assert error["retryable"] is True
     assert error["details"] == {}

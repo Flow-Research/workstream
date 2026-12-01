@@ -20,6 +20,13 @@ amount, currency, payout type or separate guide-keyed compensation stamp.
 Compensation terms and lineage are governed solely by the locked
 ContributionPolicyVersion and resulting awards.
 
+Contributors list their claims at `GET /api/v1/actors/me/assignments`. Each
+entry includes its `assignment_id`, lifecycle state and latest submission.
+For the current action, read `GET /api/v1/actors/me/assignments/{assignment_id}`.
+Its top-level `next_action` accounts for intake already in progress, evaluation,
+revision and closure. A contributor can use the same detail read to see PRE
+feedback after a rejected ZIP and contribution evidence after acceptance.
+
 ## Records and ownership
 
 - `ActorProfile` and `ActorIdentityLink` are canonical actor and external
@@ -52,8 +59,8 @@ Contributor commands and work context use canonical project authority:
 | `GET /api/v1/projects/{project_id}/tasks/{task_id}` | Covered Project Manager; exact project/task; all task states |
 | `GET /api/v1/projects/{project_id}/tasks/{task_id}/submission-requirements` | Covered Project Manager; exact project/task and original locked policy |
 | `POST /api/v1/projects/{project_id}/tasks` | Covered Project Manager; existing project; guide not required for draft |
-| `POST /api/v1/tasks/{task_id}/screen` | Covered Project Manager; draft; approved active guide and complete policy lineage |
-| `POST /api/v1/tasks/{task_id}/release` | Covered Project Manager; screening; frozen policy validation and nonblank decision reason |
+| `PATCH /api/v1/projects/{project_id}/tasks/{task_id}` | Project Manager edits an unlocked draft using its current ETag in `If-Match` |
+| `POST /api/v1/projects/{project_id}/tasks/{task_id}/publish` | Project Manager publishes a draft after validation against the approved guide and policies |
 | `POST /api/v1/tasks/{task_id}/claim` | Active same-project Submitter; ready, unassigned task |
 | `GET /api/v1/tasks/{task_id}/work-context` | Active same-project Submitter; ready unassigned task or exact own assignment |
 | `GET /api/v1/tasks/{task_id}/guide/documents/{document_id}/content` | Active exact own assignment and same-project Submitter; document must belong to task's locked snapshot; denied selectors concealed |
@@ -65,125 +72,88 @@ Audit Authority task history and removes the old unbounded task-only audit route
 
 There is no self-activation endpoint. A contributor cannot acquire permission
 through profile creation, skill tags or identity-token claims.
-There is no public JSON-packet submission creation route. Contributors upload
-one ZIP through the public submission-bundle preparation route, then the public
-`POST /api/v1/tasks/{task_id}/submissions` operation consumes a fresh ready
-admission through the canonical writer for initial work or exact checker
-remediation. The corresponding GET remains a history
-read, not creation authority.
+A manager creates a draft by supplying a nonblank title and description.
+The task can also include type, difficulty, skills, estimated minutes, an
+external task ID, acceptance or rejection criteria, and a deadline with a UTC
+offset. Workstream assigns the source identity and records the deadline in UTC.
 
-## Canonical Task-Import Sources
+A contributor sends the ZIP directly to `POST /api/v1/tasks/{task_id}/submissions`
+with `Content-Type: application/zip` and an idempotency key. After an interrupted
+response, the contributor can recover the operation using that key. See the
+[submission command and progress contract](spec_submission_execution.md).
 
-The [published JSON schema](../contracts/task-import.schema.json) defines
-`workstream.task_import.v1`: optional display metadata and 1..500 task rows.
-Each row has a required case-sensitive `external_task_id` (1..200 characters,
-no surrounding whitespace or control characters), nonblank `title` and
-`description`, and optional `task_type`, `difficulty`, `skill_tags`,
-`estimated_time_minutes`, `acceptance_criteria` and `rejection_criteria`. Text and collection bounds
-are part of the schema. Omitted or null task-local acceptance criteria remain
-optional through single and bulk SCREEN/RELEASE; the locked project guide
-supplies the governed requirements. Screening still requires nonblank title
-and description, active-guide custody and exact policy locks. Supplied criteria
-retain their schema type/length checks and exact text.
-External IDs must be unique inside the document;
-duplicate errors identify the zero-based row and the first duplicate's row.
-The parser accepts only strict UTF-8 JSON. It rejects a BOM, duplicate object
-members, non-finite numbers, NUL and unpaired surrogates. The source ceiling is 8 MiB.
+### Editing a draft
 
-Client conversions map category to `task_type`, languages/tools to `skill_tags`
-and the external source ID to `external_task_id`. ART retains the exact received
-JSON bytes and server-computed SHA-256/count, including formatting; a converted
-CSV is not claimed to be the original CSV. Callers cannot supply task state,
-locked guide/policy identities, creator identity or server provenance fields.
+Read `GET /api/v1/projects/{project_id}/tasks/{task_id}` as a Project Manager.
+The response includes `can_edit` and an `ETag` header. When the draft is
+editable, send changed instruction fields to `PATCH` at the same URL with
+that value in `If-Match` and a fresh UUID in `Idempotency-Key`. Omitted fields
+retain their values. For example, `{"acceptance_criteria":null}` clears optional
+task-local criteria. A stale ETag returns 412. Read the draft again before
+applying your edit. For a lost response, retry the original payload and both
+original headers. The upload, external task ID and original creation receipt
+remain available with their original values.
 
-PILOT-02A supplies usable authorized declaration, upload, status and verified
-download through the [ART source custody contract](spec_artifact_storage_service.md#task-import-source-custody).
-These operations create no Tasks. Failed or abandoned declarations remain
-retained source records with no batch/task success claim. The separate atomic JSON-to-DRAFT import contract is below. Source custody alone
-still supplies no batch screen/release or CLI conversion.
+## Bulk draft creation
 
-### Atomic JSON-to-DRAFT import contract
+A Project Manager sends a JSON file to
+`POST /api/v1/projects/{project_id}/task-import-batches` with
+`Content-Type: application/json` and a UUID `Idempotency-Key`.
+Each entry follows the single-task creation contract. For example:
 
-`POST /api/v1/projects/{project_id}/task-import-batches` accepts only a native
-`source_id` and the shared UUID `Idempotency-Key`. A covered Project Manager's
-first import reads and verifies actual provider bytes, parses the retained JSON,
-then creates one immutable native batch and every DRAFT Task in one root. Each
-row uses the normal authorized Task creation and `TaskCreated` evidence; a
-later row, audit, binding or uniqueness failure rolls back the complete batch.
-Case-sensitive project/external-ID uniqueness covers all non-NULL Task external
-IDs, including normal creation. Existing arbitrary `import_batch_id` strings
-remain metadata; only immutable native membership supplies batch custody.
+```json
+{
+  "tasks": [
+    {"title": "Review the example", "description": "Check the supplied example."},
+    {"title": "Verify the setup", "description": "Run the setup steps.", "external_task_id": "setup-2"}
+  ]
+}
+```
 
-The server stamps `json_import`, `task-import-source:<source UUID>`, the actual
-received-file SHA and the native batch UUID spelling. Normal manual TaskCreate
-cannot select `json_import`; row input cannot supply these labels or other
-provenance. Published difficulty values through 80 characters are preserved.
-The response retains original document order, optional display label and original
-Task creation facts; it does not transition or assign any Task.
+Send 1–500 tasks in up to 8 MiB of UTF-8 JSON. Supplied external identifiers
+are case-sensitive and unique within the project. Omission and null both mean
+the task has no external identifier. Workstream returns validation errors with
+zero-based paths such as `body.tasks.1.external_task_id`. The exact input
+limits are in the [published JSON schema](../contracts/task-import.schema.json).
 
-After commit, same-key replay and a new key selecting the same actual project/
-SHA/byte-count recover the original batch and Task IDs after fresh batch/source
-authority, even after Tasks advance. This recovery uses immutable native
-source/verification/acknowledgement receipts and performs no provider read or
-reparsing. A different source needs its own actual verified receipt; a claimed
-SHA alone cannot recover. Reusing the original key with a changed source selector
-conflicts even if both verified sources contain identical bytes.
+Workstream records the original source identity, hashes the actual bytes,
+and verifies the stored source. All drafts and their creation evidence commit
+in one transaction. A failure on any row leaves zero drafts from that command.
+Retry an interrupted upload with its original file and idempotency key.
+After commit, a request with the same key and instructions returns the original
+receipt even if the file formatting changes. Reusing the key with changed
+instructions returns a conflict after authorization.
 
-`GET /api/v1/projects/{project_id}/task-import-batches/{batch_id}` returns original
-creation facts separately from current states selected by ordered native
-membership. Missing, foreign and revoked status access is concealed. The bounded
-implementation and required native proof are recorded in the
-[atomic-import change record](../.commitrail/changes/pilot02-atomic-json-draft-import.md).
+`GET /api/v1/projects/{project_id}/task-import-batches/{batch_id}` returns the
+original draft creation receipt and the current state of each member in input
+order. The native batch membership remains authoritative after a task advances.
 
-### Explicit whole-batch screening and release contract
+### Publish a task batch
 
-Separate `POST /api/v1/projects/{project_id}/task-import-batches/{batch_id}/screen`
-and `/release` accept a reason and exactly one UUID `Idempotency-Key`. SCREEN
-permits an omitted reason; RELEASE requires the normal nonblank decision reason.
-Both operate on the complete immutable native import membership, preserving
-original row order. Arbitrary `Task.import_batch_id` metadata cannot select
-members. Each actual Task consumes fresh covered-PM authority through the normal
-SCREEN/RELEASE owner, with all Task/assignment custody locked before authority
-and guide/policy evaluation. One caller transaction commits every member's normal
-transition, guide/policy locks, authority evidence and success receipt together;
-a late failure rolls back the complete successful effect set.
+Call `POST /api/v1/projects/{project_id}/task-import-batches/{batch_id}/publish`
+with a UUID `Idempotency-Key`. The body is optional and may contain a reason.
+Workstream resolves the original ordered batch membership and checks the manager's
+current authority on every member. It validates drafts, locks their exact policy
+versions, and commits the transitions, decisions and receipts in one transaction.
+Invalid task fields and states are reported by zero-based input index. A failed
+batch leaves every member in its previous state.
 
-The compact response identifies project, native batch, operation and row count,
-then returns every ordered Task ID, row index, poststate, locked guide version,
-locked ContributionPolicyVersion ID and locked context hash. It repeats no Task
-instructions. SCREEN returns `screening`; RELEASE returns `ready`. The server
-records a separate aggregate retry namespace and retained canonical per-Task
-keys; callers cannot choose those row keys or attach old standalone successes.
-
-Same-key replay reauthorizes every current member and recovers the exact recorded
-response only while all Tasks retain their corresponding poststate, unassigned
-custody and locked context. A partially advanced or assigned member refuses the
-whole operation, as does a changed reason, selector or member set. This differs
-from import replay, which recovers original DRAFT creation facts after Tasks
-advance. An uncertain client write requires manual replay of the unchanged
-project, batch, operation, reason and key; later authority or Task changes may
-prevent recovery. There are no automatic write retries or per-row commits.
-
-The CLI keeps local CSV conversion, source declaration/upload/status, import,
-batch status, screening and release explicit. UTF-8 quoted CSV and semicolon skill
-fields produce validated canonical JSON; its exact bytes supply the uploaded
-SHA/count. The server retains those JSON bytes, with no claim to retaining the
-original CSV. Native aggregate DDL and the public 200/500-member journey are
-implemented in the [bulk/CLI change record](../.commitrail/changes/pilot02-bulk-transitions-cli.md).
-Its historical native proofs name their exact sources; current-source verification
-and full hosted evidence are recorded separately in the PR. This contract does
-not claim deployment.
+The response includes the project, batch, row count, and each task's index, ID,
+ready status, locked guide version, contribution policy version ID and context hash.
+To recover a lost response, repeat the original request with its key. Recovery
+checks current manager authority and returns the captured publication. The batch
+status read shows current member states. MCP and CLI adaptation follow the API change.
 
 ## Transitions and locked lineage
 
 Stored task states use the canonical lowercase tokens:
 
 ```text
-draft -> screening -> ready -> in_progress
+draft -> ready -> in_progress
 ```
 
-- Screening requires the existing project/guide and task-content prerequisites
-  and stamps locked policy references; release requires complete locks.
+- Publication checks task instructions, validates the project guide and locks
+  its policy references before making work available to claim.
 - Claim validates the task's locked context, creates one active assignment and
   immediately moves the task to `in_progress` in the same transaction.
 - The database claim time also becomes the assignment start time; no separate
@@ -580,28 +550,20 @@ separately by ARCH-03C4; timed contributor leases and voluntary skip remain defe
 
 ### Manager readiness commands
 
-Create, screen and release require exactly one UUID `Idempotency-Key`. Header
-validation precedes canonical actor resolution and product SQL; token verification
-and rate controls still apply first. Authority comes from a covering Project
-Manager grant, never token roles or task creation attribution.
+Create, edit and publish each require one UUID `Idempotency-Key` and a covering
+Project Manager grant. The manager detail returns the ETag needed for an edit.
+If the draft changes before the edit, read it again and apply the change against
+the new ETag. Creation and editing leave the task in draft.
 
-Each command commits its task change, AUTH decision, shared lifecycle evidence and
-immutable replay receipt in one transaction. Create binds the project and full
-normalized payload; screen/release bind the task and reason. A retry rechecks live
-authority. An unchanged request returns its original result only while task state
-and locked context still match. Task advancement conflicts; activating a successor
-guide alone does not change the task's frozen policy selection. Separate actors
-and actions have separate replay namespaces. These receipts do not invent an
-assignment for manager work.
+The command and its AUTH decision, lifecycle evidence and replay receipt commit
+together. An exact retry checks the manager's current authority and returns the
+original response. A different payload with the same key returns a conflict.
+A fresh publish request for an already published task returns a state conflict
+to an authorized manager. Claims and newer guides preserve the original publication.
 
-`TaskCreated`, `TaskScreened` and `TaskReleased` retain exact task/project/decision
-references without assignment. Creation retains source type; screen/release retain
-complete locked policy references. The bounded audit projection exposes its fixed
-scalar fields, including the decision reference, without private payloads.
-
-A new command for an invalid task state is denied by AUTH with 403. A currently
-authorized replay whose task has advanced returns 409 instead of mutating it.
-
+`TaskCreated` records the task source. `TaskDraftEdited` records the manager
+decision. `TaskPublished` records the transition from draft to ready and its
+locked policy lineage. All three reference the task, project and AUTH decision.
 
 ### Exact detail and requirements authority
 
@@ -708,12 +670,14 @@ and public intake are delivered by PILOT-04 and ARCH-02I-B respectively.
 
 ### Checked packet custody at admission-backed creation
 
-ARCH-04E1B-B4 forwards the canonical summary/attestation commitment from the
-actual Submission request to ART. Consumption rejects a different packet before
-binding or consumed replay. PostgreSQL also checks the final bound Submission
-against retained pre-submit evidence at commit, permitting the existing atomic
-insert-then-bind sequence. B4 established this owner boundary; PILOT-04 and
-ARCH-02I-B subsequently supplied selected dispatch and public intake.
+The contributor uploads the raw ZIP to `POST /api/v1/tasks/{task_id}/submissions`
+with the assignment ID and an idempotency key. ART binds the verified source
+and PRE findings to the intake operation. A successful upload returns HTTP 202
+with the operation ID. Background finalization creates the immutable Submission.
+If the upload response is lost, the contributor can read
+`GET /api/v1/tasks/{task_id}/submission-operations` with the original
+`idempotency_key`. A caller holding the receipt can use `operation_id` instead.
+The read returns the Submission ID once finalization commits.
 
 
 ### Submission evaluation input facts
@@ -731,10 +695,8 @@ Submission, both exact AUTH decisions, the generation-one evaluation reservation
 TASK evaluation_pending and one shared request event. Admission-scoped replay
 validates the original immutable owners under live authority without reserve or
 append calls; it cannot reset a later generation. Every new predecessor-linked
-Submission uses the same writer. ARCH-02I-B exposes public ZIP preparation
-and admission-backed Submission creation; PILOT-04 registers selected request
-and completion handlers. The bounded local public API/Celery drill starts from public guide
-inputs with recorded inference; hosted operation remains separate.
+Submission uses the same writer. Durable delivery invokes the selected POST
+checker and routes its completed result under the task's locked policies.
 
 ARCH-04F3 names the supported predecessor-linked creation kind
 `checker_remediation`. TASK locks its task, assignment and latest Submission,

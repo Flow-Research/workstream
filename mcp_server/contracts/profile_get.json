@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "9f5209efbf3e67b8e1a50ed1bc635c2fdfd344c1d90457dc1cd200cc0745abdd",
+  "canonical_sha256": "79f90ec8a48b8cde105c99f74c60fef07079bcb3a8616772edf4b67ed6b3329c",
   "components": {
     "schemas": {
       "ActorProfileSelfResponse": {
@@ -73,14 +73,6 @@
             ],
             "title": "Last Seen At"
           },
-          "project_role_grants": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "title": "Project Role Grants",
-            "type": "array"
-          },
           "status": {
             "enum": [
               "active",
@@ -133,6 +125,18 @@
           "retryable": {
             "title": "Retryable",
             "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "$ref": "#/components/schemas/ApiViolation"
+            },
+            "maxItems": 20,
+            "title": "Violations",
+            "type": "array"
+          },
+          "violations_truncated": {
+            "title": "Violations Truncated",
+            "type": "boolean"
           }
         },
         "required": [
@@ -140,24 +144,17 @@
           "message",
           "details",
           "correlation_id",
-          "retryable"
+          "retryable",
+          "violations",
+          "violations_truncated"
         ],
         "title": "ApiError",
         "type": "object"
       },
       "ApiErrorResponse": {
         "additionalProperties": false,
-        "description": "Canonical error plus additive legacy compatibility fields.",
+        "description": "One canonical error envelope.",
         "properties": {
-          "detail": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detail"
-          },
           "error": {
             "$ref": "#/components/schemas/ApiError"
           }
@@ -166,6 +163,49 @@
           "error"
         ],
         "title": "ApiErrorResponse",
+        "type": "object"
+      },
+      "ApiViolation": {
+        "additionalProperties": false,
+        "description": "One safe correction to a declared input field or indexed item.",
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "maximum": 2147483647.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "Path",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "title": "ApiViolation",
         "type": "object"
       }
     }
@@ -307,6 +347,39 @@
           }
         }
       },
+      "429": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        },
+        "description": "Request rate limit reached.",
+        "headers": {
+          "Retry-After": {
+            "description": "When supplied, wait this many seconds before retrying.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
       "500": {
         "content": {
           "application/json": {
@@ -373,10 +446,9 @@
   },
   "schema_version": 1,
   "source": {
-    "action_id": "actor.profile.read_self",
-    "backend_git_sha": "2a3a392fe014583a0675c0a3e1f5612daba0fda4",
     "method": "GET",
     "openapi_version": "3.1.0",
-    "path": "/api/v1/actors/me"
+    "path": "/api/v1/actors/me",
+    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
   }
 }

@@ -66,6 +66,20 @@ class ArtifactOperatorInputError(ValueError):
     """Bounded invalid pagination or filter input."""
 
 
+class ArtifactOperatorCursorInvalid(ArtifactOperatorInputError):
+    """The supplied position cannot identify a row in this collection."""
+
+
+def _cursor_uuid(value: str) -> str:
+    try:
+        parsed = UUID(value)
+    except ValueError:
+        raise ArtifactOperatorCursorInvalid() from None
+    if str(parsed) != value:
+        raise ArtifactOperatorCursorInvalid()
+    return value
+
+
 class ArtifactOperatorService:
     """Implement bounded reads after composing canonical artifact lineage."""
 
@@ -80,17 +94,6 @@ class ArtifactOperatorService:
         self._authority = authority
         self._settings = settings
         self._metrics = metrics
-
-    async def authorize_readiness(self, authorization_context: AuthorizationContext) -> None:
-        """Authorize the static readiness view with the exact operations action."""
-        await self._authorize(
-            authorization_context,
-            ActionId.OPERATIONS_ARTIFACT_STORAGE_ADMISSION_READ,
-            ArtifactOperatorResourceType.ADMISSION_SCOPE,
-            "artifact-storage-readiness",
-            (),
-            None,
-        )
 
     async def list_bindings(
         self,
@@ -202,10 +205,11 @@ class ArtifactOperatorService:
         receipt_order = {"put": 0, "put_observation": 1, "verification": 2}
         cursor_type: str | None = None
         cursor_id = ""
-        if cursor:
+        if cursor is not None:
             cursor_type, separator, cursor_id = cursor.partition(":")
             if not separator or cursor_type not in receipt_order:
-                raise ArtifactOperatorInputError("artifact receipt cursor is invalid")
+                raise ArtifactOperatorCursorInvalid()
+            cursor_id = _cursor_uuid(cursor_id)
 
         def after_cursor(receipt_type: str, id_column):
             if cursor_type is None or receipt_order[receipt_type] > receipt_order[cursor_type]:
@@ -494,10 +498,10 @@ class ArtifactOperatorService:
             projects,
             task_id or project_id,
         )
-        if cursor:
+        if cursor is not None:
             cursor_type, separator, cursor_id = cursor.partition(":")
-            if not separator or cursor_type not in {"deployment", "project", "producer", "task"}:
-                raise ArtifactOperatorInputError("artifact admission cursor is invalid")
+            if not separator or not cursor_id or cursor_type not in {"deployment", "project", "producer", "task"}:
+                raise ArtifactOperatorCursorInvalid()
             statement = statement.where(
                 or_(
                     ArtifactAdmissionScope.scope_type > cursor_type,
@@ -594,7 +598,7 @@ class ArtifactOperatorService:
         resource_type: ArtifactOperatorResourceType,
         resource_id: str,
         projects: tuple[UUID, ...],
-        record_id: UUID | None,
+        record_id: UUID,
     ) -> ArtifactOperatorAuthorizationEvidence:
         evidence = await self._authority.authorize(
             authorization_context=context,
@@ -759,8 +763,8 @@ class ArtifactOperatorService:
         return ()
 
     async def _page(self, statement: Select, id_column, cursor: str | None, limit: int):
-        if cursor:
-            statement = statement.where(id_column > cursor)
+        if cursor is not None:
+            statement = statement.where(id_column > _cursor_uuid(cursor))
         return list(
             (await self._session.scalars(statement.order_by(id_column).limit(limit + 1))).all()
         )
@@ -784,28 +788,3 @@ class ArtifactOperatorService:
             "project": self._settings.artifact_admission_project_maximum_bytes,
             "deployment": self._settings.artifact_admission_deployment_maximum_bytes,
         }
-
-
-def artifact_provider_readiness(settings: Settings) -> dict[str, object]:
-    """Return configuration-only readiness without constructing a provider adapter."""
-    backend = settings.artifact_store_backend
-    profile = settings.artifact_s3_provider_profile
-    return {
-        "backend": backend,
-        "provider_profile": profile,
-        "configured": backend != "disabled",
-        "active": False,
-        "status": "inactive_disabled" if backend == "disabled" else "configured_inactive",
-        "prerequisites": {
-            "durable_admission_limits_configured": all(
-                value is not None
-                for value in (
-                    settings.artifact_admission_task_maximum_bytes,
-                    settings.artifact_admission_producer_maximum_bytes,
-                    settings.artifact_admission_project_maximum_bytes,
-                    settings.artifact_admission_deployment_maximum_bytes,
-                )
-            ),
-            "scratch_configured": settings.artifact_scratch_root is not None,
-        },
-    }

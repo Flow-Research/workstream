@@ -15,7 +15,7 @@ from app.adapters.contributions import contribution_export_service, contribution
 from app.api.deps.authorization import (
     _authorization_context, get_authorization_actor, get_authorization_actor_identity,
 )
-from app.core.api_controls import StructuredHTTPException, request_ids
+from app.core.api_controls import invalid_page_cursor, StructuredHTTPException, request_ids
 from app.core.config import decode_pagination_cursor_hmac_secret
 from app.db.session import get_db_session
 from app.modules.contributions.api.records import (
@@ -53,8 +53,7 @@ def contribution_export_http_error(
 def contribution_cursor_http_error() -> StructuredHTTPException:
     """Reject malformed, substituted, missing and expired cursors generically."""
     code = "contribution_export_cursor_invalid"
-    return StructuredHTTPException(status_code=422, detail=code, error_code=code,
-                                   error_message="Invalid contribution export cursor")
+    return invalid_page_cursor(code)
 
 
 async def get_contribution_export_request(

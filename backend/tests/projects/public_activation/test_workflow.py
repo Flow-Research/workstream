@@ -1,4 +1,4 @@
-"""The authorized manager reads policy selectors and activates their exact lineage."""
+"""The manager uses displayed selectors; Finance publication remains separate."""
 
 from uuid import uuid4
 
@@ -13,9 +13,16 @@ async def test_public_activation_replay_after_retirement_and_revocation(isolated
         factory, command, actor, grant, manager, finance, policy_path, path, body, published, version_path,
     ):
         assert body['contribution_policy_version_id'] == published['contribution_policy_version_id']
-        current = await manager.get(f"/api/v1/projects/{command.project_id}/contribution-policies/current")
-        assert current.status_code == 200, current.text
-        assert current.json()["current_published_version_id"] == published["contribution_policy_version_id"]
+        displayed = await manager.get(policy_path)
+        assert displayed.status_code == 200, displayed.text
+        assert displayed.json()["activation_context"]["contribution"] == {
+            "contribution_policy_id": body["contribution_policy_id"],
+            "contribution_policy_version_id": published["contribution_policy_version_id"],
+            "accepted_submission": "unpaid",
+            "completed_review": "unpaid",
+        }
+        forbidden = await manager.get(f"/api/v1/projects/{command.project_id}/contribution-policies/current")
+        assert forbidden.status_code == 404
         key = str(uuid4())
         response = await manager.post(path, json=body, headers={"Idempotency-Key": key})
         assert response.status_code == 200, response.text
@@ -37,3 +44,23 @@ async def test_public_activation_replay_after_retirement_and_revocation(isolated
         async with factory() as session:
             assert await session.scalar(text("select count(*) from guide_mutation_idempotency_records where action_id='project.guide.activate'")) == 1
             assert await session.scalar(text("select count(*) from audit_events where action_id='project.guide.activate' and event_type='SensitiveAuthorizationAllowed'")) == 1
+
+
+async def test_manager_sees_exact_published_award_without_finance_binding(clean_postgres_database):
+    from tests.projects.guide_activation.pg_support import activation_case as published_guide
+    from tests.projects.guide_compilation.proposals.public_support import proposal_client, proposal_path
+
+    async with published_guide(clean_postgres_database, compensated=True) as (
+        factory, command, actor, _, _, policy,
+    ):
+        target = command.target
+        path = proposal_path(target.proposal) + f"/post-submission-policies/{target.policy_id}"
+        async with proposal_client(factory, actor) as manager:
+            response = await manager.get(path)
+        assert response.status_code == 200, response.text
+        assert response.json()["activation_context"]["contribution"] == {
+            "contribution_policy_id": str(policy.contribution_policy_id),
+            "contribution_policy_version_id": str(policy.contribution_policy_version_id),
+            "accepted_submission": [{"instrument": "money", "unit": "USD", "quantity": "2"}],
+            "completed_review": "unpaid",
+        }

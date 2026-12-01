@@ -13,7 +13,7 @@ from jsonschema import (  # type: ignore[import-untyped]
 )
 from mcp.types import CallToolResult, ContentBlock, TextContent, Tool, ToolAnnotations
 
-from workstream_mcp.errors import adapter_failure
+from workstream_mcp.errors import adapter_failure, validation_failure
 from workstream_mcp.http_gateway import WorkstreamGateway
 from workstream_mcp.schemas import (
     PROJECT_GRANT_INPUT_SCHEMAS,
@@ -66,7 +66,7 @@ def definitions() -> list[Tool]:
             output_schema=project_grant_output_schema(contract_name),
             annotations=ToolAnnotations(
                 title=_TITLES[contract_name],
-                read_only_hint=False,
+                read_only_hint=contract_name not in _MUTATIONS,
                 destructive_hint=contract_name in _MUTATIONS,
                 idempotent_hint=contract_name in _MUTATIONS,
                 open_world_hint=contract_name not in _MUTATIONS,
@@ -102,8 +102,8 @@ async def invoke(
         return adapter_failure("unknown_tool", status=404)
     try:
         _INPUT_VALIDATORS[contract_name].validate(arguments)
-    except ValidationError:
-        return adapter_failure("invalid_tool_input", status=400)
+    except ValidationError as exc:
+        return validation_failure(exc)
     if not _valid_reason(arguments):
         return adapter_failure("invalid_tool_input", status=400)
     if "limit" in arguments:

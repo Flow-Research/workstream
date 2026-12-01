@@ -12,6 +12,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -29,18 +30,12 @@ type Conversion struct {
 }
 
 type document struct {
-	SchemaVersion string   `json:"schema_version"`
-	Metadata      metadata `json:"metadata"`
-	Tasks         []row    `json:"tasks"`
-}
-
-type metadata struct {
-	Label *string `json:"label"`
+	Tasks []row `json:"tasks"`
 }
 
 type row struct {
 	TaskSize             string   `json:"task_size"`
-	ExternalTaskID       string   `json:"external_task_id"`
+	ExternalTaskID       string   `json:"external_task_id,omitempty"`
 	Title                string   `json:"title"`
 	Description          string   `json:"description"`
 	TaskType             string   `json:"task_type,omitempty"`
@@ -49,6 +44,7 @@ type row struct {
 	EstimatedTimeMinutes *int     `json:"estimated_time_minutes,omitempty"`
 	AcceptanceCriteria   string   `json:"acceptance_criteria,omitempty"`
 	RejectionCriteria    string   `json:"rejection_criteria,omitempty"`
+	DeadlineAt           string   `json:"deadline_at,omitempty"`
 }
 
 // InputError identifies a bounded CSV row/field failure without echoing briefs.
@@ -70,11 +66,12 @@ func invalid(index int, field, code string) error {
 	return &InputError{Row: index, Field: field, Code: code}
 }
 
-// ConvertCSV accepts quoted UTF-8 CSV with required external_task_id (or source_id),
-// title and description headers. category aliases task_type; semicolon-separated
-// skill_tags, languages and tools concatenate in that order, omitting blank
-// segments. Aliases cannot coexist. No input text is otherwise trimmed/repaired.
-func ConvertCSV(input io.Reader, label string) (Conversion, error) {
+// ConvertCSV accepts quoted UTF-8 CSV with required title and description
+// headers and optional external_task_id (or source_id) and deadline_at headers.
+// category aliases task_type; semicolon-separated skill_tags, languages and
+// tools concatenate in that order, omitting blank segments. Aliases cannot
+// coexist. No input text is otherwise trimmed/repaired.
+func ConvertCSV(input io.Reader) (Conversion, error) {
 	body, err := io.ReadAll(io.LimitReader(input, MaxBytes+1))
 	if err != nil {
 		return Conversion{}, invalid(0, "document", "unreadable")
@@ -84,9 +81,6 @@ func ConvertCSV(input io.Reader, label string) (Conversion, error) {
 	}
 	if !utf8.Valid(body) || bytes.IndexByte(body, 0) >= 0 {
 		return Conversion{}, invalid(0, "document", "requires_utf8_without_nul")
-	}
-	if label != "" && !validText(label, 255, true) {
-		return Conversion{}, invalid(0, "label", "invalid_label")
 	}
 	csvBody := bytes.TrimPrefix(body, []byte{0xef, 0xbb, 0xbf})
 	reader := csv.NewReader(bytes.NewReader(csvBody))
@@ -100,10 +94,7 @@ func ConvertCSV(input io.Reader, label string) (Conversion, error) {
 	if err != nil {
 		return Conversion{}, err
 	}
-	doc := document{SchemaVersion: "workstream.task_import.v1", Tasks: make([]row, 0)}
-	if label != "" {
-		doc.Metadata.Label = &label
-	}
+	doc := document{Tasks: make([]row, 0)}
 	seen := make(map[string]struct{})
 	for index := 1; ; index++ {
 		values, readErr := reader.Read()
@@ -123,10 +114,12 @@ func ConvertCSV(input io.Reader, label string) (Conversion, error) {
 		if parseErr != nil {
 			return Conversion{}, parseErr
 		}
-		if _, duplicate := seen[value.ExternalTaskID]; duplicate {
-			return Conversion{}, invalid(index, "external_task_id", "duplicate_external_task_id")
+		if value.ExternalTaskID != "" {
+			if _, duplicate := seen[value.ExternalTaskID]; duplicate {
+				return Conversion{}, invalid(index, "external_task_id", "duplicate_external_task_id")
+			}
+			seen[value.ExternalTaskID] = struct{}{}
 		}
-		seen[value.ExternalTaskID] = struct{}{}
 		doc.Tasks = append(doc.Tasks, value)
 	}
 	if len(doc.Tasks) == 0 {
@@ -204,7 +197,7 @@ func headers(values []string) (map[string]int, error) {
 		"external_task_id": true, "source_id": true, "title": true, "description": true,
 		"task_type": true, "category": true, "difficulty": true, "task_size": true, "skill_tags": true,
 		"languages": true, "tools": true, "estimated_time_minutes": true,
-		"acceptance_criteria": true, "rejection_criteria": true,
+		"acceptance_criteria": true, "rejection_criteria": true, "deadline_at": true,
 	}
 	columns := make(map[string]int)
 	for index, field := range values {
@@ -224,7 +217,7 @@ func headers(values []string) (map[string]int, error) {
 			columns[canonical] = index
 		}
 	}
-	for _, required := range []string{"external_task_id", "title", "description"} {
+	for _, required := range []string{"title", "description"} {
 		if _, present := columns[required]; !present {
 			return nil, invalid(0, required, "required_header_missing")
 		}
@@ -234,6 +227,11 @@ func headers(values []string) (map[string]int, error) {
 
 func validText(value string, maximum int, nonblank bool) bool {
 	return utf8.ValidString(value) && !strings.ContainsRune(value, 0) && utf8.RuneCountInString(value) <= maximum && (!nonblank || strings.TrimSpace(value) != "")
+}
+
+func validDeadline(value string) bool {
+	parsed, err := time.Parse(time.RFC3339Nano, value)
+	return err == nil && parsed.Year() >= 1
 }
 
 func parseRow(values []string, columns map[string]int, index int) (row, error) {
@@ -248,6 +246,7 @@ func parseRow(values []string, columns map[string]int, index int) (row, error) {
 		ExternalTaskID: get("external_task_id"), Title: get("title"), Description: get("description"),
 		TaskType: get("task_type"), Difficulty: get("difficulty"), SkillTags: []string{},
 		AcceptanceCriteria: get("acceptance_criteria"), RejectionCriteria: get("rejection_criteria"),
+		DeadlineAt: get("deadline_at"),
 	}
 	if size := strings.TrimSpace(get("task_size")); size != "" {
 		if size != "small" && size != "medium" && size != "large" {
@@ -261,7 +260,7 @@ func parseRow(values []string, columns map[string]int, index int) (row, error) {
 		maximum  int
 		nonblank bool
 	}{
-		{"external_task_id", result.ExternalTaskID, 200, true}, {"title", result.Title, 255, true},
+		{"title", result.Title, 255, true},
 		{"description", result.Description, 50000, true}, {"task_type", result.TaskType, 80, false},
 		{"difficulty", result.Difficulty, 80, false}, {"acceptance_criteria", result.AcceptanceCriteria, 50000, false},
 		{"rejection_criteria", result.RejectionCriteria, 50000, false},
@@ -270,8 +269,16 @@ func parseRow(values []string, columns map[string]int, index int) (row, error) {
 			return row{}, invalid(index, field.name, "invalid_field")
 		}
 	}
-	if strings.TrimSpace(result.ExternalTaskID) != result.ExternalTaskID || strings.IndexFunc(result.ExternalTaskID, unicode.IsControl) >= 0 {
-		return row{}, invalid(index, "external_task_id", "ambiguous_external_task_id")
+	if result.ExternalTaskID != "" {
+		if !validText(result.ExternalTaskID, 200, false) {
+			return row{}, invalid(index, "external_task_id", "invalid_field")
+		}
+		if strings.TrimSpace(result.ExternalTaskID) != result.ExternalTaskID || strings.IndexFunc(result.ExternalTaskID, unicode.IsControl) >= 0 {
+			return row{}, invalid(index, "external_task_id", "ambiguous_external_task_id")
+		}
+	}
+	if result.DeadlineAt != "" && !validDeadline(result.DeadlineAt) {
+		return row{}, invalid(index, "deadline_at", "invalid_deadline")
 	}
 	for _, field := range []string{"skill_tags", "languages", "tools"} {
 		for _, part := range strings.Split(get(field), ";") {

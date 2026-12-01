@@ -2,6 +2,7 @@
 
 from dataclasses import fields, replace
 from uuid import UUID, uuid4
+from types import SimpleNamespace
 
 import pytest
 
@@ -25,7 +26,6 @@ from app.modules.authorization.domain.guide_compilation_projections import (
 )
 from app.modules.authorization.catalogue import ActionId
 from app.modules.authorization.api import ProjectGuideProjectionLocator
-from app.modules.authorization.runtime import ProjectGuideSufficiencyMutationResourceContext
 
 from .support import policy_facts, sufficiency_facts
 
@@ -97,13 +97,13 @@ def test_projection_prepare_binds_complete_authority() -> None:
     assert projection_prepare_matches(prepared.model_dump(mode="json"), resource)
 
 
-def test_projection_prepare_cannot_consume_a_legacy_resource_kind() -> None:
+def test_projection_prepare_rejects_retired_resource_kind() -> None:
     locator = ProjectGuideProjectionLocator(project_id=uuid4(), attempt_id=uuid4())
     identity = projection_identity(guide_sufficiency_projection_identity)
     prepared = projection_prepare_context(
         "guide_sufficiency", locator, identity.actor_profile_id, identity.identity_link_id
     )
-    legacy = ProjectGuideSufficiencyMutationResourceContext.model_construct(
+    legacy = SimpleNamespace(
         resource_type="project_guide_sufficiency_mutation",
         resource_id=uuid4(),
         scope_project_id=locator.project_id,
@@ -238,3 +238,10 @@ def test_every_required_projection_string_rejects_invalid_values(
     for field_name in string_fields:
         with pytest.raises(ValueError, match=field_name):
             replace(facts, **{field_name: invalid})
+
+
+@pytest.mark.parametrize("action", [ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN, ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE])
+@pytest.mark.parametrize("value", [{}, {"binding_kind": "project_guide_sufficiency_mutation"}])
+def test_projection_prepare_requires_canonical_binding(action, value):
+    with pytest.raises(ValueError, match="canonical binding"):
+        parse_projection_prepare(action, value)

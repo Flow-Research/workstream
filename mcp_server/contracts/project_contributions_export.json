@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "4f95f6ef7a16323d0fd6ff28acfa8d01c76f5bf959d21e38776802872e0e454c",
+  "canonical_sha256": "f976fdac6509a10c88efc9c892609186d10e13651a73fb04ce3537902fad08ce",
   "components": {
     "schemas": {
       "ApiError": {
@@ -26,6 +26,18 @@
           "retryable": {
             "title": "Retryable",
             "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "$ref": "#/components/schemas/ApiViolation"
+            },
+            "maxItems": 20,
+            "title": "Violations",
+            "type": "array"
+          },
+          "violations_truncated": {
+            "title": "Violations Truncated",
+            "type": "boolean"
           }
         },
         "required": [
@@ -33,24 +45,17 @@
           "message",
           "details",
           "correlation_id",
-          "retryable"
+          "retryable",
+          "violations",
+          "violations_truncated"
         ],
         "title": "ApiError",
         "type": "object"
       },
       "ApiErrorResponse": {
         "additionalProperties": false,
-        "description": "Canonical error plus additive legacy compatibility fields.",
+        "description": "One canonical error envelope.",
         "properties": {
-          "detail": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detail"
-          },
           "error": {
             "$ref": "#/components/schemas/ApiError"
           }
@@ -59,6 +64,49 @@
           "error"
         ],
         "title": "ApiErrorResponse",
+        "type": "object"
+      },
+      "ApiViolation": {
+        "additionalProperties": false,
+        "description": "One safe correction to a declared input field or indexed item.",
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "maximum": 2147483647.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "Path",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "title": "ApiViolation",
         "type": "object"
       },
       "ContributionAwardView": {
@@ -490,6 +538,7 @@
         }
       },
       {
+        "description": "Use the next cursor from the previous page with the same filters, format and limit.",
         "in": "query",
         "name": "cursor",
         "required": false,
@@ -502,6 +551,9 @@
               "type": "null"
             }
           ],
+          "description": "Use the next cursor from the previous page with the same filters, format and limit.",
+          "maxLength": 512,
+          "minLength": 1,
           "title": "Cursor"
         }
       },
@@ -798,10 +850,11 @@
     ],
     "x-workstream-action-id": "contribution.read_project"
   },
+  "schema_version": 1,
   "source": {
     "method": "GET",
     "openapi_version": "3.1.0",
     "path": "/api/v1/projects/{project_id}/contributions/export",
-    "repository_sha": "b0f4d7189192c5aa21cf30a1ec34baddbe4903ba"
+    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
   }
 }

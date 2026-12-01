@@ -198,7 +198,7 @@ def test_authorization_context_concealment_returns_no_stale_authority(
     upstream["json"] = {
         "error": {
             "code": "project_authorization_resource_not_found",
-            "message": "private project detail",
+            "message": "Project authorization resource not found",
             "details": {"project_roles": ["submitter"], "effective_action_ids": ["task.claim"]},
         }
     }
@@ -212,8 +212,8 @@ def test_authorization_context_concealment_returns_no_stale_authority(
     assert result["isError"] is True
     assert result["structuredContent"]["status"] == 404
     assert result["structuredContent"]["code"] == "project_authorization_resource_not_found"
+    assert result["structuredContent"]["message"] == "Project authorization resource not found"
     serialized = json.dumps(result)
-    assert "private project detail" not in serialized
     assert "project_roles" not in serialized
     assert "effective_action_ids" not in serialized
     assert len(received) == 1

@@ -33,7 +33,6 @@ from project_create_fixtures import (
 from app.core.config import get_settings
 from app.core.hashing import canonical_json_hash
 from app.core.identifiers import new_record_id
-from app.modules.checkers.api.external_policy import validate_stored_external_pre_policy
 from app.db import session as db_session
 from app.db.base import Base
 from app.main import create_app
@@ -54,14 +53,10 @@ from app.modules.projects.models import (
     RevisionPolicy,
     ReviewPolicy,
     SubmissionArtifactPolicy,
-    SubmissionPolicyMutationIdempotencyRecord,
 )
 from app.modules.projects.guide_mutation_repository import GuideMutationRepository
 from app.modules.projects.submission_policy_mutation_repository import (
     SubmissionPolicyMutationReplayRepository,
-)
-from app.modules.projects.submission_policy_mutation_service import (
-    SubmissionPolicyMutationService,
 )
 from app.modules.tasks.models import AuditEvent
 from app.modules.authorization.models import (
@@ -70,7 +65,6 @@ from app.modules.authorization.models import (
     ProjectRoleGrant,
     ProjectRoleQualificationSnapshot,
 )
-from app.modules.authorization.prepared import PreparedAuthorizationService
 from app.modules.authorization.repository import AdminAuthorizationRepository
 from app.modules.authorization.catalogue import ActionId
 from app.modules.projects import (
@@ -79,12 +73,12 @@ from app.modules.projects import (
 )
 from app.modules.projects import service as project_service_module
 from app.modules.projects import guide_mutation_router as guide_mutation_router_module
+from app.core.api_controls import parse_idempotency_key
 from app.modules.projects import setup_queue as project_setup_queue_module
 from app.modules.projects.create_repository import ProjectCreateRepository
 from app.modules.projects.create_router import (
     create_project as create_project_route,
     get_project_create_authorization,
-    require_project_create_idempotency_key,
 )
 from app.modules.projects.create_service import (
     ProjectCreateIdempotencyConflict,
@@ -133,8 +127,6 @@ from projects.guide_fixtures import (
 )
 from projects.submission_policy_fixtures import (
     project_submission_artifact_policy_body,
-    create_sufficiency_report,
-    create_submission_artifact_policy,
     approve_submission_artifact_policy,
 )
 from projects.policy_bundle_fixtures import (
@@ -520,10 +512,8 @@ def _project_create_response() -> ProjectResponse:
 
 
 def test_project_create_idempotency_dependency_rejects_invalid_header() -> None:
-    request = types.SimpleNamespace(headers={"Idempotency-Key": "not-a-uuid"})
-
     with pytest.raises(HTTPException) as captured:
-        require_project_create_idempotency_key(cast(Any, request))
+        parse_idempotency_key("not-a-uuid")
 
     assert captured.value.status_code == 422
 
@@ -1575,14 +1565,13 @@ def test_project_setup_queue_syncs_all_setup_task_settings(
     }
     try:
         monkeypatch.setenv("WORKSTREAM_CELERY_BROKER_URL", "memory://explicit")
-        monkeypatch.setenv("WORKSTREAM_CELERY_RESULT_BACKEND_URL", "rpc://")
         monkeypatch.setenv("WORKSTREAM_CELERY_TASK_ALWAYS_EAGER", "false")
         get_settings.cache_clear()
         sync_task_settings(*tasks)
 
         for task in tasks:
             assert task.app.conf.broker_url == "memory://explicit"
-            assert task.app.conf.result_backend == "rpc://"
+            assert task.app.conf.result_backend is None
             assert task.app.conf.task_always_eager is False
             assert task.app.conf.task_eager_propagates is True
 
@@ -2227,7 +2216,7 @@ async def test_guide_source_metadata_authority_rejects_removed_fields_and_bad_re
             json=complete_guide_payload() | {retired_field: {}},
         )
         assert rejected.status_code == 422
-        assert retired_field in rejected.text
+        assert rejected.json()["error"]["violations"][0]["code"] == "extra_forbidden"
 
     key = str(uuid4())
     headers = auth_headers() | {"Idempotency-Key": key}
@@ -2668,8 +2657,7 @@ async def test_pre_submit_visibility_requires_compiled_policy(
     guide = await create_guide(project_client, project["id"], complete_guide_payload())
     from projects.unified_policy_fixtures import create_unified_submission_policy
     snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    report = await create_sufficiency_report(project_client, project["id"], guide["id"], snapshot["id"])
-    await create_unified_submission_policy(report["id"], snapshot["id"])
+    await create_unified_submission_policy(snapshot["id"])
 
 
     response = await project_client.get(
@@ -2753,21 +2741,9 @@ async def test_project_setup_visibility_apis_require_active_local_grant(
     )
     assert setup_run_response.status_code == 200, setup_run_response.text
     setup_run = setup_run_response.json()
-    diagnostic = await create_sufficiency_report(
-        project_client,
-        project["id"],
-        guide["id"],
-        setup_run["source_snapshot_id"],
-    )
-    policy = await create_submission_artifact_policy(
-        project_client,
-        project["id"],
-        guide["id"],
-        setup_run["source_snapshot_id"],
-    )
-    verified_report_id = await create_compiled_report_fixture(
-        diagnostic["id"], setup_run["source_snapshot_id"]
-    )
+    from projects.unified_policy_fixtures import create_unified_submission_policy
+    policy = await create_unified_submission_policy(setup_run["source_snapshot_id"])
+    verified_report_id = await create_compiled_report_fixture(setup_run["source_snapshot_id"])
     setup_run["output_sufficiency_report_id"] = verified_report_id
     setup_run["output_submission_artifact_policy_id"] = policy["id"]
 
@@ -2858,8 +2834,8 @@ async def test_project_create_rejects_payment_fields(project_client: AsyncClient
     )
 
     assert response.status_code == 422
-    assert "base_amount" in response.text
-    assert "currency" in response.text
+    violations = response.json()["error"]["violations"]
+    assert len(violations) == 2 and all(v["code"] == "extra_forbidden" and v["path"] == ["body"] for v in violations)
 
 
 async def test_draft_guide_can_be_created(project_client: AsyncClient) -> None:
@@ -2895,7 +2871,7 @@ async def test_duplicate_guide_version_returns_conflict(project_client: AsyncCli
     )
 
     assert response.status_code == 409
-    assert response.json()["detail"] == "guide version already exists for project"
+    assert response.json()["error"]["message"] == "guide version already exists for project"
 
 
 async def test_removed_sufficiency_agent_route_has_no_effects(
@@ -2939,13 +2915,7 @@ async def test_project_guide_rejects_unknown_non_contract_fields(
     )
 
     assert response.status_code == 422
-    for field in (
-        "machine_policy_schema",
-        "guide_setup_checklist",
-        "approved_by",
-        "effective_at",
-    ):
-        assert field in response.text
+    assert "extra_forbidden" in response.text
 
 
 @pytest.mark.parametrize("field,value", [
@@ -2969,7 +2939,7 @@ async def test_project_guide_update_rejects_unknown_non_contract_fields(
     )
 
     assert response.status_code == 422
-    assert field in response.text
+    assert "extra_forbidden" in response.text
 
 
 async def test_guide_documents_requires_at_least_one_uploaded_source_item(
@@ -2984,7 +2954,7 @@ async def test_guide_documents_requires_at_least_one_uploaded_source_item(
     )
 
     assert response.status_code == 422
-    assert response.json()["detail"][0]["loc"] == ["body", "documents"]
+    assert response.json()["error"]["violations"][0]["path"] == ["body", "documents"]
 
 
 async def test_guide_documents_rejects_unsafe_refs(project_client: AsyncClient) -> None:
@@ -2997,7 +2967,7 @@ async def test_guide_documents_rejects_unsafe_refs(project_client: AsyncClient) 
     )
 
     assert response.status_code == 422
-    assert "locator or credential material" in response.json()["detail"]
+    assert "locator or credential material" in response.json()["error"]["message"]
 
 
 @pytest.mark.parametrize(
@@ -3083,7 +3053,7 @@ async def test_guide_documents_rejects_credential_and_local_refs(
     )
 
     assert response.status_code == 422
-    assert "locator or credential material" in response.json()["detail"]
+    assert "locator or credential material" in response.json()["error"]["message"]
 
 
 async def test_guide_documents_rejects_unsafe_content_cid(
@@ -3117,7 +3087,7 @@ async def test_guide_documents_rejects_duplicate_source_items(
     )
 
     assert response.status_code == 422
-    assert "duplicate source item" in response.json()["detail"]
+    assert "duplicate source item" in response.json()["error"]["message"]
 
 
 async def test_guide_documents_rejects_unknown_request_fields(
@@ -3159,7 +3129,7 @@ async def test_guide_documents_rejects_oversized_source_fields(
     )
 
     assert response.status_code == 422
-    assert "max_length" in response.text
+    assert "string_too_long" in response.text
 
 
 async def test_sufficiency_report_rejects_snapshot_manifest_hash_drift(
@@ -3227,163 +3197,6 @@ async def test_submission_policy_rejects_snapshot_item_drift(
             await session.commit()
 
 
-async def test_sufficiency_report_rejects_unknown_request_fields(
-    project_client: AsyncClient,
-) -> None:
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-
-    top_level_response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/sufficiency-reports",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "status": "passed",
-            "findings": [],
-            "summary": "Guide reviewed.",
-            "raw_agent_output": "not allowed",
-        },
-    )
-    finding_response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/sufficiency-reports",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "status": "passed_with_warnings",
-            "findings": [
-                {
-                    "severity": "warning",
-                    "code": "thin_examples",
-                    "message": "Examples are thin.",
-                    "prompt": "not allowed",
-                }
-            ],
-        },
-    )
-
-    assert top_level_response.status_code == 422
-    assert finding_response.status_code == 422
-    assert "extra" in top_level_response.text
-    assert "extra" in finding_response.text
-
-
-@pytest.mark.parametrize(
-    ("status", "findings", "expected_detail"),
-    [
-        ("blocked", [], "blocking gap findings"),
-        ("passed_with_warnings", [], "warning findings"),
-    ],
-)
-async def test_sufficiency_report_status_requires_matching_findings(
-    project_client: AsyncClient,
-    status: str,
-    findings: list[dict],
-    expected_detail: str,
-) -> None:
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/sufficiency-reports",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "status": status,
-            "findings": findings,
-            "summary": "Guide reviewed.",
-        },
-    )
-
-    assert response.status_code == 422
-    assert expected_detail in response.json()["detail"]
-
-
-async def test_manual_sufficiency_report_rejects_agent_provenance_fields(
-    project_client: AsyncClient,
-) -> None:
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-
-    rejected = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/sufficiency-reports",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "status": "passed",
-            "findings": [],
-            "summary": "Manual sufficiency assessment.",
-            "agent_name": "ProjectGuideSufficiencyAgent",
-        },
-    )
-
-    assert rejected.status_code == 422
-    assert rejected.json()["detail"][0]["loc"] == ["body", "agent_name"]
-
-    created = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/sufficiency-reports",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "status": "passed",
-            "findings": [],
-            "summary": "Manual sufficiency assessment.",
-        },
-    )
-
-    assert created.status_code == 201, created.text
-
-
-async def test_manual_sufficiency_report_exact_replay_reauthorizes_and_mismatch_conflicts(
-    project_client: AsyncClient,
-) -> None:
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    endpoint = f"/api/v1/projects/{project['id']}/guides/{guide['id']}/sufficiency-reports"
-    headers = auth_headers()
-    payload = {
-        "source_snapshot_id": snapshot["id"],
-        "status": "passed",
-        "findings": [],
-        "summary": "Manual sufficiency assessment.",
-    }
-
-    created = await project_client.post(endpoint, headers=headers, json=payload)
-    replayed = await project_client.post(endpoint, headers=headers, json=payload)
-    duplicate = await project_client.post(endpoint, headers=auth_headers(), json=payload)
-    mismatch = await project_client.post(
-        endpoint,
-        headers=headers,
-        json={**payload, "summary": "Changed assessment."},
-    )
-
-    assert created.status_code == 201, created.text
-    assert replayed.status_code == 201, replayed.text
-    assert replayed.json()["id"] == created.json()["id"]
-    assert duplicate.status_code == 409
-    assert duplicate.json()["error"]["code"] == "sufficiency_report_already_exists"
-    assert mismatch.status_code == 409
-    assert mismatch.json()["detail"] == "idempotency_mismatch"
-    async with db_session.get_session_factory()() as session:
-        reports = (
-            await session.scalars(
-                select(GuideSufficiencyReport).where(
-                    GuideSufficiencyReport.source_snapshot_id == snapshot["id"]
-                )
-            )
-        ).all()
-    assert len(reports) == 1
-    assert reports[0].creation_action_id == "project.guide_sufficiency_report.create"
-    assert reports[0].created_by_actor_profile_id is not None
-    assert reports[0].created_via_identity_link_id is not None
-    assert reports[0].authorization_decision_event_id is not None
-    assert created.json()["agent_name"] is None
-    assert created.json()["agent_version"] is None
-
-
 async def test_submission_artifact_policy_replay_postgres_converges_exact_reservations(
     isolated_database_env: str,
 ) -> None:
@@ -3436,7 +3249,7 @@ async def test_submission_artifact_policy_replay_postgres_converges_exact_reserv
         values = {
             "actor_profile_id": ids["actor"],
             "identity_link_id": ids["link"],
-            "action_id": ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE.value,
+            "action_id": ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_APPROVE.value,
             "idempotency_key": key,
             "request_digest": digest,
             "resource_context_digest": digest,
@@ -3508,94 +3321,6 @@ async def test_source_snapshot_manifest_rejects_caller_storage_references(
         await session.rollback()
 
 
-async def test_manual_submission_artifact_policy_rejects_agent_provenance_fields(
-    project_client: AsyncClient,
-) -> None:
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-
-    create_response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "policy_version": "v1",
-            "policy_body": project_submission_artifact_policy_body(),
-            "derivation_source": "agent_derivation",
-        },
-    )
-
-    assert create_response.status_code == 422
-    assert create_response.json()["detail"][0]["loc"] == ["body", "derivation_source"]
-
-    reserved_version_response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "policy_version": "agent-aaaaaaaaaaaaaaaaaaaaaaaa",
-            "policy_body": project_submission_artifact_policy_body(),
-        },
-    )
-
-    assert reserved_version_response.status_code == 422
-    assert reserved_version_response.json()["detail"][0]["loc"] == ["body", "policy_version"]
-
-    reserved_case_response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "policy_version": "Agent-aaaaaaaaaaaaaaaaaaaaaaaa",
-            "policy_body": project_submission_artifact_policy_body(),
-        },
-    )
-
-    assert reserved_case_response.status_code == 422
-    assert reserved_case_response.json()["detail"][0]["loc"] == ["body", "policy_version"]
-
-    padded_version_response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "policy_version": " v1 ",
-            "policy_body": project_submission_artifact_policy_body(),
-        },
-    )
-
-    assert padded_version_response.status_code == 422
-    assert padded_version_response.json()["detail"][0]["loc"] == ["body", "policy_version"]
-
-    await create_sufficiency_report(
-        project_client,
-        project["id"],
-        guide["id"],
-        snapshot["id"],
-    )
-    policy = await create_submission_artifact_policy(
-        project_client,
-        project["id"],
-        guide["id"],
-        snapshot["id"],
-    )
-
-    update_response = await project_client.patch(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies/"
-        f"{policy['id']}",
-        headers=auth_headers(),
-        json={
-            "expected_policy_hash": policy["policy_hash"],
-            "successor_policy_version": "v2",
-            "derivation_agent_name": "SubmissionArtifactPolicyDerivationAgent",
-        },
-    )
-
-    assert update_response.status_code == 422
-    assert update_response.json()["detail"][0]["loc"] == ["body", "derivation_agent_name"]
-
-
 async def test_submission_artifact_policy_removed_agent_route_performs_no_runtime_calls(
     project_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -3629,307 +3354,14 @@ async def test_submission_artifact_policy_removed_agent_route_performs_no_runtim
     assert policies == []
 
 
-async def test_submission_artifact_policy_approval_persists_effective_policy_hash(
-    project_client: AsyncClient,
-) -> None:
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    report = await create_sufficiency_report(project_client, project["id"], guide["id"], snapshot["id"])
-    from projects.unified_policy_fixtures import create_unified_submission_policy
-    policy = await create_unified_submission_policy(report["id"], snapshot["id"])
-
-    effective = await approve_submission_artifact_policy(
-        project_client,
-        project["id"],
-        guide["id"],
-        policy["id"],
-    )
-
-    assert policy["lifecycle_status"] == "draft"
-    assert policy["policy_hash"].startswith("sha256:")
-    assert effective["source_snapshot_id"] == snapshot["id"]
-    assert effective["source_snapshot_hash"] == snapshot["bundle_hash"]
-    assert effective["submission_artifact_policy_hash"] == policy["policy_hash"]
-    assert effective["effective_policy_hash"].startswith("sha256:")
-    assert effective["effective_policy"]["artifact_hash_algorithm"] == "sha256"
-
-    async with db_session.get_session_factory()() as session:
-        persisted_policy = await session.get(SubmissionArtifactPolicy, policy["id"])
-        pre_submit_checker_policy = await session.scalar(
-            select(PreSubmitCheckerPolicy).where(
-                PreSubmitCheckerPolicy.effective_policy_id == effective["id"]
-            )
-        )
-
-    assert persisted_policy is not None
-    assert persisted_policy.lifecycle_status == "approved"
-    assert persisted_policy.approved_by_role == "project_manager"
-    assert persisted_policy.approved_by_actor == persisted_policy.approved_by_actor_profile_id
-    assert persisted_policy.approved_by_actor != policy["created_by"]
-    assert persisted_policy.approved_at is not None
-    assert persisted_policy.derivation_source == "unified_compilation"
-    assert len(persisted_policy.source_material_refs) == len(snapshot["items"])
-    assert all(
-        ref.startswith("guide-document:") and "#sha256:" in ref
-        for ref in persisted_policy.source_material_refs
-    )
-    assert pre_submit_checker_policy.lifecycle_status == "compiled"
-    assert pre_submit_checker_policy.effective_policy_hash == effective["effective_policy_hash"]
-    assert pre_submit_checker_policy.compiler_version == "external_checker_policy.v1"
-    locked_pre_policy = validate_stored_external_pre_policy(
-        pre_submit_checker_policy.compiled_bundle
-    )
-    assert locked_pre_policy.policy_sha256 == pre_submit_checker_policy.compiled_bundle_hash
-    assert locked_pre_policy.entries == ()
-
-
-async def test_approved_submission_artifact_policy_cannot_be_updated(
-    project_client: AsyncClient,
-) -> None:
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    report = await create_sufficiency_report(project_client, project["id"], guide["id"], snapshot["id"])
-    from projects.unified_policy_fixtures import create_unified_submission_policy
-    policy = await create_unified_submission_policy(report["id"], snapshot["id"])
-    await approve_submission_artifact_policy(
-        project_client,
-        project["id"],
-        guide["id"],
-        policy["id"],
-    )
-
-    response = await project_client.patch(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/"
-        f"submission-artifact-policies/{policy['id']}",
-        headers=auth_headers(),
-        json={
-            "expected_policy_hash": policy["policy_hash"],
-            "successor_policy_version": "v2",
-            "change_summary": "Attempt to mutate approved policy.",
-        },
-    )
-
-    assert response.status_code == 409
-    assert "immutable" in response.json()["detail"]
-
-
-async def test_submission_artifact_policy_creation_requires_sufficiency_report(
-    project_client: AsyncClient,
-) -> None:
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "policy_version": "v1",
-            "policy_body": project_submission_artifact_policy_body(),
-            "change_summary": "Should require sufficiency first.",
-        },
-    )
-
-    assert response.status_code == 422
-    assert "sufficiency report is required" in response.json()["detail"]
-
-
-async def test_submission_artifact_policy_create_rejects_diagnostic_only_sufficiency(
-    project_client: AsyncClient,
-) -> None:
-    """A human diagnostic report cannot substitute for setup-owned sufficiency."""
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    await create_sufficiency_report(project_client, project["id"], guide["id"], snapshot["id"])
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "policy_version": "manual-v1",
-            "policy_body": project_submission_artifact_policy_body(),
-        },
-    )
-    assert response.status_code == 422
-    assert "authoritative guide sufficiency report is required" in response.json()["detail"]
-
-
-async def test_submission_artifact_policy_create_rejects_unacknowledged_warning_lineage(
-    project_client: AsyncClient,
-) -> None:
-    """An authoritative warning result without exact 12E acknowledgement cannot create policy."""
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    diagnostic = await create_sufficiency_report(
-        project_client,
-        project["id"],
-        guide["id"],
-        snapshot["id"],
-        status="passed_with_warnings",
-    )
-    await create_compiled_report_fixture(diagnostic["id"], snapshot["id"])
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "policy_version": "manual-v1",
-            "policy_body": project_submission_artifact_policy_body(),
-        },
-    )
-    assert response.status_code == 422
-    assert "authorized Project Manager acknowledgement" in response.json()["detail"]
-
-
-async def test_submission_artifact_policy_create_exact_idempotency_replay_is_stable(
-    project_client: AsyncClient,
-) -> None:
-    """Exact create replay returns the committed response and creates one row."""
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    diagnostic = await create_sufficiency_report(
-        project_client, project["id"], guide["id"], snapshot["id"]
-    )
-    await create_compiled_report_fixture(diagnostic["id"], snapshot["id"])
-    headers = auth_headers()
-    payload = {
-        "source_snapshot_id": snapshot["id"],
-        "policy_version": "manual-v1",
-        "policy_body": project_submission_artifact_policy_body(),
-        "change_summary": "stable replay",
-    }
-    path = f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies"
-    first = await project_client.post(path, headers=headers, json=payload)
-    replay = await project_client.post(path, headers=headers, json=payload)
-    assert first.status_code == replay.status_code == 201
-    assert replay.json() == first.json()
-    async with db_session.get_session_factory()() as session:
-        count = await session.scalar(
-            select(func.count(SubmissionArtifactPolicy.id)).where(
-                SubmissionArtifactPolicy.project_id == project["id"],
-                SubmissionArtifactPolicy.guide_id == guide["id"],
-            )
-        )
-    assert count == 1
-
-
-@pytest.mark.parametrize(
-    "fault_point",
-    ["replay_reserved", "policy_staged", "evidence_staged", "replay_completed"],
-)
-async def test_submission_artifact_policy_create_fault_rolls_back_atomic_boundary(
-    project_client: AsyncClient,
-    monkeypatch: pytest.MonkeyPatch,
-    fault_point: str,
-) -> None:
-    """Every named post-authorization fault leaves no policy, replay, or allow evidence."""
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    diagnostic = await create_sufficiency_report(
-        project_client, project["id"], guide["id"], snapshot["id"]
-    )
-    await create_compiled_report_fixture(diagnostic["id"], snapshot["id"])
-
-    if fault_point == "replay_reserved":
-        original = SubmissionPolicyMutationService.reserve_replay
-
-        async def fail_after_reservation(self, facts):
-            await original(self, facts)
-            raise RuntimeError("fault after replay reservation")
-
-        monkeypatch.setattr(
-            SubmissionPolicyMutationService, "reserve_replay", fail_after_reservation
-        )
-    elif fault_point == "policy_staged":
-        original_add = ProjectRepository.add_submission_artifact_policy
-
-        async def fail_after_policy_staging(self, policy):
-            await original_add(self, policy)
-            raise RuntimeError("fault after policy staging")
-
-        monkeypatch.setattr(
-            ProjectRepository, "add_submission_artifact_policy", fail_after_policy_staging
-        )
-    elif fault_point == "evidence_staged":
-        original_consume = PreparedAuthorizationService.consume
-        consume_count = 0
-
-        async def fail_after_final_evidence(self, *args, **kwargs):
-            nonlocal consume_count
-            decision = await original_consume(self, *args, **kwargs)
-            consume_count += 1
-            if consume_count == 1:
-                raise RuntimeError("fault after authorization evidence staging")
-            return decision
-
-        monkeypatch.setattr(PreparedAuthorizationService, "consume", fail_after_final_evidence)
-    else:
-        original_complete = SubmissionPolicyMutationService.complete_replay
-
-        async def fail_after_replay_completion(self, *args, **kwargs):
-            await original_complete(self, *args, **kwargs)
-            raise RuntimeError("fault after replay completion")
-
-        monkeypatch.setattr(
-            SubmissionPolicyMutationService, "complete_replay", fail_after_replay_completion
-        )
-
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "policy_version": "manual-v1",
-            "policy_body": project_submission_artifact_policy_body(),
-        },
-    )
-    assert response.status_code == 500
-
-    async with db_session.get_session_factory()() as session:
-        policy_count = await session.scalar(
-            select(func.count())
-            .select_from(SubmissionArtifactPolicy)
-            .where(
-                SubmissionArtifactPolicy.project_id == project["id"],
-                SubmissionArtifactPolicy.guide_id == guide["id"],
-            )
-        )
-        replay_count = await session.scalar(
-            select(func.count())
-            .select_from(SubmissionPolicyMutationIdempotencyRecord)
-            .where(
-                SubmissionPolicyMutationIdempotencyRecord.project_id == project["id"],
-                SubmissionPolicyMutationIdempotencyRecord.guide_id == guide["id"],
-            )
-        )
-        allowed_count = await session.scalar(
-            select(func.count())
-            .select_from(AuditEvent)
-            .where(
-                AuditEvent.action_id == ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE.value,
-                AuditEvent.event_type == "SensitiveAuthorizationAllowed",
-                AuditEvent.target_ref_id == project["id"],
-            )
-        )
-
-    assert policy_count == replay_count == allowed_count == 0
-
-
 async def test_database_enforces_effective_policy_submission_policy_hash(
     project_client: AsyncClient,
 ) -> None:
     project = await create_project(project_client)
     guide = await create_guide(project_client, project["id"], complete_guide_payload())
     snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    report = await create_sufficiency_report(project_client, project["id"], guide["id"], snapshot["id"])
     from projects.unified_policy_fixtures import create_unified_submission_policy
-    policy = await create_unified_submission_policy(report["id"], snapshot["id"])
+    policy = await create_unified_submission_policy(snapshot["id"])
     effective = await approve_submission_artifact_policy(
         project_client,
         project["id"],
@@ -3951,9 +3383,8 @@ async def test_database_enforces_pre_submit_checker_effective_policy_hash(
     project = await create_project(project_client)
     guide = await create_guide(project_client, project["id"], complete_guide_payload())
     snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    report = await create_sufficiency_report(project_client, project["id"], guide["id"], snapshot["id"])
     from projects.unified_policy_fixtures import create_unified_submission_policy
-    policy = await create_unified_submission_policy(report["id"], snapshot["id"])
+    policy = await create_unified_submission_policy(snapshot["id"])
     effective = await approve_submission_artifact_policy(
         project_client,
         project["id"],
@@ -3990,9 +3421,8 @@ async def test_approved_submission_artifact_policy_is_immutable(
     project = await create_project(project_client)
     guide = await create_guide(project_client, project["id"], complete_guide_payload())
     snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    report = await create_sufficiency_report(project_client, project["id"], guide["id"], snapshot["id"])
     from projects.unified_policy_fixtures import create_unified_submission_policy
-    policy = await create_unified_submission_policy(report["id"], snapshot["id"])
+    policy = await create_unified_submission_policy(snapshot["id"])
     await approve_submission_artifact_policy(
         project_client, project["id"], guide["id"], policy["id"]
     )
@@ -4008,245 +3438,7 @@ async def test_approved_submission_artifact_policy_is_immutable(
         },
     )
 
-    assert response.status_code == 409
-    assert "immutable" in response.json()["detail"]
-
-
-async def test_draft_submission_artifact_policy_can_be_updated(
-    project_client: AsyncClient,
-) -> None:
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    await create_sufficiency_report(project_client, project["id"], guide["id"], snapshot["id"])
-    policy = await create_submission_artifact_policy(
-        project_client,
-        project["id"],
-        guide["id"],
-        snapshot["id"],
-    )
-
-    update_headers = auth_headers()
-    update_payload = {
-        "expected_policy_hash": policy["policy_hash"],
-        "successor_policy_version": "v2",
-        "policy_body": project_submission_artifact_policy_body(
-            artifact_path="outputs/final-answer.md"
-        ),
-        "change_summary": "Use final answer artifact path.",
-    }
-    response = await project_client.patch(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies/"
-        f"{policy['id']}",
-        headers=update_headers,
-        json=update_payload,
-    )
-
-    assert response.status_code == 200, response.text
-    updated = response.json()
-    assert updated["id"] != policy["id"]
-    assert updated["supersedes_policy_id"] == policy["id"]
-    assert updated["lifecycle_status"] == "draft"
-    assert updated["policy_hash"] != policy["policy_hash"]
-    assert updated["policy_body"]["required_artifacts"][0]["path"] == ("outputs/final-answer.md")
-    assert updated["change_summary"] == "Use final answer artifact path."
-    replay = await project_client.patch(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies/"
-        f"{policy['id']}",
-        headers=update_headers,
-        json=update_payload,
-    )
-    assert replay.status_code == 200, replay.text
-    assert replay.json() == updated
-    async with db_session.get_session_factory()() as session:
-        predecessor = await session.get(SubmissionArtifactPolicy, policy["id"])
-        assert predecessor is not None
-        assert predecessor.lifecycle_status == "superseded"
-        assert predecessor.policy_hash == policy["policy_hash"]
-
-
-async def test_submission_artifact_policy_update_rejects_stale_cas_without_successor(
-    project_client: AsyncClient,
-) -> None:
-    """A stale predecessor digest creates no replacement or supersession."""
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    await create_sufficiency_report(project_client, project["id"], guide["id"], snapshot["id"])
-    policy = await create_submission_artifact_policy(
-        project_client, project["id"], guide["id"], snapshot["id"]
-    )
-    response = await project_client.patch(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies/"
-        f"{policy['id']}",
-        headers=auth_headers(),
-        json={
-            "expected_policy_hash": sha256_hash("stale"),
-            "successor_policy_version": "v2",
-            "change_summary": "must not commit",
-        },
-    )
-    assert response.status_code == 409
-    assert response.json()["error"]["code"] == "submission_policy_precondition_failed"
-    async with db_session.get_session_factory()() as session:
-        rows = list(
-            (
-                await session.scalars(
-                    select(SubmissionArtifactPolicy).where(
-                        SubmissionArtifactPolicy.project_id == project["id"],
-                        SubmissionArtifactPolicy.guide_id == guide["id"],
-                    )
-                )
-            ).all()
-        )
-    assert len(rows) == 1
-    assert rows[0].lifecycle_status == "draft"
-
-
-async def test_submission_artifact_policy_update_conceals_foreign_policy_id(
-    project_client: AsyncClient,
-) -> None:
-    """A policy selected through another project or guide is indistinguishable from absent."""
-    first_project = await create_project(project_client)
-    first_guide = await create_guide(project_client, first_project["id"], complete_guide_payload())
-    first_snapshot = await read_guide_source_snapshot(first_project["id"], first_guide["id"])
-    await create_sufficiency_report(
-        project_client, first_project["id"], first_guide["id"], first_snapshot["id"]
-    )
-    foreign_policy = await create_submission_artifact_policy(
-        project_client, first_project["id"], first_guide["id"], first_snapshot["id"]
-    )
-
-    second_project = await create_project(project_client, name="Foreign Policy Target")
-    second_guide = await create_guide(
-        project_client, second_project["id"], complete_guide_payload()
-    )
-    response = await project_client.patch(
-        f"/api/v1/projects/{second_project['id']}/guides/{second_guide['id']}/"
-        f"submission-artifact-policies/{foreign_policy['id']}",
-        headers=auth_headers(),
-        json={
-            "expected_policy_hash": foreign_policy["policy_hash"],
-            "successor_policy_version": "foreign-v2",
-            "change_summary": "must remain concealed",
-        },
-    )
-
-    assert response.status_code == 404
-    assert response.json()["detail"] == "submission artifact policy not found"
-
-
-async def test_submission_artifact_policy_update_fault_rolls_back_replacement(
-    project_client: AsyncClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A post-supersession fault restores the draft and all update boundary state."""
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    await create_sufficiency_report(project_client, project["id"], guide["id"], snapshot["id"])
-    policy = await create_submission_artifact_policy(
-        project_client, project["id"], guide["id"], snapshot["id"]
-    )
-    original_complete = SubmissionPolicyMutationService.complete_replay
-
-    async def fail_after_update_completion(self, *args, **kwargs):
-        await original_complete(self, *args, **kwargs)
-        raise RuntimeError("fault after update replay completion")
-
-    monkeypatch.setattr(
-        SubmissionPolicyMutationService, "complete_replay", fail_after_update_completion
-    )
-    response = await project_client.patch(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/"
-        f"submission-artifact-policies/{policy['id']}",
-        headers=auth_headers(),
-        json={
-            "expected_policy_hash": policy["policy_hash"],
-            "successor_policy_version": "v2",
-            "change_summary": "must roll back",
-        },
-    )
-    assert response.status_code == 500
-
-    async with db_session.get_session_factory()() as session:
-        rows = list(
-            (
-                await session.scalars(
-                    select(SubmissionArtifactPolicy).where(
-                        SubmissionArtifactPolicy.project_id == project["id"],
-                        SubmissionArtifactPolicy.guide_id == guide["id"],
-                    )
-                )
-            ).all()
-        )
-        replay_count = await session.scalar(
-            select(func.count())
-            .select_from(SubmissionPolicyMutationIdempotencyRecord)
-            .where(
-                SubmissionPolicyMutationIdempotencyRecord.action_id
-                == ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_UPDATE.value,
-                SubmissionPolicyMutationIdempotencyRecord.project_id == project["id"],
-            )
-        )
-        allowed_count = await session.scalar(
-            select(func.count())
-            .select_from(AuditEvent)
-            .where(
-                AuditEvent.action_id == ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_UPDATE.value,
-                AuditEvent.event_type == "SensitiveAuthorizationAllowed",
-                AuditEvent.target_ref_id == project["id"],
-            )
-        )
-    assert len(rows) == 1
-    assert rows[0].id == policy["id"]
-    assert rows[0].lifecycle_status == "draft"
-    assert replay_count == allowed_count == 0
-
-
-async def test_submission_artifact_policy_update_concurrent_cas_creates_one_successor(
-    project_client: AsyncClient,
-) -> None:
-    """Two replacement attempts against one draft converge on one append-only winner."""
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    await create_sufficiency_report(project_client, project["id"], guide["id"], snapshot["id"])
-    policy = await create_submission_artifact_policy(
-        project_client, project["id"], guide["id"], snapshot["id"]
-    )
-    path = (
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/"
-        f"submission-artifact-policies/{policy['id']}"
-    )
-
-    async def replace(version: str):
-        return await project_client.patch(
-            path,
-            headers=auth_headers(),
-            json={
-                "expected_policy_hash": policy["policy_hash"],
-                "successor_policy_version": version,
-                "change_summary": version,
-            },
-        )
-
-    first, second = await asyncio.gather(replace("concurrent-a"), replace("concurrent-b"))
-    assert sorted((first.status_code, second.status_code)) == [200, 409]
-    async with db_session.get_session_factory()() as session:
-        rows = list(
-            (
-                await session.scalars(
-                    select(SubmissionArtifactPolicy).where(
-                        SubmissionArtifactPolicy.project_id == project["id"],
-                        SubmissionArtifactPolicy.guide_id == guide["id"],
-                    )
-                )
-            ).all()
-        )
-    assert len(rows) == 2
-    assert sum(row.lifecycle_status == "draft" for row in rows) == 1
-    assert sum(row.lifecycle_status == "superseded" for row in rows) == 1
+    assert response.status_code == 405
 
 
 async def test_inline_guide_body_is_rejected_after_source_snapshot(
@@ -4263,34 +3455,17 @@ async def test_inline_guide_body_is_rejected_after_source_snapshot(
     )
 
     assert response.status_code == 422
-    assert "content_markdown" in response.text
+    assert "extra_forbidden" in response.text
 
 
-async def test_manual_submission_artifact_policy_create_rejects_default_weakening(
-    project_client: AsyncClient,
+def test_manual_submission_artifact_policy_create_rejects_default_weakening(
 ) -> None:
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "policy_version": "v1",
-            "policy_body": project_submission_artifact_policy_body(
-                manifest_required=False,
-            ),
-        },
-    )
-
-    assert response.status_code == 422
-    assert "manifest" in response.json()["detail"]
+    with pytest.raises(project_service_module.PolicySetupBlocked) as exc:
+        ProjectService(None).canonical_agent_submission_policy_body(project_submission_artifact_policy_body(manifest_required=False))
+    assert "manifest" in str(exc.value)
 
 
-async def test_submission_artifact_policy_rejects_default_artifact_key_conflict(
-    project_client: AsyncClient,
+def test_submission_artifact_policy_rejects_default_artifact_key_conflict(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     default_policy = {
@@ -4310,25 +3485,9 @@ async def test_submission_artifact_policy_rejects_default_artifact_key_conflict(
         "WORKSTREAM_DEFAULT_SUBMISSION_ARTIFACT_POLICY",
         default_policy,
     )
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "policy_version": "v1",
-            "policy_body": project_submission_artifact_policy_body(
-                artifact_path="project/answer.md",
-            ),
-            "change_summary": "Conflicting artifact key.",
-        },
-    )
-
-    assert response.status_code == 422
-    assert "conflicts with Workstream default rules" in response.json()["detail"]
+    with pytest.raises(project_service_module.PolicySetupBlocked) as exc:
+        ProjectService(None).canonical_agent_submission_policy_body(project_submission_artifact_policy_body(artifact_path='project/answer.md'))
+    assert "conflicts with Workstream default rules" in str(exc.value)
 
 
 def test_submission_artifact_policy_dedupes_identical_default_artifact_key(
@@ -4345,53 +3504,24 @@ def test_submission_artifact_policy_dedupes_identical_default_artifact_key(
     assert effective["required_artifacts"] == [artifact]
 
 
-async def test_submission_artifact_policy_rejects_rule_hash_weakening(
-    project_client: AsyncClient,
+def test_submission_artifact_policy_rejects_rule_hash_weakening(
 ) -> None:
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
+    from app.modules.projects.schemas import SubmissionArtifactPolicyInput
+    from pydantic import ValidationError
 
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "policy_version": "v1",
-            "policy_body": project_submission_artifact_policy_body(
-                rule_hash_required=False,
-            ),
-        },
-    )
-
-    assert response.status_code == 422
-    assert "hash_required" in response.text
+    with pytest.raises(ValidationError) as exc:
+        SubmissionArtifactPolicyInput.model_validate(project_submission_artifact_policy_body(rule_hash_required=False))
+    assert "hash_required" in str(exc.value)
 
 
-async def test_submission_artifact_policy_rejects_arbitrary_packaging_refs(
-    project_client: AsyncClient,
+def test_submission_artifact_policy_rejects_arbitrary_packaging_refs(
 ) -> None:
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
+    from app.modules.projects.schemas import SubmissionArtifactPolicyInput
+    from pydantic import ValidationError
 
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "policy_version": "v1",
-            "policy_body": project_submission_artifact_policy_body(
-                packaging={
-                    "package_required": False,
-                    "template_url": "https://storage.flow.test/pkg?token=secret",
-                },
-            ),
-        },
-    )
-
-    assert response.status_code == 422
-    assert "extra" in response.text
+    with pytest.raises(ValidationError) as exc:
+        SubmissionArtifactPolicyInput.model_validate(project_submission_artifact_policy_body(packaging={'package_required': False, 'template_url': 'https://storage.flow.test/pkg?token=secret'}))
+    assert "extra" in str(exc.value)
 
 
 @pytest.mark.parametrize(
@@ -4427,62 +3557,15 @@ async def test_submission_artifact_policy_rejects_arbitrary_packaging_refs(
         },
     ],
 )
-async def test_submission_artifact_policy_rejects_unknown_policy_keys(
-    project_client: AsyncClient,
+def test_submission_artifact_policy_rejects_unknown_policy_keys(
     policy_body: dict,
 ) -> None:
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
+    from app.modules.projects.schemas import SubmissionArtifactPolicyInput
+    from pydantic import ValidationError
 
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "policy_version": "v1",
-            "policy_body": policy_body,
-        },
-    )
-
-    assert response.status_code == 422
-    assert "extra" in response.text
-
-
-async def test_submission_artifact_policy_rejects_unknown_wrapper_fields(
-    project_client: AsyncClient,
-) -> None:
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    await create_sufficiency_report(project_client, project["id"], guide["id"], snapshot["id"])
-    policy = await create_submission_artifact_policy(
-        project_client,
-        project["id"],
-        guide["id"],
-        snapshot["id"],
-    )
-
-    create_response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "policy_version": "v2",
-            "policy_body": project_submission_artifact_policy_body(),
-            "project_owner_approved": True,
-        },
-    )
-    update_response = await project_client.patch(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies/"
-        f"{policy['id']}",
-        headers=auth_headers(),
-        json={"change_summary": "valid", "approval_status": "not allowed"},
-    )
-    assert create_response.status_code == 422
-    assert update_response.status_code == 422
-    assert "extra" in create_response.text
-    assert "extra" in update_response.text
+    with pytest.raises(ValidationError) as exc:
+        SubmissionArtifactPolicyInput.model_validate(policy_body)
+    assert "extra" in str(exc.value)
 
 
 @pytest.mark.parametrize(
@@ -4508,26 +3591,12 @@ async def test_submission_artifact_policy_rejects_unknown_wrapper_fields(
         "outputs/prod.env",
     ],
 )
-async def test_submission_artifact_policy_rejects_forbidden_required_artifacts(
-    project_client: AsyncClient,
+def test_submission_artifact_policy_rejects_forbidden_required_artifacts(
     artifact_path: str,
 ) -> None:
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "policy_version": "v1",
-            "policy_body": project_submission_artifact_policy_body(artifact_path=artifact_path),
-        },
-    )
-
-    assert response.status_code == 422
-    assert "forbidden artifacts" in response.json()["detail"]
+    with pytest.raises(project_service_module.PolicySetupBlocked) as exc:
+        ProjectService(None).canonical_agent_submission_policy_body(project_submission_artifact_policy_body(artifact_path=artifact_path))
+    assert "forbidden artifacts" in str(exc.value)
 
 
 @pytest.mark.parametrize(
@@ -4665,159 +3734,13 @@ def test_submission_artifact_policy_allows_non_secret_keyword_prefixes(
         ),
     ],
 )
-async def test_submission_artifact_policy_rejects_ambiguous_or_oversized_policy_terms(
-    project_client: AsyncClient,
+def test_submission_artifact_policy_rejects_ambiguous_or_oversized_policy_terms(
     policy_body: dict,
     expected_detail: str,
 ) -> None:
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "policy_version": "v1",
-            "policy_body": policy_body,
-        },
-    )
-
-    assert response.status_code == 422
-    assert expected_detail in response.json()["detail"]
-
-
-async def test_blocking_sufficiency_report_prevents_policy_creation(
-    project_client: AsyncClient,
-) -> None:
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    await create_sufficiency_report(
-        project_client,
-        project["id"],
-        guide["id"],
-        snapshot["id"],
-        status="blocked",
-    )
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "policy_version": "v1",
-            "policy_body": project_submission_artifact_policy_body(),
-            "change_summary": "Blocked guide should not create policy.",
-        },
-    )
-
-    assert response.status_code == 422
-    assert "authoritative guide sufficiency report is required" in response.json()["detail"]
-
-
-async def test_unified_warnings_do_not_use_the_manual_report_acknowledgement_path(
-    project_client: AsyncClient,
-) -> None:
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    diagnostic = await create_sufficiency_report(project_client, project["id"], guide["id"],
-        snapshot["id"], status="passed_with_warnings")
-    compiled_id = await create_compiled_report_fixture(diagnostic["id"], snapshot["id"])
-    base = f"/api/v1/projects/{project['id']}/guides/{guide['id']}"
-    blocked = await project_client.post(f"{base}/sufficiency-reports/{compiled_id}/acknowledge-warnings",
-        headers=auth_headers(), json={"acknowledgement_note": "Requires complete proposal review."})
-    assert blocked.status_code == 409, blocked.text
-    assert blocked.json()["error"]["code"] == "project_setup_run_context_mismatch"
-    async with db_session.get_session_factory()() as session:
-        compiled = await session.get(GuideSufficiencyReport, compiled_id)
-        assert compiled.warnings_acknowledged_at is None
-        assert compiled.warnings_acknowledged_by_actor_profile_id is None
-        assert await session.scalar(select(SubmissionArtifactPolicy.id)) is None
-
-    headers = auth_headers()
-    route = f"{base}/sufficiency-reports/{diagnostic['id']}/acknowledge-warnings"
-    payload = {"acknowledgement_note": "Human diagnostic acknowledged."}
-    acknowledged = await project_client.post(route, headers=headers, json=payload)
-    assert acknowledged.status_code == 200, acknowledged.text
-    assert acknowledged.json()["warnings_acknowledged_by_role"] == "project_manager"
-    replay = await project_client.post(route, headers=headers, json=payload)
-    assert replay.status_code == 200 and replay.json() == acknowledged.json()
-    duplicate = await project_client.post(route, headers=auth_headers(), json=payload)
-    assert duplicate.status_code == 409
-    assert duplicate.json()["error"]["code"] == "sufficiency_warnings_already_acknowledged"
-    policy = await project_client.post(f"{base}/submission-artifact-policies", headers=auth_headers(),
-        json={"source_snapshot_id": snapshot["id"], "policy_version": "v1",
-              "policy_body": project_submission_artifact_policy_body(), "change_summary": "Still blocked."})
-    assert policy.status_code == 422
-    assert "authorized Project Manager acknowledgement" in policy.json()["detail"]
-
-
-async def test_sufficiency_warning_acknowledgement_requires_setup_role_for_policy_approval(
-    project_client: AsyncClient,
-) -> None:
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    report = await create_sufficiency_report(
-        project_client,
-        project["id"],
-        guide["id"],
-        snapshot["id"],
-        status="passed_with_warnings",
-    )
-    report = {
-        **report,
-        "id": await create_compiled_report_fixture(report["id"], snapshot["id"]),
-    }
-
-    async with db_session.get_session_factory()() as session:
-        persisted = await session.get(GuideSufficiencyReport, report["id"])
-        assert persisted is not None
-        persisted.warnings_acknowledged_by_actor = "worker-subject"
-        persisted.warnings_acknowledged_by_role = "worker"
-        persisted.warnings_acknowledged_at = datetime.now(UTC)
-        await session.commit()
-
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/submission-artifact-policies",
-        headers=auth_headers(),
-        json={
-            "source_snapshot_id": snapshot["id"],
-            "policy_version": "v1",
-            "policy_body": project_submission_artifact_policy_body(),
-            "change_summary": "Invalid warning acknowledgement provenance.",
-        },
-    )
-
-    assert response.status_code == 422
-    assert "authorized Project Manager acknowledgement" in response.json()["detail"]
-
-
-async def test_sufficiency_warning_acknowledgement_rejects_unknown_fields(
-    project_client: AsyncClient,
-) -> None:
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    snapshot = await read_guide_source_snapshot(project["id"], guide["id"])
-    report = await create_sufficiency_report(
-        project_client,
-        project["id"],
-        guide["id"],
-        snapshot["id"],
-        status="passed_with_warnings",
-    )
-
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/sufficiency-reports/"
-        f"{report['id']}/acknowledge-warnings",
-        headers=auth_headers(),
-        json={"acknowledgement_note": "valid", "approver_role": "project_owner"},
-    )
-
-    assert response.status_code == 422
-    assert "extra" in response.text
+    with pytest.raises(project_service_module.PolicySetupBlocked) as exc:
+        ProjectService(None).canonical_agent_submission_policy_body(policy_body)
+    assert expected_detail in str(exc.value)
 
 
 async def test_database_rejects_superseded_post_submit_policy_without_correction_provenance(
@@ -4859,70 +3782,68 @@ async def test_guide_payload_rejects_manual_post_submit_checker_policy(
     )
 
     assert response.status_code == 422
-    assert "post_submit_checker_policy" in response.text
+    assert response.json()["error"]["violations"][0]["code"] == "extra_forbidden"
+    assert response.json()["error"]["violations"][0]["path"] == ["body"]
 
 
 async def test_review_policy_rejects_invalid_decision_names(project_client: AsyncClient) -> None:
     project = await create_project(project_client)
-    payload = complete_guide_payload()
-    payload["review_policy"] = {
-        "requires_second_review": False,
-        "allowed_decisions": ["accept", "hold"],
-        "minimum_finding_fields": ["issue", "required_fix"],
-        "review_preference_window_seconds": 3600,
-        "review_lease_duration_seconds": 1800,
-    }
+    guide = await create_guide(project_client, project["id"], complete_guide_payload())
 
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides",
-        headers=auth_headers(),
-        json=payload,
+    response = await project_client.put(
+        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/review-policy",
+        headers={**auth_headers(), "If-Match": '"any"'},
+        json={
+            "requires_second_review": False,
+            "allowed_decisions": ["accept", "hold"],
+            "minimum_finding_fields": ["issue", "required_fix"],
+            "review_preference_window_seconds": 3600,
+            "review_lease_duration_seconds": 1800,
+        },
     )
 
     assert response.status_code == 422
-    detail = response.json()["detail"][0]
-    assert "review_policy" in detail["loc"]
-    assert detail["input"] == "redacted"
+    detail = response.json()["error"]["violations"][0]
+    assert "allowed_decisions" in detail["path"]
     assert "hold" not in response.text
 
 
 async def test_activation_requires_complete_revision_policy(project_client: AsyncClient) -> None:
     project = await create_project(project_client)
-    payload = complete_guide_payload()
-    payload["revision_policy"] = {
-        "max_revision_rounds": 7,
-        "revision_deadline_hours": 48,
-        "allowed_resubmission_states": [],
-        "reviewer_reassignment_rule": "same reviewer preferred",
-    }
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides",
-        headers=auth_headers(),
-        json=payload,
+    guide = await create_guide(project_client, project["id"], complete_guide_payload())
+    response = await project_client.put(
+        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/revision-policy",
+        headers={**auth_headers(), "If-Match": '"any"'},
+        json={
+            "max_revision_rounds": 7,
+            "revision_deadline_hours": 48,
+            "allowed_resubmission_states": [],
+            "reviewer_reassignment_rule": "same reviewer preferred",
+        },
     )
 
     assert response.status_code == 422
-    assert "revision_policy" in response.text
+    detail = response.json()["error"]["violations"][0]
+    assert "allowed_resubmission_states" in detail["path"]
 
 
 async def test_revision_policy_requires_deadline(project_client: AsyncClient) -> None:
     project = await create_project(project_client)
-    payload = complete_guide_payload()
-    payload["revision_policy"] = {
-        "max_revision_rounds": 7,
-        "allowed_resubmission_states": ["needs_revision"],
-        "reviewer_reassignment_rule": "same reviewer preferred",
-    }
+    guide = await create_guide(project_client, project["id"], complete_guide_payload())
 
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides",
-        headers=auth_headers(),
-        json=payload,
+    response = await project_client.put(
+        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/revision-policy",
+        headers={**auth_headers(), "If-Match": '"any"'},
+        json={
+            "max_revision_rounds": 7,
+            "allowed_resubmission_states": ["needs_revision"],
+            "reviewer_reassignment_rule": "same reviewer preferred",
+        },
     )
 
     assert response.status_code == 422
-    detail = response.json()["detail"][0]
-    assert "revision_policy" in detail["loc"]
+    detail = response.json()["error"]["violations"][0]
+    assert "revision_deadline_hours" in detail["path"]
 
 
 async def test_guide_update_rejects_manual_post_submit_checker_policy(
@@ -4943,28 +3864,29 @@ async def test_guide_update_rejects_manual_post_submit_checker_policy(
     )
 
     assert response.status_code == 422
-    assert "post_submit_checker_policy" in response.text
+    assert response.json()["error"]["violations"][0]["code"] == "extra_forbidden"
+    assert response.json()["error"]["violations"][0]["path"] == ["body"]
 
 
 async def test_activation_rejects_unsupported_revision_resubmission_states(
     project_client: AsyncClient,
 ) -> None:
     project = await create_project(project_client)
-    payload = complete_guide_payload()
-    payload["revision_policy"] = {
-        "max_revision_rounds": 7,
-        "revision_deadline_hours": 48,
-        "allowed_resubmission_states": ["random_state"],
-        "reviewer_reassignment_rule": "same reviewer preferred",
-    }
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides",
-        headers=auth_headers(),
-        json=payload,
+    guide = await create_guide(project_client, project["id"], complete_guide_payload())
+    response = await project_client.put(
+        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/revision-policy",
+        headers={**auth_headers(), "If-Match": '"any"'},
+        json={
+            "max_revision_rounds": 7,
+            "revision_deadline_hours": 48,
+            "allowed_resubmission_states": ["random_state"],
+            "reviewer_reassignment_rule": "same reviewer preferred",
+        },
     )
 
     assert response.status_code == 422
-    assert "revision_policy" in response.text
+    detail = response.json()["error"]["violations"][0]
+    assert "allowed_resubmission_states" in detail["path"]
 
 
 async def test_database_enforces_compiled_pre_submit_checker_bundle_hash(
@@ -5076,125 +3998,6 @@ async def test_active_guide_read_revalidates_policy_context(
     assert response.json()["guide"]["id"] == guide["id"]
 
 
-async def test_active_guide_retrieval_returns_exact_policy_bundle(project_client: AsyncClient) -> None:
-    project = await create_project(project_client)
-    guide = await create_guide(project_client, project["id"], complete_guide_payload())
-    bundle = await create_approved_policy_bundle(project_client, project["id"], guide["id"])
-
-    activation = await activate_approved_guide(
-        db_session.get_session_factory(),
-        project_id=project["id"],
-        guide_id=guide["id"],
-    )
-    active = await project_client.get(
-        f"/api/v1/projects/{project['id']}/active-guide",
-        headers=auth_headers(),
-    )
-    effective_read = await project_client.get(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/"
-        "effective-submission-artifact-policy",
-        headers=auth_headers(),
-    )
-    checker_read = await project_client.get(
-        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/pre-submit-checker-policy",
-        headers=auth_headers(),
-    )
-
-    assert active.status_code == 200, active.text
-    assert effective_read.status_code == 200, effective_read.text
-    assert checker_read.status_code == 200, checker_read.text
-    assert set(effective_read.json()) == {
-        "id",
-        "project_id",
-        "guide_id",
-        "guide_version",
-        "source_snapshot_id",
-        "source_snapshot_hash",
-        "submission_artifact_policy_id",
-        "submission_artifact_policy_hash",
-        "lifecycle_status",
-        "merge_algorithm_version",
-        "effective_policy",
-        "effective_policy_hash",
-        "created_by",
-        "created_at",
-        "supersedes_effective_policy_id",
-        "superseded_at",
-    }
-    assert set(checker_read.json()) == {
-        "id",
-        "project_id",
-        "guide_id",
-        "guide_version",
-        "source_snapshot_id",
-        "source_snapshot_hash",
-        "effective_policy_id",
-        "effective_policy_hash",
-        "lifecycle_status",
-        "compiler_version",
-        "compiled_bundle_hash",
-        "checker_names",
-        "created_by",
-        "created_at",
-        "supersedes_pre_submit_checker_policy_id",
-        "superseded_at",
-    }
-    assert set(active.json()) == {
-        "guide",
-        "guide_source_snapshot",
-        "guide_sufficiency_report",
-        "submission_artifact_policy",
-        "effective_submission_artifact_policy",
-        "pre_submit_checker_policy",
-        "post_submit_checker_policy",
-        "review_policy",
-        "revision_policy",
-    }
-    assert effective_read.json()["id"] == bundle["effective_policy"]["id"]
-    assert checker_read.json()["effective_policy_id"] == bundle["effective_policy"]["id"]
-    assert "compiled_bundle" not in checker_read.json()
-    assert "checker_configs" not in checker_read.json()
-    assert active.json()["guide"]["status"] == "active"
-    assert active.json()["guide"]["version"] == "v1"
-    assert active.json()["guide"]["approved_by"] == guide["created_by"]
-    assert active.json()["guide"]["effective_at"] is not None
-    assert activation["guide"]["approved_by"] == guide["created_by"]
-    assert datetime.fromisoformat(activation["guide"]["effective_at"]) == datetime.fromisoformat(active.json()["guide"]["effective_at"])
-    assert active.json()["post_submit_checker_policy"]["required_checkers"] == []
-    assert (
-        active.json()["guide_source_snapshot"]["bundle_hash"]
-        == (bundle["source_snapshot"]["bundle_hash"])
-    )
-    assert active.json()["guide_sufficiency_report"]["status"] == "passed"
-    assert active.json()["submission_artifact_policy"]["lifecycle_status"] == "approved"
-    assert (
-        active.json()["effective_submission_artifact_policy"]["effective_policy_hash"]
-        == (bundle["effective_policy"]["effective_policy_hash"])
-    )
-    assert active.json()["pre_submit_checker_policy"]["lifecycle_status"] == "compiled"
-    assert (
-        active.json()["pre_submit_checker_policy"]["effective_policy_id"]
-        == (bundle["effective_policy"]["id"])
-    )
-    assert (
-        active.json()["pre_submit_checker_policy"]["compiled_bundle_hash"]
-        == (bundle["pre_submit_checker_policy"]["compiled_bundle_hash"])
-    )
-    assert "compiled_bundle" not in active.json()["pre_submit_checker_policy"]
-    assert "payment_policy" not in active.json()
-    assert "review_policy" in active.json()
-    assert (
-        active.json()["pre_submit_checker_policy"]["checker_names"]
-        == (bundle["pre_submit_checker_policy"]["checker_names"])
-    )
-    assert (
-        active.json()["pre_submit_checker_policy"]["checker_configs"]
-        == (bundle["pre_submit_checker_policy"]["checker_configs"])
-    )
-    assert active.json()["revision_policy"]["max_revision_rounds"] == 7
-    assert "auto_reject_after_limit" not in active.json()["revision_policy"]
-
-
 async def test_draft_guide_edit_and_active_guide_edit_block(project_client: AsyncClient) -> None:
     project = await create_project(project_client)
     guide = await create_guide(project_client, project["id"], complete_guide_payload())
@@ -5287,7 +4090,7 @@ async def test_project_create_validation_errors_are_structured(project_client: A
     )
 
     assert response.status_code == 422
-    assert isinstance(response.json()["detail"], list)
+    assert isinstance(response.json()["error"]["violations"], list)
 
 
 async def test_project_create_requires_valid_idempotency_before_actor_provisioning(

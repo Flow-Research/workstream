@@ -9,7 +9,7 @@ ProjectManagementReadAction = Literal[
     "project.guide.list", "project.guide.read", "project.guide.activation_readiness.read",
     "project.guide.document.read", "project.submission.list", "project.assignment.list",
     "project.summary.read", "project.task.import_batch.list",
-    "project.submission_bundle_preparation.list", "contribution.policy.list",
+    "contribution.policy.list",
 ]
 _ACTIONS = frozenset(ProjectManagementReadAction.__args__)
 # Single-record and summary reads take no continuation.

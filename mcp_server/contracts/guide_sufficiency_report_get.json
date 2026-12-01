@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "b360168d7bac451c23cbeef7c284438d6c33b8e9bf868f94bf98df13fc7d9466",
+  "canonical_sha256": "b92b5eb8961a56f625d652d741a2b1ecf5497dcaa9ffd29b13dc71d05112877d",
   "components": {
     "schemas": {
       "ApiError": {
@@ -7,19 +7,36 @@
         "description": "Canonical machine-readable API error.",
         "properties": {
           "code": {
+            "title": "Code",
             "type": "string"
           },
           "correlation_id": {
+            "title": "Correlation Id",
             "type": "string"
           },
           "details": {
             "additionalProperties": true,
+            "title": "Details",
             "type": "object"
           },
           "message": {
+            "title": "Message",
             "type": "string"
           },
           "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "$ref": "#/components/schemas/ApiViolation"
+            },
+            "maxItems": 20,
+            "title": "Violations",
+            "type": "array"
+          },
+          "violations_truncated": {
+            "title": "Violations Truncated",
             "type": "boolean"
           }
         },
@@ -28,22 +45,17 @@
           "message",
           "details",
           "correlation_id",
-          "retryable"
+          "retryable",
+          "violations",
+          "violations_truncated"
         ],
+        "title": "ApiError",
         "type": "object"
       },
       "ApiErrorResponse": {
         "additionalProperties": false,
-        "description": "Canonical error plus additive legacy compatibility fields.",
+        "description": "One canonical error envelope.",
         "properties": {
-          "detail": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ]
-          },
           "error": {
             "$ref": "#/components/schemas/ApiError"
           }
@@ -51,6 +63,94 @@
         "required": [
           "error"
         ],
+        "title": "ApiErrorResponse",
+        "type": "object"
+      },
+      "ApiViolation": {
+        "additionalProperties": false,
+        "description": "One safe correction to a declared input field or indexed item.",
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "maximum": 2147483647.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "Path",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "title": "ApiViolation",
+        "type": "object"
+      },
+      "GuideSufficiencyFindingInput": {
+        "additionalProperties": false,
+        "description": "Input schema for one guide sufficiency finding.",
+        "properties": {
+          "code": {
+            "maxLength": 100,
+            "title": "Code",
+            "type": "string"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "message": {
+            "maxLength": 1000,
+            "title": "Message",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "blocking_gap",
+              "warning",
+              "info"
+            ],
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "severity",
+          "code",
+          "message"
+        ],
+        "title": "GuideSufficiencyFindingInput",
         "type": "object"
       },
       "GuideSufficiencyReportResponse": {
@@ -65,7 +165,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Acknowledgement Note"
           },
           "agent_material_byte_count": {
             "anyOf": [
@@ -75,7 +176,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Agent Material Byte Count"
           },
           "agent_material_sha256": {
             "anyOf": [
@@ -85,7 +187,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Agent Material Sha256"
           },
           "agent_name": {
             "anyOf": [
@@ -95,7 +198,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Agent Name"
           },
           "agent_version": {
             "anyOf": [
@@ -105,32 +209,39 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Agent Version"
           },
           "created_at": {
             "format": "date-time",
+            "title": "Created At",
             "type": "string"
           },
           "created_by": {
+            "title": "Created By",
             "type": "string"
           },
           "findings": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/GuideSufficiencyFindingInput"
             },
+            "title": "Findings",
             "type": "array"
           },
           "guide_id": {
+            "title": "Guide Id",
             "type": "string"
           },
           "guide_version": {
+            "title": "Guide Version",
             "type": "string"
           },
           "id": {
+            "title": "Id",
             "type": "string"
           },
           "project_id": {
+            "title": "Project Id",
             "type": "string"
           },
           "project_setup_run_id": {
@@ -141,7 +252,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Project Setup Run Id"
           },
           "setup_generation": {
             "anyOf": [
@@ -151,15 +263,19 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Setup Generation"
           },
           "source_snapshot_hash": {
+            "title": "Source Snapshot Hash",
             "type": "string"
           },
           "source_snapshot_id": {
+            "title": "Source Snapshot Id",
             "type": "string"
           },
           "status": {
+            "title": "Status",
             "type": "string"
           },
           "summary": {
@@ -170,7 +286,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Summary"
           },
           "warnings_acknowledged_at": {
             "anyOf": [
@@ -181,7 +298,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Warnings Acknowledged At"
           },
           "warnings_acknowledged_by_actor": {
             "anyOf": [
@@ -191,7 +309,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Warnings Acknowledged By Actor"
           },
           "warnings_acknowledged_by_role": {
             "anyOf": [
@@ -201,7 +320,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Warnings Acknowledged By Role"
           }
         },
         "required": [
@@ -227,25 +347,7 @@
           "warnings_acknowledged_at",
           "acknowledgement_note"
         ],
-        "type": "object"
-      },
-      "HTTPValidationError": {
-        "additionalProperties": false,
-        "properties": {
-          "detail": {
-            "items": {
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "error": {
-            "$ref": "#/components/schemas/ApiError"
-          }
-        },
-        "required": [
-          "detail",
-          "error"
-        ],
+        "title": "GuideSufficiencyReportResponse",
         "type": "object"
       }
     }
@@ -259,6 +361,7 @@
         "name": "project_id",
         "required": true,
         "schema": {
+          "title": "Project Id",
           "type": "string"
         }
       },
@@ -267,6 +370,7 @@
         "name": "guide_id",
         "required": true,
         "schema": {
+          "title": "Guide Id",
           "type": "string"
         }
       },
@@ -275,6 +379,7 @@
         "name": "report_id",
         "required": true,
         "schema": {
+          "title": "Report Id",
           "type": "string"
         }
       },
@@ -441,12 +546,45 @@
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/HTTPValidationError"
+              "$ref": "#/components/schemas/ApiErrorResponse"
             }
           }
         },
         "description": "Validation Error",
         "headers": {
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "429": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        },
+        "description": "Request rate limit reached.",
+        "headers": {
+          "Retry-After": {
+            "description": "When supplied, wait this many seconds before retrying.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
           "X-Correlation-ID": {
             "required": true,
             "schema": {
@@ -527,10 +665,11 @@
     ],
     "x-workstream-action-id": "project.guide_sufficiency_report.read"
   },
+  "schema_version": 1,
   "source": {
     "method": "GET",
     "openapi_version": "3.1.0",
     "path": "/api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports/{report_id}",
-    "repository_sha": "733c752f7c1ecbb74615d42b747dfbda8ff72df5"
+    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
   }
 }

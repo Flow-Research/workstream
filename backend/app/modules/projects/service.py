@@ -41,7 +41,6 @@ from app.modules.projects.schemas import (
     ProjectGuideCreate,
     GuideSourceSnapshotItemResponse,
     GuideSourceSnapshotResponse,
-    GuideSufficiencyReportCreate,
     GuideSufficiencyReportResponse,
     PostSubmitCheckerPolicyResponse,
     ContributorProjectResponse,
@@ -131,22 +130,6 @@ EFFECTIVE_POLICY_SCHEMA_VERSION = "effective_project_submission_artifact_policy.
 MERGE_ALGORITHM_VERSION = "workstream_default_merge.v1"
 PLATFORM_HASH_ALGORITHM = "sha256"
 MANUAL_SUBMISSION_ARTIFACT_POLICY_DERIVATION_SOURCE = "manual_admin_derivation"
-
-
-def validate_sufficiency_report_payload(payload: GuideSufficiencyReportCreate) -> None:
-    """Ensure sufficiency status and finding severities agree."""
-    severities = {finding.severity for finding in payload.findings}
-    if "blocking_gap" in severities and payload.status != "blocked":
-        raise PolicySetupBlocked("blocking guide sufficiency findings require blocked status")
-    if payload.status == "blocked" and "blocking_gap" not in severities:
-        raise PolicySetupBlocked("blocked sufficiency reports require blocking gap findings")
-    if payload.status == "passed" and severities.intersection({"blocking_gap", "warning"}):
-        raise PolicySetupBlocked("passed sufficiency reports cannot contain gaps or warnings")
-    if payload.status == "passed_with_warnings":
-        if "blocking_gap" in severities:
-            raise PolicySetupBlocked("warning sufficiency reports cannot contain blocking gaps")
-        if "warning" not in severities:
-            raise PolicySetupBlocked("warning sufficiency reports require warning findings")
 
 
 DEFAULT_ALLOWED_STORAGE_SCHEMES = ["local", "s3", "r2"]
@@ -680,14 +663,6 @@ class ProjectService:
             "maximum_archive_size_bytes": policy_body.get("maximum_archive_size_bytes"),
             "packaging": packaging,
         }
-
-    def canonical_manual_submission_policy_body(
-        self, policy_body: dict[str, Any]
-    ) -> tuple[dict[str, Any], str]:
-        """Canonicalize a manual policy and enforce the Workstream default floor."""
-        canonical = self._canonical_policy_body(policy_body)
-        self._merge_effective_submission_artifact_policy(canonical)
-        return canonical, self._hash_canonical_json(canonical)
 
     def _validate_unique_policy_rule_keys(
         self,

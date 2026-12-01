@@ -20,8 +20,7 @@ from app.modules.artifacts.models import (
     ArtifactReplica,
     ArtifactVerificationJob,
 )
-from app.modules.artifacts import router as artifact_router
-from app.modules.artifacts.operator import ArtifactOperatorService
+from app.modules.artifacts.operator import ArtifactOperatorService, ArtifactPage
 from app.modules.artifacts.repository import ArtifactRepository
 from app.modules.authorization.artifact_operator_authorization import (
     ArtifactOperatorReadAuthorization,
@@ -101,12 +100,13 @@ async def _operator_link_id(operator: SignedActor) -> UUID:
         return UUID(link.id)
 
 
-async def test_signed_operator_readiness_requires_persisted_exact_system_grant(
+async def test_signed_operator_admission_usage_requires_persisted_exact_system_grant(
     signed_access: SignedAccess,
 ) -> None:
     admin = await signed_access.actor("artifact-admin")
     operator = await signed_access.actor("artifact-operator", roles=("operator",))
-    path = "/api/v1/operator/artifacts/readiness"
+    project_id = await create_project("artifact-project-scope")
+    path = f"/api/v1/operator/artifacts/admission-usage?project_id={project_id}"
 
     denied = await signed_access.client.get(path, headers=operator.headers)
     assert denied.status_code == 404, denied.text
@@ -117,7 +117,6 @@ async def test_signed_operator_readiness_requires_persisted_exact_system_grant(
 
     code, bootstrap = await run_bootstrap(admin.id, execute=True)
     assert code == 0, bootstrap
-    project_id = await create_project("artifact-project-scope")
     project_scope = await signed_access.issue(admin, grant_body(operator.id, project_id=project_id))
     assert project_scope.status_code == 422, project_scope.text
     assert project_scope.json()["error"]["code"] == "invalid_role_scope"
@@ -131,7 +130,7 @@ async def test_signed_operator_readiness_requires_persisted_exact_system_grant(
         },
     )
     assert allowed.status_code == 200, allowed.text
-    assert allowed.json()["active"] is False
+    assert allowed.json()["items"] == []
     events = await _events("operations.artifact_storage_admission.read", operator.id)
     assert len(events) == 2
     assert events[-1].denial_code is None
@@ -143,8 +142,8 @@ async def test_signed_operator_readiness_requires_persisted_exact_system_grant(
         action=ActionId.OPERATIONS_ARTIFACT_STORAGE_ADMISSION_READ,
         permission=PermissionId.OPERATIONS_STATUS_READ,
         resource_type="artifact_admission_scope",
-        record_id="workstream:artifact_storage_readiness",
-        selector="artifact-storage-readiness", projects=(),
+        record_id=project_id,
+        selector=f"project:{project_id}:task:*", projects=(project_id,),
     )
 
     revoked = await signed_access.revoke(admin, grant_id)
@@ -154,6 +153,20 @@ async def test_signed_operator_readiness_requires_persisted_exact_system_grant(
     events = await _events("operations.artifact_storage_admission.read", operator.id)
     assert len(events) == 3
     assert events[-1].denial_code == "permission_not_granted"
+    expected_digest = authorization_resource_digest(ArtifactOperatorReadResourceContext(
+        resource_type="artifact_admission_scope", resource_id=project_id,
+        selector=f"project:{project_id}:task:*", project_ids=(project_id,),
+        action_id=ActionId.OPERATIONS_ARTIFACT_STORAGE_ADMISSION_READ,
+        identity_link_id=await _operator_link_id(operator),
+    ))
+    for denial in (events[0], events[-1]):
+        # AUTH binds this selector through the digest, not direct resource columns.
+        assert denial.resource_type is None
+        assert denial.resource_id is None
+        assert denial.permission_id == PermissionId.OPERATIONS_STATUS_READ.value
+        assert denial.after_facts == {
+            "allowed": False, "resource_context_digest": expected_digest,
+        }
 
 
 async def test_signed_artifact_read_late_response_failure_rolls_back_allow(
@@ -165,12 +178,31 @@ async def test_signed_artifact_read_late_response_failure_rolls_back_allow(
     code, bootstrap = await run_bootstrap(admin.id, execute=True)
     assert code == 0, bootstrap
     await signed_access.grant(admin, operator)
-    monkeypatch.setattr(artifact_router, "artifact_provider_readiness", lambda _: {})
+    original = ArtifactOperatorService.admission_usage
+    observed_allow = False
 
+    async def invalid_response(self, **kwargs):
+        nonlocal observed_allow
+        await original(self, **kwargs)
+        await self._session.flush()
+        event = await self._session.scalar(select(AuditEvent).where(
+            AuditEvent.action_id == "operations.artifact_storage_admission.read",
+            AuditEvent.actor_id == str(operator.id),
+        ))
+        assert event is not None
+        assert event.event_type == "SensitiveAuthorizationAllowed"
+        assert event.denial_code is None
+        observed_allow = True
+        return ArtifactPage(items=({"scope_type": "invalid"},), next_cursor=None)
+
+    monkeypatch.setattr(ArtifactOperatorService, "admission_usage", invalid_response)
+
+    project_id = await create_project("artifact-proof-project")
     response = await signed_access.client.get(
-        "/api/v1/operator/artifacts/readiness", headers=operator.headers
+        f"/api/v1/operator/artifacts/admission-usage?project_id={project_id}", headers=operator.headers
     )
     assert response.status_code == 503, response.text
+    assert observed_allow, "the real authorized read must reach response validation"
     assert await _events("operations.artifact_storage_admission.read", operator.id) == []
 
 
@@ -179,15 +211,29 @@ async def test_signed_artifact_denial_evidence_failure_is_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     operator = await signed_access.actor("artifact-denial-fault-operator")
+    original_restage = ArtifactOperatorReadAuthorization.restage_denial
+    observed_denial = False
 
     async def fail_restage(self: ArtifactOperatorReadAuthorization) -> bool:
+        nonlocal observed_denial
+        assert await original_restage(self) is True
+        await self._kernel._session.flush()
+        event = await self._kernel._session.scalar(select(AuditEvent).where(
+            AuditEvent.action_id == "operations.artifact_storage_admission.read",
+            AuditEvent.actor_id == str(operator.id),
+        ))
+        assert event is not None
+        assert event.denial_code == "permission_not_granted"
+        observed_denial = True
         raise RuntimeError("injected audit persistence failure")
 
     monkeypatch.setattr(ArtifactOperatorReadAuthorization, "restage_denial", fail_restage)
+    project_id = await create_project("artifact-proof-project")
     response = await signed_access.client.get(
-        "/api/v1/operator/artifacts/readiness", headers=operator.headers
+        f"/api/v1/operator/artifacts/admission-usage?project_id={project_id}", headers=operator.headers
     )
     assert response.status_code == 503, response.text
+    assert observed_denial, "the actual denial must be restaged before the injected failure"
     assert await _events("operations.artifact_storage_admission.read", operator.id) == []
 
 
@@ -730,8 +776,9 @@ async def test_migrated_audit_constraint_rejects_swapped_art_permission(
     permission: PermissionId,
 ) -> None:
     operator = await signed_access.actor(f"artifact-constraint-{action.name.lower()}")
+    project_id = await create_project("artifact-constraint-project")
     await signed_access.client.get(
-        "/api/v1/operator/artifacts/readiness", headers=operator.headers
+        f"/api/v1/operator/artifacts/admission-usage?project_id={project_id}", headers=operator.headers
     )
     decision = (await _events("operations.artifact_storage_admission.read", operator.id))[0]
     assert decision.denial_code == "permission_not_granted"

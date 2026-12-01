@@ -8,12 +8,9 @@ import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
-import runpy
 from types import SimpleNamespace
 from uuid import UUID
 
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
@@ -786,7 +783,7 @@ async def test_artifact_binding_truncate_custody_blocks_direct_and_cascade_delet
             "truncate artifact_bindings cascade",
             "truncate artifact_contents cascade",
         ):
-            with pytest.raises(DBAPIError, match="artifact_bindings rows are immutable"):
+            with pytest.raises(DBAPIError, match="artifact_bindings rows are immutable|submission bundle admissions cannot be removed"):
                 async with case.factory() as session, session.begin():
                     await session.execute(text(statement))
             async with case.factory() as session:
@@ -834,7 +831,7 @@ async def test_artifact_binding_truncate_custody_blocks_direct_and_cascade_delet
                     # FK removal and deliberate truncation roll back together.
                     assert await session.scalar(text(f"select count(*) from {table}")) == 1
                     await session.execute(text(f"alter table {table} drop constraint {constraint}"))
-                with pytest.raises(DBAPIError, match="artifact_bindings rows are immutable"):
+                with pytest.raises(DBAPIError, match="artifact_bindings rows are immutable|submission bundle admissions cannot be removed"):
                     async with session.begin_nested():
                         await session.execute(text("truncate artifact_bindings"))
                 await session.execute(
@@ -946,182 +943,3 @@ async def test_binding_guard_uses_only_artifact_ancestry_and_exact_owner_fks(
     finally:
         await engine.dispose()
 
-
-async def _restore_pre_0007_schema(connection) -> None:
-    """Remove only 0007 custody inside the caller's rollback-only transaction."""
-    for table, trigger in (
-        ("artifact_bindings", "checker_output_binding_seal"),
-        ("artifact_bindings", "checker_output_binding_insert"),
-        ("artifact_bindings", "trg_artifact_bindings_no_truncate"),
-        ("artifact_verification_jobs", "checker_output_verification_job_custody"),
-        ("artifact_replicas", "checker_output_replica_custody"),
-        ("artifact_put_attempts", "checker_output_put_attempt_custody"),
-        ("artifact_put_attempts", "checker_output_put_attempt_no_truncate"),
-    ):
-        await connection.execute(text(f"drop trigger {trigger} on {table}"))
-    for function in (
-        "seal_checker_output_binding_ancestry()",
-        "guard_checker_output_binding_insert()",
-        "guard_checker_output_verification_job_custody()",
-        "guard_checker_output_replica_custody()",
-        "guard_checker_output_put_attempt_custody()",
-        "guard_checker_output_put_attempt_truncate()",
-    ):
-        await connection.execute(text(f"drop function {function}"))
-    for constraint in (
-        "ck_artifact_bindings_checker_output_lineage",
-        "fk_artifact_bindings_checker_put_attempt",
-        "fk_artifact_bindings_checker_verification_receipt",
-    ):
-        await connection.execute(
-            text(f"alter table artifact_bindings drop constraint {constraint}")
-        )
-    for index in (
-        "ix_artifact_bindings_put_attempt_id",
-        "ix_artifact_bindings_verification_receipt_id",
-    ):
-        await connection.execute(text(f"drop index {index}"))
-    await connection.execute(
-        text(
-            "alter table artifact_bindings drop column put_attempt_id, "
-            "drop column verification_receipt_id"
-        )
-    )
-    for constraint in (
-        "fk_artifact_put_attempts_task_project",
-        "fk_artifact_put_attempts_checker_run_ownership",
-        "fk_artifact_put_attempts_submission_version",
-        "ck_artifact_put_attempts_checker_request_digest",
-        "ck_artifact_put_attempts_producer_reference",
-    ):
-        await connection.execute(
-            text(f"alter table artifact_put_attempts drop constraint {constraint}")
-        )
-    await connection.execute(text("drop index ix_artifact_put_attempts_submission_id"))
-    await connection.execute(
-        text(
-            "alter table artifact_put_attempts add constraint "
-            "ck_artifact_put_attempts_producer_reference check ("
-            "(producer_request_type='guide' and guide_source_item_id is not null "
-            "and checker_run_id is null and task_id is null and logical_role is null) or "
-            "(producer_request_type='checker_output' and guide_source_item_id is null "
-            "and checker_run_id is not null and task_id is not null "
-            "and octet_length(logical_role) between 1 and 100) or "
-            "(producer_request_type='submission_bundle' and guide_source_item_id is null "
-            "and checker_run_id is null and task_id is not null and logical_role is null))"
-        )
-    )
-    await connection.execute(
-        text(
-            "alter table artifact_put_attempts drop column submission_id, "
-            "drop column submission_version, drop column checker_request_digest, "
-            "drop column checker_output_custody_sealed"
-        )
-    )
-    await connection.execute(
-        text("alter table artifact_verification_jobs drop column checker_output_custody_sealed")
-    )
-    await connection.execute(
-        text("alter table artifact_replicas drop column checker_output_custody_sealed")
-    )
-
-
-async def _arrange_historical_checker_run_output(connection, case) -> None:
-    """Convert one controlled current fixture into its retained pre-model lineage."""
-    await connection.execute(
-        text("alter table artifact_put_attempts disable trigger checker_output_put_attempt_custody")
-    )
-    await connection.execute(
-        text(
-            "update artifact_put_attempts set checker_run_id=:run, "
-            "model_call_attempt_id=null where id=:attempt"
-        ),
-        {"run": case.checker_run_id, "attempt": case.put_attempt_id},
-    )
-    await connection.execute(
-        text("alter table artifact_put_attempts enable trigger checker_output_put_attempt_custody")
-    )
-    # Only this historical fixture may replace current producer coordinates.
-    # Restore the immutable guard before the upgrade/preservation assertions.
-    await connection.execute(text(
-        "alter table artifact_operation_receipts disable trigger "
-        "trg_artifact_operation_receipts_immutable"
-    ))
-    await connection.execute(
-        text(
-            "update artifact_operation_receipts set checker_run_id=:run, "
-            "model_call_attempt_id=null where put_attempt_id=:attempt"
-        ),
-        {"run": case.checker_run_id, "attempt": case.put_attempt_id},
-    )
-    await connection.execute(text(
-        "alter table artifact_operation_receipts enable trigger "
-        "trg_artifact_operation_receipts_immutable"
-    ))
-
-
-def _run_0007_upgrade(connection) -> None:
-    module = runpy.run_path(
-        str(Path(__file__).resolve().parents[1] / "alembic/versions/0007_checker_output_custody.py")
-    )
-    with Operations.context(MigrationContext.configure(connection)):
-        module["upgrade"]()
-
-
-@pytest.mark.asyncio
-async def test_migration_refuses_unprovable_or_inconsistent_retained_checker_attempts(
-    isolated_database_env: str,
-    tmp_path: Path,
-) -> None:
-    """The old schema lacks evaluation/slot custody, so retained attempts fail closed."""
-    async with _verified_output(isolated_database_env, tmp_path / "retained") as case:
-        async with case.factory() as seed_session:
-            _, other_task_id, _ = await seed_checker_output_relationships(
-                seed_session,
-                case.namespace,
-                policy_bundle=case.policy_bundle,
-            )
-        async with case.factory() as session:
-            connection = await session.connection()
-            await _arrange_historical_checker_run_output(connection, case)
-            await _restore_pre_0007_schema(connection)
-            before = await session.scalar(
-                text("select to_jsonb(a) from artifact_put_attempts a where id=:id"),
-                {"id": case.put_attempt_id},
-            )
-            with pytest.raises(
-                DBAPIError,
-                match="retained checker output request custody is unprovable",
-            ):
-                async with connection.begin_nested():
-                    await connection.run_sync(_run_0007_upgrade)
-            assert (
-                await session.scalar(
-                    text("select to_jsonb(a) from artifact_put_attempts a where id=:id"),
-                    {"id": case.put_attempt_id},
-                )
-                == before
-            )
-
-            await session.execute(
-                text("update artifact_put_attempts set task_id=:task where id=:id"),
-                {"id": case.put_attempt_id, "task": other_task_id},
-            )
-            mismatched = await session.scalar(
-                text("select to_jsonb(a) from artifact_put_attempts a where id=:id"),
-                {"id": case.put_attempt_id},
-            )
-            with pytest.raises(
-                DBAPIError,
-                match="retained checker output attempt ownership is inconsistent",
-            ):
-                async with connection.begin_nested():
-                    await connection.run_sync(_run_0007_upgrade)
-            assert (
-                await session.scalar(
-                    text("select to_jsonb(a) from artifact_put_attempts a where id=:id"),
-                    {"id": case.put_attempt_id},
-                )
-                == mismatched
-            )
-            await session.rollback()

@@ -5,13 +5,13 @@ from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import pool
-from sqlalchemy.engine import Connection
 from sqlalchemy import text
+from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.core.config import get_settings
-from app.db.base import Base
 from app.db import models  # noqa: F401
+from app.db.base import Base
 
 config = context.config
 
@@ -20,11 +20,11 @@ if config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
-_BASELINE_REVISION = "0001_uuid7_v01"
-_CURRENT_HEAD_REVISION = "0077_contributor_bank_accounts"
+_BASELINE_REVISION = "0001_v01_baseline"
+_CURRENT_HEAD_REVISION = "0011_contributor_bank_accounts"
 _RECREATE_GUIDANCE = (
     "Workstream v0.1 requires a fresh database; recreate this database before "
-    "running the 0001_uuid7_v01 migration"
+    "running the 0001_v01_baseline migration"
 )
 
 
@@ -56,80 +56,15 @@ def do_run_migrations(connection: Connection) -> None:
         if revisions not in (
             (),
             (_BASELINE_REVISION,),
-            ("0002_task_queue_authority",),
-            ("0003_task_read_authority",),
-            ("0004_task_context_authority",),
-            ("0005_task_evidence_authority",),
-            ("0006_history_read_authority",),
-            ("0007_checker_output_custody",),
-            ("0008_checker_execution",),
-            ("0009_checker_material_lineage",),
-            ("0010_post_submit_authority",),
-            ("0011_task_routing_source",),
-            ("0012_review_packet",),
-            ("0013_review_source",),
-            ("0014_final_acceptance",),
-            ("0015_contribution_awards",),
-            ("0016_review_lifecycle_fence",),
-            ("0017_acceptance_source_contracts",),
-            ("0018_task_routing_request",),
-            ("0019_submitter_awards",),
-            ("0020_review_admission_lock_order",),
-            ("0021_submission_manifest",),
-            ("0022_submission_packet_custody",),
-            ("0023_remove_task_payment_policy",),
-            ("0024_require_second_review_false",),
-            ("0025_submission_dispatch",),
-            ("0026_task_guide_read",),
-            ("0027_markdown_guide_media",),
-            ("0028_lifecycle_transitions",),
-            ("0029_external_checker_registry",),
-            ("0030_routing_outcomes",),
-            ("0031_task_import_source",),
-            ("0032_checker_remediation",),
-            ("0033_contribution_reads",),
-            ("0034_checker_replacement",),
-            ("0035_checker_retry",),
-            ("0036_selected_checker_flow",),
-            ("0037_task_import_batches",),
-            ("0038_task_batch_transitions",),
-            ("0039_false_guide_activation",),
-            ("0040_contribution_export_page",),
-            ("0041_checker_revision_cap",),
-            ("0042_revision_lineage",),
-            ("0043_revision_preparation",),
-            ("0044_outbox_not_before",),
-            ("0045_task_revision_expiry",),
-            ("0046_revision_expiry_retry",),
-            ("0047_revision_recovery",),
-            ("0048_revision_exhaustion",),
-            ("0049_attempt_outcome_findings",),
-            ("0050_contributor_reads",),
-            ("0051_operational_read_audit",),
-            ("0052_artifact_provider_proof",),
-            ("0053_project_reads",),
-            ("0054_artifact_proof_timing",),
-            ("0055_delivery_reconciliation",),
-            ("0056_manager_authored_runtime",),
-            ("0057_roles_anywhere_custody",),
-            ("0058_compensation_unit_create",),
-            ("0059_neutral_guide_runtime",),
-            ("0060_audit_restore_path",),
-            ("0061_project_catalogue_read",),
-            ("0062_model_usage",),
-            ("0063_checker_revision_input",),
-            ("0064_checker_trial_evidence",),
-            ("0065_claim_starts_work",),
-            ("0066_guide_check_specification",),
-            ("0067_canonical_json_restore_path",),
-            ("0068_issuer_profile_email",),
-            ("0069_remove_artifact_proof",),
-            ("0070_sized_reward_policy",),
-            ("0071_task_size",),
-            ("0072_selected_task_reward",),
-            ("0073_fulfillment_roots",),
-            ("0074_fulfillment_evidence",),
-            ("0075_finance_storage",),
+            ("0002_submission_upload_auth",),
+            ("0003_guide_doc_upload_auth",),
+            ("0004_sized_reward_policy",),
+            ("0005_task_size",),
+            ("0006_selected_task_reward",),
+            ("0007_fulfillment_roots",),
+            ("0008_fulfillment_evidence",),
+            ("0009_finance_storage",),
+            ("0010_finance_authority",),
             (_CURRENT_HEAD_REVISION,),
         ):
             raise RuntimeError(_RECREATE_GUIDANCE)

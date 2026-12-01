@@ -12,7 +12,7 @@ from jsonschema import (  # type: ignore[import-untyped]
 )
 from mcp.types import CallToolResult, ContentBlock, TextContent, Tool, ToolAnnotations
 
-from workstream_mcp.errors import adapter_failure
+from workstream_mcp.errors import adapter_failure, validation_failure
 from workstream_mcp.http_gateway import WorkstreamGateway
 from workstream_mcp.schemas import (
     CONTRIBUTION_POLICY_INPUT_SCHEMAS,
@@ -54,7 +54,7 @@ def definitions() -> list[Tool]:
             input_schema=CONTRIBUTION_POLICY_INPUT_SCHEMAS[name],
             output_schema=contribution_policy_output_schema(name),
             annotations=ToolAnnotations(
-                read_only_hint=False,
+                read_only_hint=name not in _MUTATIONS,
                 destructive_hint=name in _MUTATIONS,
                 idempotent_hint=name in _MUTATIONS,
                 open_world_hint=name not in _MUTATIONS,
@@ -76,7 +76,9 @@ async def invoke(
     name = tool_name.removeprefix("workstream_")
     try:
         _INPUT_VALIDATORS[name].validate(arguments)
-    except ValidationError:
+    except ValidationError as exc:
+        return validation_failure(exc)
+    if not _valid_update_graph(arguments):
         return adapter_failure("invalid_tool_input", status=400)
     if "limit" in arguments:
         arguments = {**arguments, "limit": int(arguments["limit"])}

@@ -68,7 +68,7 @@ async def test_task_read_concealment_and_selectors(admin_access, kind):
         response = await admin_access.signed.client.get(url, headers=admin_access.target.headers)
         assert response.status_code == 404, response.text
         body = response.json()
-        values.append((body["detail"], body["error"]["code"], body["error"]["message"]))
+        values.append((body["error"]["message"], body["error"]["code"], body["error"]["retryable"]))
     assert len(set(values)) == 1
     invalid = await admin_access.signed.client.get(path(kind, project, "bad-uuid"), headers=manager.headers)
     assert invalid.status_code == 422

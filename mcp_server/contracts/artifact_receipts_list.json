@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "d3d924cca957fcd32a7afd7f38921c86f441ec02658fff240cb3ae33b43e34bd",
+  "canonical_sha256": "176229f695de479983cf3e48b3c9a501f9aa19e73ea81226c670be2a4e5c3ae7",
   "components": {
     "schemas": {
       "ApiError": {
@@ -26,6 +26,18 @@
           "retryable": {
             "title": "Retryable",
             "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "$ref": "#/components/schemas/ApiViolation"
+            },
+            "maxItems": 20,
+            "title": "Violations",
+            "type": "array"
+          },
+          "violations_truncated": {
+            "title": "Violations Truncated",
+            "type": "boolean"
           }
         },
         "required": [
@@ -33,24 +45,17 @@
           "message",
           "details",
           "correlation_id",
-          "retryable"
+          "retryable",
+          "violations",
+          "violations_truncated"
         ],
         "title": "ApiError",
         "type": "object"
       },
       "ApiErrorResponse": {
         "additionalProperties": false,
-        "description": "Canonical error plus additive legacy compatibility fields.",
+        "description": "One canonical error envelope.",
         "properties": {
-          "detail": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detail"
-          },
           "error": {
             "$ref": "#/components/schemas/ApiError"
           }
@@ -59,6 +64,49 @@
           "error"
         ],
         "title": "ApiErrorResponse",
+        "type": "object"
+      },
+      "ApiViolation": {
+        "additionalProperties": false,
+        "description": "One safe correction to a declared input field or indexed item.",
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "maximum": 2147483647.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "Path",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "title": "ApiViolation",
         "type": "object"
       },
       "ArtifactReceiptResponse": {
@@ -148,25 +196,6 @@
         "title": "ArtifactReceiptResponse",
         "type": "object"
       },
-      "HTTPValidationError": {
-        "additionalProperties": false,
-        "properties": {
-          "detail": {
-            "items": {
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "error": {
-            "$ref": "#/components/schemas/ApiError"
-          }
-        },
-        "required": [
-          "detail",
-          "error"
-        ],
-        "type": "object"
-      },
       "OperatorPageResponse_ArtifactReceiptResponse_": {
         "additionalProperties": false,
         "properties": {
@@ -198,6 +227,7 @@
     }
   },
   "operation": {
+    "description": "Read the receipts retained for one storage replica.",
     "operationId": "list_artifact_receipts_api_v1_operator_artifacts_replicas__replica_id__receipts_get",
     "parameters": [
       {
@@ -211,18 +241,22 @@
         }
       },
       {
+        "description": "Opaque pagination cursor from the previous page's next_cursor.",
         "in": "query",
         "name": "cursor",
         "required": false,
         "schema": {
           "anyOf": [
             {
+              "maxLength": 512,
+              "minLength": 1,
               "type": "string"
             },
             {
               "type": "null"
             }
           ],
+          "description": "Opaque pagination cursor from the previous page's next_cursor.",
           "title": "Cursor"
         }
       },
@@ -401,12 +435,45 @@
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/HTTPValidationError"
+              "$ref": "#/components/schemas/ApiErrorResponse"
             }
           }
         },
         "description": "Validation Error",
         "headers": {
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "429": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        },
+        "description": "Request rate limit reached.",
+        "headers": {
+          "Retry-After": {
+            "description": "When supplied, wait this many seconds before retrying.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
           "X-Correlation-ID": {
             "required": true,
             "schema": {
@@ -488,10 +555,9 @@
   },
   "schema_version": 1,
   "source": {
-    "action_id": null,
-    "backend_git_sha": "bb39ac10aed24e3484f3155706f7a8902ef97694",
     "method": "GET",
     "openapi_version": "3.1.0",
-    "path": "/api/v1/operator/artifacts/replicas/{replica_id}/receipts"
+    "path": "/api/v1/operator/artifacts/replicas/{replica_id}/receipts",
+    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
   }
 }

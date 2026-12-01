@@ -68,7 +68,7 @@ async def test_queue_conceals_absent_and_unauthorized_projects(admin_access, kin
         )
         assert response.status_code == 404
         body = response.json()
-        replies.append((body["detail"], body["error"]["code"], body["error"]["message"]))
+        replies.append((body["error"]["message"], body["error"]["code"], body["error"]["retryable"]))
     assert replies[0] == replies[1]
 
 

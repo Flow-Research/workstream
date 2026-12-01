@@ -2,10 +2,8 @@
 import asyncio
 
 import asyncpg
-from alembic import command
 import pytest
 
-from tests.migration_fixtures import _config as config
 from tests.migrations.test_task_queue_authority import insert, CONSTRAINT
 
 pytestmark = pytest.mark.postgres_schema_contract
@@ -14,45 +12,6 @@ PAIRS = (
     ("operations.task.locked_context.read", "operations.status.read"),
     ("audit.task.locked_context.read", "audit.read"),
 )
-
-
-def test_task_context_migration(isolated_database_env, migration_lock):
-    with migration_lock():
-        async def reset():
-            connection = await asyncpg.connect(isolated_database_env.replace("+asyncpg", ""))
-            try:
-                await connection.execute("drop schema public cascade; create schema public")
-            finally:
-                await connection.close()
-        asyncio.run(reset())
-        command.upgrade(config(), "0003_task_read_authority")
-        async def seed():
-            connection = await asyncpg.connect(isolated_database_env.replace("+asyncpg", ""))
-            try:
-                await insert(connection, "project.read", "project.read")
-                await insert(connection, "task.queue.read", "task.queue.read")
-                for action, permission in (
-                    ("task.read", "task.queue.read"),
-                    ("task.submission_requirements.read", "task.queue.read"),
-                    ("project.task.read", "project.task.manage"),
-                    ("project.task.submission_requirements.read", "project.task.manage"),
-                ):
-                    for allowed in (False, True):
-                        await insert(connection, action, permission, allowed=allowed)
-            finally:
-                await connection.close()
-        async def snapshot():
-            connection = await asyncpg.connect(isolated_database_env.replace("+asyncpg", ""))
-            try:
-                return await connection.fetch("select to_jsonb(a)::text as value from audit_events a order by id")
-            finally:
-                await connection.close()
-        asyncio.run(seed())
-        before = asyncio.run(snapshot())
-        command.upgrade(config(), "0004_task_context_authority")
-        assert asyncio.run(snapshot()) == before
-        command.upgrade(config(), "head")
-        assert asyncio.run(snapshot()) == before
 
 
 @pytest.mark.parametrize("remove_guard", [False, True])

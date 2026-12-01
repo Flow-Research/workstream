@@ -13,15 +13,9 @@ _STRICT = ConfigDict(extra="forbid", frozen=True, strict=True, revalidate_instan
 _DIGEST = r"^sha256:[0-9a-f]{64}$"
 
 ProjectManagementResourceType = Literal[
-    "project_guide_collection",
-    "project_guide_read",
-    "project_guide_activation_readiness",
-    "project_guide_document_read",
-    "project_submission_collection",
-    "project_assignment_collection",
-    "project_work_summary",
-    "project_task_import_batch_collection",
-    "project_submission_bundle_preparation_collection",
+    "project_guide_collection", "project_guide_read", "project_guide_activation_readiness",
+    "project_guide_document_read", "project_submission_collection", "project_assignment_collection",
+    "project_work_summary", "project_task_import_batch_collection",
     "contribution_policy_collection",
 ]
 MANAGEMENT_RESOURCE_BY_ACTION = {
@@ -33,7 +27,6 @@ MANAGEMENT_RESOURCE_BY_ACTION = {
     ActionId.PROJECT_ASSIGNMENT_LIST: "project_assignment_collection",
     ActionId.PROJECT_SUMMARY_READ: "project_work_summary",
     ActionId.PROJECT_TASK_IMPORT_BATCH_LIST: "project_task_import_batch_collection",
-    ActionId.PROJECT_SUBMISSION_BUNDLE_PREPARATION_LIST: "project_submission_bundle_preparation_collection",
     ActionId.CONTRIBUTION_POLICY_LIST: "contribution_policy_collection",
 }
 # Guide and document reads select one record inside the project.

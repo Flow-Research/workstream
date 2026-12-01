@@ -29,6 +29,28 @@ from sqlalchemy.sql import func
 from app.db.base import Base
 
 
+LOCKED_CONTEXT_REQUIRED_FIELDS = (
+    "locked_guide_version",
+    "locked_post_submit_checker_policy_id",
+    "locked_post_submit_checker_policy_version",
+    "locked_post_submit_checker_policy_hash",
+    "locked_post_submit_checker_policy_body",
+    "locked_review_policy_id",
+    "locked_review_policy_generation",
+    "locked_review_policy_hash",
+    "locked_revision_policy_id",
+    "locked_revision_policy_generation",
+    "locked_revision_policy_hash",
+    "locked_contribution_policy_version_id",
+    "locked_guide_source_snapshot_id",
+    "locked_guide_source_snapshot_hash",
+    "locked_effective_project_submission_artifact_policy_id",
+    "locked_effective_project_submission_artifact_policy_hash",
+    "locked_pre_submit_checker_policy_id",
+    "locked_pre_submit_checker_bundle_hash",
+)
+
+
 class TaskCommandReceipt(Base):
     """TASK-owned immutable success and actor/action-scoped retry reservation."""
 
@@ -44,25 +66,25 @@ class TaskCommandReceipt(Base):
         ),
         CheckConstraint(
             "action_id in ('task.claim','task.start','operations.task.start_override',"
-            "'project.task.create','project.task.screen','project.task.release')",
+            "'project.task.create','project.task.edit_draft','project.task.screen','project.task.release','project.task.publish')",
             name="task_command_action",
         ),
         CheckConstraint("request_digest ~ '^sha256:[0-9a-f]{64}$'", name="task_command_request_digest"),
-        CheckConstraint("batch_transition_receipt_id is null or action_id in ('project.task.screen','project.task.release')",
+        CheckConstraint("batch_transition_receipt_id is null or action_id in ('project.task.screen','project.task.release','project.task.publish')",
                         name="task_command_batch_transition_action"),
         CheckConstraint(
             "(status='pending' and assignment_id is null and contributor_id is null "
             "and locked_context_hash is null and response is null and committed_at is null) or "
             "(status='committed' and ((action_id in ('task.claim','task.start','operations.task.start_override') "
             "and assignment_id is not null and contributor_id is not null) or "
-            "(action_id in ('project.task.create','project.task.screen','project.task.release') "
+            "(action_id in ('project.task.create','project.task.edit_draft','project.task.screen','project.task.release','project.task.publish') "
             "and assignment_id is null and contributor_id is null)) "
             "and locked_context_hash is not null and locked_context_hash ~ '^sha256:[0-9a-f]{64}$' "
             "and response is not null and jsonb_typeof(response)='object' and committed_at is not null)",
             name="task_command_state_shape",
         ),
         CheckConstraint(
-            "status='pending' or action_id in ('project.task.create','project.task.screen','project.task.release') "
+            "status='pending' or action_id in ('project.task.create','project.task.edit_draft','project.task.screen','project.task.release','project.task.publish') "
             "or (action_id='operations.task.start_override' and actor_profile_id<>contributor_id) "
             "or (action_id in ('task.claim','task.start') and actor_profile_id=contributor_id)",
             name="task_command_contributor",
@@ -103,9 +125,15 @@ class WorkstreamTask(Base):
     __tablename__ = "workstream_tasks"
     __table_args__ = (
         CheckConstraint("task_size in ('small','medium','large')", name="task_size"),
+        ForeignKeyConstraint(
+            ["active_submission_operation_id", "id"],
+            ["submission_intake_operations.id", "submission_intake_operations.task_id"],
+            name="fk_task_active_submission_intake", deferrable=True, initially="DEFERRED",
+            use_alter=True,
+        ),
         CheckConstraint("(get_byte(uuid_send(id), 6) >> 4) = 7 and (get_byte(uuid_send(id), 8) & 192) = 128", name="id_uuid7"),
         CheckConstraint(
-            "status in ('draft','screening','ready','in_progress','submitted','evaluation_pending','review_pending','needs_revision','accepted')",
+            "status in ('draft','ready','in_progress','submitted','evaluation_pending','review_pending','needs_revision','accepted')",
             name="status",
         ),
         CheckConstraint(
@@ -333,6 +361,7 @@ class WorkstreamTask(Base):
     deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_by: Mapped[str] = mapped_column(String(100), nullable=False)
     assigned_to: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), index=True)
+    active_submission_operation_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # PostgreSQL owns this stamp on every committed change, including raw SQL updates.
     updated_at: Mapped[datetime] = mapped_column(
@@ -440,6 +469,12 @@ class Submission(Base):
             "(attempt_status='needs_revision' and "
             "status_reason='checker_coverage_incomplete')",
             name="status_reason",
+        ),
+        CheckConstraint(
+            '(summary IS NULL)=(worker_attestation IS NULL) AND '
+            " (feedback IS NULL OR (summary IS NULL AND octet_length(feedback)<=4096 "
+            "AND feedback COLLATE \"C\" !~ '[^ -~]' AND btrim(feedback)=feedback))",
+            name="feedback_shape",
         ),
         Index("ix_submissions_contributor_updated", "contributor_id", "updated_at", "id"),
         ForeignKeyConstraint(
@@ -582,11 +617,12 @@ class Submission(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now(),
         server_onupdate=FetchedValue(),
     )
-    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    summary: Mapped[str | None] = mapped_column(Text)
+    feedback: Mapped[str | None] = mapped_column(Text)
     package_uri: Mapped[str | None] = mapped_column(String(1000))
     package_hash: Mapped[str | None] = mapped_column(String(128))
     artifact_hash_manifest: Mapped[list[dict]] = mapped_column(JSON, nullable=False, default=list)
-    worker_attestation: Mapped[str] = mapped_column(Text, nullable=False)
+    worker_attestation: Mapped[str | None] = mapped_column(Text)
     locked_guide_version: Mapped[str] = mapped_column(String(50), nullable=False)
     locked_post_submit_checker_policy_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
     locked_post_submit_checker_policy_version: Mapped[str] = mapped_column(
@@ -797,8 +833,10 @@ class TaskImportBatch(Base):
         CheckConstraint("source_operation_identity ~ '^sha256:[0-9a-f]{64}$'", name="source_operation"),
         CheckConstraint("manifest_digest ~ '^sha256:[0-9a-f]{64}$'", name="manifest_hash"),
         CheckConstraint("byte_count between 1 and 8388608 and row_count between 1 and 500", name="bounds"),
-        CheckConstraint("media_type='application/json' and schema_version='workstream.task_import.v1' "
-                        "and mapping_version='workstream.task_import.draft_mapping.v1'", name="format"),
+        CheckConstraint("media_type='application/json' and ((schema_version='workstream.task_import.v1' "
+                        "and mapping_version='workstream.task_import.draft_mapping.v1') or "
+                        "(schema_version='workstream.task_import.v2' and metadata_label is null "
+                        "and mapping_version='workstream.task_import.draft_mapping.v2'))", name="format"),
         CheckConstraint(
             "(status='pending' and response is null and authorization_decision_id is null and committed_at is null) or "
             "(status='committed' and response is not null and jsonb_typeof(response)='object' "
@@ -867,7 +905,7 @@ class TaskImportBatchMember(Base):
     project_id: Mapped[str] = mapped_column(Uuid(as_uuid=False))
     task_id: Mapped[str] = mapped_column(Uuid(as_uuid=False))
     row_index: Mapped[int] = mapped_column(Integer)
-    external_task_id: Mapped[str] = mapped_column(String(200))
+    external_task_id: Mapped[str | None] = mapped_column(String(200))
     row_digest: Mapped[str] = mapped_column(String(71))
     create_idempotency_key: Mapped[UUID] = mapped_column(Uuid())
     task_command_receipt_id: Mapped[UUID] = mapped_column(ForeignKey("task_command_receipts.id", ondelete="RESTRICT", deferrable=True, initially="DEFERRED"))

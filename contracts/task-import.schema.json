@@ -1,13 +1,13 @@
 {
   "$defs": {
-    "TaskImportMetadata": {
+    "TaskCreate": {
       "additionalProperties": false,
-      "description": "Optional display label; provenance commitments remain server-owned.",
+      "description": "Task instructions only; source custody and record IDs are server-owned.",
       "properties": {
-        "label": {
+        "external_task_id": {
           "anyOf": [
             {
-              "maxLength": 255,
+              "maxLength": 200,
               "minLength": 1,
               "type": "string"
             },
@@ -16,16 +16,8 @@
             }
           ],
           "default": null,
-          "title": "Label"
-        }
-      },
-      "title": "TaskImportMetadata",
-      "type": "object"
-    },
-    "TaskImportRow": {
-      "additionalProperties": false,
-      "description": "Task instructions only; source custody and record IDs are server-owned.",
-      "properties": {
+          "title": "External Task Id"
+        },
         "task_size": {
           "default": "small",
           "enum": [
@@ -34,12 +26,6 @@
             "large"
           ],
           "title": "Task Size",
-          "type": "string"
-        },
-        "external_task_id": {
-          "maxLength": 200,
-          "minLength": 1,
-          "title": "External Task Id",
           "type": "string"
         },
         "title": {
@@ -129,31 +115,35 @@
           ],
           "default": null,
           "title": "Rejection Criteria"
+        },
+        "deadline_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deadline At"
         }
       },
       "required": [
-        "external_task_id",
         "title",
         "description"
       ],
-      "title": "TaskImportRow",
+      "title": "TaskCreate",
       "type": "object"
     }
   },
   "additionalProperties": false,
-  "description": "UTF-8 JSON source, maximum 8388608 bytes. Object member names must be unique. external_task_id is required, case-sensitive, with no surrounding whitespace/control characters; IDs must be unique across rows. Atomic TASK import additionally rejects external_task_id values that already exist in the target project. Client conversions map category to task_type, languages/tools to skill_tags, and source ID to external_task_id. The received JSON is the retained server source, not the original CSV.",
+  "description": "UTF-8 JSON source, maximum 8388608 bytes. Object member names must be unique. external_task_id is optional and case-sensitive, with no surrounding whitespace/control characters; IDs must be unique across rows. Atomic TASK import additionally rejects external_task_id values that already exist in the target project. Client conversions map category to task_type, languages/tools to skill_tags, and source ID to external_task_id. The received JSON is the retained server source, not the original CSV.",
   "properties": {
-    "schema_version": {
-      "const": "workstream.task_import.v1",
-      "title": "Schema Version",
-      "type": "string"
-    },
-    "metadata": {
-      "$ref": "#/$defs/TaskImportMetadata"
-    },
     "tasks": {
       "items": {
-        "$ref": "#/$defs/TaskImportRow"
+        "$ref": "#/$defs/TaskCreate"
       },
       "maxItems": 500,
       "minItems": 1,
@@ -162,7 +152,6 @@
     }
   },
   "required": [
-    "schema_version",
     "tasks"
   ],
   "title": "TaskImportDocument",

@@ -1,15 +1,13 @@
 """Each contributor read is one REPEATABLE READ snapshot; integrity gaps are retryable 503s."""
 
-import dataclasses
 
 from sqlalchemy import text
 
-from app.modules.checkers.selected_pre_submit_reads import SelectedPreSubmitRunReader
 from app.modules.tasks.contributor_reads import ContributorWorkReader
 from app.modules.tasks.repository import TaskRepository
 from tests.submission_fixtures import seed_retained_checker_run
 from tests.test_tasks import auth_headers
-from .support import ME, OWNER, as_actor, get_ok, preparations_path, submitted_case
+from .support import ME, OWNER, as_actor, get_ok, submitted_case
 
 
 def _observe(owner, name, observed):
@@ -22,18 +20,16 @@ def _observe(owner, name, observed):
     return observing
 
 
-async def test_work_and_preparation_reads_run_in_one_repeatable_read_snapshot(task_client, monkeypatch):
+async def test_work_reads_run_in_one_repeatable_read_snapshot(task_client, monkeypatch):
     _project, task, _submission = await submitted_case(task_client, monkeypatch)
     observed = []
     monkeypatch.setattr(ContributorWorkReader, "read_assignments",
                         _observe(ContributorWorkReader, "read_assignments", observed))
-    monkeypatch.setattr(SelectedPreSubmitRunReader, "read_contributor_runs",
-                        _observe(SelectedPreSubmitRunReader, "read_contributor_runs", observed))
     await as_actor(task_client, monkeypatch, OWNER)
-    for path in (f"{ME}/assignments", preparations_path(task)):
+    for path in (f"{ME}/assignments",):
         response = await task_client.get(path, headers=auth_headers())
         assert response.status_code == 200, response.text
-    assert observed == ["repeatable read", "repeatable read"]
+    assert observed == ["repeatable read"]
 
 
 async def _unavailable(client, path):
@@ -53,17 +49,6 @@ async def test_assignment_without_locked_terms_is_a_retryable_unavailable_read(t
     await _unavailable(task_client, f"{ME}/assignments")
 
 
-async def test_completed_preparation_without_execution_facts_is_unavailable(task_client, monkeypatch):
-    _project, task, _submission = await submitted_case(task_client, monkeypatch)
-    original = SelectedPreSubmitRunReader.read_contributor_runs
-
-    async def without_execution(reader, **kwargs):
-        views, more = await original(reader, **kwargs)
-        return tuple(dataclasses.replace(view, status="completed", terminal=None) for view in views), more
-
-    monkeypatch.setattr(SelectedPreSubmitRunReader, "read_contributor_runs", without_execution)
-    await as_actor(task_client, monkeypatch, OWNER)
-    await _unavailable(task_client, preparations_path(task))
 
 
 async def test_findings_committed_by_another_session_mid_read_stay_out_of_that_response(task_client, monkeypatch):

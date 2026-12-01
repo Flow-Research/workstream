@@ -176,13 +176,19 @@ func (c *Client) ProjectAssignments(ctx context.Context, project string, q Proje
 	return Result[ProjectAssignmentPage]{Raw: raw, Value: page}, nil
 }
 
-// validTaskCounts requires exactly one non-negative count per task status and returns their sum.
+// taskCountStatuses matches backend TaskStatusCounts (project_reads.py).
+var taskCountStatuses = []string{
+	"draft", "screening", "ready", "in_progress", "submitted",
+	"evaluation_pending", "review_pending", "needs_revision", "accepted",
+}
+
+// validTaskCounts requires exactly one non-negative count per stored task status and returns their sum.
 func validTaskCounts(counts TaskStatusCounts) (*big.Int, bool) {
 	total := new(big.Int)
-	if len(counts) != len(taskStatuses) {
+	if len(counts) != len(taskCountStatuses) {
 		return nil, false
 	}
-	for _, status := range taskStatuses {
+	for _, status := range taskCountStatuses {
 		value, present := counts[status]
 		if !present || !nonNegative(value) {
 			return nil, false

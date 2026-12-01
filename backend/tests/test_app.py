@@ -24,7 +24,7 @@ async def test_create_app() -> None:
     assert app.title == "Workstream API"
 
 
-async def test_health_endpoint() -> None:
+async def test_removed_health_alias_is_not_routed_or_documented() -> None:
     app = create_app()
 
     async with AsyncClient(
@@ -33,8 +33,8 @@ async def test_health_endpoint() -> None:
     ) as client:
         response = await client.get("/health")
 
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.status_code == 404
+    assert "/health" not in _application_paths(app)
 
 
 async def test_versioned_health_endpoint() -> None:
@@ -134,3 +134,56 @@ async def test_swagger_browser_oauth_preserves_bearer_api_authority() -> None:
     assert "swaggerUIRedirectOauth2" in callback.text
     assert callback.headers["referrer-policy"] == "no-referrer"
     assert denied.status_code == 401
+
+
+async def test_retired_preparation_reads_are_absent_from_http_and_openapi() -> None:
+    """Removed history routes must not survive as hidden or compatibility handlers."""
+    app = create_app()
+    paths = _application_paths(app)
+    retired = (
+        "/api/v1/operator/artifacts/readiness",
+        "/api/v1/projects/{project_id}/submission-bundle-preparations",
+        "/api/v1/tasks/{task_id}/submission-bundle-preparations",
+        "/api/v1/tasks/{task_id}/submission-bundle-preparations/{preparation_id}",
+    )
+    identifier = "01900000-0000-7000-8000-000000000001"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
+        for template in retired:
+            assert template not in paths
+            response = await client.get(template.format(
+                project_id=identifier, task_id=identifier, preparation_id=identifier,
+            ))
+            assert response.status_code == 404
+
+
+def test_self_profile_schema_does_not_advertise_empty_project_grants() -> None:
+    """Membership lives in authorized project reads, not a never-populated profile field."""
+    schema = create_app().openapi()
+    profile = schema["components"]["schemas"]["ActorProfileSelfResponse"]
+    assert "project_role_grants" not in profile["properties"]
+    assert "/api/v1/actors/me/projects" in schema["paths"]
+    assert "/api/v1/actors/me/authorization-context" in schema["paths"]
+
+
+async def test_superseded_guide_writes_are_not_routed_or_documented() -> None:
+    """Retain inspection while requiring canonical compilation and approval writes."""
+    app = create_app()
+    schema = app.openapi()
+    prefix = "/api/v1/projects/{project_id}/guides/{guide_id}"
+    retired = (
+        ("POST", prefix + "/sufficiency-reports", 405),
+        ("POST", prefix + "/sufficiency-reports/{report_id}/acknowledge-warnings", 404),
+        ("POST", prefix + "/submission-artifact-policies", 405),
+        ("PATCH", prefix + "/submission-artifact-policies/{policy_id}", 405),
+    )
+    identifier = "01900000-0000-7000-8000-000000000001"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
+        for method, template, expected_status in retired:
+            assert method.lower() not in schema["paths"].get(template, {})
+            response = await client.request(method, template.format(
+                project_id=identifier, guide_id=identifier,
+                report_id=identifier, policy_id=identifier,
+            ), json={})
+            assert response.status_code == expected_status, response.text
+    assert "get" in schema["paths"][prefix + "/sufficiency-reports"]
+    assert "get" in schema["paths"][prefix + "/submission-artifact-policies"]

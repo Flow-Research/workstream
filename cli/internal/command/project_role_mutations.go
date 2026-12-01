@@ -1,6 +1,7 @@
 package command
 
 import (
+	"fmt"
 	"io"
 
 	"github.com/Flow-Research/workstream/cli/internal/api"
@@ -73,9 +74,13 @@ func addProjectRoleReads(roles *cobra.Command, client func() (*api.Client, error
 			if *output == "json" {
 				return writeJSON(stdout, result.Raw)
 			}
-			return writeTaskContextFields(stdout, []contextField{
-				{"Project", args[0]}, {"Grant history (not authority)", result.Value.Items}, {"Next cursor", result.Value.NextCursor},
-			})
+			if err := writeTaskContextFields(stdout, []contextField{
+				{"Project", args[0]}, {"Grant history (not authority)", result.Value.Items},
+			}); err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(stdout, "Next cursor: %s\n", optional(result.Value.NextCursor))
+			return err
 		},
 	}
 	list.Flags().IntVar(&limit, "limit", 50, "Page size (1–100; keep unchanged when continuing)")

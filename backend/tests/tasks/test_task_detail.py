@@ -37,12 +37,12 @@ COMMON = {
     "estimated_time_minutes", "status", "acceptance_criteria", "rejection_criteria",
     "deadline_at", "created_at", "updated_at",
 }
-MANAGEMENT = {"source_type", "source_ref", "source_payload_hash", "import_batch_id", "external_task_id", "created_by", "assigned_to"}
+MANAGEMENT = {"can_edit", "source_type", "source_ref", "source_payload_hash", "import_batch_id", "external_task_id", "created_by", "assigned_to"}
 TERMINAL = {"assignment_id", "submission_id", "status", "status_reason", "closed_at"}
 
 
 def _detail_fields(method):
-    return COMMON | {"last_assignment_outcome"} | (
+    return COMMON | {"last_assignment_outcome", "pending_submission_operation"} | (
         MANAGEMENT | {"revision_context"} if method == READS[1] else {"compensation"}
     )
 
@@ -85,7 +85,7 @@ async def read_once(session, method, request):
 
 
 def test_task_detail_contracts():
-    assert STATES == {"draft", "screening", "ready", "in_progress", "submitted",
+    assert STATES == {"draft", "ready", "in_progress", "submitted",
                       "evaluation_pending", "review_pending", "needs_revision"}
     now, project, task, contributor = datetime.now(UTC), new_record_id(), new_record_id(), new_record_id()
     for request in (ManagementTaskDetailRequest(project, task), ContributorTaskDetailRequest(project, task, contributor)):
@@ -99,7 +99,7 @@ def test_task_detail_contracts():
                   acceptance_criteria=None, rejection_criteria=None, deadline_at=None, created_at=now, updated_at=now)
     compensation = TaskCompensationTerms(new_record_id(), "small", "unpaid", "unpaid")
     for item in (ContributorTaskDetail(**values, compensation=compensation), ManagementTaskDetail(
-        **values, source_type="manual", source_ref=None, source_payload_hash=None, import_batch_id=None,
+        **values, can_edit=False, source_type="manual", source_ref=None, source_payload_hash=None, import_batch_id=None,
         external_task_id=None, created_by="creator", assigned_to=None,
     )):
         method = READS[1] if type(item) is ManagementTaskDetail else READS[0]
@@ -113,7 +113,9 @@ def test_task_detail_contracts():
         )
         assert replace(item, last_assignment_outcome=terminal).last_assignment_outcome == terminal
         for field, value in asdict(item).items():
-            with pytest.raises(ValueError, match="facts are invalid"):
+            message = ("pending submission operation is invalid"
+                       if field == "pending_submission_operation" else "facts are invalid")
+            with pytest.raises(ValueError, match=message):
                 replace(item, **{field: []})
         for field in ("created_at", "updated_at", "deadline_at"):
             with pytest.raises(ValueError, match="facts are invalid"):
@@ -226,7 +228,7 @@ async def test_task_detail_management_states(task_client):
                 row.status = state  # Read fixture only, not execution of later lifecycle operations.
     async with factory() as session:
         stored = (await session.scalars(select(WorkstreamTask).where(WorkstreamTask.project_id == project["id"]))).all()
-        assert {row.status for row in stored} == states and len(stored) == 8
+        assert {row.status for row in stored} == states and len(stored) == 7
         for row in stored:
             result = await read_once(session, READS[1], request_for(READS[1], project["id"], row.id))
             assert (result.task_id, result.status) == (UUID(row.id), row.status)
@@ -257,7 +259,7 @@ async def test_task_detail_owned_states(task_client, monkeypatch):
             result = await read_once(session, READS[0], request_for(READS[0], project["id"], row.id, UUID(row.assigned_to)))
             assert result is not None and (result.task_id, result.status) == (UUID(row.id), state)
             seen.add(result.status)
-    assert seen == STATES and len(seen) == len(seen_tasks) == 8
+    assert seen == STATES and len(seen) == len(seen_tasks) == 7
 
 
 @pytest.mark.parametrize("method", READS)
@@ -276,8 +278,10 @@ async def test_task_detail_projection(task_client, method):
         expected |= dict(task_id=UUID(row.id), project_id=UUID(row.project_id), skill_tags=tuple(row.skill_tags))
         fields = _detail_fields(method)
         expected["last_assignment_outcome"] = None
+        expected["pending_submission_operation"] = None
         if method == READS[1]:
-            expected |= {name: getattr(row, name) for name in MANAGEMENT}
+            expected |= {name: getattr(row, name) for name in MANAGEMENT - {"can_edit"}}
+            expected["can_edit"] = False
             expected["revision_context"] = None
         else:
             expected["compensation"] = asdict(

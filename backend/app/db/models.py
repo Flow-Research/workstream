@@ -3,10 +3,12 @@
 from app.modules.actors.models import (  # noqa: F401
     ActorIdentityLink,
     ActorProfile,
-    LegacyActorIdentity,
-    LegacyWorkflowEligibility,
 )
 from app.modules.api_controls.models import ApiRateControlCounter  # noqa: F401
+from app.modules.artifacts.intake.models import (  # noqa: F401
+    SubmissionIntakeOperation, SubmissionSourceCapacityProfile, SubmissionSourceCharge,
+    SubmissionSourceUploadReceipt, SubmissionSourceCleanupClaim,
+)
 from app.modules.artifacts.models import (  # noqa: F401
     ArtifactBinding,
     ArtifactContent,
@@ -20,16 +22,16 @@ from app.modules.artifacts.models import (  # noqa: F401
     ArtifactOperationReceipt,
     ArtifactReplica,
     ArtifactRecoveryAttempt,
-    PreSubmitEvidenceResult,
-    PreSubmitEvidenceSet,
     SubmissionBundleDurableIntent,
 )
 from app.modules.authorization.models import (  # noqa: F401
     AdminRoleGrant,
     AuthorityControl,
     AuthorityIdempotencyRecord,
+    GuideDocumentUploadAuthorization,
     ProjectRoleGrant,
     ProjectRoleQualificationSnapshot,
+    SubmissionUploadAuthorization,
 )
 from app.modules.checkers.models import (  # noqa: F401
     CheckerResult,

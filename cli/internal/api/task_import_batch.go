@@ -19,18 +19,18 @@ const taskBatchTransitionResponseLimit = 2 * 1024 * 1024
 
 // ImportedTask identifies one original DRAFT creation, even after later advancement.
 type ImportedTask struct {
-	TaskSize          string `json:"task_size"`
-	ID                string `json:"id"`
-	ExternalTaskID    string `json:"external_task_id"`
-	Status            string `json:"status"`
-	ProjectID         string `json:"project_id"`
-	SourceType        string `json:"source_type"`
-	SourceRef         string `json:"source_ref"`
-	SourcePayloadHash string `json:"source_payload_hash"`
-	ImportBatchID     string `json:"import_batch_id"`
-	CreatedBy         string `json:"created_by"`
-	CreatedAt         string `json:"created_at"`
-	UpdatedAt         string `json:"updated_at"`
+	TaskSize          string  `json:"task_size"`
+	ID                string  `json:"id"`
+	ExternalTaskID    *string `json:"external_task_id"`
+	Status            string  `json:"status"`
+	ProjectID         string  `json:"project_id"`
+	SourceType        string  `json:"source_type"`
+	SourceRef         string  `json:"source_ref"`
+	SourcePayloadHash string  `json:"source_payload_hash"`
+	ImportBatchID     string  `json:"import_batch_id"`
+	CreatedBy         string  `json:"created_by"`
+	CreatedAt         string  `json:"created_at"`
+	UpdatedAt         string  `json:"updated_at"`
 }
 
 // TaskImportBatch preserves original complete ordered creation custody.
@@ -103,29 +103,23 @@ func validBatchSelectors(values ...string) bool {
 	return true
 }
 
-// ImportTaskBatch selects existing source custody. It does not upload, screen or release.
-func (c *Client) ImportTaskBatch(ctx context.Context, project, source, key string) (Result[TaskImportBatch], error) {
+// ImportTaskBatch uploads a validated {"tasks": [...]} document directly into DRAFT.
+func (c *Client) ImportTaskBatch(ctx context.Context, project string, body []byte, key string) (Result[TaskImportBatch], error) {
 	var result Result[TaskImportBatch]
-	if !validBatchSelectors(project, source, key) {
-		return result, errors.New("PROJECT_ID, SOURCE_ID and --idempotency-key must be UUIDs")
+	if !validBatchSelectors(project, key) {
+		return result, errors.New("PROJECT_ID and --idempotency-key must be UUIDs")
 	}
-	body, _ := json.Marshal(map[string]string{"source_id": source})
+	commitment, err := taskimport.ValidateJSON(body)
+	if err != nil {
+		return result, err
+	}
 	raw, err := c.requestWithClientAndResponseLimit(ctx, c.taskBatchHTTP, http.MethodPost, taskImportBatchPath(project), "", body, key, http.StatusCreated, taskImportResponseLimit)
 	if err != nil {
 		return result, taskBatchWriteFailure(err)
 	}
 	value, err := c.decodeTaskImportBatch(raw, project, "")
-	if err != nil {
+	if err != nil || value.SHA256 != commitment.SHA256 || value.ByteCount != commitment.ByteCount || value.RowCount != commitment.RowCount {
 		return result, taskBatchWriteFailure(&Failure{Code: "invalid_api_response", OutcomeUnknown: true})
-	}
-	// Exact-file recovery retains the original source and rows. A different
-	// selector must establish verified equivalent bytes through its own public
-	// read; failure after the successful POST cannot become a known write denial.
-	if !sameUUID(value.SourceID, source) {
-		selected, err := c.TaskImportSourceStatus(ctx, project, source)
-		if err != nil || selected.Value.Status != "verified" || selected.Value.SHA256 != value.SHA256 || selected.Value.ByteCount != value.ByteCount {
-			return result, taskBatchWriteFailure(&Failure{Code: "invalid_api_response", OutcomeUnknown: true})
-		}
 	}
 	return Result[TaskImportBatch]{Raw: raw, Value: value}, nil
 }
@@ -162,26 +156,27 @@ func (c *Client) TaskBatchStatus(ctx context.Context, project, batch string) (Re
 	return Result[TaskImportBatchStatus]{Raw: raw, Value: value}, nil
 }
 
-func (c *Client) TransitionTaskBatch(ctx context.Context, project, batch, operation, key string, reason *string) (Result[TaskBatchTransition], error) {
+func (c *Client) PublishTaskBatch(ctx context.Context, project, batch, key string, reason *string) (Result[TaskBatchTransition], error) {
 	var result Result[TaskBatchTransition]
-	if !validBatchSelectors(project, batch, key) || (operation != "screen" && operation != "release") {
-		return result, errors.New("PROJECT_ID, BATCH_ID and --idempotency-key must be UUIDs; action must be screen or release")
+	if !validBatchSelectors(project, batch, key) {
+		return result, errors.New("PROJECT_ID, BATCH_ID and --idempotency-key must be UUIDs")
 	}
-	if (reason != nil && (!utf8.ValidString(*reason) || utf8.RuneCountInString(*reason) > 1000)) ||
-		(operation == "release" && (reason == nil || strings.TrimSpace(*reason) == "")) {
-		return result, errors.New("reason must contain at most 1000 UTF-8 characters; release requires a nonblank reason")
+	fields := map[string]string{}
+	if reason != nil {
+		if !utf8.ValidString(*reason) || utf8.RuneCountInString(*reason) > 1000 || strings.ContainsRune(*reason, 0) {
+			return result, errors.New("reason must contain at most 1000 valid UTF-8 characters")
+		}
+		fields["reason"] = *reason
 	}
-	body, err := json.Marshal(struct {
-		Reason *string `json:"reason"`
-	}{reason})
+	body, err := json.Marshal(fields)
 	if err != nil {
 		return result, err
 	}
-	raw, err := c.requestWithClientAndResponseLimit(ctx, c.taskBatchHTTP, http.MethodPost, taskImportBatchPath(project)+"/"+url.PathEscape(batch)+"/"+operation, "", body, key, http.StatusOK, taskBatchTransitionResponseLimit)
+	raw, err := c.requestWithClientAndResponseLimit(ctx, c.taskBatchHTTP, http.MethodPost, taskImportBatchPath(project)+"/"+url.PathEscape(batch)+"/publish", "", body, key, http.StatusOK, taskBatchTransitionResponseLimit)
 	if err != nil {
 		return result, taskBatchWriteFailure(err)
 	}
-	value, err := c.decodeBatchTransition(raw, project, batch, operation)
+	value, err := c.decodeBatchTransition(raw, project, batch, "publish")
 	if err != nil {
 		return result, taskBatchWriteFailure(&Failure{Code: "invalid_api_response", OutcomeUnknown: true})
 	}
@@ -193,7 +188,7 @@ var batchStatusPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,29}$`)
 func taskBatchWriteFailure(err error) error {
 	var failure *Failure
 	if errors.As(err, &failure) && failure.OutcomeUnknown {
-		failure.RecoveryHint = "batch outcome unknown; inspect status as observation, then manually replay only the unchanged project, source/batch, action, reason and idempotency key; later Task or authority changes may prevent replay"
+		failure.RecoveryHint = "batch outcome unknown; inspect status as observation, then manually replay only the unchanged project, input/batch, action, reason and idempotency key; later Task or authority changes may prevent replay"
 	}
 	return err
 }
@@ -209,15 +204,11 @@ func (c *Client) decodeBatchTransition(raw json.RawMessage, project, batch, oper
 		return value, &Failure{Code: "invalid_api_response"}
 	}
 	seen := make(map[[16]byte]bool)
-	status := "screening"
-	if operation == "release" {
-		status = "ready"
-	}
 	for index, task := range value.Tasks {
 		var exact TaskBatchTransitionTask
 		_, err := contextObject(rows[index], &exact, []string{"task_id", "row_index", "status", "locked_guide_version", "locked_contribution_policy_version_id", "locked_context_hash"}, nil)
 		id, valid := uuidIdentity(task.TaskID)
-		if err != nil || !valid || seen[id] || task.RowIndex != index || task.Status != status ||
+		if err != nil || !valid || seen[id] || task.RowIndex != index || task.Status != "ready" ||
 			!validUUID(task.LockedContributionPolicyVersionID) || !policyHash.MatchString(task.LockedContextHash) ||
 			!utf8.ValidString(task.LockedGuideVersion) || utf8.RuneCountInString(task.LockedGuideVersion) < 1 || utf8.RuneCountInString(task.LockedGuideVersion) > 100 ||
 			!c.safeMetadata(task.TaskID) || !c.safeMetadata(task.LockedGuideVersion) || !c.safeMetadata(task.LockedContributionPolicyVersionID) || !c.safeMetadata(task.LockedContextHash) {
@@ -231,11 +222,13 @@ func (c *Client) decodeBatchTransition(raw json.RawMessage, project, batch, oper
 func (c *Client) decodeTaskImportBatch(raw json.RawMessage, project, batch string) (TaskImportBatch, error) {
 	var envelope taskImportEnvelope
 	_, err := contextObject(raw, &envelope, []string{"batch_id", "project_id", "source_id", "sha256", "byte_count", "schema_version", "mapping_version", "row_count", "created_at", "tasks"}, nil)
+	v1 := envelope.SchemaVersion == "workstream.task_import.v1" && envelope.MappingVersion == "workstream.task_import.draft_mapping.v1"
+	v2 := envelope.SchemaVersion == "workstream.task_import.v2" && envelope.MappingVersion == "workstream.task_import.draft_mapping.v2" && envelope.Label == nil
 	if err != nil || !validUUID(envelope.BatchID) || !sameUUID(envelope.ProjectID, project) || !validUUID(envelope.SourceID) ||
 		(batch != "" && !sameUUID(envelope.BatchID, batch)) ||
 		!policyHash.MatchString(envelope.SHA256) || envelope.ByteCount < 1 || envelope.ByteCount > taskimport.MaxBytes ||
 		envelope.RowCount < 1 || envelope.RowCount > taskimport.MaxRows || len(envelope.Tasks) != envelope.RowCount ||
-		envelope.SchemaVersion != "workstream.task_import.v1" || envelope.MappingVersion != "workstream.task_import.draft_mapping.v1" || !validTime(envelope.CreatedAt) {
+		(!v1 && !v2) || !validTime(envelope.CreatedAt) {
 		return TaskImportBatch{}, &Failure{Code: "invalid_api_response"}
 	}
 	if envelope.Label != nil && (!utf8.ValidString(*envelope.Label) || utf8.RuneCountInString(*envelope.Label) < 1 || utf8.RuneCountInString(*envelope.Label) > 255 || strings.ContainsRune(*envelope.Label, 0) || !c.safeMetadata(*envelope.Label)) {
@@ -246,10 +239,16 @@ func (c *Client) decodeTaskImportBatch(raw json.RawMessage, project, batch strin
 	for _, row := range envelope.Tasks {
 		task, err := c.decodeImportedTask(row, value)
 		id, valid := uuidIdentity(task.ID)
-		if err != nil || !valid || seen[id] || external[task.ExternalTaskID] {
+		if err != nil || !valid || seen[id] || (v1 && task.ExternalTaskID == nil) {
 			return value, &Failure{Code: "invalid_api_response"}
 		}
-		seen[id], external[task.ExternalTaskID] = true, true
+		if task.ExternalTaskID != nil {
+			if external[*task.ExternalTaskID] {
+				return value, &Failure{Code: "invalid_api_response"}
+			}
+			external[*task.ExternalTaskID] = true
+		}
+		seen[id] = true
 		value.Tasks = append(value.Tasks, task)
 	}
 	return value, nil
@@ -271,7 +270,7 @@ func (c *Client) decodeImportedTask(raw json.RawMessage, batch TaskImportBatch) 
 	}
 	for _, field := range importedTaskFields {
 		value, present := fields[field]
-		if !present || ((strings.HasPrefix(field, "locked_") || field == "assigned_to" || field == "deadline_at") && string(value) != "null") {
+		if !present || ((strings.HasPrefix(field, "locked_") || field == "assigned_to") && string(value) != "null") {
 			return task, &Failure{Code: "invalid_api_response"}
 		}
 	}
@@ -284,7 +283,7 @@ func (c *Client) decodeImportedTask(raw json.RawMessage, batch TaskImportBatch) 
 		return task, &Failure{Code: "invalid_api_response"}
 	}
 	instructions := make(map[string]json.RawMessage)
-	for _, field := range []string{"external_task_id", "title", "description", "task_type", "difficulty", "skill_tags", "estimated_time_minutes", "acceptance_criteria", "rejection_criteria"} {
+	for _, field := range []string{"external_task_id", "title", "description", "task_type", "difficulty", "skill_tags", "estimated_time_minutes", "acceptance_criteria", "rejection_criteria", "deadline_at"} {
 		instructions[field] = fields[field]
 		if field == "skill_tags" {
 			var tags []string
@@ -306,7 +305,7 @@ func (c *Client) decodeImportedTask(raw json.RawMessage, batch TaskImportBatch) 
 	if size, present := fields["task_size"]; present {
 		instructions["task_size"] = size
 	}
-	validation, err := json.Marshal(map[string]any{"schema_version": "workstream.task_import.v1", "tasks": []any{instructions}})
+	validation, err := json.Marshal(map[string]any{"tasks": []any{instructions}})
 	if err == nil {
 		_, err = taskimport.ValidateJSON(validation)
 	}

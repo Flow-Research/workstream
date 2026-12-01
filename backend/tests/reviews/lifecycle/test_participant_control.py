@@ -1,11 +1,12 @@
 """Actual acceptance effects against authorized controller changes and shutdown."""
 
 import asyncio
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from alembic.config import Config
 from sqlalchemy import event, select, text
-from sqlalchemy.exc import DBAPIError
 
 from app.db.session import get_session_factory
 from app.modules.reviews.acceptance.repository import FinalAcceptanceRepository
@@ -31,7 +32,11 @@ from tests.reviews.lifecycle.transition_support import (
 )
 
 
-async def _routing_acceptance_validity(session, manifest_id, expected_generation):
+def _migration_config() -> Config:
+    return Config(Path(__file__).resolve().parents[3] / "alembic.ini")
+
+
+async def _routing_acceptance_validity(session, manifest_id):
     return dict(
         (
             await session.execute(
@@ -42,23 +47,23 @@ async def _routing_acceptance_validity(session, manifest_id, expected_generation
                     "m.router_actor_id,m.project_id,m.task_id,m.submission_id,"
                     "(m.authority_context#>>"
                     "'{source,locked_policy,locked_review_policy_id}')::uuid,"
-                    ":generation,true) AS new_valid,"
+                    "m.authorized_lifecycle_generation,true) AS new_valid,"
                     "public.task_routing_acceptance_matches("
                     "m.id,m.final_acceptance_id,m.authorization_decision_id,"
                     "m.router_actor_id,m.project_id,m.task_id,m.submission_id,"
                     "(m.authority_context#>>"
                     "'{source,locked_policy,locked_review_policy_id}')::uuid,"
-                    ":generation,false) AS replay_valid "
+                    "m.authorized_lifecycle_generation,false) AS replay_valid "
                     "FROM public.task_post_submit_routing_manifests m "
                     "WHERE m.id=:manifest"
                 ),
-                {"manifest": manifest_id, "generation": expected_generation},
+                {"manifest": manifest_id},
             )
         ).mappings().one()
     )
 
 
-@pytest.mark.parametrize("instruments", [(), ("money",), ("project_points",)])
+@pytest.mark.parametrize("instruments", [(), ("money",), ("money", "project_points")])
 async def test_stopped_terminal_replay_is_select_only(
     tmp_path,
     isolated_database_env,
@@ -90,16 +95,6 @@ async def test_stopped_terminal_replay_is_select_only(
                 event.remove(engine, "before_cursor_execute", observe)
             assert replay == original.model_copy(update={"replayed": True})
             assert writes == []
-            async with h.factory() as session:
-                assert await _routing_acceptance_validity(
-                    session, original.routing_manifest_id, receipt.generation,
-                ) == {
-                    "new_valid": False, "replay_valid": True,
-                }
-                # Replay needs fresh custody, not the original admission generation.
-                assert await _routing_acceptance_validity(
-                    session, original.routing_manifest_id, 2,
-                ) == {"new_valid": False, "replay_valid": False}
         # Valid retained receipts remain evidence after a later lifecycle restart.
         await transition(await command_for(access.target.id, "shadow"))
         restarted = await transition(await command_for(access.target.id, "live"))
@@ -127,28 +122,6 @@ async def test_current_generation_cannot_admit_new_effects_when_stopped(
                         await apply_outcome(session, h, receipt.generation)
             async with h.factory() as session:
                 assert await stored_effects(session, h.request.task_id) == before, phase
-
-
-async def test_forged_live_python_fact_cannot_bypass_current_native_generation(
-    tmp_path, isolated_database_env, live_acceptance_lifecycle, monkeypatch,
-):
-    access = live_acceptance_lifecycle
-    async with authorized_routing_source(tmp_path, isolated_database_env) as h:
-        stopped = await transition(await command_for(access.target.id, "draining"))
-        async with h.factory() as session:
-            before = await stored_effects(session, h.request.task_id)
-        original = PostgresJointLifecycleMutationFence.lock_controller
-
-        async def forged(owner):
-            return (await original(owner)).model_copy(update={"new_effects_enabled": True})
-
-        monkeypatch.setattr(PostgresJointLifecycleMutationFence, "lock_controller", forged)
-        async with h.factory() as session:
-            with pytest.raises(DBAPIError, match="routing acceptance generation unavailable"):
-                async with session.begin():
-                    await apply_outcome(session, h, stopped.generation)
-        async with h.factory() as session:
-            assert await stored_effects(session, h.request.task_id) == before
 
 
 async def test_operator_who_is_submitter_does_not_deadlock_prior_acceptance(
@@ -331,11 +304,7 @@ async def test_each_owner_rejects_manifest_disabled_live_facts(
                         contribution_policy_version_id=(
                             request.task_effects.contribution_policy_version_id
                         ),
-                        task_size=request.task_effects.task_size,
-                        contribution_award_definition_id=request.task_effects.contribution_award_definition_id,
                         artifact_hash=request.task_effects.content_sha256,
-                        source_authorization_decision_id=request.acceptance.source_authorization_decision_id,
-                        source_routing_manifest_id=request.acceptance.source_routing_manifest_id,
                         correlation_id=request.correlation_id,
                         expected_generation=2,
                     )
@@ -384,7 +353,6 @@ async def test_each_owner_independently_rejects_new_effects(
 
     from app.modules.contributions.api import ContributionParticipationUnavailable
     from app.modules.reviews.acceptance.participant import FinalAcceptanceParticipant
-    from app.modules.reviews.lifecycle.fence import PostgresJointLifecycleMutationFence
     from app.modules.tasks.accepted_effects import TaskAcceptedEffectsParticipant
     from app.modules.tasks.api.accepted_effects import TaskAcceptedEffectsUnavailable, TaskAcceptedPreparation
     from tests.contributions.participation.support import participant as contribution_participant
@@ -396,7 +364,7 @@ async def test_each_owner_independently_rejects_new_effects(
         await transition(await command_for(admin_access.target.id, "shadow"))
         await transition(await command_for(admin_access.target.id, "live"))
     async with authorized_routing_source(
-        tmp_path, isolated_database_env, contribution_awards=("money",)
+        tmp_path, isolated_database_env, contribution_awards=("money", "project_points")
     ) as h:
         phases = ("disabled", "shadow") if sequence == "genesis" else ("draining", "disabled", "shadow")
         for phase in phases:
@@ -427,11 +395,7 @@ async def test_each_owner_independently_rejects_new_effects(
                             task_assignment_id=request.task_effects.assignment_id,
                             contributor_id=request.acceptance.accepted_submitter_id,
                             contribution_policy_version_id=request.task_effects.contribution_policy_version_id,
-                            task_size=request.task_effects.task_size,
-                        contribution_award_definition_id=request.task_effects.contribution_award_definition_id,
-                        artifact_hash=request.task_effects.content_sha256,
-                        source_authorization_decision_id=request.acceptance.source_authorization_decision_id,
-                        source_routing_manifest_id=request.acceptance.source_routing_manifest_id,
+                            artifact_hash=request.task_effects.content_sha256,
                             correlation_id=request.correlation_id,
                             expected_generation=generation,
                         )

@@ -7,6 +7,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 
 from app.modules.actors.api import ServiceIdentity
 from app.modules.authorization.catalogue import ActionId
@@ -26,17 +27,26 @@ class ActorProfileUpdateRequest(BaseModel):
         if value is None:
             return None
         if "\x00" in value:
-            raise ValueError("profile field contains an unsupported character")
+            raise PydanticCustomError(
+                "profile_field_invalid_character",
+                "Remove unsupported control characters from this field.",
+            )
         normalized = value.strip()
         if not normalized:
-            raise ValueError("profile field must not be blank")
+            raise PydanticCustomError(
+                "profile_field_blank",
+                "Provide a non-blank text value.",
+            )
         return normalized
 
     @model_validator(mode="after")
     def require_update(self):
         """Reject an empty PATCH document."""
         if not self.model_fields_set:
-            raise ValueError("at least one profile field is required")
+            raise PydanticCustomError(
+                "profile_update_empty",
+                "Provide at least one editable profile field.",
+            )
         return self
 
 
@@ -50,7 +60,6 @@ class ActorProfileSelfResponse(BaseModel):
     status: Literal["active", "suspended", "deactivated"]
     domains: tuple[Literal["contributor"], ...] = ("contributor",)
     admin_roles: tuple[str, ...] = ()
-    project_role_grants: tuple[str, ...] = ()
     display_name: str | None
     contact_email: str | None
     created_at: datetime

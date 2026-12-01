@@ -23,7 +23,7 @@ pytestmark = pytest.mark.postgres_schema_contract
 async def _prior_schema(url):
     await db_session.dispose_engine()
     await _drop_test_database_schema(url)
-    await asyncio.to_thread(command.upgrade, _alembic_config(), "0073_fulfillment_roots")
+    await asyncio.to_thread(command.upgrade, _alembic_config(), "0007_fulfillment_roots")
 
 
 async def _pending_earning(tmp_path, url, signed):
@@ -78,7 +78,7 @@ async def _upgrade_and_preserve(url):
             assert after[0][name] == rows, name
     assert after[0]["compensation_fulfillment_receipts"] == []
     assert after[0]["compensation_fulfillment_exceptions"] == []
-    assert after[0]["alembic_version"] == ['{"version_num":"0076_finance_authority"}']
+    assert after[0]["alembic_version"] == ['{"version_num":"0010_finance_authority"}']
     assert await _physical_earning_rows(url) == physical
     await asyncio.to_thread(command.upgrade, _alembic_config(), "head")
     assert await _snapshot(url) == after

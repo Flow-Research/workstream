@@ -205,8 +205,7 @@ async def test_ineligible_grant_targets_share_missing_response(
     assert concealed_error(absent) == concealed_error(ineligible)
     assert ineligible.json()["error"]["code"] == "actor_not_found"
     error = ineligible.json()
-    assert (error["detail"], error["error"]["message"], error["error"]["retryable"]) == (
-        "Actor not found",
+    assert (error["error"]["message"], error["error"]["retryable"]) == (
         "Actor not found",
         False,
     )
@@ -282,3 +281,26 @@ async def test_target_role_projection_does_not_grant_catalogue_access(
     own = await access.signed.client.get("/api/v1/actors/me", headers=access.target.headers)
     assert own.status_code == 200
     assert own.json()["admin_roles"] == ["project_manager"]
+
+
+async def test_admin_grant_scope_errors_explain_fields_without_grant_effects(admin_access):
+    access = admin_access
+    project_id = await create_project("Grant input corrections")
+    before = await authority_snapshot()
+    valid = grant_body(access.target.id, role="project_manager", project_id=project_id)
+    for body, status, field, code in (
+        (valid | {"scope_project_id": None}, 422, "scope_project_id", "scope_project_id_mismatch"),
+        (valid | {"scope_type": "system"}, 422, "scope_project_id", "scope_project_id_mismatch"),
+        (valid | {"role": "operator"}, 422, "scope_type", "invalid_role_scope"),
+    ):
+        response = await access.signed.issue(access.admin, body)
+        assert response.status_code == status, response.text
+        error = response.json()["error"]
+        assert error["retryable"] is False
+        assert len(error["violations"]) == 1
+        assert error["violations"][0]["path"] == ["body", field]
+        assert error["violations"][0]["code"] == code
+        assert error["violations"][0]["message"] == error["message"]
+        assert await authority_snapshot() == before
+    accepted = await access.signed.issue(access.admin, valid)
+    assert accepted.status_code == 201, accepted.text

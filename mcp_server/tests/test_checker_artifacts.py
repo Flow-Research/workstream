@@ -158,7 +158,8 @@ def _bound_response(name: str) -> dict[str, Any]:
             "items": [{"project_id": PROJECT_ID, "event_id": EVENT_ID}],
         },
         "post_submit_deliveries_reconcile": {
-            "source": {"project_id": PROJECT_ID, "event_id": EVENT_ID}
+            "source": {"project_id": PROJECT_ID, "event_id": EVENT_ID},
+            "successor": {"classification": "retry_safe"},
         },
         "checker_registry_read": {"registry_entry_id": REGISTRY_ID},
         "checker_registry_register": {
@@ -232,7 +233,9 @@ def test_checker_artifact_catalogue_is_exact_closed_and_does_not_dispatch(
             tool["inputSchema"], format_checker=FormatChecker()
         ).validate(_arguments(contract_name))
         assert tool["inputSchema"]["additionalProperties"] is False
-        assert tool["annotations"]["readOnlyHint"] is False
+        assert tool["annotations"]["readOnlyHint"] is (
+            contract_name not in checker_artifacts._MUTATIONS
+        )
         assert tool["annotations"]["openWorldHint"] is False
     assert received == []
 
@@ -343,17 +346,11 @@ def test_caller_token_is_forwarded_and_mcp_headers_cannot_supply_arguments(
     adapter: Adapter, call: Call
 ) -> None:
     client, received, upstream = adapter
-    upstream["json"] = {
-        "backend": "s3",
-        "provider_profile": "hosted",
-        "configured": True,
-        "active": True,
-        "status": "ready",
-        "prerequisites": {"bucket": True},
-    }
+    upstream["json"] = {"items": []}
     result = call(
         client,
-        name="workstream_artifact_readiness_get",
+        name="workstream_artifact_admission_usage_get",
+        arguments={"project_id": PROJECT_ID},
         token="operator-token",
         extra_headers={"Idempotency-Key": KEY, "If-Match": '"ignored"'},
     ).json()["result"]
@@ -374,14 +371,15 @@ def test_checker_artifact_upstream_error_is_safely_forwarded(
         json={
             "error": {
                 "code": "permission_not_granted",
-                "message": "private authority detail",
+                "message": "Permission required",
                 "details": {"private": "value"},
             }
         },
     )
     result = call(
         client,
-        name="workstream_artifact_readiness_get",
+        name="workstream_artifact_admission_usage_get",
+        arguments={"project_id": PROJECT_ID},
         token="operator-token",
     ).json()["result"]
     assert len(received) == 1
@@ -392,6 +390,7 @@ def test_checker_artifact_upstream_error_is_safely_forwarded(
         "status": 403,
         "code": "permission_not_granted",
         "correlation_id": ANY,
+        "message": "Permission required",
     }
     assert "private" not in str(result)
 
@@ -415,6 +414,16 @@ def test_success_responses_are_bound_to_requested_selectors_and_receipts(name: s
     else:
         response[next(iter(response))] = foreign
     assert not WorkstreamGateway._checker_artifact_response_matches(name, response, arguments)
+
+
+def test_abandonment_receipt_requires_explicit_operator_action() -> None:
+    name = "post_submit_deliveries_reconcile"
+    arguments = _arguments(name)
+    response = _bound_response(name)
+    response["successor"]["classification"] = "unresolved"
+    assert not WorkstreamGateway._checker_artifact_response_matches(name, response, arguments)
+    arguments["body"]["action"] = "abandon_unknown"
+    assert WorkstreamGateway._checker_artifact_response_matches(name, response, arguments)
 
 
 def test_registry_receipt_allows_backend_defaults_but_binds_supplied_fields() -> None:

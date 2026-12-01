@@ -47,8 +47,8 @@ from tests.test_tasks import (
 
 COMMON = {"task_id", "project_id", "task_size", "title", "description", "task_type", "difficulty", "skill_tags",
           "estimated_time_minutes", "status", "acceptance_criteria", "rejection_criteria",
-          "deadline_at", "created_at", "updated_at"}
-MANAGEMENT = {"source_type", "source_ref", "source_payload_hash", "import_batch_id", "external_task_id",
+          "deadline_at", "created_at", "updated_at", "pending_submission_operation"}
+MANAGEMENT = {"can_edit", "source_type", "source_ref", "source_payload_hash", "import_batch_id", "external_task_id",
               "created_by", "assigned_to"}
 CONTRIBUTOR = COMMON | {"compensation"}
 CONTEXT = {"task", "project", "guide", "review_policy", "revision_policy", "contribution_policy_version_id"}
@@ -68,7 +68,7 @@ def context_values():
                   review_policy=selection, revision_policy=selection, contribution_policy_version_id=new_record_id())
     task_values = asdict(task)
     task_values.pop("compensation")
-    manager = ManagementTaskDetail(**task_values, source_type="manual", source_ref="private",
+    manager = ManagementTaskDetail(**task_values, can_edit=False, source_type="manual", source_ref="private",
                                    source_payload_hash=None, import_batch_id=None, external_task_id=None,
                                    created_by="creator", assigned_to="owner")
     return task, manager, values
@@ -88,7 +88,7 @@ async def test_task_read_http_json_retains_required_nulls(management, work_conte
             lifecycle=ContributorTaskLifecycle(assigned_to_current_actor=True, next_actions=()))
     ) if work_context else detail
     method = ("management_" if management else "contributor_") + ("work_context" if work_context else "detail")
-    commands = SimpleNamespace(**{method: AsyncMock(return_value=expected)})
+    commands = SimpleNamespace(**{method: AsyncMock(return_value=expected)}, edit_etag=lambda *_args: '"etag-1"')
     app = FastAPI()
     app.include_router(router, prefix="/api/v1")
     app.dependency_overrides[get_task_commands] = lambda: commands
@@ -184,6 +184,8 @@ def test_work_context_openapi():
         ("ContributorTaskDetail", "last_assignment_outcome", "TaskAssignmentOutcome"),
         ("ManagementTaskDetail", "last_assignment_outcome", "TaskAssignmentOutcome"),
         ("ManagementTaskDetail", "revision_context", "ContributorRevisionContext"),
+        ("ContributorTaskDetail", "pending_submission_operation", "PendingSubmissionOperation"),
+        ("ManagementTaskDetail", "pending_submission_operation", "PendingSubmissionOperation"),
     ):
         nullable = definitions[name]["properties"][field]
         assert nullable["anyOf"] == [{"$ref": f"#/components/schemas/{target}"}, {"type": "null"}]
@@ -265,10 +267,13 @@ async def test_work_context_public_projections(task_client, monkeypatch):
         # Nullable audience fields remain explicit; prepared revision contexts
         # are covered by their journey.
         assert body["task"]["last_assignment_outcome"] is None
+        assert body["task"]["pending_submission_operation"] is None
         assert (body["task"] if management else body)["revision_context"] is None
         assert set(body["task"]) == fields
-        for name in fields - {"created_at", "updated_at", "deadline_at", "compensation", "last_assignment_outcome", "revision_context"}:
+        for name in fields - {"created_at", "updated_at", "deadline_at", "compensation", "last_assignment_outcome", "revision_context", "pending_submission_operation", "can_edit"}:
             assert body["task"][name] == stored["id" if name == "task_id" else name], name
+        if management:
+            assert body["task"]["can_edit"] == (stored["status"] == "draft")
         for name in ("created_at", "updated_at", "deadline_at"):
             assert datetime.fromisoformat(body["task"][name]) == stored[name]
         if not management:
@@ -309,7 +314,7 @@ async def test_work_context_owned_state_matrix(task_client, monkeypatch):
     project = await create_active_project(task_client)
     draft = await create_draft_task(task_client, project["id"])
     states = {state for edge in ALLOWED_TASK_TRANSITIONS for state in edge}
-    assert states == {"draft", "screening", "ready", "in_progress", "submitted", "evaluation_pending", "review_pending", "needs_revision"}
+    assert states == {"draft", "ready", "in_progress", "submitted", "evaluation_pending", "review_pending", "needs_revision"}
     tasks = {state: await create_ready_task(task_client, project["id"]) for state in sorted(states)}
     grant = await admit_and_grant_project_submitter(task_client, monkeypatch, project["id"], "worker-one")
     denied = await task_client.get(f"/api/v1/tasks/{draft['id']}/work-context", headers=auth_headers())
@@ -340,7 +345,7 @@ async def test_work_context_owned_state_matrix(task_client, monkeypatch):
         assert body["task"]["status"] == state
         assert body["lifecycle"] == {"assigned_to_current_actor": True, "next_actions": []}
         seen.add(body["task"]["status"])
-    assert seen == states and len(seen_tasks) == len(states) == 8
+    assert seen == states and len(seen_tasks) == len(states) == 7
 
 
 @pytest.mark.parametrize("management", (False, True))

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -28,19 +29,22 @@ type TaskSummary struct {
 
 type TaskDetail struct {
 	TaskSummary
-	TaskSize              string             `json:"task_size"`
-	Description           string             `json:"description"`
-	AcceptanceCriteria    *string            `json:"acceptance_criteria"`
-	RejectionCriteria     *string            `json:"rejection_criteria"`
-	SourceType            string             `json:"source_type"`
-	SourceRef             *string            `json:"source_ref"`
-	SourcePayloadHash     *string            `json:"source_payload_hash"`
-	ImportBatchID         *string            `json:"import_batch_id"`
-	ExternalTaskID        *string            `json:"external_task_id"`
-	CreatedBy             string             `json:"created_by"`
-	AssignedTo            *string            `json:"assigned_to"`
-	LastAssignmentOutcome *AssignmentOutcome `json:"last_assignment_outcome,omitempty"`
-	RevisionContext       *RevisionContext   `json:"revision_context,omitempty"`
+	TaskSize                   string                      `json:"task_size"`
+	CanEdit                    bool                        `json:"can_edit"`
+	ETag                       string                      `json:"-"`
+	Description                string                      `json:"description"`
+	AcceptanceCriteria         *string                     `json:"acceptance_criteria"`
+	RejectionCriteria          *string                     `json:"rejection_criteria"`
+	SourceType                 string                      `json:"source_type"`
+	SourceRef                  *string                     `json:"source_ref"`
+	SourcePayloadHash          *string                     `json:"source_payload_hash"`
+	ImportBatchID              *string                     `json:"import_batch_id"`
+	ExternalTaskID             *string                     `json:"external_task_id"`
+	CreatedBy                  string                      `json:"created_by"`
+	AssignedTo                 *string                     `json:"assigned_to"`
+	LastAssignmentOutcome      *AssignmentOutcome          `json:"last_assignment_outcome,omitempty"`
+	RevisionContext            *RevisionContext            `json:"revision_context,omitempty"`
+	PendingSubmissionOperation *PendingSubmissionOperation `json:"pending_submission_operation"`
 }
 
 type TaskPage struct {
@@ -71,7 +75,7 @@ type TaskFilters struct {
 }
 
 var taskStatuses = []string{
-	"draft", "screening", "ready", "in_progress", "submitted",
+	"draft", "ready", "in_progress", "submitted",
 	"evaluation_pending", "review_pending", "needs_revision", "accepted",
 }
 
@@ -167,7 +171,7 @@ func (c *Client) Task(ctx context.Context, project, selector string) (Result[Tas
 	if !valid || len(selector) > 100 {
 		return result, errors.New("TASK_ID must be a UUID")
 	}
-	raw, err := c.request(ctx, http.MethodGet, path+"/"+url.PathEscape(selector), "", nil)
+	raw, headers, err := c.requestWithClientHeadersAndResponseHeaders(ctx, c.http, http.MethodGet, path+"/"+url.PathEscape(selector), "", nil, "", http.StatusOK, maxResponseBytes, nil, false)
 	if err != nil {
 		return result, err
 	}
@@ -179,7 +183,11 @@ func (c *Client) Task(ctx context.Context, project, selector string) (Result[Tas
 	if value.AssignedTo != nil {
 		_, validAssignment = uuidIdentity(*value.AssignedTo)
 	}
-	if err != nil || !validTask(value.TaskSummary, project) || !oneOf(value.TaskSize, "small", "medium", "large") || !valid || selected != returned || !validCreator || !validAssignment {
+	etag := strings.TrimSpace(headers.Get("ETag"))
+	if etag != "" && c.safeMetadata(etag) {
+		value.ETag = etag
+	}
+	if err != nil || !validTask(value.TaskSummary, project) || !oneOf(value.TaskSize, "small", "medium", "large") || !valid || selected != returned || !validCreator || !validAssignment || !validPendingSubmission(value.PendingSubmissionOperation) {
 		return result, &Failure{Code: "invalid_api_response"}
 	}
 	return Result[TaskDetail]{Raw: raw, Value: value}, nil
@@ -204,7 +212,7 @@ func decodeTask(raw json.RawMessage, value any, detail bool) error {
 	required = append(required, "skill_tags")
 	if detail {
 		strings = append(strings, "task_size", "description", "source_type", "created_by")
-		required = append(required, "task_size", "description", "source_type", "created_by")
+		required = append(required, "task_size", "can_edit", "description", "source_type", "created_by", "pending_submission_operation")
 	} else {
 		required = append(required, "task_type", "difficulty", "estimated_time_minutes", "deadline_at")
 	}

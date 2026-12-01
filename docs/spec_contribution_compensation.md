@@ -12,7 +12,7 @@ not the current implementation or compensation authority. Migration
 `0023_remove_task_payment_policy` removes the obsolete guide-keyed policy table,
 TASK payment fields, and Submission payment stamp after refusing retained facts
 or immutable receipts that still use them. The
-[migration](../backend/alembic/versions/0023_remove_task_payment_policy.py)
+[migration](../backend/alembic/versions/0001_v01_baseline.py)
 implements that delivered removal; CON-05A/05B and CP09 are historical groupings, not
 outstanding authority to remove the same storage again. ContributionPolicy
 versions and immutable awards remain the compensation boundary. Physical cleanup
@@ -1404,7 +1404,7 @@ that guard requires an explicit verified inventory and human-owned preservation
 design; do not infer policy for historical work or fabricate a backfill.
 Fresh-install parity alone is not preservation proof.
 
-The [migration](../backend/alembic/versions/0023_remove_task_payment_policy.py)
+The [migration](../backend/alembic/versions/0001_v01_baseline.py)
 implements this delivered boundary. Earlier CON-05A/05B and CP09 sequencing does not
 schedule another removal or make public intake a prerequisite for this completed
 cleanup. The [current dependency contract](../.commitrail/initiatives/WS-ARCH-001/planning/PLAN.md#current-dependency-contract)

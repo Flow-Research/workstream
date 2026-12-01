@@ -15,12 +15,11 @@ from uuid import UUID
 
 from app.core.hashing import canonical_json_hash
 from app.modules.contributions.api.records import (
-    MAX_EXPORT_MEMBERS, ContributionReadRequest, InvalidContributionCursor,
+    MAX_EXPORT_CURSOR_LENGTH, MAX_EXPORT_MEMBERS, ContributionReadRequest, InvalidContributionCursor,
 )
 
 _BASE64URL = re.compile(r"^[A-Za-z0-9_-]+$")
 _DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
-_MAX_CURSOR_BYTES = 512
 _ORDER = "recorded_at_uuid_asc"
 
 
@@ -53,7 +52,7 @@ def _encode(value: bytes) -> str:
 
 def _decode(value: str) -> bytes:
     """Decode only bounded canonical URL-safe base64 cursor segments."""
-    if not value or len(value) > _MAX_CURSOR_BYTES or _BASE64URL.fullmatch(value) is None:
+    if not value or len(value) > MAX_EXPORT_CURSOR_LENGTH or _BASE64URL.fullmatch(value) is None:
         raise InvalidContributionCursor("invalid contribution cursor")
     result = base64.b64decode((value + "=" * (-len(value) % 4)).encode("ascii"),
                               altchars=b"-_", validate=True)
@@ -104,7 +103,7 @@ class ContributionExportCursorCodec:
         """Reject noncanonical/forged tokens before any snapshot lookup."""
         try:
             decoded = _decode(value)
-            if len(decoded) > _MAX_CURSOR_BYTES:
+            if len(decoded) > MAX_EXPORT_CURSOR_LENGTH:
                 raise InvalidContributionCursor("invalid contribution cursor")
             envelope = json.loads(decoded, object_pairs_hook=_unique_pairs)
             if type(envelope) is not dict or set(envelope) != {"p", "s"}:

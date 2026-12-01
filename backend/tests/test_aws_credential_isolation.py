@@ -33,7 +33,6 @@ def _aws_settings(tmp_path: Path, method: str = "container-role") -> Settings:
         artifact_s3_aws_workload_identity_method=method,  # type: ignore[arg-type]
         artifact_s3_operation_total_timeout_seconds=300,
         artifact_complete_read_deadline_seconds=300,
-        artifact_terminal_persistence_margin_seconds=120,
     )
     return Settings(**values)
 

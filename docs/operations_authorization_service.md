@@ -123,8 +123,7 @@ approved and frozen policy checks.
 
 Task claim/work-context require current canonical authority and the applicable
 exact project grant. Token claims and eligibility rows are not authority.
-Public ZIP preparation and admission-backed Submission creation extend that
-journey. The bounded local public API and durable-worker drill starts from public guide
+Public raw-ZIP submission intake extends that journey. The bounded local public API and durable-worker drill starts from public guide
 inputs with recorded inference.
 
 ## Request And Error Context
@@ -144,8 +143,8 @@ those headers are overwritten. Status, content length, duplicate unrelated
 headers, `WWW-Authenticate`, `Retry-After`, streaming chunks, and background
 work remain unchanged.
 
-Errors add this canonical object while retaining the existing top-level
-`detail` or domain `code/details` compatibility fields:
+Errors return one canonical `error` object. There is no secondary top-level
+`detail` or alternate error format:
 
 ```json
 {
@@ -154,7 +153,9 @@ Errors add this canonical object while retaining the existing top-level
     "message": "Request validation failed",
     "details": {},
     "correlation_id": "00000000-0000-4000-8000-000000000001",
-    "retryable": false
+    "retryable": false,
+    "violations": [],
+    "violations_truncated": false
   }
 }
 ```
@@ -163,10 +164,12 @@ The authentication boundary uses `missing_token`, `invalid_token`,
 `identity_verification_unavailable`, and `unsupported_subject_kind` for their
 exact branches. Verification/registry unavailability is retryable; invalid
 credentials, unsupported kinds, validation, permission, not-found, conflict,
-and internal application errors are not. The canonical nested validation
-summary is capped at 20 errors with type/location evidence only. Existing
-sanitized validator messages remain solely in the bounded compatibility
-`detail` list.
+and internal application errors are not. The `violations` list contains at most 20 field or item corrections, each with
+a `path`, stable `code`, and safe corrective `message`. Request paths begin with
+`body`, `query`, `path`, `header`, or `cookie`; a `task` path identifies a field
+on the stored draft to edit, not a property to add to a transition request.
+`violations_truncated` indicates that more corrections may remain. Unknown keys,
+submitted values and arbitrary validator messages are never reflected.
 
 Use the correlation ID to join operator evidence. Never add bearer tokens,
 claims, subjects, emails, SQL, provider bodies, exception text, or secrets to
@@ -421,7 +424,7 @@ Access Administrator authority to an already admitted actor; it does not create
 a login account. If using the [Keycloak identity provider](../deploy/identity/README.md),
 initialize its administrator separately, complete browser code/PKCE login for
 the direct Workstream API audience, and call `GET /api/v1/actors/me` first.
-A Keycloak administration token cannot authorize Workstream API calls. See the [hosted sequence](../deploy/hosted/SINGLE_HOST.md#identity-storage-and-application-activation).
+A Keycloak administration token cannot authorize Workstream API calls. See the [hosted sequence](../deploy/hosted/README.md#start-and-inspect).
 
 Before execution:
 
@@ -733,18 +736,19 @@ actor, project, role, and cause event before a consumer changes product state.
 Revoking one role must leave the other project roles and all AdminRoleGrants
 unchanged.
 
-The closed registry has twenty-one fixed-service identities and forty-five
-registered service-action memberships. The compensation adapter has exactly
-three active memberships: `compensation.fulfillment.source.read`,
-`compensation.fulfillment.report`, and `compensation.fulfillment.exception.report`.
-Its provisioned identity can be selected as a binding target. Request-local
-prepared authorization binds the actual active actor/link and original source
-for report, exception and the disjoint source-evidence/exact-event reads. The
-four service APIs require the original binding actor even after binding
-suspension; their evidence does not authorize Finance/provider execution. Missing
-provisioned rows deny without stopping the application. Dispatcher authority
-grants no feature permission. Do not create a shared review service or a
-database service-grant table.
+The closed registry has twenty-two fixed-service identities: twenty-one
+action-bearing identities with forty-four matrix memberships, plus the
+target-only `workstream.compensation.adapter` identity. The action-bearing
+set comprises eight ART identities, project setup, six exact REV identities,
+the shared outbox dispatcher, three TASK identities and two CHECKER identities.
+The dedicated `workstream.artifact.source_cleanup` identity has only the
+`artifact.submission_source.cleanup` action. Its prepared authority binds the
+operation, project, task, source digest, claim ID/generation and cleanup phase;
+claim and confirmation mutations require matching persisted audit decisions.
+Provider deletion remains uncomposed. Missing provisioned rows deny without stopping the application.
+The target-only identity has no matrix membership, and the REV actions remain
+unavailable. Dispatcher authority grants no feature permission. Do not create a
+shared review service or a database service-grant table.
 
 Historically, AUTH-12B extended the registry to an eighth identity,
 `workstream.project.setup`. Its execution memberships include:
@@ -854,14 +858,12 @@ IDs, subject kind, lifecycle state, and timestamps. Neither response includes
 issuer, subject, contact email, reason, lifecycle actor, token/claim, grant,
 assignment, or service-action-matrix data.
 
-Controlled provisioning may create the `workstream.compensation.adapter`
-profile and service identity link for a binding target. Its exact three
-fulfillment matrix memberships are active for the four original-bound evidence
-APIs, each requiring fresh request authority and current custody. They grant no
-provider execution authority. Operators must not add ad hoc memberships.
-CP03A originally established target eligibility; CP03B separately activated the
-human Finance Authority binding actions. Binding management does not activate
-service fulfillment actions.
+Controlled provisioning may create the target-only
+`workstream.compensation.adapter` profile and service identity link. Operators
+must not add a service-action matrix row for it: it is a binding target, not an
+action-bearing service principal. CP03A left all adapter-binding actions
+unavailable; CP03B is the separate completed Finance Authority activation
+boundary.
 
 The kernel locks and revalidates the human caller profile, exact link, and
 matched system grant before target lookup and holds those locks through
@@ -963,8 +965,8 @@ their canonical 401/503 and 429/503 behavior before private lookup.
 | Operation | Authority | Required controls |
 |---|---|---|
 | Normal covered task/setup repair | Covered Project Manager `project.task.manage` | Exact project, lifecycle guard, reason/evidence where mutation is corrective. |
-| Submission gate repair (planned; unavailable) | Operator `operations.submission_gate.repair` | No submission/review rewrite; reason, matched authority, immutable checker evidence. |
-| Checker retry (planned; unavailable) | Operator `operations.checker.retry` | New attempt/supersession evidence; no prior result deletion. |
+| Accepted-finalization recovery (internal owner; no public endpoint) | Operator `operations.submission_gate.repair` | Exact accepted operation and exhausted UNKNOWN event; reason and current system grant; one audited recovery child, preserving original attempts and PRE/source evidence. |
+| Checker terminal-failure retry (active public operation) | Operator `operations.checker.retry` | New attempt/supersession evidence; no prior result deletion. |
 | Review lease force release | Operator `review.lease.force_release` under WS-REV-001 | Review-owned lease guards and evidence; no review decision. |
 
 Conceptual historical “admin override” statements are not operations. No

@@ -140,13 +140,13 @@ def test_finance_profile_skips_artifact_runtime_and_guide_marker(
 
         app = celery_module.create_celery_app()
         assert getattr(app.conf, PROJECT_GUIDE_CONSUMER_MARKER, False) is False
-        assert app.conf.task_routes[finance_topology.FINANCE_DELIVERY_TASK] == {
+        assert app.conf.task_routes[0][finance_topology.FINANCE_DELIVERY_TASK] == {
             "queue": finance_topology.FINANCE_QUEUE
         }
-        assert app.conf.task_routes[finance_topology.FINANCE_SCAN_TASK] == {
+        assert app.conf.task_routes[0][finance_topology.FINANCE_SCAN_TASK] == {
             "queue": finance_topology.FINANCE_QUEUE
         }
-        assert app.conf.task_routes[finance_topology.FINANCE_RECOVER_TASK] == {
+        assert app.conf.task_routes[0][finance_topology.FINANCE_RECOVER_TASK] == {
             "queue": finance_topology.FINANCE_QUEUE
         }
         assert "finance-outbox-scan" in app.conf.beat_schedule
@@ -159,22 +159,20 @@ async def test_ready_endpoint_returns_503_without_database_or_sensitive_reason()
     """Public /ready fails closed with canonical service_unavailable and no secret leak."""
     app = create_app(Settings(database_url=None))
     schema = app.openapi()
-    assert not schema["paths"]["/ready"]["get"].get("security")
     assert not schema["paths"]["/api/v1/ready"]["get"].get("security")
 
     async with AsyncClient(
         transport=ASGITransport(app=app),
         base_url="http://testserver",
     ) as client:
-        for path in ("/ready", "/api/v1/ready"):
-            response = await client.get(path)
-            assert response.status_code == 503
-            body = response.json()
-            assert body["error"]["code"] == "service_unavailable"
-            assert body["error"]["retryable"] is True
-            assert body["error"]["details"] == {}
-            assert "alembic" not in response.text.lower()
-            assert "postgres" not in response.text.lower()
+        response = await client.get("/api/v1/ready")
+        assert response.status_code == 503
+        body = response.json()
+        assert body["error"]["code"] == "service_unavailable"
+        assert body["error"]["retryable"] is True
+        assert body["error"]["details"] == {}
+        assert "alembic" not in response.text.lower()
+        assert "postgres" not in response.text.lower()
 
 
 async def test_ready_endpoint_and_lifespan_verify_real_postgresql_schema(
@@ -212,10 +210,9 @@ async def test_ready_endpoint_and_lifespan_verify_real_postgresql_schema(
                 transport=ASGITransport(app=app),
                 base_url="http://testserver",
             ) as client:
-                for path in ("/ready", "/api/v1/ready"):
-                    ok_response = await client.get(path)
-                    assert ok_response.status_code == 200
-                    assert ok_response.json() == {"status": "ready"}
+                ok_response = await client.get("/api/v1/ready")
+                assert ok_response.status_code == 200
+                assert ok_response.json() == {"status": "ready"}
 
                 async def _fail_schema(_conn):
                     raise SchemaReadinessError("schema_version_mismatch: secret-dsn-info")

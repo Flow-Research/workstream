@@ -18,7 +18,6 @@ def post_policy_worker(monkeypatch):
     from app.modules.artifacts.guide_document_access import ScopedGuideDocumentGrant
 
     monkeypatch.setenv("WORKSTREAM_CELERY_BROKER_URL", "memory://")
-    monkeypatch.setenv("WORKSTREAM_CELERY_RESULT_BACKEND_URL", "cache+memory://")
     get_settings.cache_clear()
     from app.workers import post_policy
 

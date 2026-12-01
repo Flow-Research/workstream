@@ -1,6 +1,6 @@
 # Workstream MCP Adapter
 
-An independently installed adapter exposing 132 tools under the caller's authority:
+An independently installed adapter exposing 123 tools under the caller's authority.
 
 - `workstream_profile_get` calls `GET /api/v1/actors/me`.
 - `workstream_profile_update` calls the unkeyed `PATCH /api/v1/actors/me`.
@@ -47,36 +47,32 @@ An independently installed adapter exposing 132 tools under the caller's authori
   `PUT /api/v1/projects/{project_id}/guides/{guide_id}/review-policy`.
 - `workstream_revision_policy_put` calls keyed and preconditioned
   `PUT /api/v1/projects/{project_id}/guides/{guide_id}/revision-policy`.
-- Thirteen contributor/project workspace reads cover the caller's projects,
+- Twelve contributor/project workspace reads cover the caller's projects,
   assignments, submissions, summary and contributions; project submissions,
-  assignments, summary, imports and preparations; the active guide and ready queue.
+  assignments, summary and imports; the active guide and ready queue.
 - Three contribution-policy reads expose retained versions, the current
   selection and one exact version.
 - Four keyed contribution-policy mutations create, replace, publish and retire
-  an exact policy version under current Project Manager or Finance authority.
-  Updates use a common financial header, three explicit submitter size amounts,
-  and a separate fixed reviewer amount. Wholly unpaid updates use null financial
-  headers. Policy reads preserve retained v1 instrument facts.
-- Twenty-six guide-lifecycle tools cover retained guide reads, bounded verified
+  an exact policy version.
+- Twenty-one guide-lifecycle tools cover retained guide reads, bounded verified
   document bytes, setup and sufficiency records, submission-artifact policies,
   compiled proposals, corrections, approvals and activation.
-  `workstream_guide_assistance_request` explicitly requests optional configured
-  assistance through keyed `POST /api/v1/projects/{project_id}/guides/{guide_id}/setup`.
-  `workstream_guide_requirements_compile` compiles the manager's uploaded rules
-  without inference through keyed
-  `POST /api/v1/projects/{project_id}/guides/{guide_id}/requirements/compile`.
-  Both return the backend's `202` dispatch receipt; guide creation and document
-  upload do not invoke either tool automatically.
+  `workstream_guide_assistance_request` explicitly requests guide setup in
+  `assistant` or `manager_authored` mode through keyed
+  `POST /api/v1/projects/{project_id}/guides/{guide_id}/setup` and returns the
+  backend's `202` dispatch receipt; guide creation and document upload do not
+  invoke it automatically.
 - Ten checker/delivery/registry tools cover contributor and manager checker
   projections plus deliberate operator retry, reconciliation and registration.
-- Nine operator-artifact tools cover readiness, bindings, replicas, receipts,
+- Eight operator-artifact tools cover bindings, replicas, receipts,
   verification/recovery, admission usage and audit events.
-- Seventeen task-execution tools cover bounded preparation ZIPs, contributor and
-  manager task context, screen/release/claim, guide-document reads and
-  admission-backed submission creation/history.
-- Twenty-three project, task-management, import, audit, service-actor and model
-  operations complete the current public product catalogue. Task-import source
-  content uses an 8 MiB exact-byte boundary; health routes remain operational
+- Sixteen task-execution tools cover bounded submission ZIPs, contributor and
+  manager task context, claim, guide-document reads and
+  submission acceptance and immutable history.
+- Twenty-two project, task-management (including draft edit with `If-Match`/ETag
+  and single/batch publish), inline JSON task-batch import, audit, service-actor
+  and model operations complete the current public product catalogue. Task-import
+  source reads use an 8 MiB exact-byte boundary; health routes remain operational
   liveness rather than user tools.
 
 Each call exchanges the verified MCP credential for an API credential identifying
@@ -130,7 +126,7 @@ startup refuses a missing or unsafe credential. Its default path is
 `/run/secrets/mcp-exchange-secret`. This application credential belongs only to MCP,
 not browser clients or the Workstream API.
 
-Ordinary JSON responses default to a 64 KiB bound. Guide-document reads and
+Ordinary JSON responses default to a 512 KiB bound (configurable up to 4 MiB). Guide-document reads and
 submission-bundle uploads use separate 64 MiB bounds and a 120-second operation
 timeout so binary transfers do not enlarge the allowance or timeout for every API
 call. Configure document reads independently with `WORKSTREAM_MCP_MAX_DOCUMENT_BYTES` and
@@ -220,6 +216,11 @@ review-mode inheritance, immutable lineage, stale/malformed preconditions,
 authorization and replay. Selector recovery, approval and activation remain
 outside these two guide-policy tools.
 
+Guide proposal approval requires exactly one registered PRE image and exactly
+one registered POST image, with explicit configuration for each. Missing, empty
+or multiple selections are rejected before the adapter sends an HTTP request.
+Workstream validates the selected immutable identities and approval authority.
+
 Workspace reads accept only their documented UUID selectors, filters, bounded
 page size and opaque cursor. Contribution export is JSON-only in MCP; the
 adapter sets `format=json` and does not expose CSV bytes as structured tool
@@ -236,14 +237,33 @@ Task execution uses separate contributor and manager read tools so the adapter
 never chooses an authority path on the caller's behalf. Screen, release and claim
 require typed UUID idempotency keys. Claim atomically assigns and starts a ready
 task through one request, returning `in_progress` and the started assignment.
-Submission creation consumes caller-supplied admission and assignment
-identifiers and stays unkeyed because that is the current backend contract.
-Preparation accepts a bounded Base64 ZIP, decodes it once and forwards the
-caller's typed assignment/key and optional submission or revision fields as the
-fixed backend headers. Revision preparation ID and digest must be supplied
-together. Workstream owns ZIP validation, pre-submit checks, replay and all task
-state changes. A checker rejection is a normal safe tool failure; an unverified
-mutation success remains uncertain and is never retried automatically.
+Use `workstream_project_contributor_guide_get` to read the approved project guide
+before claiming a task. Use its version and document IDs with
+`workstream_project_contributor_guide_document_get` to retrieve verified originals.
+The contributor task context exposes the locked guide of an eligible ready task
+or an active assignment. `workstream_task_guide_document_content_get` retrieves
+that task's exact original even if a newer project guide is active.
+
+`workstream_guide_document_upload_authorize` takes `project_id`, `guide_id`, `document_id`, `idempotency_key`, and metadata (`media_type`, `byte_count`, `sha256`), returning a single-use `GuideDocumentUpload` descriptor for direct HTTPS raw-byte streaming to `POST /api/v1/projects/{project_id}/guides/{guide_id}/documents/{document_id}/content` (no Base64 payload).
+
+`workstream_submission_upload_authorize` takes `task_id`, `assignment_id`, `idempotency_key`, `byte_count`, `sha256`, and optional `feedback`, returning a single-use upload descriptor for direct HTTPS ZIP streaming to `POST /api/v1/tasks/{task_id}/submissions`.
+and a caller-supplied UUID `idempotency_key` for both initial work and revisions.
+MCP accepts up to 64 MiB of raw ZIP bytes. The CLI ceiling is 500 MiB and project
+limits apply to both clients. The optional `feedback` field accepts up to 4096
+printable ASCII bytes without leading or trailing whitespace. Workstream retains
+the exact text as project feedback. Workstream selects revision context and terms
+internally.
+
+A raw-ZIP `202` means Workstream admitted the attempt for durable evaluation.
+Both successful and rejected tool responses include applicable contributor-safe
+PRE findings. Use `workstream_task_assignment_get` with the `assignment_id`
+to read current status, feedback, revision terms and accepted evidence. The same
+ID works through revisions. Continue larger feedback sets with the returned
+cursor.
+Use `workstream_submission_operation_get` with `task_id` and the operation ID
+or original key to recover the precise request outcome. A write with an
+uncertain outcome is never retried automatically. Preserve the original task,
+assignment, ZIP, feedback and key when explicitly replaying that request.
 
 ## Deployment Boundary
 
@@ -268,7 +288,7 @@ retries. A mutation transport failure, upstream 5xx response, or unexpected
 success/redirect response is reported as non-retryable uncertain execution.
 Connections may be pooled, but
 caller credentials and results are not shared or cached. Response validation is
-pinned to the 132 selected public contracts in `contracts/`; upstream drift
+pinned to the 135 selected public contracts in `contracts/`; upstream drift
 must be reviewed, not silently accepted. There is no fallback service or
 backend-private import.
 

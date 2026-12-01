@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "9bae7b950ead557b14ee4844494a31b0eea510afceaa70c10dbb2e8ab409b055",
+  "canonical_sha256": "94168b13849d7c30a5731f95ac40629014fdd15ce7d3e862347a26d3555c439c",
   "components": {
     "schemas": {
       "AdminRole": {
@@ -233,6 +233,18 @@
           "retryable": {
             "title": "Retryable",
             "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "$ref": "#/components/schemas/ApiViolation"
+            },
+            "maxItems": 20,
+            "title": "Violations",
+            "type": "array"
+          },
+          "violations_truncated": {
+            "title": "Violations Truncated",
+            "type": "boolean"
           }
         },
         "required": [
@@ -240,24 +252,17 @@
           "message",
           "details",
           "correlation_id",
-          "retryable"
+          "retryable",
+          "violations",
+          "violations_truncated"
         ],
         "title": "ApiError",
         "type": "object"
       },
       "ApiErrorResponse": {
         "additionalProperties": false,
-        "description": "Canonical error plus additive legacy compatibility fields.",
+        "description": "One canonical error envelope.",
         "properties": {
-          "detail": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detail"
-          },
           "error": {
             "$ref": "#/components/schemas/ApiError"
           }
@@ -268,28 +273,53 @@
         "title": "ApiErrorResponse",
         "type": "object"
       },
-      "HTTPValidationError": {
+      "ApiViolation": {
         "additionalProperties": false,
+        "description": "One safe correction to a declared input field or indexed item.",
         "properties": {
-          "detail": {
-            "items": {
-              "type": "object"
-            },
-            "type": "array"
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
           },
-          "error": {
-            "$ref": "#/components/schemas/ApiError"
+          "message": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "maximum": 2147483647.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "Path",
+            "type": "array"
           }
         },
         "required": [
-          "detail",
-          "error"
+          "path",
+          "code",
+          "message"
         ],
+        "title": "ApiViolation",
         "type": "object"
       }
     }
   },
   "operation": {
+    "description": "Read one actor\u2019s administrative grant history within the selected scope.",
     "operationId": "read_actor_admin_role_grants_api_v1_actors__actor_profile_id__admin_role_grants_get",
     "parameters": [
       {
@@ -355,6 +385,7 @@
         }
       },
       {
+        "description": "Opaque pagination cursor from the previous page's next_cursor.",
         "in": "query",
         "name": "cursor",
         "required": false,
@@ -362,12 +393,14 @@
           "anyOf": [
             {
               "maxLength": 512,
+              "minLength": 1,
               "type": "string"
             },
             {
               "type": "null"
             }
           ],
+          "description": "Opaque pagination cursor from the previous page's next_cursor.",
           "title": "Cursor"
         }
       },
@@ -534,12 +567,45 @@
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/HTTPValidationError"
+              "$ref": "#/components/schemas/ApiErrorResponse"
             }
           }
         },
         "description": "Validation Error",
         "headers": {
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "429": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        },
+        "description": "Request rate limit reached.",
+        "headers": {
+          "Retry-After": {
+            "description": "When supplied, wait this many seconds before retrying.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
           "X-Correlation-ID": {
             "required": true,
             "schema": {
@@ -622,10 +688,9 @@
   },
   "schema_version": 1,
   "source": {
-    "action_id": "actor.admin_role_grant_history.read",
-    "backend_git_sha": "7f8acfaf29bfc7de613485481f81b8ef1557abd7",
     "method": "GET",
     "openapi_version": "3.1.0",
-    "path": "/api/v1/actors/{actor_profile_id}/admin-role-grants"
+    "path": "/api/v1/actors/{actor_profile_id}/admin-role-grants",
+    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
   }
 }

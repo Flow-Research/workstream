@@ -20,7 +20,7 @@ router = APIRouter(tags=["health"])
 
 @router.get("/health", response_model=HealthResponse)
 async def health() -> HealthResponse:
-    """Return a lightweight API health response.
+    """Confirm this API process can respond; does not probe dependencies.
 
     Returns:
         Health response with an ``ok`` status.

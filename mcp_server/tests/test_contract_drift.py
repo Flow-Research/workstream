@@ -113,10 +113,6 @@ OPERATIONS = {
         "/api/v1/projects/{project_id}/task-import-batches",
         "get",
     ),
-    "project_preparations_list": (
-        "/api/v1/projects/{project_id}/submission-bundle-preparations",
-        "get",
-    ),
     "active_guide_get": ("/api/v1/projects/{project_id}/active-guide", "get"),
     "ready_tasks_list": ("/api/v1/projects/{project_id}/tasks/ready", "get"),
     "project_guides_list": ("/api/v1/projects/{project_id}/guides", "get"),
@@ -164,8 +160,8 @@ OPERATIONS = {
         "{compilation_id}/proposal",
         "get",
     ),
-    "guide_document_upload": (
-        "/api/v1/projects/{project_id}/guides/{guide_id}/documents/{document_id}/content",
+    "guide_document_upload_authorize": (
+        "/api/v1/projects/{project_id}/guides/{guide_id}/documents/{document_id}/upload-authorizations",
         "post",
     ),
     "guide_document_content_get": (
@@ -184,9 +180,6 @@ OPERATIONS = {
     "guide_assistance_request": (
         "/api/v1/projects/{project_id}/guides/{guide_id}/setup", "post",
     ),
-    "guide_requirements_compile": (
-        "/api/v1/projects/{project_id}/guides/{guide_id}/requirements/compile", "post",
-    ),
     "guide_setup_latest_get": (
         "/api/v1/projects/{project_id}/guides/{guide_id}/setup-runs/latest",
         "get",
@@ -195,36 +188,18 @@ OPERATIONS = {
         "/api/v1/projects/{project_id}/guides/{guide_id}/submission-artifact-policies",
         "get",
     ),
-    "guide_submission_artifact_policy_create": (
-        "/api/v1/projects/{project_id}/guides/{guide_id}/submission-artifact-policies",
-        "post",
-    ),
     "guide_submission_artifact_policy_get": (
         "/api/v1/projects/{project_id}/guides/{guide_id}/"
         "submission-artifact-policies/{policy_id}",
         "get",
     ),
-    "guide_submission_artifact_policy_update": (
-        "/api/v1/projects/{project_id}/guides/{guide_id}/"
-        "submission-artifact-policies/{policy_id}",
-        "patch",
-    ),
     "guide_sufficiency_reports_list": (
         "/api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports",
         "get",
     ),
-    "guide_sufficiency_report_create": (
-        "/api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports",
-        "post",
-    ),
     "guide_sufficiency_report_get": (
         "/api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports/{report_id}",
         "get",
-    ),
-    "guide_sufficiency_warnings_acknowledge": (
-        "/api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports/"
-        "{report_id}/acknowledge-warnings",
-        "post",
     ),
 }
 

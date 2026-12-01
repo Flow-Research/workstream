@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps.auth import get_auth_verification_result
@@ -14,7 +14,7 @@ from app.api.deps.authorization import (
     resolve_authorization_actor,
 )
 from app.api.deps.rate_controls import get_rate_control_service
-from app.core.api_controls import StructuredHTTPException, parse_idempotency_key
+from app.core.api_controls import StructuredHTTPException, require_idempotency_key
 from app.db.session import get_db_session
 from app.modules.actors.service import ResolvedActor
 from app.modules.api_controls.service import RateControlService
@@ -36,15 +36,8 @@ from app.schemas.auth import AuthVerificationResult
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-def require_guide_mutation_key(
-    idempotency_key: Annotated[str, Header(alias="Idempotency-Key", json_schema_extra={"format": "uuid"})],
-) -> UUID:
-    """Validate replay custody before actor provisioning."""
-    return parse_idempotency_key(idempotency_key)
-
-
 async def guide_authorization_actor(
-    key: Annotated[UUID, Depends(require_guide_mutation_key)],
+    key: Annotated[UUID, Depends(require_idempotency_key)],
     request: Request,
     result: Annotated[AuthVerificationResult, Depends(get_auth_verification_result)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
@@ -66,7 +59,7 @@ async def get_guide_prepared_authorization_service(
 
 
 async def guide_authorization(
-    key: Annotated[UUID, Depends(require_guide_mutation_key)],
+    key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(guide_authorization_actor)],
     prepared: Annotated[
         PreparedAuthorizationService,
@@ -76,52 +69,12 @@ async def guide_authorization(
     return key, resolved, prepared
 
 
-async def require_sufficiency_human(
-    key: Annotated[UUID, Depends(require_guide_mutation_key)],
-    result: Annotated[AuthVerificationResult, Depends(get_auth_verification_result)],
-) -> AuthVerificationResult:
-    """Reject nonhuman public callers before database dependencies resolve."""
-    del key
-    if result.token.subject_kind != "human":
-        raise StructuredHTTPException(
-            status_code=404,
-            detail="Project authorization resource not found",
-            error_code="project_authorization_resource_not_found",
-            error_message="Project authorization resource not found",
-        )
-    return result
 
 
-async def sufficiency_authorization_actor(
-    request: Request,
-    result: Annotated[AuthVerificationResult, Depends(require_sufficiency_human)],
-    session: Annotated[AsyncSession, Depends(get_db_session)],
-    rate_control: Annotated[RateControlService, Depends(get_rate_control_service)],
-) -> ResolvedActor:
-    """Resolve the canonical actor only after human-only admission succeeds."""
-    return await resolve_authorization_actor(request, result, session, rate_control)
 
 
-async def get_sufficiency_prepared_authorization_service(
-    request: Request,
-    resolved: Annotated[ResolvedActor, Depends(sufficiency_authorization_actor)],
-    session: Annotated[AsyncSession, Depends(get_db_session)],
-):
-    """Compose PREP only after the public human-only admission check."""
-    async with prepared_authorization_service(request, resolved, session) as service:
-        yield service
 
 
-async def sufficiency_authorization(
-    key: Annotated[UUID, Depends(require_guide_mutation_key)],
-    resolved: Annotated[ResolvedActor, Depends(sufficiency_authorization_actor)],
-    prepared: Annotated[
-        PreparedAuthorizationService,
-        Depends(get_sufficiency_prepared_authorization_service),
-    ],
-):
-    """Return one exact human actor and request-local sufficiency PREP service."""
-    return key, resolved, prepared
 
 
 def mutation_conflict_error(code: str) -> StructuredHTTPException:
@@ -139,10 +92,22 @@ def mutation_conflict_error(code: str) -> StructuredHTTPException:
     )
 
 
-def _error(exc: ProjectServiceError):
+def _error(exc: ProjectServiceError) -> StructuredHTTPException:
     if isinstance(exc, GuideMutationIdempotencyConflict):
         return mutation_conflict_error(str(exc))
-    return HTTPException(status_code=exc.status_code, detail=str(exc))
+    detail = str(exc)
+    return StructuredHTTPException(
+        status_code=exc.status_code,
+        detail=detail,
+        error_code=(
+            "resource_not_found"
+            if exc.status_code == 404
+            else "invalid_request"
+            if exc.status_code in (400, 422)
+            else "guide_mutation_error"
+        ),
+        error_message=detail or "Guide mutation failed.",
+    )
 
 
 async def _finish(session, outcome):
@@ -164,6 +129,7 @@ async def create_guide(
     authorization: Annotated[tuple, Depends(guide_authorization)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ):
+    """Create a guide version and declare its examples and documents. Use the returned document IDs to upload their contents."""
     key, resolved, prepared = authorization
     try:
         return await _finish(
@@ -188,6 +154,7 @@ async def update_guide(
     authorization: Annotated[tuple, Depends(guide_authorization)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ):
+    """Edit the change summary for a draft project guide."""
     key, resolved, prepared = authorization
     try:
         return await _finish(

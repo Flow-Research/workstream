@@ -1,13 +1,14 @@
 """The server-computed contributor next action over every claim state combination."""
 
 from itertools import product
+from types import SimpleNamespace
 from typing import get_args
 
 import pytest
 
 from app.modules.tasks.api.contributor_reads import AssignmentState, RevisionDisposition, TaskStatus
 from app.modules.tasks.api.submission_history import SubmissionAttemptStatus
-from app.modules.tasks.contributor_reads import next_action
+from app.api.deps.contributor_reads import ContributorReadOperation
 
 TASK_STATUSES = get_args(TaskStatus)
 STATES = get_args(AssignmentState)
@@ -20,7 +21,7 @@ def expected(state, task_status, latest, revision):
     if state == "closed":
         return "none"
     return {
-        "in_progress": "prepare_submission",
+        "in_progress": "submit",
         "submitted": "awaiting_evaluation", "evaluation_pending": "awaiting_evaluation",
         "review_pending": "awaiting_evaluation",
     }.get(task_status, "revise" if (
@@ -33,16 +34,14 @@ def expected(state, task_status, latest, revision):
     list(product(STATES, TASK_STATUSES, LATEST, REVISIONS)),
 )
 def test_next_action_covers_every_combination(state, task_status, latest, revision):
-    assert next_action(state, task_status, latest, revision) == expected(state, task_status, latest, revision)
-
-
-def test_revise_requires_a_ready_revision_of_a_returned_attempt():
-    """Only one active combination per blocked reason flips from revise to none."""
-    assert next_action("active", "needs_revision", "needs_revision", "ready") == "revise"
-    for revision in ("context_blocked", "revision_deadline_expired", None):
-        assert next_action("active", "needs_revision", "needs_revision", revision) == "none"
-    assert next_action("active", "needs_revision", "evaluation_pending", "ready") == "none"
-    assert next_action("closed", "needs_revision", "needs_revision", "ready") == "none"
+    assignment = SimpleNamespace(
+        state=state, assignment_status="completed" if state == "closed" else "active",
+        task_status=task_status,
+        latest_submission=None if latest is None else SimpleNamespace(status=latest, status_reason=None),
+        revision=None if revision is None else SimpleNamespace(disposition=revision),
+    )
+    _, _, action = ContributorReadOperation._assignment_status(assignment, None, None)
+    assert action == expected(state, task_status, latest, revision)
 
 
 def test_stored_task_status_constraint_is_the_api_vocabulary():

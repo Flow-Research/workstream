@@ -48,7 +48,7 @@ async def test_seven_real_public_reads_preserve_backend_authority_and_chain(
 ):
     env = api_environment()
     env["WORKSTREAM_E2E_FLOW_ISSUER"] = "https://identity.flowresearch.tech"
-    env["WORKSTREAM_FLOW_AUTH_ISSUER"] = env["WORKSTREAM_E2E_FLOW_ISSUER"]
+    env["WORKSTREAM_TOKEN_ISSUER"] = env["WORKSTREAM_E2E_FLOW_ISSUER"]
     env["WORKSTREAM_CELERY_TASK_ALWAYS_EAGER"] = "false"
     assert_isolated_database_url(env["WORKSTREAM_DATABASE_URL"])
     issuer, audience, secret = flow_settings(env)

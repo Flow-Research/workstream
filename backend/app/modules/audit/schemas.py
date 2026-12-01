@@ -37,7 +37,7 @@ _RESOURCE_TYPES = frozenset(
     """task_post_submit_routing_manifest joint_lifecycle_control checker_run selected_pre_submit_run outbox_event outbox_delivery actor_profile actor_identity_link admin_role_grant project qualification_snapshot project_role_grant task
     compensation_fulfillment_report compensation_fulfillment_exception
     compensation_fulfillment_evidence compensation_fulfillment_report_lookup
-    submission submission_creation submission_binding review contribution compensation_award compensation_delivery compensation_adapter_binding contribution_policy operations
+    submission_operation submission_upload_authorization submission submission_creation submission_binding review contribution compensation_award compensation_delivery compensation_adapter_binding contribution_policy operations
     audit_event project_create_operation project_submission_artifact_policy_mutation
     project_guide_activation pre_submit_checker_input project_guide_compilation_request
     project_guide_compilation_attempt project_guide_sufficiency_projection
@@ -47,6 +47,8 @@ _RESOURCE_TYPES = frozenset(
 )
 _UUID_TARGET_KINDS = frozenset(
     {
+        "submission_operation",
+        "submission_upload_authorization",
         "joint_lifecycle_control",
         "actor_profile",
         "actor_identity_link",
@@ -186,7 +188,9 @@ class LifecycleAuditEventType(StrEnum):
     TASK_POST_SUBMIT_ROUTED = "TaskPostSubmitRouted"
     CHECKER_RETRY_REQUESTED = "CheckerRetryRequested"
     TASK_CREATED = "TaskCreated"
+    TASK_DRAFT_EDITED = "TaskDraftEdited"
     TASK_SCREENED = "TaskScreened"
+    TASK_PUBLISHED = "TaskPublished"
     TASK_RELEASED = "TaskReleased"
     TASK_CLAIMED = "TaskClaimed"
     TASK_STARTED = "TaskStarted"
@@ -263,6 +267,8 @@ _LIFECYCLE_EVENT_ENTITY = {
             LifecycleAuditEventType.TASK_REVISION_CONTEXT_REPAIRED,
             LifecycleAuditEventType.TASK_POST_SUBMIT_ROUTED,
             LifecycleAuditEventType.TASK_CREATED,
+            LifecycleAuditEventType.TASK_DRAFT_EDITED,
+            LifecycleAuditEventType.TASK_PUBLISHED,
             LifecycleAuditEventType.TASK_SCREENED,
             LifecycleAuditEventType.TASK_RELEASED,
             LifecycleAuditEventType.TASK_CLAIMED,
@@ -346,6 +352,8 @@ _LIFECYCLE_EVENT_REQUIRED_REFERENCES = {
     **dict.fromkeys(
         (
             LifecycleAuditEventType.TASK_CREATED,
+            LifecycleAuditEventType.TASK_DRAFT_EDITED,
+            LifecycleAuditEventType.TASK_PUBLISHED,
             LifecycleAuditEventType.TASK_SCREENED,
             LifecycleAuditEventType.TASK_RELEASED,
         ),
@@ -452,7 +460,7 @@ class LifecycleAuditEventInput(BaseModel):
         """Keep state transitions distinct from immutable fact creation."""
         if self.event_type in {LifecycleAuditEventType.TASK_STARTED, LifecycleAuditEventType.TASK_START_OVERRIDDEN}:
             raise ValueError("start events are retained history only")
-        manager = self.event_type in {LifecycleAuditEventType.TASK_CREATED, LifecycleAuditEventType.TASK_SCREENED, LifecycleAuditEventType.TASK_RELEASED}
+        manager = self.event_type in {LifecycleAuditEventType.TASK_DRAFT_EDITED, LifecycleAuditEventType.TASK_CREATED, LifecycleAuditEventType.TASK_SCREENED, LifecycleAuditEventType.TASK_RELEASED, LifecycleAuditEventType.TASK_PUBLISHED}
         if manager != (self.manager_authority_facts is not None):
             raise ValueError("manager event requires exact authority facts")
         if manager:
@@ -504,13 +512,15 @@ class LifecycleAuditEventInput(BaseModel):
                 raise ValueError("invalid bounded revision expiry facts") from None
         if (self.event_type is LifecycleAuditEventType.TASK_CREATED) != (self.source_type is not None):
             raise ValueError("source type is required only for task creation")
-        if (self.event_type in {LifecycleAuditEventType.TASK_SCREENED, LifecycleAuditEventType.TASK_RELEASED}) != (self.locked_lineage is not None):
+        if (self.event_type in {LifecycleAuditEventType.TASK_SCREENED, LifecycleAuditEventType.TASK_RELEASED, LifecycleAuditEventType.TASK_PUBLISHED}) != (self.locked_lineage is not None):
             raise ValueError("manager transition requires complete policy lineage")
         if self.locked_lineage is not None:
             self.locked_lineage = _task_policy_lineage(self.locked_lineage)
         if self.entity_type is LifecycleAuditEntityType.TASK:
             expected = {
+                LifecycleAuditEventType.TASK_DRAFT_EDITED: (None, None),
                 LifecycleAuditEventType.TASK_CREATED: (None, "draft"),
+                LifecycleAuditEventType.TASK_PUBLISHED: ("draft", "ready"),
                 LifecycleAuditEventType.TASK_SCREENED: ("draft", "screening"),
                 LifecycleAuditEventType.TASK_RELEASED: ("screening", "ready"),
                 LifecycleAuditEventType.TASK_CLAIMED: ("ready", "in_progress"),

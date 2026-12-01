@@ -7,8 +7,8 @@ from uuid import UUID
 
 ContributorReadAction = Literal[
     "actor.project.list", "actor.assignment.list", "actor.submission.list",
-    "actor.work_summary.read", "task.submission_bundle_preparation.list",
-    "task.submission_bundle_preparation.read",
+    "task.assignment.read", "project.contributor_guide.read",
+    "actor.work_summary.read", "task.submission_operation.read",
 ]
 _ACTIONS = frozenset(ContributorReadAction.__args__)
 JsonQueryValue = str | int | None
@@ -19,7 +19,7 @@ class ContributorReadRequest:
     """The caller, its exact resource and normalized query, before any cursor parse.
 
     Actor-wide reads use the caller as ``resource_id`` and an optional
-    ``scope_project_id`` filter. Task-scoped reads use the task or preparation
+    ``scope_project_id`` filter. Task-scoped reads use the task or submission operation
     and the project TASK resolved for the caller.
     """
 

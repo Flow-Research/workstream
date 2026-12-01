@@ -87,7 +87,7 @@ async def test_admin_cli_writes_preserve_real_authority_and_distinct_lifecycles(
     env = api_environment()
     assert env["WORKSTREAM_DATABASE_URL"] == clean_postgres_database
     env["WORKSTREAM_E2E_FLOW_ISSUER"] = "https://identity.flowresearch.tech"
-    env["WORKSTREAM_FLOW_AUTH_ISSUER"] = env["WORKSTREAM_E2E_FLOW_ISSUER"]
+    env["WORKSTREAM_TOKEN_ISSUER"] = env["WORKSTREAM_E2E_FLOW_ISSUER"]
     assert_isolated_database_url(env["WORKSTREAM_DATABASE_URL"])
     issuer, audience, secret = flow_settings(env)
     tokens = {

@@ -148,7 +148,7 @@ async def insert_audit_copy(session, row, *, rejected):
         await transaction.rollback()
 
 
-@pytest.mark.parametrize("operation", ["create", "screen", "release"])
+@pytest.mark.parametrize("operation", ["create", "publish"])
 async def test_manager_audit_binds_exact_decision_and_task(task_client, monkeypatch, operation):
     import json
     from app.modules.audit.service import LifecycleAuditParticipant
@@ -157,26 +157,13 @@ async def test_manager_audit_binds_exact_decision_and_task(task_client, monkeypa
     project = await create_active_project(task_client)
     other = await create_draft_task(task_client, project["id"])
     target = await create_draft_task(task_client, project["id"]) if operation != "create" else None
-    for task in (other, target):
-        if task is None:
-            continue
-        if operation in {"screen", "release"}:
-            # The other task completes the same action; target stops just before it.
-            if task is other or operation == "release":
-                response = await task_client.post(
-                    f"/api/v1/tasks/{task['id']}/screen", headers=auth_headers()
-                )
-                assert response.status_code == 200, response.text
-        if task is other and operation == "release":
-            response = await task_client.post(
-                f"/api/v1/tasks/{task['id']}/release",
-                headers=auth_headers(),
-                json={"reason": "Manager decision"},
-            )
-            assert response.status_code == 200, response.text
-    event_type = {"create": "TaskCreated", "screen": "TaskScreened", "release": "TaskReleased"}[
-        operation
-    ]
+    if operation == "publish":
+        response = await task_client.post(
+            f"/api/v1/projects/{project['id']}/tasks/{other['id']}/publish",
+            headers=auth_headers(), json={"reason": "Manager decision"},
+        )
+        assert response.status_code == 200, response.text
+    event_type = {"create": "TaskCreated", "publish": "TaskPublished"}[operation]
     async with db_session.get_session_factory()() as session:
         wrong_decision = await session.scalar(
             text(
@@ -240,7 +227,7 @@ async def test_manager_audit_binds_exact_decision_and_task(task_client, monkeypa
     path = (
         f"/api/v1/projects/{project['id']}/tasks"
         if operation == "create"
-        else f"/api/v1/tasks/{target['id']}/{operation}"
+        else f"/api/v1/projects/{project['id']}/tasks/{target['id']}/{operation}"
     )
     response = await task_client.post(
         path,

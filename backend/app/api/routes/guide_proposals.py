@@ -10,10 +10,10 @@ from app.api.deps.authorization import enforce_human_authorization_read
 from app.api.deps.guide_proposals import (
     ProposalRequest,
     CompilationDispatchRequest,
+    SetupDispatchFactory,
     get_proposal_request,
     get_correction_dispatch,
-    get_assistance_dispatch,
-    get_requirements_dispatch,
+    get_setup_dispatch,
 )
 from app.core.api_controls import ApiErrorResponse
 from app.modules.projects.api.guide_proposal_package import GuideProposalReviewPackage
@@ -28,6 +28,7 @@ from app.modules.projects.api.guide_proposals import (
     GuideProposalSelection,
     GuideProposalDispatchResponse,
     GuideCompilationDispatchResponse,
+    GuideSetupRequest,
 )
 from app.api.deps.guide_proposal_http import (
     IDEMPOTENCY_PARAMETER,
@@ -173,33 +174,32 @@ initial_router = APIRouter(
 )
 
 
-@initial_router.post("/setup", response_model=GuideCompilationDispatchResponse, status_code=202,
-    openapi_extra={"x-workstream-action-id": "project.guide_compilation.request",
-                   "parameters": [IDEMPOTENCY_PARAMETER]})
-async def request_guide_assistance(
-    project_id: UUID, guide_id: UUID,
+@initial_router.post(
+    "/setup",
+    response_model=GuideCompilationDispatchResponse,
+    status_code=202,
+    openapi_extra={
+        "x-workstream-action-id": "project.guide_compilation.request",
+        "parameters": [IDEMPOTENCY_PARAMETER],
+    },
+)
+async def request_guide_setup(
+    project_id: UUID,
+    guide_id: UUID,
     key: Annotated[UUID, Depends(require_proposal_key)],
-    request: Annotated[CompilationDispatchRequest, Depends(get_assistance_dispatch)],
+    dispatch: Annotated[SetupDispatchFactory, Depends(get_setup_dispatch)],
+    payload: GuideSetupRequest | None = None,
 ) -> GuideCompilationDispatchResponse:
-    """Explicitly request configured guide assistance."""
+    """Explicitly trigger guide setup using either the configured LLM assistant or uploaded manager rules."""
+    mode = (payload or GuideSetupRequest()).mode
     try:
-        return await request.service.request_initial(project_id, guide_id, key, actor=request.actor,
-                                                     inference_required=True)
-    except GuideProposalError as exc:
-        raise proposal_http_error(exc) from exc
-
-
-@initial_router.post("/requirements/compile", response_model=GuideCompilationDispatchResponse, status_code=202,
-    openapi_extra={"x-workstream-action-id": "project.guide_compilation.request",
-                   "parameters": [IDEMPOTENCY_PARAMETER]})
-async def compile_manager_requirements(
-    project_id: UUID, guide_id: UUID,
-    key: Annotated[UUID, Depends(require_proposal_key)],
-    request: Annotated[CompilationDispatchRequest, Depends(get_requirements_dispatch)],
-) -> GuideCompilationDispatchResponse:
-    """Compile the manager's uploaded rules without an inference provider."""
-    try:
-        return await request.service.request_initial(project_id, guide_id, key, actor=request.actor,
-                                                     inference_required=False)
+        async with dispatch.for_mode(mode) as request:
+            return await request.service.request_initial(
+                project_id,
+                guide_id,
+                key,
+                actor=request.actor,
+                inference_required=(mode == "assistant"),
+            )
     except GuideProposalError as exc:
         raise proposal_http_error(exc) from exc

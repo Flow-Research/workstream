@@ -253,6 +253,11 @@ def parse_projection_prepare(
 ) -> dict[str, object]:
     """Parse only the closed projection preparation shape for reused actions."""
     if request_value.get("binding_kind") != "project_guide_projection":
+        if action in {
+            ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN,
+            ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE,
+        }:
+            raise ValueError("projection preparation requires its canonical binding")
         return {}
     try:
         context = ProjectGuideProjectionPrepareContext.model_validate_json(

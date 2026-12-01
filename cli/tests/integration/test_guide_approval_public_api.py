@@ -45,7 +45,7 @@ async def test_approval_public_socket_replay_and_fresh_authority(
 ):
     env = api_environment()
     env["WORKSTREAM_E2E_FLOW_ISSUER"] = "https://identity.flowresearch.tech"
-    env["WORKSTREAM_FLOW_AUTH_ISSUER"] = env["WORKSTREAM_E2E_FLOW_ISSUER"]
+    env["WORKSTREAM_TOKEN_ISSUER"] = env["WORKSTREAM_E2E_FLOW_ISSUER"]
     env["WORKSTREAM_CELERY_TASK_ALWAYS_EAGER"] = "false"
     assert env["WORKSTREAM_CELERY_BROKER_URL"] == "memory://"
     assert_isolated_database_url(env["WORKSTREAM_DATABASE_URL"])
@@ -70,7 +70,7 @@ async def test_approval_public_socket_replay_and_fresh_authority(
         clean_postgres_database,
         classification="draft_ready_with_warnings",
         outcome=validated,
-    ) as (_, factory, command, actor, grant):
+    ) as (values, factory, command, actor, grant):
         outsider, _ = await seed_review_actor(
             factory, None, role="audit_authority", scope="system"
         )
@@ -189,8 +189,14 @@ async def test_approval_public_socket_replay_and_fresh_authority(
                 assert len(package["warning_hashes"]) == 1
                 body = {
                     "target": package["target"],
-                    "pre_submit_attachments": [],
-                    "post_submit_attachments": [],
+                    "pre_submit_attachments": [
+                        item.model_dump(mode="json")
+                        for item in values["pre_submit_attachments"]
+                    ],
+                    "post_submit_attachments": [
+                        item.model_dump(mode="json")
+                        for item in values["post_submit_attachments"]
+                    ],
                     "acknowledged_warning_hashes": package["warning_hashes"],
                 }
                 for warnings in ([], ["sha256:" + "f" * 64]):

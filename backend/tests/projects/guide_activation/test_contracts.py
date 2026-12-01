@@ -252,3 +252,16 @@ async def test_con_bridge_requires_exact_new_binding_purpose(mismatch):
     request = port.validate_contribution_policy.await_args.args[0]
     assert request.purpose is ContributionPolicyValidationPurpose.GUIDE_ACTIVATION
     assert request.project_id == values.project_id
+
+
+async def test_manager_discovery_rejects_terms_from_another_published_version():
+    from app.adapters.projects.contribution_validation import GuideContributionPolicyDiscovery
+    from app.modules.contributions.api.published_selection import LockedCompensationTerms, PublishedContributionPolicySelection
+
+    project = uuid4()
+    selection = PublishedContributionPolicySelection(
+        project, uuid4(), uuid4(), LockedCompensationTerms(uuid4(), "unpaid", "unpaid")
+    )
+    discovery = GuideContributionPolicyDiscovery(SimpleNamespace(published_selection=AsyncMock(return_value=selection)))
+    with pytest.raises(ValueError, match="terms version mismatch"):
+        await discovery.published_selection(project)

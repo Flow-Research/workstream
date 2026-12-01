@@ -33,7 +33,7 @@ sys.path.insert(0, str(BACKEND / "scripts"))
 from app.db import session as db_session  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.modules.authorization.models import AdminRoleGrant  # noqa: E402
-from app.modules.tasks.api.task_import import TaskImportRow  # noqa: E402
+from app.modules.tasks.api.task_import import TaskImportItemInput  # noqa: E402
 from tests.conftest import (  # noqa: E402
     configured_source_instance_id as configured_source_instance_id,
     clean_postgres_database as clean_postgres_database,
@@ -278,7 +278,9 @@ async def test_200_row_csv_source_import_screen_release_and_fresh_denial(
     """Real complete membership and exact bytes survive replay and denied late calls."""
     csv_path, json_path = tmp_path / "briefs.csv", tmp_path / "briefs.json"
     with csv_path.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(TaskImportRow.model_fields))
+        writer = csv.DictWriter(
+            stream, fieldnames=list(TaskImportItemInput.model_fields)
+        )
         writer.writeheader()
         for index, row in enumerate(document(200)["tasks"]):
             row.update(

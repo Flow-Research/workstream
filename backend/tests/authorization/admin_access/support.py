@@ -198,9 +198,11 @@ def concealed_error(response: Response) -> dict[str, Any]:
 def assert_unavailable(response: Response) -> None:
     assert response.status_code == 503, response.text
     error = response.json()["error"]
-    assert set(error) == {"code", "message", "retryable", "correlation_id", "details"}
+    assert set(error) == {"code", "message", "retryable", "correlation_id", "details", "violations", "violations_truncated"}
     assert error["code"] == "service_unavailable"
-    assert error["message"] == "Service unavailable"
+    assert error["message"] in {"Service unavailable", "The actor registry is temporarily unavailable. Retry the same request."}
     assert error["retryable"] is True
     assert error["details"] == {}
+    assert error["violations"] == []
+    assert error["violations_truncated"] is False
     UUID(error["correlation_id"])

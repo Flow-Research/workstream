@@ -2,25 +2,38 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, Request, Response, status
+from fastapi.security import HTTPAuthorizationCredentials
+from app.core.api_controls import StructuredHTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.artifacts import (
     get_guide_artifact_ingest_command, get_guide_artifact_prepared_authorization,
     get_artifact_internal_authority, GuideArtifactPreparedAuthorization, ArtifactInternalAuthority,
 )
+from app.adapters.auth import (
+    guide_document_upload_authorization_service,
+    upload_credential_auth_context,
+)
+from app.api.deps.auth import (
+    bearer_scheme,
+    get_application_auth_verifier,
+    unauthorized,
+)
+from app.api.deps.rate_controls import get_rate_control_service
 from app.modules.projects.document_upload import ProjectGuideDocumentUploadTargets
 from app.api.deps.authorization import (
     enforce_human_authorization_read,
-    get_authorization_actor,
     get_authorization_service,
-    prepared_authorization_service,
+    resolve_authorization_actor,
 )
-from app.core.api_controls import ApiErrorResponse, StructuredHTTPException
+from app.core.api_controls import ApiErrorResponse, request_ids, require_idempotency_key
+from app.interfaces.auth import AuthVerificationError, AuthVerificationUnavailableError, AuthVerifier
 from app.db.session import get_db_session
 from app.interfaces.artifacts import ArtifactLimitExceededError, ArtifactInputMismatchError, ArtifactStoreError
 from app.interfaces.artifact_operations import (
@@ -33,34 +46,20 @@ from app.modules.projects.schemas import (
     ActiveGuideReadResponse,
     EffectiveProjectSubmissionArtifactPolicyResponse,
     GuideArtifactIngestResponse,
-    GuideSufficiencyAcknowledgement,
-    GuideSufficiencyReportCreate,
+    GuideDocumentUploadAuthorizationRequest,
+    GuideDocumentUploadAuthorizationResponse,
     GuideSufficiencyReportResponse,
     PreSubmitCheckerPolicySummaryResponse,
     ContributorProjectResponse,
     ProjectResponse,
     ProjectSetupRunResponse,
-    SubmissionArtifactPolicyCreate,
     SubmissionArtifactPolicyResponse,
-    SubmissionArtifactPolicyUpdate,
 )
 from app.modules.projects.service import ProjectService, ProjectServiceError
 from app.modules.projects.guide_mutation_router import (
-    mutation_conflict_error,
-    require_guide_mutation_key,
     guide_authorization_actor,
-    sufficiency_authorization,
-)
-from app.modules.projects.sufficiency_mutation_service import (
-    GuideSufficiencyMutationConflict,
-    GuideSufficiencyMutationService,
-)
-from app.modules.projects.submission_policy_mutation_service import (
-    SubmissionPolicyMutationConflict,
-    SubmissionPolicyMutationService,
 )
 from app.modules.actors.service import ResolvedActor
-from app.modules.authorization.prepared import PreparedAuthorizationService
 from app.modules.projects.authorization_reads import (
     authorize_project_active_guide_read,
     authorize_project_diagnostic_read,
@@ -72,6 +71,18 @@ from app.modules.projects.guide_compilation.diagnostics import compilation_setup
 from app.modules.authorization.catalogue import ActionId
 from app.modules.authorization.kernel import AuthorizationService
 from app.modules.authorization.api import authorization_resource_selector_id
+from app.modules.authorization.api.errors import AuthorizationUnavailable
+from app.modules.authorization.api.guide_document_upload_authorization import (
+    GUIDE_UPLOAD_TOKEN_SCHEME,
+    GuideUploadAuthorizationAlreadyConsumed,
+    GuideUploadAuthorizationAuthorityDenied,
+    GuideUploadAuthorizationBindingConflict,
+    GuideUploadAuthorizationBudgetExhausted,
+    GuideUploadAuthorizationUnauthorized,
+    LockedGuideUploadAuthorization,
+    ParsedGuideUploadToken,
+    parse_guide_upload_token,
+)
 from app.modules.authorization.runtime import (
     MatchedAuthorityKind,
     ProjectReadResourceContext,
@@ -81,94 +92,25 @@ LOGGER = logging.getLogger(__name__)
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-def project_http_error(exc: ProjectServiceError) -> HTTPException:
-    """Convert a service-layer project error into an HTTP error.
-
-    Args:
-        exc: Project service exception with an API status code.
-
-    Returns:
-        HTTP exception carrying the service error details.
-    """
-    return HTTPException(status_code=exc.status_code, detail=str(exc))
-
-
-def submission_policy_conflict_error(code: str) -> StructuredHTTPException:
-    """Return a bounded manual-policy conflict without guide-mutation wording."""
-    messages = {
-        "idempotency_mismatch": "Idempotency key does not match",
-        "idempotency_pending": "Submission policy mutation is already in progress",
-        "submission_policy_precondition_failed": "Submission policy precondition failed",
-        "submission_policy_lineage_stale": "Submission policy lineage is stale",
-        "submission_policy_version_conflict": "Submission policy version already exists",
-    }
+def project_http_error(exc: ProjectServiceError) -> StructuredHTTPException:
+    """Convert a service-layer project error into a structured HTTP error."""
+    detail = str(exc)
     return StructuredHTTPException(
-        status_code=409,
-        detail=code,
-        error_code=code,
-        error_message=messages.get(code, "Submission policy mutation conflicts with current state"),
-        retryable=code == "idempotency_pending",
+        status_code=exc.status_code,
+        detail=detail,
+        error_code="invalid_request" if exc.status_code in (400, 422) else "project_error",
+        error_message=detail or "Project request failed.",
     )
 
 
-def require_submission_policy_mutation_key(
-    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
-) -> UUID:
-    """Validate manual policy replay custody before actor provisioning."""
-    if idempotency_key is None:
-        raise StructuredHTTPException(
-            status_code=422,
-            detail="Idempotency-Key must be a UUID",
-            error_code="validation_error",
-            error_message="Idempotency-Key must be a UUID",
-        )
-    try:
-        return UUID(idempotency_key)
-    except ValueError as exc:
-        raise StructuredHTTPException(
-            status_code=422,
-            detail="Idempotency-Key must be a UUID",
-            error_code="validation_error",
-            error_message="Idempotency-Key must be a UUID",
-        ) from exc
 
 
-async def require_submission_policy_human(
-    key: Annotated[UUID, Depends(require_submission_policy_mutation_key)],
-    resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
-) -> ResolvedActor:
-    """Conceal the public manual-policy surface from service principals."""
-    del key
-    if resolved.profile.actor_kind != "human":
-        raise StructuredHTTPException(
-            status_code=404,
-            detail="Project authorization resource not found",
-            error_code="project_authorization_resource_not_found",
-            error_message="Project authorization resource not found",
-        )
-    return resolved
 
 
-async def get_submission_policy_prepared_authorization_service(
-    request: Request,
-    resolved: Annotated[ResolvedActor, Depends(require_submission_policy_human)],
-    session: Annotated[AsyncSession, Depends(get_db_session)],
-):
-    """Compose submission-policy PREP from its dedicated admitted actor."""
-    async with prepared_authorization_service(request, resolved, session) as service:
-        yield service
 
 
-async def submission_policy_authorization(
-    key: Annotated[UUID, Depends(require_submission_policy_mutation_key)],
-    resolved: Annotated[ResolvedActor, Depends(require_submission_policy_human)],
-    prepared: Annotated[
-        PreparedAuthorizationService,
-        Depends(get_submission_policy_prepared_authorization_service),
-    ],
-):
-    """Return the exact actor, key, and PREP service for manual policy mutation."""
-    return key, resolved, prepared
+
+
 
 
 @router.get(
@@ -216,13 +158,101 @@ async def get_project(
 
 
 async def guide_upload_context(
-    key: Annotated[UUID, Depends(require_guide_mutation_key)],
+    key: Annotated[UUID, Depends(require_idempotency_key)],
     request: Request,
     resolved: Annotated[ResolvedActor, Depends(guide_authorization_actor)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ):
     """Reuse the key-gated actor dependency before composing ingest context."""
     return key, await get_artifact_authorization_context(request, resolved, session)
+
+
+def _parse_guide_upload_authorization_header(request: Request) -> tuple[str, ParsedGuideUploadToken | str]:
+    """Select either Flow Bearer or single-use GuideDocumentUpload without ambiguity."""
+    header = request.headers.get("authorization")
+    if not header:
+        raise unauthorized("Missing authorization header", error_code="missing_token")
+    scheme, _, credential = header.strip().partition(" ")
+    token = credential.strip()
+    if not token:
+        raise unauthorized("Malformed authorization header", error_code="invalid_token")
+    if scheme.lower() == GUIDE_UPLOAD_TOKEN_SCHEME.lower():
+        parsed = parse_guide_upload_token(token)
+        if parsed is None:
+            raise unauthorized("Invalid guide document upload token", error_code="invalid_token")
+        return "guide_upload", parsed
+    if scheme.lower() == "bearer":
+        return "bearer", token
+    raise unauthorized("Unsupported authorization scheme", error_code="invalid_token")
+
+
+async def _guide_upload_dispatch(
+    project_id: UUID,
+    guide_id: UUID,
+    document_id: UUID,
+    key: Annotated[UUID, Depends(require_idempotency_key)],
+    request: Request,
+    _bearer_openapi: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    verifier: Annotated[AuthVerifier, Depends(get_application_auth_verifier)],
+    rate_control: Annotated[object, Depends(get_rate_control_service)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    content_type: Annotated[str, Header(alias="Content-Type", min_length=1)],
+    content_length: Annotated[int | None, Header(alias="Content-Length", ge=0)] = None,
+) -> tuple[UUID, object, LockedGuideUploadAuthorization | None]:
+    """Authenticate guide document upload via Bearer or single-use GuideDocumentUpload token."""
+    mode, credential = _parse_guide_upload_authorization_header(request)
+    if mode == "guide_upload":
+        if request.headers.get("transfer-encoding") or content_length is None:
+            raise StructuredHTTPException(
+                status_code=422,
+                detail="GuideDocumentUpload requests require an exact Content-Length header without Transfer-Encoding.",
+                error_code="invalid_request",
+                error_message="GuideDocumentUpload requests require an exact Content-Length header without Transfer-Encoding.",
+            )
+        normalized_media_type = content_type.partition(";")[0].strip().lower()
+        assert isinstance(credential, ParsedGuideUploadToken)
+        try:
+            if not session.in_transaction():
+                await session.begin()
+            locked = await guide_document_upload_authorization_service(session).lock_and_verify_unused(
+                parsed=credential,
+                project_id=project_id,
+                guide_id=guide_id,
+                document_id=document_id,
+                idempotency_key=key,
+                media_type=normalized_media_type,
+                declared_byte_count=content_length,
+            )
+            await session.rollback()
+        except GuideUploadAuthorizationUnauthorized as exc:
+            await session.rollback()
+            raise unauthorized(
+                "Invalid, expired, consumed, or mismatched guide upload authorization",
+                error_code="invalid_token",
+            ) from exc
+        request_id, correlation_id = (UUID(value) for value in request_ids(request))
+        context = upload_credential_auth_context(
+            actor_profile_id=locked.actor_profile_id,
+            identity_link_id=locked.identity_link_id,
+            request_id=request_id,
+            correlation_id=correlation_id,
+        )
+        return key, context, locked
+    assert isinstance(credential, str)
+    try:
+        verified = await verifier.verify(credential)
+    except AuthVerificationUnavailableError as exc:
+        raise StructuredHTTPException(
+            status_code=503,
+            detail="Identity verification unavailable",
+            error_code="auth_unavailable",
+            error_message="Identity verification unavailable",
+            retryable=True,
+        ) from exc
+    except AuthVerificationError as exc:
+        raise unauthorized("Invalid bearer token", error_code="invalid_token") from exc
+    resolved = await resolve_authorization_actor(request, verified, session, rate_control)
+    return key, await get_artifact_authorization_context(request, resolved, session), None
 
 
 def guide_document_upload_command(
@@ -238,9 +268,167 @@ def guide_document_upload_command(
 
 
 @router.post(
+    "/{project_id}/guides/{guide_id}/documents/{document_id}/upload-authorizations",
+    response_model=GuideDocumentUploadAuthorizationResponse,
+    status_code=status.HTTP_200_OK,
+    openapi_extra={"x-workstream-action-id": ActionId.ARTIFACT_GUIDE_SOURCE_INGEST.value},
+    responses={
+        401: {"model": ApiErrorResponse, "description": "Flow authentication required"},
+        404: {"model": ApiErrorResponse, "description": "Document or guide ingest authority unavailable"},
+        409: {"model": ApiErrorResponse, "description": "Upload authorization conflict or already consumed"},
+        413: {"model": ApiErrorResponse, "description": "Declared document size exceeds configured byte limit"},
+        422: {"model": ApiErrorResponse, "description": "Invalid upload authorization metadata or Idempotency-Key"},
+        429: {"model": ApiErrorResponse, "description": "Document upload authorization budget exhausted"},
+        503: {"model": ApiErrorResponse, "description": "Authorization or storage infrastructure unavailable"},
+    },
+)
+async def authorize_guide_document_upload(
+    project_id: UUID,
+    guide_id: UUID,
+    document_id: UUID,
+    payload: GuideDocumentUploadAuthorizationRequest,
+    request: Request,
+    response: Response,
+    authorization: Annotated[tuple, Depends(guide_upload_context)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> GuideDocumentUploadAuthorizationResponse:
+    """Issue or rotate a single-use upload credential for direct streamed guide document upload."""
+    key, context = authorization
+    settings = request.app.state.settings
+    try:
+        if not session.in_transaction():
+            await session.begin()
+        target = await ProjectGuideDocumentUploadTargets(session).resolve(
+            project_id, guide_id, document_id, for_update=False
+        )
+        if target is None:
+            await session.rollback()
+            raise StructuredHTTPException(
+                status_code=404,
+                detail="Guide document not found",
+                error_code="guide_document_not_found",
+                error_message="Guide document not found.",
+            )
+        if payload.media_type != target.media_type:
+            await session.rollback()
+            raise StructuredHTTPException(
+                status_code=422,
+                detail="Guide document media_type does not match declared document",
+                error_code="guide_document_invalid",
+                error_message="Guide document media_type does not match the declared document.",
+            )
+        max_doc = min(settings.artifact_maximum_bytes, settings.project_agent_max_document_bytes)
+        limit = min(max_doc, settings.project_agent_max_total_document_bytes - target.other_document_bytes)
+        if limit <= 0 or payload.byte_count > limit:
+            await session.rollback()
+            raise StructuredHTTPException(
+                status_code=413,
+                detail="Guide document exceeds byte limit",
+                error_code="guide_document_too_large",
+                error_message="Guide document exceeds the maximum permitted byte limit.",
+            )
+        issued = await guide_document_upload_authorization_service(session, context).issue_or_rotate(
+            project_id=project_id,
+            guide_id=guide_id,
+            snapshot_id=target.snapshot_id,
+            document_id=document_id,
+            idempotency_key=key,
+            media_type=payload.media_type,
+            byte_count=payload.byte_count,
+            sha256=payload.sha256,
+        )
+        await session.commit()
+    except GuideUploadAuthorizationAuthorityDenied as exc:
+        await session.rollback()
+        raise StructuredHTTPException(
+            status_code=404,
+            detail="Guide document not found",
+            error_code="guide_document_not_found",
+            error_message="Guide document not found.",
+        ) from exc
+    except GuideUploadAuthorizationAlreadyConsumed as exc:
+        await session.rollback()
+        raise StructuredHTTPException(
+            status_code=409,
+            detail="Guide document upload authorization already consumed",
+            error_code="guide_document_upload_already_consumed",
+            error_message="This Idempotency-Key has already completed a guide document upload.",
+        ) from exc
+    except GuideUploadAuthorizationBindingConflict as exc:
+        await session.rollback()
+        raise StructuredHTTPException(
+            status_code=409,
+            detail="Guide document upload authorization conflicts with existing binding",
+            error_code="guide_document_conflict",
+            error_message="Idempotency-Key is already bound to different guide document upload inputs.",
+        ) from exc
+    except GuideUploadAuthorizationBudgetExhausted as exc:
+        await session.rollback()
+        raise StructuredHTTPException(
+            status_code=429,
+            detail="Guide document upload authorization budget exhausted",
+            error_code="guide_document_upload_budget_exhausted",
+            error_message="Too many upload authorizations issued for this guide document.",
+        ) from exc
+    except AuthorizationUnavailable as exc:
+        await session.rollback()
+        raise StructuredHTTPException(
+            status_code=503,
+            detail="Authorization unavailable",
+            error_code="auth_unavailable",
+            error_message="Authorization infrastructure is temporarily unavailable.",
+            retryable=True,
+        ) from exc
+    response.headers["Cache-Control"] = "no-store"
+    return GuideDocumentUploadAuthorizationResponse(
+        authorization_id=issued.authorization_id,
+        generation=issued.generation,
+        project_id=issued.project_id,
+        guide_id=issued.guide_id,
+        document_id=issued.document_id,
+        idempotency_key=issued.idempotency_key,
+        media_type=issued.media_type,
+        byte_count=issued.byte_count,
+        sha256=issued.sha256,
+        expires_at=issued.expires_at,
+        token_type="GuideDocumentUpload",
+        upload_token=issued.upload_token,
+        upload_path=issued.upload_path,
+    )
+
+
+async def _verified_guide_upload_stream(
+    byte_source,
+    *,
+    expected_byte_count: int,
+    expected_sha256: str,
+):
+    """Stream raw bytes while enforcing exact authorized byte_count and sha256."""
+    hasher = hashlib.sha256()
+    total = 0
+    async for chunk in byte_source:
+        total += len(chunk)
+        if total > expected_byte_count:
+            raise ArtifactLimitExceededError("streamed guide document exceeds authorized byte count")
+        hasher.update(chunk)
+        yield chunk
+    if total != expected_byte_count or f"sha256:{hasher.hexdigest()}" != expected_sha256:
+        raise ArtifactInputMismatchError("streamed guide document does not match authorized metadata")
+
+
+def _guard_guide_upload_idempotency(request: Request) -> UUID:
+    """Reject missing or invalid Idempotency-Key before auth dependencies run."""
+    from app.core.api_controls import parse_idempotency_key
+
+    values = request.headers.getlist("Idempotency-Key")
+    return parse_idempotency_key(values[0] if len(values) == 1 else "")
+
+
+@router.post(
     "/{project_id}/guides/{guide_id}/documents/{document_id}/content",
     response_model=GuideArtifactIngestResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(_guard_guide_upload_idempotency)],
     openapi_extra={
         "x-workstream-action-id": ActionId.ARTIFACT_GUIDE_SOURCE_INGEST.value,
         "requestBody": {"required": True, "content": {
@@ -248,7 +436,8 @@ def guide_document_upload_command(
             for media_type in DOCUMENT_EXTENSIONS
         }},
     },
-    responses={404: {"model": ApiErrorResponse, "description": "Document unavailable"},
+    responses={401: {"model": ApiErrorResponse, "description": "Bearer or single-use GuideDocumentUpload credential invalid"},
+               404: {"model": ApiErrorResponse, "description": "Document unavailable"},
                409: {"model": ApiErrorResponse, "description": "Upload conflicts with committed document"},
                413: {"model": ApiErrorResponse, "description": "Document exceeds configured byte limit"},
                422: {"model": ApiErrorResponse, "description": "Invalid upload metadata or bytes"},
@@ -259,31 +448,79 @@ async def upload_guide_document(
     guide_id: UUID,
     document_id: UUID,
     request: Request,
-    authorization: Annotated[tuple, Depends(guide_upload_context)],
+    authorization: Annotated[tuple, Depends(_guide_upload_dispatch)],
     ingest: Annotated[GuideArtifactIngestCommand, Depends(guide_document_upload_command)],
     content_type: Annotated[str, Header(alias="Content-Type", min_length=1)],
     content_length: Annotated[int | None, Header(alias="Content-Length", ge=0)] = None,
+    session: Annotated[AsyncSession | None, Depends(get_db_session)] = None,
 ) -> GuideArtifactIngestResponse:
     """Store one declared original without requesting guide compilation."""
-    key, context = authorization
+    key, context, locked_credential = (*authorization, None)[:3]
+    byte_source = (
+        _verified_guide_upload_stream(
+            request.stream(),
+            expected_byte_count=locked_credential.byte_count,
+            expected_sha256=locked_credential.sha256,
+        )
+        if locked_credential is not None
+        else request.stream()
+    )
     try:
         result = await ingest.ingest(
             authorization_context=context, project_id=project_id, guide_id=guide_id,
             source_item_id=document_id, idempotency_key=key,
             content_type=content_type.partition(";")[0].strip().lower(),
             content_length=content_length,
-            byte_source=request.stream(),
+            byte_source=byte_source,
         )
+        if locked_credential is not None and session is not None:
+            if not session.in_transaction():
+                await session.begin()
+            await guide_document_upload_authorization_service(session).mark_consumed(
+                locked_credential.authorization_id
+            )
+            await session.commit()
     except (ArtifactAdmissionRelationshipError, ArtifactAuthorityDeniedError) as exc:
-        raise HTTPException(status_code=404, detail="Guide document not found") from exc
+        raise StructuredHTTPException(
+            status_code=404,
+            detail="Guide document not found",
+            error_code="guide_document_not_found",
+            error_message="Guide document not found.",
+        ) from exc
     except ArtifactAdmissionConflictError as exc:
-        raise HTTPException(status_code=409, detail="Guide document upload conflicts") from exc
+        raise StructuredHTTPException(
+            status_code=409,
+            detail="Guide document upload conflicts",
+            error_code="guide_document_conflict",
+            error_message="Guide document upload conflicts with existing custody.",
+        ) from exc
     except ArtifactLimitExceededError as exc:
-        raise HTTPException(status_code=413, detail="Guide document exceeds byte limit") from exc
+        raise StructuredHTTPException(
+            status_code=413,
+            detail="Guide document exceeds byte limit",
+            error_code="guide_document_too_large",
+            error_message="Guide document exceeds the maximum permitted byte limit.",
+        ) from exc
     except ArtifactInputMismatchError as exc:
-        raise HTTPException(status_code=422, detail="Invalid guide document bytes") from exc
+        raise StructuredHTTPException(
+            status_code=422,
+            detail="Invalid guide document bytes",
+            error_code="guide_document_invalid",
+            error_message="Guide document bytes or Content-Type do not match the declared document.",
+        ) from exc
+    except GuideUploadAuthorizationUnauthorized as exc:
+        raise unauthorized(
+            "Guide document upload authorization is no longer valid",
+            error_code="invalid_token",
+        ) from exc
     except ArtifactStoreError as exc:
-        raise HTTPException(status_code=503, detail="Guide document storage unavailable") from exc
+        raise StructuredHTTPException(
+            status_code=503,
+            detail="Guide document storage unavailable",
+            error_code="guide_document_storage_unavailable",
+            error_message="Guide document storage is temporarily unavailable.",
+            retryable=True,
+        ) from exc
     return GuideArtifactIngestResponse(
         document_id=document_id, sha256=result.sha256, byte_count=result.byte_count,
         status=result.status, replayed=result.replayed,
@@ -367,38 +604,6 @@ async def get_guide_sufficiency_report(
     return response
 
 
-@router.post(
-    "/{project_id}/guides/{guide_id}/sufficiency-reports",
-    response_model=GuideSufficiencyReportResponse,
-    status_code=201,
-    openapi_extra={
-        "x-workstream-action-id": ActionId.PROJECT_GUIDE_SUFFICIENCY_REPORT_CREATE.value
-    },
-)
-async def create_guide_sufficiency_report(
-    project_id: UUID,
-    guide_id: UUID,
-    payload: GuideSufficiencyReportCreate,
-    authorization: Annotated[
-        tuple[UUID, ResolvedActor, PreparedAuthorizationService],
-        Depends(sufficiency_authorization),
-    ],
-    session: Annotated[AsyncSession, Depends(get_db_session)],
-) -> GuideSufficiencyReportResponse:
-    """Record Workstream's sufficiency assessment for a guide snapshot."""
-    key, resolved, prepared = authorization
-    try:
-        outcome = await GuideSufficiencyMutationService(session).create_report(
-            resolved, prepared, key, project_id, guide_id, payload
-        )
-        await (session.rollback() if outcome.replayed else session.commit())
-        return outcome.response
-    except GuideSufficiencyMutationConflict as exc:
-        await session.rollback()
-        raise mutation_conflict_error(str(exc)) from exc
-    except ProjectServiceError as exc:
-        await session.rollback()
-        raise project_http_error(exc) from exc
 
 
 @router.get(
@@ -457,106 +662,10 @@ async def get_submission_artifact_policy(
     return response
 
 
-@router.post(
-    "/{project_id}/guides/{guide_id}/sufficiency-reports/{report_id}/acknowledge-warnings",
-    response_model=GuideSufficiencyReportResponse,
-    openapi_extra={
-        "x-workstream-action-id": (ActionId.PROJECT_GUIDE_SUFFICIENCY_WARNINGS_ACKNOWLEDGE.value)
-    },
-)
-async def acknowledge_guide_sufficiency_warnings(
-    project_id: UUID,
-    guide_id: UUID,
-    report_id: UUID,
-    payload: GuideSufficiencyAcknowledgement,
-    authorization: Annotated[
-        tuple[UUID, ResolvedActor, PreparedAuthorizationService],
-        Depends(sufficiency_authorization),
-    ],
-    session: Annotated[AsyncSession, Depends(get_db_session)],
-) -> GuideSufficiencyReportResponse:
-    """Acknowledge non-blocking guide sufficiency warnings."""
-    key, resolved, prepared = authorization
-    try:
-        outcome = await GuideSufficiencyMutationService(session).acknowledge_warnings(
-            resolved, prepared, key, project_id, guide_id, report_id, payload
-        )
-        await (session.rollback() if outcome.replayed else session.commit())
-        return outcome.response
-    except GuideSufficiencyMutationConflict as exc:
-        await session.rollback()
-        raise mutation_conflict_error(str(exc)) from exc
-    except ProjectServiceError as exc:
-        await session.rollback()
-        raise project_http_error(exc) from exc
 
 
-@router.post(
-    "/{project_id}/guides/{guide_id}/submission-artifact-policies",
-    response_model=SubmissionArtifactPolicyResponse,
-    status_code=201,
-    openapi_extra={
-        "x-workstream-action-id": ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE.value
-    },
-)
-async def create_submission_artifact_policy(
-    project_id: UUID,
-    guide_id: UUID,
-    payload: SubmissionArtifactPolicyCreate,
-    authorization: Annotated[
-        tuple[UUID, ResolvedActor, PreparedAuthorizationService],
-        Depends(submission_policy_authorization),
-    ],
-    session: Annotated[AsyncSession, Depends(get_db_session)],
-) -> SubmissionArtifactPolicyResponse:
-    """Create one governed manual submission-policy draft."""
-    key, resolved, prepared = authorization
-    try:
-        outcome = await SubmissionPolicyMutationService(session).create_manual(
-            resolved, prepared, key, project_id, guide_id, payload
-        )
-        await (session.rollback() if outcome.replayed else session.commit())
-        return outcome.response
-    except SubmissionPolicyMutationConflict as exc:
-        await session.rollback()
-        raise submission_policy_conflict_error(str(exc)) from exc
-    except ProjectServiceError as exc:
-        await session.rollback()
-        raise project_http_error(exc) from exc
 
 
-@router.patch(
-    "/{project_id}/guides/{guide_id}/submission-artifact-policies/{policy_id}",
-    response_model=SubmissionArtifactPolicyResponse,
-    openapi_extra={
-        "x-workstream-action-id": ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_UPDATE.value
-    },
-)
-async def update_submission_artifact_policy(
-    project_id: UUID,
-    guide_id: UUID,
-    policy_id: UUID,
-    payload: SubmissionArtifactPolicyUpdate,
-    authorization: Annotated[
-        tuple[UUID, ResolvedActor, PreparedAuthorizationService],
-        Depends(submission_policy_authorization),
-    ],
-    session: Annotated[AsyncSession, Depends(get_db_session)],
-) -> SubmissionArtifactPolicyResponse:
-    """Append an authorized replacement for one manual draft policy."""
-    key, resolved, prepared = authorization
-    try:
-        outcome = await SubmissionPolicyMutationService(session).update_manual(
-            resolved, prepared, key, project_id, guide_id, policy_id, payload
-        )
-        await (session.rollback() if outcome.replayed else session.commit())
-        return outcome.response
-    except SubmissionPolicyMutationConflict as exc:
-        await session.rollback()
-        raise submission_policy_conflict_error(str(exc)) from exc
-    except ProjectServiceError as exc:
-        await session.rollback()
-        raise project_http_error(exc) from exc
 
 
 @router.get(

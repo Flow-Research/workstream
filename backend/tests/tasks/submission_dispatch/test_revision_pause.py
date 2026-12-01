@@ -5,7 +5,6 @@ from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
-from app.modules.contributions.api import RewardSelectionFacts
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -23,10 +22,49 @@ from app.modules.tasks.revision.models import TaskRevisionPreparation
 from app.modules.tasks.revision.service import candidate_from_packet, project_revision
 from tests.tasks.post_submit_routing.remediation_support import remediation_source
 from tests.tasks.post_submit_routing.support import activate_successor_guide
+from contextlib import asynccontextmanager
 from tests.tasks.submission_dispatch.test_revision_expiry import _provision_expirer
-from tests.tasks.submission_dispatch.clock_fixtures import source_window_clock
 from tests.tasks.test_public_submission_intake import _client
 from tests.test_submission_predecessor_custody import _fixture_revision_context
+
+_SOURCE_GUARD_DEFINITION = (
+    "SELECT pg_catalog.pg_get_functiondef("
+    "'public.guard_task_post_submit_routing_source()'::regprocedure)"
+)
+
+
+@asynccontextmanager
+async def _historical_manifest_clock(session, window_seconds):
+    """Control only the old INSERT clock, restoring its complete guard in this transaction."""
+    assert window_seconds in (-3_600, 60, 600, 136_800)
+    await session.execute(text("""
+        SELECT p.revision_deadline_hours,p.policy_generation,p.policy_hash,p.project_id,
+            p.guide_version,p.semantics_status,s.task_id,s.locked_revision_policy_generation,
+            s.locked_revision_policy_hash,s.locked_guide_version
+        FROM public.submissions s
+        JOIN public.revision_policies p ON p.id=s.locked_revision_policy_id
+        WHERE false
+    """))
+    original = await session.scalar(text(_SOURCE_GUARD_DEFINITION))
+    anchor = "NEW.created_at := pg_catalog.clock_timestamp();"
+    assert original.count(anchor) == 1
+    historical_clock = f"""NEW.created_at := (
+        SELECT pg_catalog.clock_timestamp()
+            -pg_catalog.make_interval(hours=>p.revision_deadline_hours)
+            +pg_catalog.make_interval(secs=>{window_seconds})
+        FROM public.submissions s
+        JOIN public.revision_policies p ON p.id=s.locked_revision_policy_id
+            AND p.policy_generation=s.locked_revision_policy_generation
+            AND p.policy_hash=s.locked_revision_policy_hash AND p.project_id=NEW.project_id
+            AND p.guide_version=s.locked_guide_version AND p.semantics_status='complete'
+        WHERE s.id=NEW.submission_id AND s.task_id=NEW.task_id);"""
+    await session.execute(text(original.replace(anchor, historical_clock)))
+    try:
+        yield original
+    except BaseException:
+        raise
+    else:
+        await session.execute(text(original))
 
 
 def _paused_row():
@@ -42,13 +80,7 @@ def _paused_row():
         guide_id=new_record_id(), activation_operation_id=new_record_id(),
         activation_generation=1, activated_at=start, lineage=lineage,
     )
-    reward = RewardSelectionFacts(
-        policy_version_id=prior.lineage.locked_contribution_policy_version_id,
-        task_size="small", compensation_mode="unpaid", award_definition_id=None,
-        instrument_type=None, unit_code=None, quantity=None, adapter_binding_id=None,
-    )
     candidate = RevisionCandidate(
-        prior_reward_selection=reward, target_reward_selection=None,
         prior=prior, target=None, max_revision_rounds=2, revision_deadline_hours=24,
     )
     return SimpleNamespace(
@@ -70,16 +102,11 @@ def test_paused_projection_never_spends_allowance_as_wall_time_passes():
     assert later.remaining_microseconds == 86_400_000_000
     assert later.disposition == "context_blocked"
     wire = later.model_dump(mode="json", exclude_none=True)
-    assert wire["target"] is None and wire["target_reward_selection"] is None
-    assert wire["prior_reward_selection"] == {
-        "compensation_mode": "unpaid", "task_size": "small",
-        "instrument": None, "unit": None, "quantity": None,
-    }
     assert wire["deadline_at"] is None
     assert wire["remaining_microseconds"] == row.remaining_microseconds
 
 
-def test_lower_target_limit_preserves_paused_allowance():
+def test_retained_lower_target_limit_is_setup_blocked_and_respects_running_deadline():
     row = _paused_row()
     candidate = candidate_from_packet(row.packet)
     target = candidate.prior.model_copy(update={
@@ -90,15 +117,17 @@ def test_lower_target_limit_preserves_paused_allowance():
         }),
     })
     row.packet["candidate"] = candidate.model_copy(update={
-        "target": target, "target_reward_selection": candidate.prior_reward_selection, "target_max_revision_rounds": 1, "target_post_policy_json": "{}",
+        "target": target, "target_max_revision_rounds": 1, "target_post_policy_json": "{}",
     }).model_dump(mode="json")
     row.next_revision_round = 2
-    row.blocked_reason = "context_blocked"
+    row.blocked_reason = "revision_limit_reached"
+    row.deadline_at = row.requested_at + timedelta(hours=24)
+    row.remaining_microseconds = None
     before = project_revision(row, row.requested_at)
-    assert before.disposition == "context_blocked" and before.clock_state == "paused"
-    assert before.target == target and before.next_revision_round == 2
-    assert before.deadline_at is None and before.remaining_microseconds == 86_400_000_000
-    assert project_revision(row, row.requested_at + timedelta(days=100)) == before
+    assert before.disposition == "context_blocked" and before.clock_state == "running"
+    assert project_revision(row, row.deadline_at).disposition == "revision_deadline_expired"
+    row.next_revision_round = row.max_revision_rounds + 1
+    assert project_revision(row, row.deadline_at).disposition == "revision_limit_reached"
 
 
 def test_resumed_timer_keeps_root_identity_but_selects_new_effective_deadline():
@@ -191,7 +220,9 @@ async def test_fresh_blocked_failure_pauses_full_budget_and_is_visible_to_pm(
             [item] = mine.json()["items"]
             present = {name: value for name, value in item["revision"].items() if value is not None}
             assert present == {name: value for name, value in view.items() if value is not None}
-            assert item["next_action"] == "none"
+            detail = await client.get(f"/api/v1/actors/me/assignments/{item['assignment_id']}")
+            assert detail.status_code == 200, detail.text
+            assert detail.json()["assignment"] == item and detail.json()["next_action"] == "none"
 
 
 async def _fixture_historical_missing_root(
@@ -217,7 +248,7 @@ async def _fixture_historical_missing_root(
             patch.setattr(routing_outcome, "prepare_revision", omit_preparation)
             patch.setattr(routing_outcome, "revision_preparation_event", lambda *_args: None)
             patch.setattr(outcome._outbox, "append", append_except_missing_revision)
-            async with source_window_clock(session, remaining_seconds) as source_guard:
+            async with _historical_manifest_clock(session, remaining_seconds) as source_guard:
                 assert await outcome.observe_delivery_generation(h.envelope) is None
                 result = await outcome.apply(h.envelope, current_generation=None)
                 assert result.routing_recommendation == "needs_revision"

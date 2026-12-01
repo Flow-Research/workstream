@@ -3,7 +3,7 @@
 from sqlalchemy import func, select, text
 
 from app.db import session as db_session
-from tests.tasks.test_task_import_batches import _batch_path, _verified_source
+from tests.tasks.test_task_import_batches import _batch_path
 from tests.tasks.test_task_import_contract import document
 from tests.test_task_import_sources import import_source_client as import_source_client, _project
 from tests.test_tasks import (
@@ -22,16 +22,18 @@ async def _ids(client, project, **params):
 async def test_import_batch_filter_selects_native_membership_only(import_source_client):
     client = import_source_client
     project = await _project(client)
-    source = await _verified_source(client, project, document())
-    imported = await client.post(_batch_path(project), headers=auth_headers(), json={"source_id": source["source_id"]})
+    imported = await client.post(_batch_path(project), headers=auth_headers(), json=document())
     assert imported.status_code == 201, imported.text
     batch = imported.json()
     spoofed = await client.post(f"/api/v1/projects/{project}/tasks", headers=auth_headers(),
                                 json=complete_task_payload() | {"import_batch_id": batch["batch_id"]})
-    assert spoofed.status_code == 201, spoofed.text
+    assert spoofed.status_code == 422, spoofed.text
+    manual = await client.post(f"/api/v1/projects/{project}/tasks", headers=auth_headers(),
+                               json=complete_task_payload())
+    assert manual.status_code == 201, manual.text
     selected = await _ids(client, project, import_batch_id=batch["batch_id"])
     assert selected == sorted(task["id"] for task in batch["tasks"])
-    assert spoofed.json()["id"] not in selected
+    assert manual.json()["id"] not in selected
 
 
 async def test_status_assignee_and_updated_since_filters_are_exact(task_client, monkeypatch):

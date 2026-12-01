@@ -12,7 +12,7 @@ from jsonschema import (  # type: ignore[import-untyped]
 )
 from mcp.types import CallToolResult, ContentBlock, TextContent, Tool, ToolAnnotations
 
-from workstream_mcp.errors import adapter_failure
+from workstream_mcp.errors import adapter_failure, validation_failure
 from workstream_mcp.http_gateway import WorkstreamGateway
 from workstream_mcp.schemas import PROJECT_INPUT_SCHEMAS, project_output_schema
 
@@ -61,7 +61,7 @@ def definitions() -> list[Tool]:
             output_schema=project_output_schema("projects_get"),
             annotations=ToolAnnotations(
                 title="Read project shell",
-                read_only_hint=False,
+                read_only_hint=True,
                 destructive_hint=False,
                 idempotent_hint=False,
                 open_world_hint=True,
@@ -83,8 +83,8 @@ async def invoke(
         return adapter_failure("unknown_tool", status=404)
     try:
         _INPUT_VALIDATORS[contract_name].validate(arguments)
-    except ValidationError:
-        return adapter_failure("invalid_tool_input", status=400)
+    except ValidationError as exc:
+        return validation_failure(exc)
 
     if contract_name == "projects_create":
         outcome = await gateway.project_create(bearer, arguments, correlation_id)

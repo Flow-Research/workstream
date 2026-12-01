@@ -13,13 +13,14 @@ from pathlib import Path
 import re
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
+from uuid import UUID
 
 import asyncpg
 
 REFERENCE_TABLES = (
-    "actor_profile_migration_state",
     "authority_control",
     "iso_4217_currency_codes",
+    "joint_lifecycle_release_control",
 )
 APPLICATION_ACL_PRINCIPALS: dict[str, str] = {}
 _SPACE = re.compile(r"\s+")
@@ -40,6 +41,8 @@ def _json_value(value: Any) -> Any:
         return str(value)
     if isinstance(value, bytes):
         return value.hex()
+    if isinstance(value, UUID):
+        return str(value)
     return value
 
 

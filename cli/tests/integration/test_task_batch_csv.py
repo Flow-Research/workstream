@@ -32,7 +32,7 @@ def test_offline_conversion_server_contract_and_no_clobber(cli, tmp_path):
         encoding="utf-8",
     )
     destination = tmp_path / "briefs.json"
-    result = convert(cli, source, destination, "--label", "Multilingual briefs")
+    result = convert(cli, source, destination)
     assert result.returncode == 0 and result.stderr == "", result.stderr
     raw = destination.read_bytes()
     report = json.loads(result.stdout)
@@ -51,16 +51,13 @@ def test_offline_conversion_server_contract_and_no_clobber(cli, tmp_path):
     assert task.description == "First line\n日本語"
     assert task.task_type == "caption"
     assert task.skill_tags == ["review", "accuracy", "fr", "ja", "editor"]
-    assert parsed.document.metadata.label == "Multilingual briefs"
 
     repeated = convert(cli, source, destination)
     assert repeated.returncode == 2
     assert json.loads(repeated.stderr)["error"]["code"] == "invalid_arguments"
     assert destination.read_bytes() == raw
     second = tmp_path / "second.json"
-    assert (
-        convert(cli, source, second, "--label", "Multilingual briefs").returncode == 0
-    )
+    assert convert(cli, source, second).returncode == 0
     assert second.read_bytes() == raw
 
 

@@ -102,10 +102,12 @@ async def update_draft(
              openapi_extra={"x-workstream-action-id": "contribution.policy.publish",
                             "parameters": [IDEMPOTENCY_PARAMETER]})
 async def publish_policy(
-    project_id: UUID, policy_id: UUID, version_id: UUID, payload: PolicyDecisionInput,
+    project_id: UUID, policy_id: UUID, version_id: UUID,
     key: ReplayKey, request: RequestOwner,
+    payload: PolicyDecisionInput | None = None,
 ) -> ContributionPolicyMutationResult:
-    """Publish the selected complete draft under exact scoped policy authority."""
+    """Publish the selected complete draft under exact Finance authority."""
+    del payload
     response = await request.service.publish(ContributionPolicyPublishRequest(
         project_id=project_id, actor_profile_id=request.actor_profile_id, operation_id=key,
         contribution_policy_id=policy_id, contribution_policy_version_id=version_id,
@@ -118,10 +120,12 @@ async def publish_policy(
              openapi_extra={"x-workstream-action-id": "contribution.policy.retire",
                             "parameters": [IDEMPOTENCY_PARAMETER]})
 async def retire_policy(
-    project_id: UUID, policy_id: UUID, version_id: UUID, payload: PolicyDecisionInput,
+    project_id: UUID, policy_id: UUID, version_id: UUID,
     key: ReplayKey, request: RequestOwner,
+    payload: PolicyDecisionInput | None = None,
 ) -> ContributionPolicyMutationResult:
     """Retire a published aggregate while preserving historical exact reads."""
+    del payload
     response = await request.service.retire(ContributionPolicyRetireRequest(
         project_id=project_id, actor_profile_id=request.actor_profile_id, operation_id=key,
         contribution_policy_id=policy_id, contribution_policy_version_id=version_id,

@@ -358,7 +358,7 @@ async def test_family_drain_missing_custody_and_sql_failure_preserve_native_guar
                 text(
                     "UPDATE outbox_events SET delivery_state='claimed', claim_generation=1, "
                     "attempt_count=1, claim_owner='staged', claimed_at=:now, "
-                    "claim_expires_at=:exp, last_attempt_at=:now, next_attempt_at=NULL "
+                    "claim_expires_at=:exp, claim_live_until=:exp, last_attempt_at=:now, next_attempt_at=NULL "
                     "WHERE event_id=:event_id"
                 ),
                 {"now": now, "exp": now + timedelta(seconds=60), "event_id": event.event_id},

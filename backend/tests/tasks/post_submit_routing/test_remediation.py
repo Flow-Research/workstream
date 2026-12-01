@@ -7,7 +7,6 @@ from sqlalchemy import text
 
 from app.adapters.tasks import evaluation_completion_handler, task_post_submit_outcome
 from app.modules.outbox.api import HandlerOutcome
-from tests.tasks.post_submit_routing.backfill_support import assert_backfill_matches_live
 from tests.tasks.post_submit_routing.outcome_support import outcome_snapshot
 from .remediation_support import remediation_source, no_economic_effects
 
@@ -69,7 +68,6 @@ async def test_remediation_outcome_and_replay(tmp_path, isolated_database_env, h
         async with h.factory() as session:
             assert await outcome_snapshot(session) == before
             await no_economic_effects(session)
-        await assert_backfill_matches_live(h.factory)
 
 
 async def test_false_remediation_does_not_wait_for_rev(tmp_path, isolated_database_env):

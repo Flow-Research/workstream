@@ -9,13 +9,16 @@ from app.db.base import Base
 
 # These keys express business uniqueness, not generated record identities.
 NATURAL_PRIMARY_KEYS = {
+    "submission_source_capacity_profiles": ("namespace_id",),
+    "submission_source_charges": ("operation_id",),
+    "submission_source_cleanup_claims": ("operation_id",),
+    "submission_source_upload_receipts": ("operation_id",),
     "submission_dispatches": ("submission_id",),
     "submission_binding_receipts": ("admission_id",),
     "review_packet_guide_items": ("packet_id", "source_item_id"),
     "authority_control": ("id",),
     "checker_submission_fences": ("submission_id",),
     "artifact_storage_namespaces": ("id",),
-    "legacy_actor_identities": ("actor_id",),
     "iso_4217_currency_codes": ("code",),
     "api_rate_control_counters": ("control_scope", "key_digest"),
     "artifact_admission_scopes": ("scope_type", "scope_id"),

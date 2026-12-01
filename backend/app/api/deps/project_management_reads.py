@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps.authorization import get_authorization_actor_identity, get_authorization_service
 from app.api.deps.snapshot_reads import run_snapshot_read, start_read_snapshot
-from app.core.api_controls import StructuredHTTPException
+from app.core.api_controls import invalid_page_cursor, StructuredHTTPException
 from app.db.session import get_db_session
 from app.modules.authorization.api import ActorIdentityFacts
 from app.modules.authorization.api.management_reads import (
@@ -37,10 +37,7 @@ def project_read_unavailable() -> StructuredHTTPException:
 
 def _cursor_invalid() -> StructuredHTTPException:
     """A malformed, forged or substituted continuation."""
-    return StructuredHTTPException(
-        status_code=422, detail="Invalid project read cursor", error_code="project_read_cursor_invalid",
-        error_message="Invalid project read cursor",
-    )
+    return invalid_page_cursor('project_read_cursor_invalid')
 
 
 def _missing() -> StructuredHTTPException:

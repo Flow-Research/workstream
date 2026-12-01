@@ -131,19 +131,17 @@ evaluator and retain their DENY evidence. Missing or ungranted Project selectors
 are absent from audit target evidence. See the
 [bounded CON read contract](spec_contribution_compensation.md#bounded-contribution-evidence-reads).
 
-PILOT-READ-2 activates six caller-owned reads. `actor.project.list` maps to
+The caller-owned read family retains the four PILOT-READ-2 operations. `actor.project.list` maps to
 `actor.profile.read_self`: any freshly locked active human reads only the
 projects where they hold an exact-project grant, with their effective admin
 roles (system or exact) and contributor roles; a system grant adds roles but
 lists no project. `actor.assignment.list`, `actor.submission.list`,
-`actor.work_summary.read`, `task.submission_bundle_preparation.list` and
-`task.submission_bundle_preparation.read` map to `submission.read_own`. Without
+`actor.work_summary.read` map to `submission.read_own`. The two historical
+preparation-read actions are retired; their audit evidence remains stored. Without
 a project filter the actor-wide reads are self decisions, and the response then
 locks and selects only projects where the actor holds a current Submitter grant.
-A project filter, or the project TASK resolves for a task the caller holds or
-held, requires that exact Submitter grant; the kernel locks actor, grant and
-Project in that order. Denials and unheld tasks use the concealed not-found
-response. Each decision digest binds the caller, resource, normalized filters,
+A project filter requires that exact Submitter grant; the kernel locks actor,
+grant and Project in that order. Denials use the concealed not-found response. Each decision digest binds the caller, resource, normalized filters,
 limit, order and a hash of any presented cursor; signed cursors bind the same
 query.
 
@@ -163,14 +161,13 @@ shares one response transaction with the bounded PROJECTS read. This does
 not widen `actor.project.list` or disclose a guide, grant, task or Finance
 binding through the catalogue.
 
-PILOT-READ-3 activates ten project-wide reads through one closed evaluator.
+The project-wide read family retains nine operations through one closed evaluator.
 `project.guide.list`, `project.guide.read`,
 `project.guide.activation_readiness.read` and `project.guide.document.read`
 map to `project.guide.manage`; `project.submission.list`,
 `project.assignment.list`, `project.summary.read`,
-`project.task.import_batch.list` and
-`project.submission_bundle_preparation.list` map to `project.task.manage`; all
-nine accept only a Project Manager grant covering the project (system or
+`project.task.import_batch.list` map to `project.task.manage`; all
+eight Project Manager reads accept only a Project Manager grant covering the project (system or
 exact). `contribution.policy.list` maps to `compensation.policy.manage` and
 accepts only a covering Finance Authority grant. The evaluator locks actor,
 matched grant and Project in that order. A guide or document read names the
@@ -563,7 +560,12 @@ request event commit together. New requests require the exact current terminal
 `infrastructure_failed` run; fresh-authorized replay validates the historical
 TASK/Submission and original receipt even after later routing. This is neither a
 public route nor a registered production handler. `task_setup_blocked` is not
-eligible for this retry, and `operations.submission_gate.repair` remains planned.
+eligible for checker retry. `operations.submission_gate.repair` now has an internal
+accepted-finalization recovery owner: a current system Operator may authorize one
+reason-bound recovery child for an exact exhausted UNKNOWN finalization event.
+The child retains the same operation, accepted PRE/source evidence and original
+attempt; T5 remains the sole Submission writer. Replay rechecks current authority.
+This supplies no public repair endpoint or checker-content override.
 
 The v0.1 baseline is availability-neutral for this surface. PostgreSQL enforces the closed
 ActionId set, authorization-decision event shape, exact ActionId-to-PermissionId
@@ -696,6 +698,8 @@ remain planned and unavailable, and add no migration.
 | `artifact.guide_source.read` | `artifact.guide_source.read` | fixed guide-reader service | exact committed document version and fenced compilation attempt | `03` |
 | `artifact.submission_bundle.prepare` | `submission.create` | assigned contributor | exact task/admission context | `04C2` |
 | `artifact.submission.binding.create` | `artifact.binding.create` | fixed binding service | submission | `05` |
+| `artifact.submission.finalize` | `artifact.binding.create` | fixed binding service | exact accepted source operation, acceptance receipt and current continuation lease; source-bound consumed admission | `WS-AUTH-001-ART-05` |
+| `artifact.submission_source.cleanup` | `artifact.submission_source.cleanup` | fixed cleanup service | exact namespace, operation, retained charge and cleanup generation with provider-bound authorization | `WS-AUTH-001-ART-02D-INTERNAL` |
 | `artifact.checker_output.binding.create` | `artifact.binding.create` | fixed binding service | exact setup or POST paid model-call attempt, private request/response slot and verified content | `06B`, model runtime |
 | `artifact.verification.execute` | `artifact.verification.execute` | fixed verifier service | verification job | `02D` |
 | `artifact.pending_work.scan` | `artifact.pending_work.scan` | fixed scheduler service | system pending-work scope | `02D` |

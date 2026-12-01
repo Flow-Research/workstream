@@ -24,9 +24,9 @@ def test_committed_lanes_cover_recursive_inventory_exactly_once() -> None:
     runner.validate_lane_inventory(discovered)
 
     assigned = [module for lane in LANES for module in lane.modules]
-    assert len(LANES) == 17
+    assert len(LANES) == 25
     assert all(lane.requires_postgres for lane in LANES)
-    assert Counter(assigned)[catalogue.SCHEMA_MODULE] == 1
+    assert Counter(assigned)[catalogue.SCHEMA_MODULE] == 3
     assert all(
         count
         == (
@@ -38,7 +38,7 @@ def test_committed_lanes_cover_recursive_inventory_exactly_once() -> None:
     )
     assert set(assigned) == set(discovered)
     assert runner.ADMIN_RUNNER_MODULE in next(
-        lane.modules for lane in LANES if lane.name == "schema_contracts"
+        lane.modules for lane in LANES if lane.name == "schema_contracts_a"
     )
 
 
@@ -48,7 +48,7 @@ def test_architecture_inspections_share_capacity_without_losing_nodes() -> None:
         "tests/architecture/test_module_boundaries.py",
         "tests/architecture/test_test_structure_boundary.py",
     }
-    schema = next(lane for lane in LANES if lane.name == "schema_contracts")
+    schema = next(lane for lane in LANES if lane.name == "schema_contracts_a")
     assert modules.isdisjoint(schema.modules)
     for module in modules:
         assert catalogue.PARTITION_LANES_BY_MODULE[module] == catalogue.PARTITIONED_SHARED_LANES
@@ -67,7 +67,6 @@ def test_checker_delivery_and_routing_preparation_partition_every_node_once() ->
     delivery = {
         "tests/checkers/execution/test_revision_feedback.py",
         "tests/checkers/external/test_evaluation_context_selection.py",
-        "tests/checkers/external/test_revision_materialization.py",
         "tests/checkers/external/test_trial_artifact_custody.py",
         "tests/checkers/external/test_trial_evidence.py",
         "tests/checkers/external/test_trial_model_custody.py",
@@ -96,11 +95,12 @@ def test_checker_delivery_and_routing_preparation_partition_every_node_once() ->
         "tests/checkers/default/test_contract.py",
         "tests/checkers/default/test_execution.py",
         "tests/checkers/external/test_contracts.py",
-        "tests/checkers/external/test_migration.py",
+        "tests/checkers/external/test_remote_node.py",
         "tests/checkers/external/test_postgresql.py",
         "tests/checkers/external/test_public_api.py",
         "tests/checkers/external/test_registry.py",
         "tests/checkers/external/test_runtime.py",
+        "tests/checkers/external/test_pre_invocation.py",
         "tests/checkers/external/test_policy.py",
         "tests/checkers/external/test_selected_post_submit.py",
         "tests/checkers/external/test_forge_locator.py",
@@ -108,26 +108,23 @@ def test_checker_delivery_and_routing_preparation_partition_every_node_once() ->
         "tests/checkers/external/test_selected_pre_submit.py",
         "tests/checkers/external/test_selected_intake_lifecycle.py",
         "tests/checkers/external/test_selected_pre_submit_coordination.py",
-        "tests/checkers/external/test_selected_pre_submit_service.py",
-        "tests/checkers/external/test_selected_preparation_command.py",
         "tests/checkers/execution/test_execution.py",
         "tests/checkers/execution/test_completion_evidence.py",
         "tests/checkers/execution/test_coordination.py",
         "tests/checkers/execution/test_concurrency.py",
         "tests/checkers/execution/test_storage.py",
-        "tests/checkers/execution/test_migration.py",
         "tests/checkers/execution/test_material_lineage.py",
-        "tests/checkers/execution/test_material_migration.py",
         "tests/checkers/execution/test_checker_retry.py",
         "tests/checkers/execution/test_checker_retry_authority.py",
         "tests/checkers/execution/test_checker_retry_history_replay.py",
         "tests/checkers/execution/test_checker_retry_http.py",
-        "tests/checkers/execution/test_checker_retry_migration.py",
         "tests/checkers/execution/test_delivery_reconciliation_concurrency.py",
         "tests/checkers/execution/test_delivery_reconciliation_contract.py",
         "tests/checkers/execution/test_delivery_reconciliation_custody.py",
         "tests/checkers/execution/test_delivery_reconciliation_public.py",
         "tests/test_post_submit_materialization.py",
+        "tests/artifacts/test_post_source_cleanup.py",
+        "tests/artifacts/test_post_source_manifest.py",
         "tests/test_post_submit_selection.py",
         "tests/test_checker_output_custody.py",
         "tests/test_checker_output_storage.py",
@@ -196,6 +193,12 @@ def test_expanded_lane_families_keep_exact_semantic_owners() -> None:
                 "shared_foundations_a",
                 "shared_foundations_b",
                 "shared_foundations_c",
+                "shared_foundations_d",
+                "shared_foundations_e",
+                "shared_foundations_f",
+                "shared_foundations_g",
+                "shared_foundations_h",
+                "shared_foundations_i",
             ),
             catalogue.SHARED_FOUNDATION_MODULES,
         ),
@@ -221,6 +224,10 @@ def test_expanded_lane_families_keep_exact_semantic_owners() -> None:
             ),
             catalogue.TASK_MODULES,
         ),
+        (
+            ("schema_contracts_a", "schema_contracts_b", "schema_contracts_c"),
+            catalogue.SCHEMA_CONTRACT_MODULES,
+        ),
     )
     assert catalogue.PARTITION_GROUPS == tuple(
         (lane_names, modules) for lane_names, modules in expected_families
@@ -245,40 +252,35 @@ def test_expanded_lane_families_keep_exact_semantic_owners() -> None:
     }
     partitioned_modules = set().union(*(set(modules) for _, modules in expected_families))
     assert set(catalogue.STATIC_FOUNDATION_MODULES) <= set(catalogue.SHARED_FOUNDATION_MODULES)
-    assert schema_static_contracts.isdisjoint(partitioned_modules)
+    assert schema_static_contracts <= set(catalogue.SCHEMA_CONTRACT_MODULES)
+    assert schema_static_contracts.isdisjoint(
+        partitioned_modules - set(catalogue.SCHEMA_CONTRACT_MODULES)
+    )
     assert {
         "tests/test_alembic.py",
-        "tests/test_checker_evidence_migrations.py",
         "tests/finance/test_reward_transition.py",
         "tests/finance/test_selected_reward_migration.py",
         "tests/finance/test_fulfillment_root_migration.py",
         "tests/finance/test_fulfillment_receipt_migration.py",
         "tests/finance/test_finance_storage.py",
         "tests/finance/test_finance_worker_and_readiness.py",
-        "tests/migrations/test_assignment_outcome_backfill.py",
-        "tests/migrations/test_project_catalogue_read.py",
-        "tests/migrations/test_guide_check_specification.py",
         "tests/migrations/test_contribution_export_snapshots.py",
-        "tests/migrations/test_contribution_read_audit.py",
         "tests/test_database_reset.py",
         "tests/reviews/lifecycle/test_contracts.py",
         "tests/reviews/lifecycle/test_storage.py",
         "tests/reviews/lifecycle/test_transition_storage.py",
         "tests/reviews/lifecycle/test_fence.py",
-        "tests/reviews/lifecycle/test_migration.py",
         "tests/reviews/acceptance/test_contracts.py",
         "tests/reviews/acceptance/test_storage.py",
-        "tests/reviews/acceptance/test_migration.py",
         runner.ADMIN_RUNNER_MODULE,
     } | schema_static_contracts | set(catalogue.OBSERVABILITY_MODULES) | set(
         catalogue.TASK_ROUTING_REQUEST_MODULES
-    ) == modules_by_lane["schema_contracts"]
+    ) == modules_by_lane["schema_contracts_a"]
 
 
 def test_post_submit_and_packet_custody_share_foundations_without_losing_nodes() -> None:
     modules = {
         "tests/authorization/post_submit/test_receipt_custody.py",
-        "tests/authorization/post_submit/test_migration.py",
         "tests/reviews/packet/test_storage.py",
     }
     for module in modules:
@@ -324,16 +326,16 @@ def test_semantic_family_membership_has_an_independent_fingerprint() -> None:
     """A catalogue-internal move across semantic families must fail this contract."""
     expected = {
         "shared": (
-            274,
-            "fc5a2b9972004cf6b7c77ef8d325099c02c6a78ba53e3c1b0412cb8a67cc1a3d",
+            285,
+            "a434660bbecaf665326f288aa885818aa3f8407a4f73d669b610c633f8f0b94f",
         ),
         "project": (
-            267,
-            "c3f118a46bed77e277b96bdfce5cd21019c6e0595357d11cb05307ed758a869c",
+            246,
+            "5f895010025e228403a282080ba5a22b312992ad743110f3b2506958b5f15a42",
         ),
         "task": (
-            96,
-            "9e7536c61a9e93e8711d861fbf7e5cbe932818e9214b589d5e460018d949fd04",
+            92,
+            "b35e61507acd550a34a64f01e562b8bea949614b87131ffbb58c75adf1392012",
         ),
     }
     actual = {
@@ -396,9 +398,9 @@ def test_project_lane_ownership_has_an_independent_fingerprint() -> None:
         )
         + "\n"
     )
-    assert len(catalogue.PROJECT_PARTITIONED_MODULES) == 267
+    assert len(catalogue.PROJECT_PARTITIONED_MODULES) == 246
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        "f33d0c7cdf241d1b79711e4a0fbbd931c6b473c3b28b514d86b6f00d5126879d"
+        "cc4999972e2ccbd9672ff51fa8a48000918c958e2cf82152e7bdddc0d7849ff7"
     )
 
 
@@ -555,20 +557,35 @@ def test_manifest_classifies_only_runner_self_tests_as_admin_kind() -> None:
         admin: runner.ADMIN_KIND,
         ordinary: runner.ORDINARY_KIND,
     }
-    assert next(row for row in rows if row["nodeid"] == admin)["lane"] == "schema_contracts"
+    assert next(row for row in rows if row["nodeid"] == admin)["lane"] == (
+        "schema_contracts_a", "schema_contracts_b", "schema_contracts_c"
+    )[hashlib.sha256(admin.encode()).digest()[0] % 3]
 
 
-def test_schema_nodes_share_one_lane() -> None:
-    nodes = [f"{catalogue.SCHEMA_MODULE}::test_migration_{index}" for index in range(100)]
-    rows = runner.build_manifest("a" * 40, nodes)["nodes"]
-    assert {row["lane"] for row in rows} == {"schema_contracts"}
-    assert [row["nodeid"] for row in rows] == sorted(nodes)
+def test_schema_nodes_partition_once_with_admin_kind_and_order_independence() -> None:
+    names = ("schema_contracts_a", "schema_contracts_b", "schema_contracts_c")
+    nodes = [f"{module}::test_schema[{index}]"
+             for module in catalogue.SCHEMA_CONTRACT_MODULES for index in range(64)]
+    first = runner.build_manifest("a" * 40, nodes)["nodes"]
+    reversed_rows = runner.build_manifest("b" * 40, list(reversed(nodes)))["nodes"]
+    assert first == reversed_rows
+    assert Counter(row["nodeid"] for row in first) == Counter(nodes)
+    assert {row["lane"] for row in first} == set(names)
+    for row in first:
+        assert row["lane"] == names[hashlib.sha256(row["nodeid"].encode()).digest()[0] % 3]
+        assert row["execution_kind"] == (
+            runner.ADMIN_KIND if row["module"] == runner.ADMIN_RUNNER_MODULE else runner.ORDINARY_KIND
+        )
+    for name in names:
+        partition = [row for row in first if row["lane"] == name]
+        assert {row["execution_kind"] for row in partition} == {runner.ADMIN_KIND, runner.ORDINARY_KIND}
+        assert any(row["module"] == catalogue.SCHEMA_MODULE for row in partition)
 
 
 @pytest.mark.parametrize(
     ("names", "modules"),
     catalogue.PARTITION_GROUPS,
-    ids=("shared", "project", "task"),
+    ids=("shared", "project", "task", "schema"),
 )
 def test_owner_nodes_partition_deterministically(names, modules) -> None:
     module = modules[0]
@@ -621,7 +638,7 @@ def test_manifest_has_no_exclusion_escape_hatch() -> None:
     assert manifest["nodes"] == [
         {
             "execution_kind": runner.ADMIN_KIND,
-            "lane": "schema_contracts",
+            "lane": "schema_contracts_a",
             "module": runner.ADMIN_RUNNER_MODULE,
             "nodeid": admin,
         }
@@ -744,7 +761,7 @@ def test_partition_rejects_inexact_ordered_owners(
     changed = {
         "missing": owners[:-1],
         "duplicate": (*owners[:-1], owners[0]),
-        "foreign": (*owners[:-1], "schema_contracts"),
+        "foreign": (*owners[:-1], "schema_contracts_a"),
     }[mutation]
     monkeypatch.setitem(runner.PARTITION_LANES_BY_MODULE, module, changed)
 
@@ -808,8 +825,8 @@ def test_workflow_lane_inventory_matches_catalogue() -> None:
     assert source.count("path: backend/.ci/download\n          merge-multiple: false") == 1
     assert '--expected-head "${GITHUB_SHA}"' in source
     assert '--run-attempt "${GITHUB_RUN_ATTEMPT}"' in source
-    assert 'test "${#coverage_files[@]}" -eq 17' in source
-    assert "len(lanes) != 17" in source
+    assert 'test "${#coverage_files[@]}" -eq 25' in source
+    assert "len(lanes) != 25" in source
     assert 'Path(".ci/download"), expected_head, int(os.environ["GITHUB_RUN_ATTEMPT"])' in source
     assert 'timing_path = bundle / "job-start-epoch.txt"' in source
     assert (
@@ -836,19 +853,7 @@ def test_former_coverage_reruns_remain_in_full_suite_lanes() -> None:
         "tests/projects/guide_compilation/finalization/test_replay.py",
         "tests/projects/guide_compilation/finalization/test_service.py",
         "tests/projects/guide_compilation/finalization/test_structure.py",
-        "tests/projects/submission_policy_mutations/test_authority.py",
-        "tests/projects/submission_policy_mutations/test_commands.py",
-        "tests/projects/submission_policy_mutations/test_lineage.py",
-        "tests/projects/submission_policy_mutations/test_public_routes.py",
-        "tests/projects/submission_policy_mutations/test_replay.py",
         "tests/projects/submission_policy_mutations/test_repository.py",
-        "tests/projects/sufficiency_mutations/test_acknowledgement.py",
-        "tests/projects/sufficiency_mutations/test_authority.py",
-        "tests/projects/sufficiency_mutations/test_lineage.py",
-        "tests/projects/sufficiency_mutations/test_public_routes.py",
-        "tests/projects/sufficiency_mutations/test_replay.py",
-        "tests/projects/sufficiency_mutations/test_replay_repository.py",
-        "tests/projects/sufficiency_mutations/test_report_create.py",
         "tests/projects/test_active_guide_read_composition.py",
         "tests/projects/test_diagnostic_read_composition.py",
         "tests/projects/test_diagnostic_read_rejections.py",
@@ -945,9 +950,10 @@ def test_routing_request_proofs_use_schema_lane_with_measured_headroom():
     assert set(catalogue.TASK_ROUTING_REQUEST_MODULES) == expected
     for lane in LANES:
         assert set(lane.modules) & expected == (
-            expected if lane.name == "schema_contracts" else set()
+            expected if lane.name in catalogue.PARTITIONED_SCHEMA_LANES else set()
         )
-    assert not expected & set(catalogue.PARTITION_LANES_BY_MODULE)
+    assert all(catalogue.PARTITION_LANES_BY_MODULE[module] == catalogue.PARTITIONED_SCHEMA_LANES
+               for module in expected)
 
 
 def test_observability_proofs_use_schema_lane_with_measured_headroom():
@@ -959,9 +965,10 @@ def test_observability_proofs_use_schema_lane_with_measured_headroom():
     assert set(catalogue.OBSERVABILITY_MODULES) == expected
     for lane in LANES:
         assert set(lane.modules) & expected == (
-            expected if lane.name == "schema_contracts" else set()
+            expected if lane.name in catalogue.PARTITIONED_SCHEMA_LANES else set()
         )
-    assert not expected & set(catalogue.PARTITION_LANES_BY_MODULE)
+    assert all(catalogue.PARTITION_LANES_BY_MODULE[module] == catalogue.PARTITIONED_SCHEMA_LANES
+               for module in expected)
 
 
 def test_routing_authorization_proofs_use_the_project_partition():
@@ -1005,3 +1012,13 @@ def test_evaluation_custody_proofs_use_project_lane_headroom():
         catalogue.PARTITION_LANES_BY_MODULE[path] == catalogue.PARTITIONED_PROJECT_LANES
         for path in expected
     )
+
+
+def test_workflow_schema_shards_keep_exact_disk_storage_and_budget() -> None:
+    source = (runner.ROOT.parent / ".github/workflows/backend.yml").read_text()
+    member = "contains(fromJSON('[\"schema_contracts_a\",\"schema_contracts_b\",\"schema_contracts_c\"]'), matrix.lane)"
+    assert source.count(member) == 2
+    assert ("${{ !" + member + " && '--tmpfs /var/lib/postgresql/data:rw,nosuid,nodev,noexec,size=2147483648' || '' }}") in source
+    assert ("EXPECTED_PG_STORAGE: ${{ " + member + " && 'disk' || 'tmpfs' }}") in source
+    assert source.count("--timeout-seconds 1500") == 2
+    assert "timeout-minutes: 45" in source

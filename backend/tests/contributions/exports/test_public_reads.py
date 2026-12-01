@@ -146,9 +146,23 @@ async def test_project_cursor_is_bound_to_caller_project_filters_format_and_limi
         for selected_path, headers, params in cases:
             response = await admin_access.signed.client.get(selected_path, params=params, headers=headers)
             assert response.status_code == 422, response.text
-            errors.append(response.json()["error"]["code"])
+            error = response.json()["error"]
+            assert error["violations"] == [{
+                "path": ["query", "cursor"], "code": "invalid_cursor", "message": error["message"],
+            }]
+            errors.append(error["code"])
         assert len(set(errors)) == 1
         assert errors[0] == "contribution_export_cursor_invalid"
+        same_time = "2026-01-01T00:00:00Z"
+        invalid = await admin_access.signed.client.get(
+            path, params={"recorded_from": same_time, "recorded_before": same_time}, headers=reader.headers,
+        )
+        assert invalid.status_code == 422, invalid.text
+        error = invalid.json()["error"]
+        assert error["code"] == "contribution_export_invalid"
+        assert error["violations"] == [{
+            "path": ["query", "recorded_before"], "code": "invalid_interval", "message": error["message"],
+        }]
 
 
 async def test_expired_cursor_is_rejected_and_successful_first_page_prunes_its_slot(

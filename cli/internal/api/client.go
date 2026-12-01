@@ -28,16 +28,28 @@ var bearerValue = regexp.MustCompile(`^[A-Za-z0-9\-._~+/]+=*$`)
 var safeCode = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,99}$`)
 var safeCorrelation = regexp.MustCompile(`^[0-9a-fA-F-]{36}$`)
 
+// Violation identifies one bounded schema or business-rule error on an input field.
+type Violation struct {
+	Path    []any  `json:"path"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
 // Failure contains bounded public error metadata. Details is populated only
-// from the validated contributor PRE finding projection, never an arbitrary
-// error envelope or transport exception. Credential reflections are rejected.
+// from validated projections, never an arbitrary error envelope or transport
+// exception. Credential reflections are rejected.
 type Failure struct {
-	Code           string          `json:"code"`
-	Status         int             `json:"status,omitempty"`
-	CorrelationID  string          `json:"correlation_id,omitempty"`
-	OutcomeUnknown bool            `json:"outcome_unknown,omitempty"`
-	RecoveryHint   string          `json:"-"`
-	Details        json.RawMessage `json:"details,omitempty"`
+	Code                string          `json:"code"`
+	Message             string          `json:"message,omitempty"`
+	Status              int             `json:"status,omitempty"`
+	CorrelationID       string          `json:"correlation_id,omitempty"`
+	Retryable           bool            `json:"retryable,omitempty"`
+	RetryAfter          string          `json:"retry_after,omitempty"`
+	Violations          []Violation     `json:"violations,omitempty"`
+	ViolationsTruncated bool            `json:"violations_truncated,omitempty"`
+	OutcomeUnknown      bool            `json:"outcome_unknown,omitempty"`
+	RecoveryHint        string          `json:"-"`
+	Details             json.RawMessage `json:"details,omitempty"`
 }
 
 func (f *Failure) Error() string {
@@ -60,25 +72,25 @@ func (f *Failure) Error() string {
 }
 
 type Client struct {
-	origin        string
-	token         string
-	http          *http.Client
-	guideHTTP     *http.Client
-	taskBatchHTTP *http.Client
+	origin         string
+	token          string
+	http           *http.Client
+	guideHTTP      *http.Client
+	submissionHTTP *http.Client
+	taskBatchHTTP  *http.Client
 }
 
 type Profile struct {
-	ActorProfileID    string   `json:"actor_profile_id"`
-	ActorKind         string   `json:"actor_kind"`
-	Status            string   `json:"status"`
-	Domains           []string `json:"domains"`
-	AdminRoles        []string `json:"admin_roles"`
-	ProjectRoleGrants []string `json:"project_role_grants"`
-	DisplayName       *string  `json:"display_name"`
-	ContactEmail      *string  `json:"contact_email"`
-	CreatedAt         string   `json:"created_at"`
-	UpdatedAt         string   `json:"updated_at"`
-	LastSeenAt        *string  `json:"last_seen_at"`
+	ActorProfileID string   `json:"actor_profile_id"`
+	ActorKind      string   `json:"actor_kind"`
+	Status         string   `json:"status"`
+	Domains        []string `json:"domains"`
+	AdminRoles     []string `json:"admin_roles"`
+	DisplayName    *string  `json:"display_name"`
+	ContactEmail   *string  `json:"contact_email"`
+	CreatedAt      string   `json:"created_at"`
+	UpdatedAt      string   `json:"updated_at"`
+	LastSeenAt     *string  `json:"last_seen_at"`
 }
 
 type AuthorizationContext struct {
@@ -126,11 +138,18 @@ func New(origin, token string) (*Client, error) {
 	guideHTTP := *client
 	guideHTTP.Transport = guideTransport
 	guideHTTP.Timeout = 10 * time.Minute
+	// Submissions have independent five-minute upload and PRE envelopes.
+	// Keep a response margin after both and leave guide transfers unchanged.
+	submissionTransport := transport.Clone()
+	submissionTransport.ResponseHeaderTimeout = 6 * time.Minute
+	submissionHTTP := *client
+	submissionHTTP.Transport = submissionTransport
+	submissionHTTP.Timeout = 11 * time.Minute
 	// Complete 1..500-member writes include fresh per-Task authorization and one
 	// atomic commit. Keep their measured budget separate from ordinary requests.
 	taskBatchHTTP := *client
 	taskBatchHTTP.Timeout = 3 * time.Minute
-	return &Client{origin: normalized, token: token, http: client, guideHTTP: &guideHTTP, taskBatchHTTP: &taskBatchHTTP}, nil
+	return &Client{origin: normalized, token: token, http: client, guideHTTP: &guideHTTP, submissionHTTP: &submissionHTTP, taskBatchHTTP: &taskBatchHTTP}, nil
 }
 
 func validateOrigin(raw string) (string, error) {
@@ -175,15 +194,15 @@ func (c *Client) Profile(ctx context.Context) (Result[Profile], error) {
 
 func decodeProfile(raw json.RawMessage) (Result[Profile], error) {
 	var result Result[Profile]
-	value := Profile{Domains: []string{"contributor"}, AdminRoles: []string{}, ProjectRoleGrants: []string{}}
+	value := Profile{Domains: []string{"contributor"}, AdminRoles: []string{}}
 	err := decode(raw, &value, []string{
 		"actor_profile_id", "actor_kind", "status", "display_name", "contact_email",
 		"created_at", "updated_at", "last_seen_at",
-	}, []string{"domains", "admin_roles", "project_role_grants"})
+	}, []string{"domains", "admin_roles"})
 	_, validActorID := uuidIdentity(value.ActorProfileID)
 	if err != nil || !validActorID || value.ActorKind != "human" || !validStatus(value.Status) ||
 		len(value.Domains) != 1 || value.Domains[0] != "contributor" ||
-		value.AdminRoles == nil || value.ProjectRoleGrants == nil ||
+		value.AdminRoles == nil ||
 		!validTime(value.CreatedAt) || !validTime(value.UpdatedAt) ||
 		(value.LastSeenAt != nil && !validTime(*value.LastSeenAt)) {
 		return result, &Failure{Code: "invalid_api_response"}
@@ -362,6 +381,11 @@ func (c *Client) requestWithIfMatch(ctx context.Context, path string, body []byt
 }
 
 func (c *Client) requestWithClientHeadersAndResponseLimit(ctx context.Context, requestClient *http.Client, method, path, query string, body []byte, key string, successStatus, responseLimit int, headers http.Header, canonicalPatchError bool) (json.RawMessage, error) {
+	raw, _, err := c.requestWithClientHeadersAndResponseHeaders(ctx, requestClient, method, path, query, body, key, successStatus, responseLimit, headers, canonicalPatchError)
+	return raw, err
+}
+
+func (c *Client) requestWithClientHeadersAndResponseHeaders(ctx context.Context, requestClient *http.Client, method, path, query string, body []byte, key string, successStatus, responseLimit int, headers http.Header, canonicalPatchError bool) (json.RawMessage, http.Header, error) {
 	mutation := method == http.MethodPatch || method == http.MethodPost || method == http.MethodPut
 	var reader io.Reader
 	contentType := ""
@@ -371,12 +395,12 @@ func (c *Client) requestWithClientHeadersAndResponseLimit(ctx context.Context, r
 	}
 	response, err := c.openBodyRequest(ctx, requestClient, method, path, query, reader, int64(len(body)), key, "application/json", contentType, headers)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer response.Body.Close()
 	responseBody, err := io.ReadAll(io.LimitReader(response.Body, int64(responseLimit)+1))
 	if err != nil || len(responseBody) > responseLimit {
-		return nil, &Failure{Code: "invalid_api_response", Status: response.StatusCode, OutcomeUnknown: mutation}
+		return nil, nil, &Failure{Code: "invalid_api_response", Status: response.StatusCode, OutcomeUnknown: mutation}
 	}
 	if response.StatusCode != successStatus {
 		failure := c.responseFailure(method, response, responseBody)
@@ -386,13 +410,13 @@ func (c *Client) requestWithClientHeadersAndResponseLimit(ctx context.Context, r
 				typed.OutcomeUnknown = true
 			}
 		}
-		return nil, failure
+		return nil, nil, failure
 	}
 	mediaType, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" || !jsontext.Value(responseBody).IsValid() {
-		return nil, &Failure{Code: "invalid_api_response", Status: response.StatusCode, CorrelationID: c.responseCorrelation(response), OutcomeUnknown: mutation}
+		return nil, nil, &Failure{Code: "invalid_api_response", Status: response.StatusCode, CorrelationID: c.responseCorrelation(response), OutcomeUnknown: mutation}
 	}
-	return json.RawMessage(responseBody), nil
+	return json.RawMessage(responseBody), response.Header.Clone(), nil
 }
 
 func (c *Client) openRequest(ctx context.Context, requestClient *http.Client, method, path, query string, body []byte, key, accept string) (*http.Response, error) {
@@ -459,55 +483,162 @@ func (c *Client) responseCorrelation(response *http.Response) string {
 	return correlation
 }
 
-func (c *Client) responseFailure(method string, response *http.Response, responseBody []byte) error {
-	mutation := method == http.MethodPatch || method == http.MethodPost || method == http.MethodPut
-	correlation := c.responseCorrelation(response)
-	code := "api_error"
-	knownEnvelope := false
-	if response.StatusCode >= 300 && response.StatusCode < 400 {
-		code = "redirect_refused"
-	} else {
-		var envelope struct {
-			Error struct {
-				Code string `json:"code"`
-			} `json:"error"`
-		}
-		knownEnvelope = jsonv2.Unmarshal(responseBody, &envelope) == nil && envelope.Error.Code != ""
-		if knownEnvelope && safeCode.MatchString(envelope.Error.Code) && c.safeMetadata(envelope.Error.Code) {
-			code = envelope.Error.Code
-		}
-	}
-	if method == http.MethodPost || method == http.MethodPut {
-		knownEnvelope = canonicalMutationError(responseBody, response.Header.Get("Content-Type"))
-	}
-	// A complete API 4xx envelope is a known denial, independent of code
-	// spelling/redaction. A gateway reply without it cannot prove rollback.
-	return &Failure{Code: code, Status: response.StatusCode, CorrelationID: correlation,
-		OutcomeUnknown: mutation && (response.StatusCode < 400 || response.StatusCode >= 500 || !knownEnvelope)}
+type parsedApiError struct {
+	Code                string
+	Message             string
+	CorrelationID       string
+	Retryable           bool
+	Violations          []Violation
+	ViolationsTruncated bool
 }
 
-// POST/PUT writes need a complete public ApiError, not a gateway's code-shaped
-// JSON. Profile PATCH deliberately retains its existing response contract.
-func canonicalMutationError(raw []byte, contentType string) bool {
+func parseCanonicalError(raw []byte, contentType string) (parsedApiError, bool) {
+	var parsed parsedApiError
 	mediaType, _, err := mime.ParseMediaType(contentType)
 	if err != nil || mediaType != "application/json" {
-		return false
+		return parsed, false
 	}
 	var envelope struct {
 		Error  json.RawMessage `json:"error"`
 		Detail json.RawMessage `json:"detail"`
 	}
 	if decode(raw, &envelope, []string{"error"}, nil) != nil {
-		return false
+		return parsed, false
 	}
 	var value struct {
-		Code          *string                    `json:"code"`
-		Message       *string                    `json:"message"`
-		Details       map[string]json.RawMessage `json:"details"`
-		CorrelationID *string                    `json:"correlation_id"`
-		Retryable     *bool                      `json:"retryable"`
+		Code                *string                    `json:"code"`
+		Message             *string                    `json:"message"`
+		Details             map[string]json.RawMessage `json:"details"`
+		CorrelationID       *string                    `json:"correlation_id"`
+		Retryable           *bool                      `json:"retryable"`
+		Violations          []json.RawMessage          `json:"violations"`
+		ViolationsTruncated *bool                      `json:"violations_truncated"`
 	}
-	return decode(envelope.Error, &value, []string{"code", "message", "details", "correlation_id", "retryable"}, nil) == nil &&
-		value.Code != nil && *value.Code != "" && value.Message != nil && value.Details != nil &&
-		value.CorrelationID != nil && validUUID(*value.CorrelationID) && value.Retryable != nil
+	if decode(envelope.Error, &value, []string{"code", "message", "details", "correlation_id", "retryable"}, nil) != nil ||
+		value.Code == nil || *value.Code == "" || value.Message == nil || value.Details == nil ||
+		value.CorrelationID == nil || !validUUID(*value.CorrelationID) || value.Retryable == nil {
+		return parsed, false
+	}
+	parsed = parsedApiError{
+		Code:          *value.Code,
+		Message:       *value.Message,
+		CorrelationID: *value.CorrelationID,
+		Retryable:     *value.Retryable,
+	}
+	if value.ViolationsTruncated != nil {
+		parsed.ViolationsTruncated = *value.ViolationsTruncated
+	}
+	for _, item := range value.Violations {
+		var v struct {
+			Path    []json.RawMessage `json:"path"`
+			Code    *string           `json:"code"`
+			Message *string           `json:"message"`
+		}
+		if decode(item, &v, []string{"path", "code", "message"}, nil) != nil ||
+			v.Path == nil || v.Code == nil || *v.Code == "" || v.Message == nil || *v.Message == "" {
+			return parsed, false
+		}
+		path := make([]any, 0, len(v.Path))
+		for _, part := range v.Path {
+			var text string
+			var index int
+			if jsonv2.Unmarshal(part, &text) == nil {
+				path = append(path, text)
+			} else if jsonv2.Unmarshal(part, &index) == nil && index >= 0 {
+				path = append(path, index)
+			} else {
+				return parsed, false
+			}
+		}
+		parsed.Violations = append(parsed.Violations, Violation{Path: path, Code: *v.Code, Message: *v.Message})
+	}
+	return parsed, true
+}
+
+func (c *Client) safeViolation(v Violation) bool {
+	if !c.safeMetadata(v.Code) || !c.safeMetadata(v.Message) {
+		return false
+	}
+	for _, part := range v.Path {
+		if text, ok := part.(string); ok && !c.safeMetadata(text) {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *Client) safeRetryAfter(response *http.Response) string {
+	value := strings.TrimSpace(response.Header.Get("Retry-After"))
+	if value == "" || len(value) > 64 || !c.safeMetadata(value) {
+		return ""
+	}
+	for _, b := range []byte(value) {
+		if b < 32 || b > 126 {
+			return ""
+		}
+	}
+	return value
+}
+
+func (c *Client) responseFailure(method string, response *http.Response, responseBody []byte) error {
+	mutation := method == http.MethodPatch || method == http.MethodPost || method == http.MethodPut
+	correlation := c.responseCorrelation(response)
+	code := "api_error"
+	knownEnvelope := false
+	failure := &Failure{
+		Code:          code,
+		Status:        response.StatusCode,
+		CorrelationID: correlation,
+		RetryAfter:    c.safeRetryAfter(response),
+	}
+	if response.StatusCode >= 300 && response.StatusCode < 400 {
+		failure.Code = "redirect_refused"
+	} else if parsed, ok := parseCanonicalError(responseBody, response.Header.Get("Content-Type")); ok {
+		knownEnvelope = true
+		if safeCode.MatchString(parsed.Code) && c.safeMetadata(parsed.Code) {
+			failure.Code = parsed.Code
+		}
+		if parsed.Message != "" && c.safeMetadata(parsed.Message) {
+			failure.Message = parsed.Message
+		}
+		if failure.CorrelationID == "" && safeCorrelation.MatchString(parsed.CorrelationID) &&
+			c.safeMetadata(parsed.CorrelationID) && !sameUUID(parsed.CorrelationID, c.token) {
+			failure.CorrelationID = parsed.CorrelationID
+		}
+		failure.Retryable = parsed.Retryable
+		failure.ViolationsTruncated = parsed.ViolationsTruncated
+		for _, v := range parsed.Violations {
+			if c.safeViolation(v) {
+				failure.Violations = append(failure.Violations, v)
+			}
+		}
+	} else {
+		var envelope struct {
+			Error struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		knownEnvelope = jsonv2.Unmarshal(responseBody, &envelope) == nil && envelope.Error.Code != ""
+		if knownEnvelope && safeCode.MatchString(envelope.Error.Code) && c.safeMetadata(envelope.Error.Code) {
+			failure.Code = envelope.Error.Code
+		}
+		if knownEnvelope && envelope.Error.Message != "" && c.safeMetadata(envelope.Error.Message) {
+			failure.Message = envelope.Error.Message
+		}
+		if method == http.MethodPost || method == http.MethodPut {
+			knownEnvelope = false
+		}
+	}
+	// A complete API 4xx envelope is a known denial, independent of code
+	// spelling/redaction. A gateway reply without it cannot prove rollback.
+	failure.OutcomeUnknown = mutation && (response.StatusCode < 400 || response.StatusCode >= 500 || !knownEnvelope)
+	return failure
+}
+
+// POST/PUT/PATCH writes need a complete public ApiError, not a gateway's
+// code-shaped JSON. Profile PATCH deliberately retains its existing contract.
+func canonicalMutationError(raw []byte, contentType string) bool {
+	_, ok := parseCanonicalError(raw, contentType)
+	return ok
 }

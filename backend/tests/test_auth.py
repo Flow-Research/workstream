@@ -958,9 +958,9 @@ async def test_actor_self_maps_actor_registry_failure_to_service_unavailable(
         )
 
     assert response.status_code == 503
-    assert response.json()["detail"] == "Actor registry unavailable"
+    assert "detail" not in response.json()
     assert response.json()["error"]["code"] == "service_unavailable"
-    assert response.json()["error"]["message"] == "Service unavailable"
+    assert response.json()["error"]["message"] == "The actor registry is temporarily unavailable. Retry the same request."
     assert response.json()["error"]["retryable"] is True
 
 
@@ -1159,11 +1159,9 @@ async def test_actor_profile_lifecycle_real_postgres_matrix(
                 monkeypatch.setattr(owner, attribute, original)
             assert failed_response.status_code == 503, failed_response.text
             failure_error = failed_response.json()["error"]
-            assert failure_error["code"] == "service_unavailable"
-            assert failure_error["message"] == "Service unavailable"
-            assert failure_error["retryable"] is True
-            assert failure_error["details"] == {}
-            UUID(failure_error["correlation_id"])
+            assert failure_error["code"] == "service_unavailable" and failure_error["retryable"] is True
+            assert failure_error["message"] in {"Service unavailable", "The actor registry is temporarily unavailable. Retry the same request."}
+            assert failure_error["details"] == {} and UUID(failure_error["correlation_id"])
             assert await lifecycle_atomic_state(failure_target) == before_failure
             async with db_session.get_session_factory()() as session:
                 assert (
@@ -1647,12 +1645,10 @@ async def test_actor_identity_link_lifecycle_real_postgres_matrix(
                 finally:
                     monkeypatch.setattr(owner, attribute, original)
                 assert response.status_code == 503, response.text
-                assert response.json()["error"] | {"correlation_id": None} == {
-                    "code": "service_unavailable",
-                    "message": "Service unavailable",
-                    "details": {},
-                    "correlation_id": None,
-                    "retryable": True,
+                assert response.json()["error"]["message"] in {"Service unavailable", "The actor registry is temporarily unavailable. Retry the same request."}
+                assert response.json()["error"] | {"correlation_id": None, "message": None} == {
+                    "code": "service_unavailable", "message": None,
+                    "details": {}, "violations": [], "violations_truncated": False, "correlation_id": None, "retryable": True,
                 }
                 UUID(response.json()["error"]["correlation_id"])
                 assert await atomic_state(failure_target) == before

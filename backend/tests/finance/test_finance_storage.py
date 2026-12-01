@@ -59,7 +59,7 @@ def test_finance_models_have_no_cross_owner_foreign_keys() -> None:
 
 def test_expected_schema_revision_derives_sole_alembic_head(monkeypatch: pytest.MonkeyPatch) -> None:
     """expected_schema_revision returns the sole head and fails closed on multi/empty heads."""
-    assert expected_schema_revision() == "0077_contributor_bank_accounts"
+    assert expected_schema_revision() == "0011_contributor_bank_accounts"
 
     class _FakeScript:
         def __init__(self, heads: list[str]) -> None:
@@ -84,12 +84,12 @@ async def test_schema_readiness_fails_closed_on_mismatched_or_missing_version(
     engine = create_async_engine(isolated_database_env)
     try:
         async with engine.connect() as conn:
-            assert await verify_schema_readiness(conn) == "0077_contributor_bank_accounts"
+            assert await verify_schema_readiness(conn) == "0011_contributor_bank_accounts"
 
         for mutation in (
-            "UPDATE public.alembic_version SET version_num = '0074_fulfillment_evidence'",
+            "UPDATE public.alembic_version SET version_num = '0008_fulfillment_evidence'",
             "DELETE FROM public.alembic_version",
-            "INSERT INTO public.alembic_version (version_num) VALUES ('0074_fulfillment_evidence')",
+            "INSERT INTO public.alembic_version (version_num) VALUES ('0008_fulfillment_evidence')",
             "DROP TABLE public.alembic_version",
         ):
             async with engine.connect() as conn:
@@ -403,7 +403,7 @@ async def test_finance_rule_keying_arrangement_modes_and_exception_prerequisite(
                     {"id": new_record_id(), "oid": ob1_id, "pre": ok_ob1_ev, "d": digest},
                 )
 
-                # 4. 0076_finance_authority admits both new executor service identities and rejects unknown ones.
+                # 4. 0010_finance_authority admits both new executor service identities and rejects unknown ones.
                 for svc in (
                     "workstream.compensation.fulfillment_executor",
                     "workstream.finance.fulfillment_executor",

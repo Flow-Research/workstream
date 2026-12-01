@@ -23,6 +23,12 @@ class TaskReplayConflict(TaskServiceError):
 
     def __init__(self, code: str):
         self.code = code
+        self.message = {
+            "external_task_id_conflict": "Choose an external task identifier not already used in this project.",
+            "idempotency_mismatch": "This key belongs to different inputs. Recover the original request; use a new key only for an intentional new operation.",
+            "idempotency_pending": "The original operation has not completed. Keep its key and check its status before retrying.",
+            "task_replay_state_changed": "The task has changed since the original operation. Read its current state before choosing the next operation.",
+        }.get(code, "The task command cannot be recovered. Ask an operator to investigate before retrying.")
         super().__init__("Task command conflicts with the original request or current state")
 
 
@@ -40,10 +46,10 @@ class TaskCommandReplay:
         if not isinstance(key, UUID):
             raise ValueError("task command requires an idempotency UUID")
         if batch_transition_receipt_id is not None and (
-            operation not in {TaskAuthorityOperation.SCREEN, TaskAuthorityOperation.RELEASE}
+            operation is not TaskAuthorityOperation.PUBLISH
             or request_value is not None or not isinstance(batch_transition_receipt_id, UUID)
         ):
-            raise ValueError("batch receipt binding requires a canonical SCREEN/RELEASE participant")
+            raise ValueError("batch receipt binding requires a canonical publication participant")
         values = request_value if request_value is not None else {"task_id": str(task_id), "reason": reason}
         if batch_transition_receipt_id is not None:
             values = {**values, "batch_transition_receipt_id": str(batch_transition_receipt_id)}
@@ -97,28 +103,23 @@ class TaskCommandReplay:
             if reserved:
                 return None
             raise TaskReplayConflict("idempotency_pending")
-        if facts.operation in {TaskAuthorityOperation.CREATE, TaskAuthorityOperation.SCREEN, TaskAuthorityOperation.RELEASE}:
+        if facts.operation in {
+            TaskAuthorityOperation.CREATE, TaskAuthorityOperation.EDIT_DRAFT,
+            TaskAuthorityOperation.PUBLISH,
+        }:
             try:
                 response = TaskResponse.model_validate(receipt.response)
             except ValidationError as exc:
                 raise TaskReplayConflict("task_replay_state_changed") from exc
             if (receipt.assignment_id is not None or receipt.contributor_id is not None
                     or response.id != task.id or response.project_id != task.project_id
-                    or response.task_size != task.task_size or response.assigned_to is not None
-                    or response.status != {TaskAuthorityOperation.CREATE: "draft",
-                        TaskAuthorityOperation.SCREEN: "screening",
-                        TaskAuthorityOperation.RELEASE: "ready"}[facts.operation]):
+                    or response.task_size != task.task_size):
                 raise TaskReplayConflict("task_replay_state_changed")
-            if facts.operation is TaskAuthorityOperation.CREATE:
-                context = {field: response.task_size if field == "task_size" else None
-                           for field in LOCKED_CONTEXT_HASH_FIELDS}
-            elif receipt.locked_context_hash == facts.locked_context_hash:
-                context = {field: getattr(task, field) for field in LOCKED_CONTEXT_HASH_FIELDS}
-            else:
-                context = await self._original_submission_context(task, receipt)
-            if (context is None or self._context_hash(context) != receipt.locked_context_hash
-                    or any(str(getattr(response, field)) != str(value)
-                           for field,value in context.items() if field in TaskResponse.model_fields)):
+            if facts.operation in {TaskAuthorityOperation.CREATE, TaskAuthorityOperation.EDIT_DRAFT}:
+                if response.status != "draft" or response.assigned_to is not None:
+                    raise TaskReplayConflict("task_replay_state_changed")
+            elif (response.status != "ready" or response.assigned_to is not None
+                  or response.locked_contribution_policy_version_id is None or receipt.locked_context_hash is None):
                 raise TaskReplayConflict("task_replay_state_changed")
             return response
         if (

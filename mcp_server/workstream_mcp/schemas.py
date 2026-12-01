@@ -10,9 +10,6 @@ from typing import Any, cast
 from jsonschema import Draft202012Validator, FormatChecker  # type: ignore[import-untyped]
 
 from workstream_mcp.limits import (
-    GUIDE_DOCUMENT_MAX_BASE64_CHARS,
-    GUIDE_DOCUMENT_MEDIA_TYPES,
-    SUBMISSION_BUNDLE_MAX_BASE64_CHARS,
     TASK_IMPORT_SOURCE_MAX_BASE64_CHARS,
 )
 
@@ -67,7 +64,7 @@ _GRANT_PROPERTIES = {
     "scope_project_id": _UUID_INPUT,
     "status": {"type": "string", "enum": ["active", "revoked", "all"]},
     "limit": {"type": "integer", "minimum": 1, "maximum": 100},
-    "cursor": {"type": "string", "maxLength": 512},
+    "cursor": {"type": "string", "minLength": 1, "maxLength": 512},
 }
 _GRANT_SCOPE_CONSTRAINTS = [
     {
@@ -311,7 +308,7 @@ _PROJECT_ROLE_QUALIFICATION_INPUT = {
 _PROJECT_ROLE_PAGE_PROPERTIES = {
     "project_id": _UUID_INPUT,
     "limit": {"type": "integer", "minimum": 1, "maximum": 100},
-    "cursor": {"type": "string", "maxLength": 512},
+    "cursor": {"type": "string", "minLength": 1, "maxLength": 512},
 }
 PROJECT_GRANT_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
     "contributor_candidates_list": {
@@ -684,19 +681,6 @@ WORKSPACE_READ_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
         "required": ["project_id"],
         "additionalProperties": False,
     },
-    "project_preparations_list": {
-        "type": "object",
-        "properties": {
-            "project_id": _UUID_INPUT,
-            "outcome": {
-                "type": "string",
-                "enum": ["pending", "passed", "failed", "infrastructure_failed"],
-            },
-            **_PAGE_PROPERTIES,
-        },
-        "required": ["project_id"],
-        "additionalProperties": False,
-    },
     "active_guide_get": {
         "type": "object",
         "properties": {"project_id": _UUID_INPUT},
@@ -729,10 +713,10 @@ _TASK_TRANSITION_BODY = {
     },
     "additionalProperties": False,
 }
-_ASCII_PACKET_TEXT = {
+_SUBMISSION_FEEDBACK_TEXT = {
     "type": "string",
     "maxLength": 4_096,
-    "pattern": r"^[\u0020-\u007e]*$(?![\s\S])",
+    "pattern": r"^(?:[!-~](?:[ -~]*[!-~])?)?$(?![\s\S])",
 }
 _SHA256_INPUT = {
     "type": "string",
@@ -756,52 +740,6 @@ def _task_transition_input() -> dict[str, Any]:
 
 
 TASK_EXECUTION_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
-    "preparation_create": {
-        "type": "object",
-        "properties": {
-            "task_id": _UUID_INPUT,
-            "assignment_id": _UUID_INPUT,
-            "zip_base64": {
-                "type": "string",
-                "minLength": 4,
-                "maxLength": SUBMISSION_BUNDLE_MAX_BASE64_CHARS,
-                "pattern": r"^[A-Za-z0-9+/]*={0,2}$",
-            },
-            "idempotency_key": _IDEMPOTENCY_KEY_INPUT,
-            "summary": _ASCII_PACKET_TEXT,
-            "contributor_attestation": _ASCII_PACKET_TEXT,
-            "predecessor_submission_id": _UUID_INPUT,
-            "revision_preparation_id": _UUID_INPUT,
-            "revision_preparation_sha256": _SHA256_INPUT,
-        },
-        "required": ["task_id", "assignment_id", "zip_base64", "idempotency_key"],
-        "allOf": [
-            {
-                "if": {"required": ["revision_preparation_id"]},
-                "then": {"required": ["revision_preparation_sha256"]},
-            },
-            {
-                "if": {"required": ["revision_preparation_sha256"]},
-                "then": {"required": ["revision_preparation_id"]},
-            },
-        ],
-        "additionalProperties": False,
-    },
-    "preparations_list": {
-        "type": "object",
-        "properties": {
-            **_TASK_PAGE_PROPERTIES,
-            "cursor": {**_TASK_PAGE_PROPERTIES["cursor"], "maxLength": 512},
-        },
-        "required": ["task_id"],
-        "additionalProperties": False,
-    },
-    "preparation_get": {
-        "type": "object",
-        "properties": {"task_id": _UUID_INPUT, "preparation_id": _UUID_INPUT},
-        "required": ["task_id", "preparation_id"],
-        "additionalProperties": False,
-    },
     "task_get": {
         "type": "object",
         "properties": _TASK_SELECTOR_PROPERTIES,
@@ -814,13 +752,35 @@ TASK_EXECUTION_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
         "required": ["task_id"],
         "additionalProperties": False,
     },
-    "task_screen": _task_transition_input(),
-    "task_release": _task_transition_input(),
     "task_claim": _task_transition_input(),
     "task_work_context_get": {
         "type": "object",
         "properties": _TASK_SELECTOR_PROPERTIES,
         "required": ["task_id"],
+        "additionalProperties": False,
+    },
+    "task_assignment_get": {
+        "type": "object",
+        "properties": {
+            "assignment_id": _UUID_INPUT,
+            "limit": _TASK_PAGE_PROPERTIES["limit"],
+            "cursor": {**_TASK_PAGE_PROPERTIES["cursor"], "maxLength": 512},
+        },
+        "required": ["assignment_id"],
+        "additionalProperties": False,
+    },
+    "project_contributor_guide_get": {
+        "type": "object",
+        "properties": {"project_id": _UUID_INPUT},
+        "required": ["project_id"],
+        "additionalProperties": False,
+    },
+    "project_contributor_guide_document_get": {
+        "type": "object",
+        "properties": {
+            "project_id": _UUID_INPUT, "guide_id": _UUID_INPUT, "document_id": _UUID_INPUT,
+        },
+        "required": ["project_id", "guide_id", "document_id"],
         "additionalProperties": False,
     },
     "task_guide_document_content_get": {
@@ -829,24 +789,40 @@ TASK_EXECUTION_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
         "required": ["task_id", "document_id"],
         "additionalProperties": False,
     },
-    "submission_create": {
+    "submission_operation_get": {
         "type": "object",
         "properties": {
             "task_id": _UUID_INPUT,
-            "body": {
-                "type": "object",
-                "properties": {
-                    "admission_id": _UUID_INPUT,
-                    "assignment_id": _UUID_INPUT,
-                    "predecessor_submission_id": {"anyOf": [_UUID_INPUT, {"type": "null"}]},
-                    "summary": {"type": ["string", "null"]},
-                    "contributor_attestation": {"type": ["string", "null"]},
-                },
-                "required": ["admission_id", "assignment_id"],
-                "additionalProperties": False,
+            "operation_id": _UUID_INPUT,
+            "idempotency_key": _IDEMPOTENCY_KEY_INPUT,
+        },
+        "required": ["task_id"],
+        "oneOf": [{"required": ["operation_id"]}, {"required": ["idempotency_key"]}],
+        "additionalProperties": False,
+    },
+    "submission_upload_authorize": {
+        "type": "object",
+        "properties": {
+            "task_id": _UUID_INPUT,
+            "assignment_id": _UUID_INPUT,
+            "idempotency_key": _IDEMPOTENCY_KEY_INPUT,
+            "byte_count": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 524_288_000,
+            },
+            "sha256": {
+                "type": "string",
+                "pattern": r"^sha256:[0-9a-f]{64}$",
+            },
+            "feedback": {
+                "anyOf": [
+                    _SUBMISSION_FEEDBACK_TEXT,
+                    {"type": "null"},
+                ]
             },
         },
-        "required": ["task_id", "body"],
+        "required": ["task_id", "assignment_id", "idempotency_key", "byte_count", "sha256"],
         "additionalProperties": False,
     },
     "task_submissions_list": {
@@ -895,10 +871,11 @@ TASK_OPERATION_CONTRACT_NAMES = (
     "management_tasks_list",
     "management_task_create",
     "operational_tasks_list",
-    "task_import_batch_screen",
-    "task_import_batch_release",
+    "task_import_batch_publish",
     "task_import_batch_get",
     "management_task_get",
+    "management_task_edit_draft",
+    "management_task_publish",
     "management_task_locked_context_get",
     "operational_task_locked_context_get",
     "audit_task_locked_context_get",
@@ -908,8 +885,6 @@ TASK_OPERATION_CONTRACT_NAMES = (
     "project_model_budget_configure",
     "project_model_usage_effect_get",
     "project_model_recovery_child_create",
-    "task_import_source_declare",
-    "task_import_source_content_upload",
     "task_import_source_content_get",
     "task_import_source_get",
 )
@@ -1246,21 +1221,16 @@ GUIDE_LIFECYCLE_CONTRACT_NAMES = (
     "guide_post_policy_correct",
     "guide_pre_submission_approve",
     "guide_proposal_get",
-    "guide_document_upload",
+    "guide_document_upload_authorize",
     "guide_document_content_get",
     "guide_effective_submission_artifact_policy_get",
     "guide_pre_submit_checker_policy_get",
     "guide_setup_latest_get",
     "guide_assistance_request",
-    "guide_requirements_compile",
     "guide_submission_artifact_policies_list",
-    "guide_submission_artifact_policy_create",
     "guide_submission_artifact_policy_get",
-    "guide_submission_artifact_policy_update",
     "guide_sufficiency_reports_list",
-    "guide_sufficiency_report_create",
     "guide_sufficiency_report_get",
-    "guide_sufficiency_warnings_acknowledge",
 )
 
 GUIDE_DOCUMENT_CONTENT_OUTPUT_SCHEMA: dict[str, Any] = {
@@ -1275,41 +1245,10 @@ GUIDE_DOCUMENT_CONTENT_OUTPUT_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 
-_GUIDE_DOCUMENT_UPLOAD_INPUT_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "project_id": _UUID_INPUT,
-        "guide_id": _UUID_INPUT,
-        "document_id": _UUID_INPUT,
-        "media_type": {
-            "type": "string",
-            "enum": list(GUIDE_DOCUMENT_MEDIA_TYPES),
-        },
-        "content_base64": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": GUIDE_DOCUMENT_MAX_BASE64_CHARS,
-        },
-        "idempotency_key": _IDEMPOTENCY_KEY_INPUT,
-    },
-    "required": [
-        "project_id",
-        "guide_id",
-        "document_id",
-        "media_type",
-        "content_base64",
-        "idempotency_key",
-    ],
-    "additionalProperties": False,
-}
-
-
 def guide_lifecycle_input_schema(name: str) -> dict[str, Any]:
     """Build a closed MCP input from one reviewed fixed-route snapshot."""
     if name not in GUIDE_LIFECYCLE_CONTRACT_NAMES:
         raise ContractError("unknown guide lifecycle contract")
-    if name == "guide_document_upload":
-        return _GUIDE_DOCUMENT_UPLOAD_INPUT_SCHEMA
     document = _contract_document(name)
     operation = document.get("operation")
     components = document.get("components")
@@ -1395,7 +1334,6 @@ CHECKER_ARTIFACT_CONTRACT_NAMES = (
     "post_submit_deliveries_reconcile",
     "checker_registry_read",
     "checker_registry_register",
-    "artifact_readiness_get",
     "artifact_bindings_list",
     "artifact_replicas_list",
     "artifact_receipts_list",
@@ -1479,12 +1417,90 @@ def checker_artifact_output_validator(name: str) -> Draft202012Validator:
     return _contract_output_validator(name)
 
 
+SUBMISSION_UPLOAD_AUTHORIZE_OUTPUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "status": {"const": "upload_authorized"},
+        "authorization_id": {"type": "string", "format": "uuid"},
+        "generation": {"type": "integer", "minimum": 1},
+        "expires_at": {"type": "string", "format": "date-time"},
+        "byte_count": {"type": "integer", "minimum": 1, "maximum": 524_288_000},
+        "sha256": {"type": "string", "pattern": r"^sha256:[0-9a-f]{64}$"},
+        "upload": {
+            "type": "object",
+            "properties": {
+                "method": {"const": "POST"},
+                "url": {"type": "string", "format": "uri"},
+                "headers": {
+                    "type": "object",
+                    "properties": {
+                        "Authorization": {
+                            "type": "string",
+                            "pattern": (
+                                r"^SubmissionUpload wsu1\."
+                                r"[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-"
+                                r"[89ab][0-9a-f]{3}-[0-9a-f]{12}\.[A-Za-z0-9_-]{43}$"
+                            ),
+                        },
+                        "Content-Type": {"const": "application/zip"},
+                        "Content-Length": {"type": "string", "pattern": r"^[1-9][0-9]{0,9}$"},
+                        "Idempotency-Key": {"type": "string", "format": "uuid"},
+                        "X-Task-Assignment-Id": {"type": "string", "format": "uuid"},
+                        "X-Submission-Feedback": _SUBMISSION_FEEDBACK_TEXT,
+                    },
+                    "required": [
+                        "Authorization",
+                        "Content-Type",
+                        "Content-Length",
+                        "Idempotency-Key",
+                        "X-Task-Assignment-Id",
+                    ],
+                    "additionalProperties": False,
+                },
+            },
+            "required": ["method", "url", "headers"],
+            "additionalProperties": False,
+        },
+        "recovery": {
+            "type": "object",
+            "properties": {
+                "tool": {"const": "workstream_submission_operation_get"},
+                "arguments": {
+                    "type": "object",
+                    "properties": {
+                        "task_id": {"type": "string", "format": "uuid"},
+                        "idempotency_key": {"type": "string", "format": "uuid"},
+                    },
+                    "required": ["task_id", "idempotency_key"],
+                    "additionalProperties": False,
+                },
+            },
+            "required": ["tool", "arguments"],
+            "additionalProperties": False,
+        },
+    },
+    "required": [
+        "status",
+        "authorization_id",
+        "generation",
+        "expires_at",
+        "byte_count",
+        "sha256",
+        "upload",
+        "recovery",
+    ],
+    "additionalProperties": False,
+}
+
+
 def task_execution_output_schema(name: str) -> dict[str, Any]:
-    """Load one reviewed task/submission response or the bounded binary projection."""
+    """Load one reviewed task/submission response or the bounded binary/descriptor projection."""
     if name not in TASK_EXECUTION_INPUT_SCHEMAS:
         raise ContractError("unknown task execution contract")
-    if name == "task_guide_document_content_get":
+    if name in {"task_guide_document_content_get", "project_contributor_guide_document_get"}:
         return GUIDE_DOCUMENT_CONTENT_OUTPUT_SCHEMA
+    if name == "submission_upload_authorize":
+        return SUBMISSION_UPLOAD_AUTHORIZE_OUTPUT_SCHEMA
     return _contract_output_schema(name)
 
 
@@ -1492,6 +1508,16 @@ def task_execution_output_validator(name: str) -> Draft202012Validator:
     """Validate one task/submission response projection."""
     return Draft202012Validator(
         task_execution_output_schema(name),
+        format_checker=_OUTPUT_FORMAT_CHECKER,
+    )
+
+
+def task_execution_api_output_validator(name: str) -> Draft202012Validator:
+    """Validate the raw Workstream API response against its reviewed OpenAPI contract."""
+    if name not in TASK_EXECUTION_INPUT_SCHEMAS:
+        raise ContractError("unknown task execution contract")
+    return Draft202012Validator(
+        _contract_output_schema(name),
         format_checker=_OUTPUT_FORMAT_CHECKER,
     )
 
@@ -1546,6 +1572,13 @@ def task_operation_input_schema(name: str) -> dict[str, Any]:
                 properties["idempotency_key"] = _IDEMPOTENCY_KEY_INPUT
                 if parameter.get("required") is True:
                     required.append("idempotency_key")
+            elif wire_name == "If-Match":
+                raw_schema = parameter.get("schema")
+                if not isinstance(raw_schema, dict):
+                    raise ContractError(f"{name} parameter schema is invalid")
+                properties["if_match"] = _resolve_schema_refs(raw_schema, schemas)
+                if parameter.get("required") is True:
+                    required.append("if_match")
             continue
         if location not in {"path", "query"} or not isinstance(wire_name, str):
             continue
@@ -1566,22 +1599,14 @@ def task_operation_input_schema(name: str) -> dict[str, Any]:
 
     request_body = operation.get("requestBody")
     if isinstance(request_body, dict):
-        if name == "task_import_source_content_upload":
-            properties["content_base64"] = {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": TASK_IMPORT_SOURCE_MAX_BASE64_CHARS,
-            }
-            required.append("content_base64")
-        else:
-            content = request_body.get("content")
-            media = content.get("application/json") if isinstance(content, dict) else None
-            raw_schema = media.get("schema") if isinstance(media, dict) else None
-            if not isinstance(raw_schema, dict):
-                raise ContractError(f"{name} request body schema is invalid")
-            properties["body"] = _resolve_schema_refs(raw_schema, schemas)
-            if request_body.get("required") is True:
-                required.append("body")
+        content = request_body.get("content")
+        media = content.get("application/json") if isinstance(content, dict) else None
+        raw_schema = media.get("schema") if isinstance(media, dict) else None
+        if not isinstance(raw_schema, dict):
+            raise ContractError(f"{name} request body schema is invalid")
+        properties["body"] = _resolve_schema_refs(raw_schema, schemas)
+        if request_body.get("required") is True:
+            required.append("body")
 
     result: dict[str, Any] = {
         "type": "object",

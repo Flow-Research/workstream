@@ -100,7 +100,7 @@ async def test_task_evidence_project_scope(task_client):
     project = await create_active_project(task_client)
     foreign = await create_active_project(task_client, slug="foreign-evidence")
     outsider = await create_draft_task(task_client, foreign["id"])
-    states = {"draft", "screening", "ready", "in_progress", "submitted", "evaluation_pending", "review_pending", "needs_revision"}
+    states = {"draft", "ready", "in_progress", "submitted", "evaluation_pending", "review_pending", "needs_revision"}
     tasks = {status: await (create_draft_task if status == "draft" else create_ready_task)(task_client, project["id"]) for status in states}
     factory = db_session.get_session_factory()
     async with factory() as session, session.begin():

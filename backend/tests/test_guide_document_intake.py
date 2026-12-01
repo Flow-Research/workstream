@@ -948,3 +948,87 @@ async def test_document_container_limit_rejects_before_admission(project_client)
     )
     assert upload.status_code == 422, upload.text
     await _assert_no_upload_effects()
+
+
+async def test_guide_document_upload_authorize_and_stream_without_base64(project_client):
+    """Issue a single-use GuideDocumentUpload token and stream raw bytes directly."""
+    await _provision_put_resolver(project_client)
+    project = await create_project(project_client)
+    created = await project_client.post(
+        f"/api/v1/projects/{project['id']}/guides",
+        headers=auth_headers() | {"Idempotency-Key": str(uuid4())},
+        json={
+            "version": "streamed-v1",
+            "task_examples": [{"content": "Review a claim using the streamed guide."}],
+            "documents": [{"label": "guide.md", "media_type": "text/markdown"}],
+        },
+    )
+    assert created.status_code == 201, created.text
+    guide = created.json()
+    doc_id = guide["documents"][0]["document_id"]
+    content = b"# Streamed Project Guide\n\nZero base64 required.\n"
+    sha256 = f"sha256:{hashlib.sha256(content).hexdigest()}"
+    key = str(uuid4())
+    auth_path = (
+        f"/api/v1/projects/{project['id']}/guides/{guide['id']}"
+        f"/documents/{doc_id}/upload-authorizations"
+    )
+    auth_body = {"media_type": "text/markdown", "byte_count": len(content), "sha256": sha256}
+
+    first = await project_client.post(auth_path, headers=auth_headers() | {"Idempotency-Key": key}, json=auth_body)
+    assert first.status_code == 200, first.text
+    assert first.headers.get("cache-control") == "no-store"
+    desc1 = first.json()
+    assert desc1["generation"] == 1 and desc1["token_type"] == "GuideDocumentUpload"
+    assert desc1["upload_token"].startswith("wsg1.")
+
+    rotated = await project_client.post(auth_path, headers=auth_headers() | {"Idempotency-Key": key}, json=auth_body)
+    assert rotated.status_code == 200, rotated.text
+    desc2 = rotated.json()
+    assert desc2["generation"] == 2 and desc2["upload_token"] != desc1["upload_token"]
+
+    stale = await project_client.post(
+        desc1["upload_path"],
+        headers={
+            "Authorization": f"GuideDocumentUpload {desc1['upload_token']}",
+            "Idempotency-Key": key, "Content-Type": "text/markdown", "Content-Length": str(len(content)),
+        },
+        content=content,
+    )
+    assert stale.status_code == 401, stale.text
+
+    mismatch = await project_client.post(
+        desc2["upload_path"],
+        headers={
+            "Authorization": f"GuideDocumentUpload {desc2['upload_token']}",
+            "Idempotency-Key": key, "Content-Type": "text/markdown", "Content-Length": str(len(content)),
+        },
+        content=b"X" * len(content),
+    )
+    assert mismatch.status_code == 422, mismatch.text
+
+    uploaded = await project_client.post(
+        desc2["upload_path"],
+        headers={
+            "Authorization": f"GuideDocumentUpload {desc2['upload_token']}",
+            "Idempotency-Key": key, "Content-Type": "text/markdown", "Content-Length": str(len(content)),
+        },
+        content=content,
+    )
+    assert uploaded.status_code == 202, uploaded.text
+    receipt = uploaded.json()
+    assert receipt["document_id"] == doc_id and receipt["sha256"] == sha256 and receipt["byte_count"] == len(content)
+
+    replay = await project_client.post(
+        desc2["upload_path"],
+        headers={
+            "Authorization": f"GuideDocumentUpload {desc2['upload_token']}",
+            "Idempotency-Key": key, "Content-Type": "text/markdown", "Content-Length": str(len(content)),
+        },
+        content=content,
+    )
+    assert replay.status_code == 401, replay.text
+
+    consumed = await project_client.post(auth_path, headers=auth_headers() | {"Idempotency-Key": key}, json=auth_body)
+    assert consumed.status_code == 409, consumed.text
+    assert consumed.json()["error"]["code"] == "guide_document_upload_already_consumed"

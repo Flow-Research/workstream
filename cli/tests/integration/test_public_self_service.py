@@ -82,7 +82,7 @@ async def test_installed_cli_uses_only_public_profile_and_project_context(
     # Reused canonical activation fixtures arrange identities at this issuer.
     # This remains a local HMAC verifier, not a deployed Flow certification.
     env["WORKSTREAM_E2E_FLOW_ISSUER"] = "https://identity.flowresearch.tech"
-    env["WORKSTREAM_FLOW_AUTH_ISSUER"] = env["WORKSTREAM_E2E_FLOW_ISSUER"]
+    env["WORKSTREAM_TOKEN_ISSUER"] = env["WORKSTREAM_E2E_FLOW_ISSUER"]
     assert_isolated_database_url(env["WORKSTREAM_DATABASE_URL"])
     issuer, audience, secret = flow_settings(env)
     tokens = {
@@ -212,9 +212,7 @@ async def test_installed_cli_uses_only_public_profile_and_project_context(
                 assert {k: v for k, v in actual.items() if k not in touched} == {
                     k: v for k, v in saved.json().items() if k not in touched
                 }
-                assert (
-                    actual["admin_roles"] == [] and actual["project_role_grants"] == []
-                )
+                assert actual["admin_roles"] == [] and actual["project_roles"] == []
             for flags in (
                 ("--display-name", ""),
                 ("--display-name", "   "),

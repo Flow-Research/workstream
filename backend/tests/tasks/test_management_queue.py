@@ -125,7 +125,7 @@ async def test_management_queue_pagination(task_client, monkeypatch, method):
 @pytest.mark.parametrize("method", READS)
 async def test_management_queue_all_states(task_client, monkeypatch, method):
     """Later statuses are read fixtures, not claims that later lifecycle commands ran."""
-    states = {"draft", "screening", "ready", "in_progress", "submitted",
+    states = {"draft", "ready", "in_progress", "submitted",
               "evaluation_pending", "review_pending", "needs_revision"}
     assert states == {state for transition in ALLOWED_TASK_TRANSITIONS for state in transition}
     project = await create_active_project(task_client)
@@ -144,7 +144,7 @@ async def test_management_queue_all_states(task_client, monkeypatch, method):
     async with factory() as session:
         stored = (await session.scalars(select(WorkstreamTask).where(WorkstreamTask.project_id == project["id"]))).all()
         expected = {UUID(row.id): row.status for row in stored}
-        assert set(expected.values()) == states and len(expected) == 8
+        assert set(expected.values()) == states and len(expected) == 7
         page = await getattr(TaskRepository(session), method)(TaskQueueRequest(UUID(project["id"])))
         assert {item.task_id: item.status for item in page.items} == expected
         assert page.next_cursor is None
@@ -197,10 +197,10 @@ async def test_management_queue_transaction(task_client, method):
         await session.rollback()
     async with factory() as session:
         row = await session.get(WorkstreamTask, task["id"])
-        row.status = "screening"
+        row.status = "in_progress"
         await session.flush()
         page = await getattr(TaskRepository(session), method)(request)
-        assert page.items[0].status == "screening" and session.in_transaction()
+        assert page.items[0].status == "in_progress" and session.in_transaction()
         await session.rollback()
     async with factory() as observer:
         assert (await observer.get(WorkstreamTask, task["id"])).status == "ready"

@@ -15,6 +15,18 @@ Implementation claims require merged code, migrations, tests, and review
 evidence. A plan or open pull request is not implemented behavior. Open pull
 requests are the transient view of work currently under review.
 
+The configuration-only artifact readiness route is removed. Actual binding,
+receipt, verification-job and admission-usage diagnostics remain authorized
+Operator reads; none replaces live deployment storage qualification.
+
+The self-profile response omits the never-populated `project_role_grants` field;
+project membership and scoped authorization-context reads expose actual grants
+and effective permissions under their existing authorization.
+
+The public API has one process-response check, `GET /api/v1/health`. It does not
+claim PostgreSQL, storage or background-job readiness. The duplicate `/health` route is
+removed; hosted probes use the canonical versioned URL.
+
 The former PILOT-04 execution harness and simulated hosted issuer are retired.
 Past drill reports remain historical evidence, not runnable current tooling.
 Use the [current Flow Identity deployment](../deploy/identity/README.md#verification-scope)
@@ -32,22 +44,6 @@ its complete public output shape and publishes only a fully validated traversal.
 Separate CLI task-audit commands consume the existing exact Audit Authority
 locked-context and bounded evidence GETs; they do not broaden manager or
 contributor disclosure, grant authority for later pages, or export full history.
-
-Original-bound fulfillment evidence has four authenticated service APIs: report,
-exact-event lookup, bounded source evidence and linked exception reporting.
-Signed PostgreSQL proof covers exact replay, committed-response-loss recovery,
-post-flush response rollback, lookup-miss authority and pre-provisioning/wire
-refusals. Additional signed PostgreSQL proof covers mixed report/exception
-ordering, link-revocation and lifecycle races, native source/authority/closure
-refusals, immutable evidence and post-wait receiver time. Rollback-contained
-guard-removal probes discriminate body and stale-snapshot defenses. Dedicated
-Finance storage (`0075`–`0077`), closed AUTH catalogue, `finance-worker`
-profile and `/api/v1/ready`, contributor NGN bank accounts, exact conversion,
-planning, points credit, human bank-transfer authorization, ADR 0014 Paystack
-adapter/webhook verifier, OAuth2 HTTP clients, and `/api/v1/finance/*` REST
-routers are implemented and verified against PostgreSQL 16 and local HTTP stubs;
-live Paystack sandbox qualification and hosted deployment rollout remain pending
-sandbox credentials.
 
 External-checker registry preparation has a supported bearer-authenticated
 system Operator API for immutable registration, lost-response replay and exact
@@ -121,7 +117,7 @@ and truthful loaded-page/evidence states, without new API or product operations.
 [WS-CLI-001-51](../.commitrail/initiatives/WS-CLI-001/WS-CLI-001-51.md) adds direct
 collection navigation and confirmed Claim through the existing
 public API, with caller-owned saved keys and explicit replay. Contribution
-Evidence remains an explicit CLI handoff; ZIP preparation/Submission, other
+Evidence remains an explicit CLI handoff; ZIP submission, other
 TUI mutations and management remain separate. Neither this interface nor release automation
 establishes hosted operation or a published binary.
 
@@ -130,6 +126,50 @@ refreshes on authorized self-profile GET/PATCH when the token is newer. Workstre
 CLI and MCP cannot edit email. Optional issuer name seeds first admission; subsequent
 display-name edits, including clearing it, remain local. Identity and authority remain
 bound to issuer/subject, not email; signed email is not proof of mailbox verification.
+The optional POST quality email uses a signed positive mailbox-verification
+claim for the active exact-project contributor and refreshes it through the same
+issuer-owned observation.
+
+The [single-request submission specification](spec_submission_execution.md) governs
+[WS-SUBMIT-001](../.commitrail/initiatives/WS-SUBMIT-001/OVERVIEW.md). The current
+implementation exposes one raw-ZIP mutation through API and CLI, paired with
+single-use upload authorizations (`POST /api/v1/tasks/{task_id}/submission-upload-authorizations`,
+[spec_mcp_submission_upload.md](spec_mcp_submission_upload.md)) so MCP clients
+authorize bounded direct uploads without Base64 ZIP payloads, with durable
+intake/source custody, bounded streaming, one-session PRE, atomic T4 acceptance
+and dedicated durable T5 finalization into the existing Submission/POST owners.
+Exact source generations stay protected while accepted work awaits finalization.
+Indexed cleanup reconciles known operation writes and releases charges only after
+confirmed settlement; genuinely absent-operation inventory is optional.
+
+Guide setup uses a single consolidated route
+(`POST /api/v1/projects/{project_id}/guides/{guide_id}/setup` with
+`mode: "assistant" | "manager_authored"`), replacing the separate
+`/requirements/compile` endpoint. Pre-launch database migrations are squashed to
+`0001_v01_baseline` followed by `0002_submission_upload_auth`, and optional
+Resend notifications deliver branded HTML and plaintext emails for
+`needs_revision`/rejection feedback (preserving `assignment_id`-only privacy),
+project role grants, and admin role grants when configured.
+
+Superseded preparation writers and history reads are removed. Current intake
+status and PRE feedback are exposed by exact submission-operation and assignment
+reads; retained preparation evidence is not deleted.
+New policies require exactly one project image per phase, separate from the
+Workstream PRE default. Locked `human_review_required=false` lets passing required
+POST invoke shared automatic acceptance and contribution/award creation. Default
+true retains `review_pending` and its guards; live human review remains deferred.
+Scoped PostgreSQL/MinIO, client and real Redis/Celery child-recovery proofs exist.
+The connected local API/separate AWS runner journey proves automatic acceptance,
+PRE and POST rejection, exact source/contribution custody and default review_pending.
+Live AWS versioned-source permissions, cleanup and lost-acknowledgement recovery
+are qualified. The contributor CLI/MCP journey through the deployed API and Celery
+services proves PRE rejection, POST revision, same-assignment correction and unpaid acceptance.
+The separate Smol deadline/isolation fixture passes with normal admission restored.
+The deployed Celery cleanup consumer deleted the exact age-eligible rejected
+S3 version and preserved both accepted versions.
+Remaining native fault cases, supported uploads and tighter project-limit enforcement,
+the hosted required-review guard and final release checks remain open. Multiple API
+replicas/runners and broad load campaigns are user-deferred.
 
 ## Product Goal
 
@@ -138,7 +178,7 @@ Workstream turns governed work into trusted `ContributionRecord` facts:
 ```text
 Project Guide
 -> governed Task
--> artifact preparation and pre-submission intake checks
+-> raw ZIP upload and pre-submission intake checks
 -> immutable Submission
 -> post-submission evaluation against locked requirements
 -> policy-governed acceptance: authorized human Review or automated decision
@@ -212,17 +252,8 @@ controller’s internal Operator-authorized phase transitions and current-genera
 participant gates. The controller refuses retained pre-authority acceptance
 facts before entering live. ARCH-04E3-B's reviewed manifest describes selected
 production routing; payment delivery remains unavailable, and
-selected automatic awards, original-source roots/ordinals and selector-only
-outbox custody commit atomically under an activation-anchored source UUID.
-Four original-bound COMP evidence APIs and three request-bound AUTH actions are
-active, with bounded signed native replay, rollback, concurrency, revocation and
-guard proof. Dedicated Finance storage, `finance-worker` topology/entrypoint,
-`/api/v1/ready`, contributor bank accounts, exact planning/credit/transfer
-execution, Paystack adapter/webhook inbox, OAuth2 HTTP clients, and
-`/api/v1/finance/*` REST surfaces are implemented and verified on PostgreSQL 16
-with local HTTP stubs; live Paystack sandbox qualification, hosted Compose
-rollout, and final full-suite release proof remain required before external
-fulfillment activation.
+conditional award facts remain atomic, while obligation/root/cutoff machinery
+belongs to later fulfillment activation.
 
 The setting is configurable through the existing authorized policy writer;
 creation defaults true and omitted replacements inherit the predecessor.
@@ -261,20 +292,6 @@ automated acceptance. Human review/revision still belongs to the complete v0.1 r
 
 ## Executive Snapshot
 
-Sized reward-policy authoring and publication expose one common financial header,
-three explicit submitter tiers and a separate fixed reviewer amount to covering
-Project Manager or Finance grants. Unpaid rules need no financial setup. The
-unreleased v0.1 replacement removes competing reward-model versions and old
-response/hash readers. New manual and imported tasks record immutable size,
-with `small` on omission and one current receipt format. Exact selection follows
-Task, Assignment, admission and immutable Submission into shared acceptance and
-zero-or-one selected awards. Bounded public money/points automatic acceptance and
-the default human-review handoff pass, including original-result replay after a
-financial rebase. Revised-Submission, failure/retry, full-suite and durable-worker
-qualification remain; Finance execution is unfinished. Unit and binding
-administration stays Finance-only. See the
-[reward and fulfillment change record](../.commitrail/changes/finance-rewards-fulfillment.md).
-
 Identity, authorization, guide ingestion, unified compilation and
 public manager proposal/approval operations and terminal guide activation are
 implemented. Compilation uses bounded source read/search tools behind the chosen
@@ -302,11 +319,11 @@ selected zero independent GitHub approvals; omission still requires one, and
 shared Harnessy retains its minimum of one. Locked false ReviewPolicy passing
 POST reached shared acceptance, one submitter ContributionRecord and one earned
 100 FLOW award with null Review references. [Exact hosted evidence](https://github.com/Flow-Research/workstream/blob/d713594ebf04a125917edb0ec981d380cf8047b4/docs/reports/garden-hosted-drill-2026-11-06.md). Managers discover exact activation selections through the authorized
-draft post-policy read; ContributionPolicy publication remains separate. Task policy
-lineage, public ZIP preparation and admission-backed immutable Submission creation
-are implemented for initial work and exact checker remediation. Their complete
-public API and Celery service journey passed its bounded local drill under
-public guide inputs and recorded inference. TASK
+draft post-policy read; Finance publication remains separate. Task policy
+lineage and raw-ZIP accepted-source finalization are implemented for initial work
+and exact checker remediation. Earlier preparation/admission journey receipts
+remain historical evidence; they do not qualify the replacement native public
+submission flow. TASK
 now reserves and replays exact post-submit routing requests internally. Hidden
 AUTH binds those requests to exact source and branch consequences through
 canonical PREP. The hidden authorized outcome operation commits source custody
@@ -342,9 +359,9 @@ Operator reconciliation classifies uncertain post-submit request/completion
 deliveries and appends at most one child to verify committed effects or invoke
 the existing owner after proving no effect. Unresolved sources and an UNKNOWN
 child remain held. Full hosted interruption proof remains outstanding. PILOT-04 registers
-selected request and completion handlers in production composition. ARCH-02I-B
-publishes ZIP preparation and the canonical admission-backed Submission POST in
-OpenAPI. Current completion classification has no `task_setup_blocked` path, so
+selected request and completion handlers in production composition. WS-SUBMIT-001
+publishes the raw-ZIP Submission POST and exact submission-operation progress in
+OpenAPI; the superseded preparation mutation is absent. Current completion classification has no `task_setup_blocked` path, so
 a manager-visible setup-fault hold is future safety work rather than a
 first-journey prerequisite.
 
@@ -417,10 +434,11 @@ Selected production request/completion composition and
 supported false-guide activation are implemented. A known pre-effect non-live REV refusal returns bounded OUTBOX retry after rollback; exhaustion dead-letters without automatic reopen. A setup-fault hold is future safety work because no current selected production result emits `task_setup_blocked`. Human review/revision, conditional fulfillment, operations and
 release proof remain later v0.1 work.
 
-The [single-host installation path](../deploy/hosted/SINGLE_HOST.md) includes
-private persistent PostgreSQL/Redis, fresh credential initialization and ordered
-backing-service startup/shutdown alongside the existing hosted owners. Managed
-databases remain supported. A [private single-host MVP drill](https://github.com/Flow-Research/workstream/blob/d713594ebf04a125917edb0ec981d380cf8047b4/docs/reports/mvp-single-host-2026-11-11.md)
+The [app-host release path](../deploy/hosted/README.md#start-and-inspect) includes
+optional private persistent PostgreSQL/Redis, fresh credential initialization
+and ordered backing-service startup/shutdown alongside the existing hosted
+owners; checker execution now uses the separate runner. Managed databases remain
+supported. A historical [private single-host MVP drill](https://github.com/Flow-Research/workstream/blob/d713594ebf04a125917edb0ec981d380cf8047b4/docs/reports/mvp-single-host-2026-11-11.md)
 qualified the 2 vCPU/8 GiB deployment for one contributor journey: fresh identity,
 intake failure, verified S3 Submission, external POST failure/correction, automatic
 acceptance, exact contribution/10-point award and replay. Selected CLI/MCP reads
@@ -434,7 +452,7 @@ preparation returns retryable unavailability, POST requests and reconciliation
 remain in PostgreSQL, and ordinary Celery delivery continues. Assembled split-host
 checker operation remains unqualified. The operator app-only host is deployed; public identity login, API profile access, browser OAuth/PKCE and the MCP profile tool passed after migration.
 
-The [independent MCP package](../mcp_server/README.md) implements 132
+The [independent MCP package](../mcp_server/README.md) implements 135
 self-service, administrative access, actor/identity-lifecycle, project-shell,
 project-participation, guide-metadata, draft-policy, contributor-workspace,
 contribution-evidence, contribution-policy, complete guide-lifecycle,
@@ -494,18 +512,18 @@ CLI grant list/detail now expose the existing authorized qualification and
 revocation history: one filtered count-free page with explicit continuation,
 or one exact project/grant. Current authority remains backend-owned; no global
 actor directory, role cache or automatic decisions are added.
-CLI contribution-policy current/exact-version reads expose the authorized
-project policy graph, including empty or complete drafts, published/open-draft
-selectors and retained historical versions. Backend selection and a current
-covering Project Manager or Finance Authority grant govern each call. Unit and
-binding administration remains Finance-only. CLI draft creation, complete current
-rule replacement, publication and retirement use the public policy operations
-with explicit retry keys and immutable receipts. Guide activation is separate. CLI contribution-evidence commands now provide self and authorized
+CLI contribution-policy current/exact-version reads now expose the authorized
+Finance policy graph, including empty drafts, published/open-draft selectors and
+retained historical versions. Backend selection and current Finance authority
+remain decisive; PM-only permission does not suffice. CLI draft creation, complete
+rule replacement, publication and retirement now use the existing public Finance
+operations with explicit retry keys and immutable receipts. Guide activation is
+separate. CLI contribution-evidence commands now provide self and authorized
 project reads, including exact server CSV downloads. Backend fixed-membership
 pagination and the CLI's bounded internal traversal preserve complete selections
 through 100,000 contributions without exposing cursor controls.
-Explicit CLI ZIP preparation, admission-backed creation/replay, submission history
-and contributor checker findings now consume the public APIs. PILOT-READ-1 adds
+CLI raw-ZIP submission, accepted receipt replay, exact operation progress,
+submission history and contributor checker findings consume the public APIs. PILOT-READ-1 adds
 typed attempt status, `decided_at` and finding counts to history, and per-finding
 `check_id`/`path`/`line` to checker results. The CLI also exposes the seven
 existing manager task requirements/context,
@@ -517,9 +535,13 @@ own cross-project reads with their own AUTH actions: the projects where the
 caller holds an exact grant, and, limited to projects where the caller holds a
 current Submitter grant, claimed assignments with a server-computed next
 action and the work-context revision context, attempts with finding counts,
-intake preparations, and a summary with award totals; plus filtered manager
-task lists; the CLI `me`,
-`task preparations` and `project tasks` filter commands consume them.
+a summary with award totals, and exact submission-operation progress; plus
+filtered manager task lists. CLI preparation-command reconciliation follows
+the API contract phase; removed routes must not be treated as available.
+The canonical API error envelope carries bounded typed field/item corrections;
+raw validation values and secondary `detail` output are excluded. MCP/CLI error
+contract adaptation follows API qualification, rather than retaining parallel
+response formats.
 PILOT-READ-3 adds the Project Manager's project-wide reads, each with its own
 AUTH action: guide versions, one guide with its documents and selected
 policies, a side-effect-free activation readiness dry run that reports the
@@ -527,13 +549,13 @@ unmet activation conditions it evaluates (a check whose inputs are missing is
 not evaluated) with activation's own refusal code, verified
 read-back of an uploaded guide original, every attempt and claim, a project
 summary with award totals,
-task import batches and ZIP preparations with finding counts; plus the Finance
+task import batches; plus the Finance
 list of every ContributionPolicy version. The CLI `project guide
 list|show|readiness|document`, `project submissions|assignments|summary|import-batches`,
-`project preparations` and `project contribution-policy list` commands consume
-them. Preparation does
-not create a Submission; readiness recovery is an explicit same-key POST replay,
-not a polling GET. PILOT-08 exposes frozen revision-change summaries through
+`project contribution-policy list` commands consume them. Historical preparation
+reads are removed; their stale client commands await the subsequent client phase. The current raw-ZIP command
+returns accepted custody before durable finalization creates the Submission;
+selector-bound GETs observe progress and exact same-key POST resolves replay. PILOT-08 exposes frozen revision-change summaries through
 contributor task context and requires the exact preparation acknowledgement for
 checker-remediation intake. CLI submission/history text distinguishes the absence
 of that summary in historical responses from the separate current task-context
@@ -659,8 +681,9 @@ Both stages enforce quality, but answer different questions and produce
 different outcomes. They are not one combined checker phase.
 
 The phase is distinct from the execution method. Static inspection and other
-checks that can reliably finish within 60 seconds belong before Submission
-creation, even when they use durable execution and polling. Longer work,
+checks intended to meet the approximately 60-second experience target belong
+before Submission creation. PRE runs in the foreground with an explicitly
+qualified finite aggregate envelope; 60 seconds is not an inferred hard cutoff. Longer work,
 repeated trials and model evaluation belong in background POST. Automation alone
 does not make a check POST. Recording a model evaluator's inputs and result does
 not promise identical judgments on rerun; it still needs an explicit
@@ -668,7 +691,7 @@ implementation, runtime dependency and policy binding.
 
 | Stage | Purpose and examples | Policy and execution boundary | Outcome |
 | --- | --- | --- | --- |
-| Pre-submission intake checks | Is this bounded package check acceptable before creating a Submission? Check static structure, required/forbidden files, evidence integrity and other work that reliably completes within 60 seconds. | The locked selected PRE policy runs the single Workstream default followed by every required digest-pinned project image on ART-verified material. PRE may use durable execution and polling, but a proposed check and selected registry deadline must remain within the 60-second boundary. | Blocking failures return correction feedback and prevent Submission creation. Passing intake does not prove the task is accepted or ready for review. |
+| Pre-submission intake checks | Is this bounded package check acceptable before creating a Submission? Check static structure, required/forbidden files and evidence integrity within the qualified PRE envelope. | One PRE session runs the Workstream default followed, on success, by the single approved project image against the exact sealed source. The foreground operation has explicit admission and aggregate deadlines; POST and T5 use durable consumers. | Blocking failures return correction feedback and prevent Submission creation. Passing intake does not prove the task is accepted or ready for review. |
 | Post-submission evaluation | Does the submitted work meet checks that need longer execution, repeated trials or model evaluation? Evaluate the exact immutable work and evidence under the locked requirements. | The Submission-stamped external POST policy drives approved digest-pinned images through the Rust service and durable `CheckerRun` ownership after immutable Submission creation. Only supported, registered checks execute. 04F1 verifies current completed failure evidence through the same CHECKERS port. The locked project revision policy requires an explicit integer cap `N >= 0` and positive deadline hours. | Persist current evidence. The hidden authorized operation publishes exact source custody. `allow_review` branches on locked ReviewPolicy: true moves TASK to `review_pending`; false invokes shared acceptance under TASK authority. Exact current `needs_revision` with another revision remaining moves TASK to contributor remediation under either mode, with a running or setup-paused PostgreSQL window and no REV/CON effects. Failure on the final permitted attempt immediately records rejection and exhaustion, closes the assignment as `revision_exhausted`, and returns TASK to `ready` without another preparation or window. CHECKERS never writes TASK state or acceptance itself. B8 supplies completion custody; PILOT-04 registers selected request/completion production delivery. |
 
 PR #697's intended initial setup reads only assigned guide documents and task
@@ -677,12 +700,12 @@ and POST check specifications, never registry matches, image choices or runtime
 availability. PM and engineering review the suggestions; engineering implements
 and registers external images. An authorized Project Manager makes explicit PRE
 and POST image attachment choices during policy approval. The phase lists are
-independent of suggestion IDs and may intentionally be empty; the Workstream
+independent of suggestion IDs and each require exactly one approved project image; the Workstream
 PRE default stays separate. Approval locks exact image digest and configuration.
 Registration after proposal does not change its hash or require another setup
 run. Missing implementation does not block a source-sufficient proposal. Both
-phase lists must be present; explicit empty lists are valid, and suggestions impose
-no image-membership requirement. Retained
+phase lists must be present and contain exactly one selection; missing, empty or
+multiple selections are rejected. Suggestions impose no image-membership requirement. Retained
 result bytes and hashes remain immutable evidence, not an alternate compiler or
 executor. Setup inference is not a runtime judge.
 The inference adapter drafts a candidate, then reviews source coverage in a fresh
@@ -705,27 +728,41 @@ cannot be reused as post-submission review-gate evidence. See the
 | Identity and actor resolution | **Live foundation** | Flow-token verification; canonical ActorProfile and ActorIdentityLink; human/service separation; lifecycle controls; canonical `/actors/me` self-read with duplicate `/auth/me` removed; suspension denies both self-read and self-update; CLI privileged exact-actor/profile and identity-link reads and explicit separate profile/link lifecycle writes remain distinct from self-service and backend guards | Final end-to-end operational and conformance proof |
 | Authorization kernel | **Live foundation** | Closed action/permission catalogues; deny-by-default evaluation; grants; exact-project, privacy-safe candidate read now consumed by the CLI; fixed services; rate controls; opaque transaction-bound PREP; atomic decision evidence; CLI scope-filtered administrative grant/catalogue reads and explicit keyed grant issue/revoke consume existing public APIs without local authority decisions | Activate only the remaining owner-proven TASK, checker, REV, and CON boundaries; remove obsolete authority after replacement paths are live |
 | System project catalogue | **Bounded public API and CLI read** | WS-CLI-001-46 adds `GET /api/v1/projects` and `workstream project list` for current system Project Manager, Operator, Finance or Audit `project.read` grants; each signed page exposes only ID, name and status. `me projects` retains exact-grant membership semantics. | System-catalogue TUI picker integration, deployed CLI and hosted conformance remain separate |
-| Project Guide source custody | **Live foundation** | Guide creation declares documents and task examples; public document upload; immutable internal metadata snapshots; draft guide and review/revision policy writes with fresh-authorized exact replay of original receipts; exact run-scoped setup reads and assigned-task locked-original reads; S3-backed originals and isolated agent document inspection; exact document generation through separate manager approvals and public exact-authorized CP07 activation; Project Manager guide list, guide detail, activation readiness dry run and verified original read-back (PILOT-READ-3); the CLI exposes existing administrative active-chain and retained sufficiency/artifact-policy reads, keyed human sufficiency writes, and separate manual artifact-policy draft create/update with backend-owned policy decisions | Hosted original upload/read-back, task examples and Celery inference are proven. The current guide has independent human attachments, separate approvals and activation; earlier guide approvals remain retained history. Complete reader/isolation and contribution-journey scenarios; manual drafts are not compiled activation proposals and deployed CLI remains separate |
+| Project Guide source custody | **Live foundation** | Guide creation declares documents and task examples; public document upload; immutable internal metadata snapshots; draft guide and review/revision policy writes with fresh-authorized exact replay of original receipts; exact run-scoped setup reads and assigned-task locked-original reads; S3-backed originals and isolated agent document inspection; exact document generation through separate manager approvals and public exact-authorized CP07 activation; Project Manager guide list, guide detail, activation readiness dry run and verified original read-back (PILOT-READ-3); administrative reads expose the active chain and retained sufficiency and artifact-policy evidence | Hosted original upload/read-back, task examples and Celery inference are proven. The current guide has independent human attachments, separate approvals and activation; earlier guide approvals remain retained history. Complete reader/isolation and contribution-journey scenarios; remove client commands that target retired guide writes |
 | Unified Project Guide compilation | **Live setup and manager proposal operations** | Upload commits custody only; an explicit exact-project PM request selects assistance (`/setup`) or provider-free uploaded manager rules (`/requirements/compile`) and dispatches one immutable attempt through Celery; complete result and crash/recovery custody; distinct pre/post proposals; typed per-requirement classification and checker specifications; deterministic sufficiency and submission-artifact-policy projections; immutable authorized setup finalization; public exact manager review, pre-submit approval and manual correction dispatch; automatic deterministic post-policy derivation, public complete policy read, separate approval and shared correction custody. Neutral read/search tools support statically registered OpenAI Agents SDK and OmniCoreAgent adapters in mutually exclusive inference images, while provider-free `manager_authored` compiles a manager-uploaded rules document with no inference or provider resources ([runtime initiative](../.commitrail/initiatives/WS-AGENT-001/OVERVIEW.md), [manager-authored record](../.commitrail/changes/manager-authored-guide-runtime.md)). Inference attempts snapshot an exact immutable model profile and use the shared project-funded proxy; fixed document-tool limits must fit that profile and provider credentials remain outside the setup process. PR #697 supplies a source-sufficient proposal even without registered implementations; retained prior results keep exact hashes and reads and cannot execute through a compatibility path. Exact Omni SDK, mutually exclusive release-image, parser-isolation and real-MinIO proofs pass. Both inference adapters pass the same original-guide public API, durable Celery, real-parser and MinIO path; the Omni run stopped at a warning-ready manager draft with no bindings, approval or activation. The Terminal Systems handoff has project-owned PRE and POST implementations. POST uses the shared bounded model session, isolated trial capability and approved revision material. PR #697 removes registry, image and runtime choices from model input and output; human-selected phase attachments are validated at approval. Initial setup receives assigned guide documents and task examples only, apart from trusted system instructions. Explicit corrections additionally receive the PM's bounded written feedback, without prior proposals or image selections. Project semantics remain outside the generic Rust service. The [checker implementation](../examples/terminal_systems/checkers/README.md) separates rule, service-image, storage and trial qualification. | Historical source-only setup and explicit PM correction are live-proven. Hosted Garden uploads prove no implicit request or model effects; explicit provider-free compilation/replay, separate approvals/activation, task claim and real PRE failure/replay are proven without a Submission. Optional inference-request deployment and committed-request recovery remain separate; the live Garden v3 drill separately verified the open PR current head and trusted CI under an explicit zero-GitHub-approval configuration, then accepted one Submission with an earned 100 FLOW award. Earlier guides and tasks retain their original locks. Controlled composition alone establishes no live GitHub or review fact. [Garden evidence](https://github.com/Flow-Research/workstream/blob/d713594ebf04a125917edb0ec981d380cf8047b4/docs/reports/garden-hosted-drill-2026-11-06.md). Guide 28 suggestions were independently mapped by the manager to one external PRE and POST image; separate approvals/activation led to the small task's accepted v2 and public contribution. Earlier guide 25/26 evidence remains retained. [Current checkpoint](https://github.com/Flow-Research/workstream/blob/d713594ebf04a125917edb0ec981d380cf8047b4/docs/reports/terminal-systems-hosted-drill-2026-10-27.md). |
-| Contribution policy administration | **Public PM/Finance sized policy workflow; binding administration internal** | Internal Finance Authority adapter-binding lifecycle; public sized ContributionPolicy discovery/read/create/update/publish/retire and version list with covering PM or Finance authority, recoverable draft selectors, common financial headers and exact tier/fixed/unpaid graphs; the current graph and schema replace superseded development formats; immutable operation and event history; internal exact selected-version validation; CP07 binding with live exact-project manager authority of the selected published version to the active guide generation | The earlier unpaid-policy drills remain historical proof. Current-model policy/storage and bounded selected-acceptance checks pass; complete revised-Submission, failure/retry, migration/full-suite and durable-worker qualification. Finance execution remains unfinished. Publication creates no contribution |
-| Task readiness and claim | **Foundation with grant-backed manager and contributor commands** | Task records, assignments and locked work context; guide-bound ContributionPolicyVersion and exact size/definition locked before `READY`, copied to TaskAssignment and immutable Submission; detached project/guide display; public project-scoped ready, management and operational queues with distinct current grant authority and signed bounded live pagination, with typed task status and manager filters by status, assignee, native import batch and update time (PILOT-READ-2); contributor cross-project own-assignment, attempt and summary reads under current Submitter grants (PILOT-READ-2); Project Manager project-wide attempt, claim, summary and import-batch reads (PILOT-READ-3); public contributor/management detail with required immutable task size and exact project and assignment authority; separate current live work-context projections with exact receipt-selected review/revision/ContributionPolicy identities and no obsolete economic fields; explicit management/operational/audit locked-context projections using one historical resolver, with separate public manager, system-Operator and Audit Authority access; immutable contributor/management requirements using one historical translator, with public exact Contributor and Manager authority; the CLI exposes the three exact manager requirements/context reads separately from contributor commands (WS-CLI-001-27); bounded public Audit Authority lifecycle evidence with atomic project/task scoping and exact transition references; separate CLI audit commands consume those two existing Audit Authority GETs with explicit continuation; new manual/import creation records immutable small/medium/large size (omission means small), with one current receipt/hash format; public manager create/screen/release use exact covered Project Manager authority, atomic audit and replay; claim/contributor context use exact-project Submitter grants; assigned context lists documents only and distinct `task.guide.read` verifies locked originals before delivery; separate manager context; durable claim retry receipts with fresh authority and exact assignment checks; hidden exact-assignment invalidation with committed cause verification, delivery fencing, exact fixed-service authority and decision-bound immutable release evidence; atomic authority-loss publication and registered prefork delivery; PILOT-14 exposes both locked contribution types in ready rows and Contributor detail for active exact-project Submitters or Reviewers as unpaid or exact instrument/unit/quantity awards, without Finance binding facts; claim remain Submitter-only | The bounded local journey passed; hosted import, screening, release, immediate claim and exact Claim replay passed for queue recovery. Complete the remaining authority/recovery matrix and contribution journey |
+| Contribution policy administration | **Public Finance policy workflow; binding administration internal** | Internal Finance Authority adapter-binding lifecycle; public ContributionPolicy discovery/read/create/update/publish/retire with exact Finance Authority and recoverable draft selectors, and a Finance list of every version (PILOT-READ-3); immutable operation and event history; internal exact selected-version validation; CP07 binding with live exact-project manager authority of the selected published version to the active guide generation | The bounded local drill and hosted unpaid-policy publication/read-back passed. Remaining policy branches and complete contribution effects need qualification; publication alone creates no contribution |
+| Task readiness and claim | **Foundation with grant-backed manager and contributor commands** | Task records, assignments and locked work context; guide-bound ContributionPolicyVersion locked before `READY` and copied to TaskAssignment; detached project/guide display; public project-scoped ready, management and operational queues with distinct current grant authority and signed bounded live pagination, with typed task status and manager filters by status, assignee, native import batch and update time (PILOT-READ-2); contributor cross-project own-assignment, attempt and summary reads under current Submitter grants (PILOT-READ-2); Project Manager project-wide attempt, claim, summary and import-batch reads (PILOT-READ-3); public contributor/management detail with exact project and assignment authority; PR #708 adds approved project originals before claim and an exact own-assignment status, feedback and evidence read; separate current live work-context projections with exact receipt-selected review/revision/ContributionPolicy identities and no obsolete economic fields; explicit management/operational/audit locked-context projections using one historical resolver, with separate public manager, system-Operator and Audit Authority access; immutable contributor/management requirements using one historical translator, with public exact Contributor and Manager authority; the CLI exposes the three exact manager requirements/context reads separately from contributor commands (WS-CLI-001-27); bounded public Audit Authority lifecycle evidence with atomic project/task scoping and exact transition references; separate CLI audit commands consume those two existing Audit Authority GETs with explicit continuation; public manager create/screen/release use exact covered Project Manager authority, atomic audit and replay; claim/contributor context use exact-project Submitter grants; ready and own-assignment context list exact locked originals and `task.guide.read` verifies each download before delivery; separate manager context; durable claim retry receipts with fresh authority and exact assignment checks; hidden exact-assignment invalidation with committed cause verification, delivery fencing, exact fixed-service authority and decision-bound immutable release evidence; atomic authority-loss publication and registered prefork delivery; PILOT-14 exposes both locked contribution types in ready rows and Contributor detail for active exact-project Submitters or Reviewers as unpaid or exact instrument/unit/quantity awards, without Finance binding facts; claim remain Submitter-only | The bounded local journey passed; hosted import, screening, release, immediate claim and exact Claim replay passed for queue recovery. Complete the remaining authority/recovery matrix and hosted contribution journey; the isolated real-provider CLI/MCP contribution journey passes |
 | Operator task CLI | **Existing public task operations consumed by the CLI** | The Operator CLI provides separate status-only project pages and exact-project locked-reference reads. Backend Operator authority, assignment consistency, locked lineage and audit remain decisive. Claim starts contributor work atomically; there is no Operator start command. | Native public-API proof is bounded to existing fixtures; hosted/deployed operation, other Operator workflows and published binary remain separate |
 | CLI binary distribution | **Release path prepared; no public release** | WS-CLI-001-44 defines four native targets, `cli-v` exact-source versioning, deterministic archives and SHA-256 manifest, pull-request native installation/API/upgrade/rollback/removal smoke, and separately gated manual GitHub Releases publication | Confirm `cli-release` environment and immutable `cli-v*` tag ruleset; approve an annotated tag and first publication, then download and independently install all public assets. First-release smoke uses a same-source prior-version stand-in, not a previous published release; signing/notarization are absent |
 | Operator artifact diagnosis | **Public API and CLI with exact Operator authority** | Eight bounded artifact GETs use current persisted system-Operator grants and exact AUTH decisions, with response-validated read commits and concealed denials. An independently guarded reasoned verification retry atomically records its decisions, recovery chain and audit; exact replay rechecks authority. The CLI consumes all nine routes, with malformed-lineage rejection and receipt-specific pagination. Signed PostgreSQL proof covers eligible retry, exact replay, wrong-resource refusal and revoked-Operator concealment. | Hosted S3 proof remains separate; diagnosis does not grant provider access or activate AWS |
 | Bulk task import | **Public backend and CLI batch journey** | PILOT-02A supplies exact source custody; PILOT-02B imports 1..500 verified JSON rows under one immutable native batch, retains per-Task AUTH/TaskCreated facts, recovers exact original IDs with fresh authority and exposes batch status; actual 200-row, rollback, concurrent-wait and SQL-custody controls pass on PostgreSQL/MinIO. PILOT-02C adds atomic whole-batch screen/release with fresh per-Task authority, locked guide/policy custody and explicit CLI/CSV commands. WS-CLI-001-31 adds bounded, hash-checked CLI source download through public custody with no-overwrite local publication. Optional task-local criteria remain optional through single/bulk screening and release; required instructions and guide locks remain enforced. | No remaining PILOT-02 implementation gate; deployment and full contributor-lifecycle proof are separate |
-| Contributor artifact preparation | **Public initial and checker-remediation entry** | One outer ZIP up to 500 MiB through the published preparation route (MCP transport: 64 MiB); scratch reservations grow before writes from counted bytes plus bounded headroom; unreadable or structurally rejected ZIPs return sanitized non-retryable 422 feedback before PRE reservation or durable effects; bounded scratch inspection; canonical manifest; shared evaluation-content capacity and exact locked-policy checks before attempts or durable intent; platform and project prechecks; unchanged-work rejection; durable put intent; verification; capacity-charged ready admission; final handoff validates the exact activated historical guide through owner ports; same-key ready replay does not repeat checker or PUT. The preparing contributor reads back their own preparations with outcome, storage state, finding counts and intake findings (PILOT-READ-2); a Project Manager lists a project's preparations with finding counts only (PILOT-READ-3). CLI preparation, read-back, creation/replay and history consume these public owners | Bounded local API/CLI journeys and hosted PRE rejection, lost-response recovery, ready admission and exact replay passed. Hosted CLI/MCP preparation, creation and replay passed in the [fresh resource-qualified journey](https://github.com/Flow-Research/workstream/blob/d713594ebf04a125917edb0ec981d380cf8047b4/docs/reports/managed-mcp-hosted-2026-11-07.md#sealed-size-resource-qualification-and-fresh-hosted-journey). Complete remaining intake negatives, isolation and interruption scenarios |
-| Pre-submission intake checking | **Public selected entry with approved-guide lineage and bounded feedback** | One versioned Workstream default checker enforces safe ZIP/resource bounds, independently verified digest/manifest, high-confidence secret rejection and unchanged-work rejection. Missing summary/attestation produces warnings only. Successful preparation and its exact replay return the same bounded intake results as a blocked one (PILOT-READ-1), so nonblocking findings such as coverage gaps stay visible; CLI preparation prints them. Approved project PRE checks are immutable digest-pinned images run by the Rust service on verified read-only ART material. A supported system Operator API and explicit CLI commands register and read exact immutable external-checker entries with server-selected UUIDv7 identity, fresh authority and replay recovery. Durable selected custody takes TASK before CHECKERS; only a complete pass grants admission to the existing atomic Submission transaction. Both executable catalogues are removed. CLI preparation prints bounded contributor failure details. The same typed adapter also accepts the Smol node's fresh microVM execution receipts, with bounded concurrency and exact-lease recovery; ART uses a separate typed trusted intake capability, prepares after authorized upload/download has been sealed and counted, verifies raw guest exports and closes intake before project execution. API and Celery workers require a configured pinned Smol intake image/socket. Hosted API/Celery composition uses one native Smol endpoint for typed intake and project execution, with read-only client socket mounts and no Compose checker controller. The isolated public Smol drill proved the preceding upload-overlap implementation, zero/two PRE bindings, cancellation, bounded runtime retry/recovery and public Operator POST retry through both governed policy branches | Bounded self-hosted Smol/Celery proof and hosted selected PRE rejection/pass with AWS-verified admission passed. Complete the remaining ZIP, interruption and representative-limit matrix; production Flow certification remains separate. Registry publication alone does not activate an image or change a saved proposal. Work findings create no Submission and preserve in_progress; infrastructure failures retain recoverable outcomes. PR #697 requires explicit authorized phase attachments at approval; public REV lifecycle controls are a separate boundary. Seal-first sizing uses a required image/runtime-bound storage envelope. Pinned cold/maximum-input qualification and a separate fresh hosted CLI/MCP PRE-to-contribution journey passed; [resource evidence and limits](https://github.com/Flow-Research/workstream/blob/d713594ebf04a125917edb0ec981d380cf8047b4/docs/reports/managed-mcp-hosted-2026-11-07.md#sealed-size-resource-qualification-and-fresh-hosted-journey) distinguish VM floors, measured latency and canonical-owner fixtures from public maximum-size uploads. |
-| Immutable Submission creation | **Public admission-backed entry with explicit CLI consumption** | Canonical POST derives contributor identity and consumes a ready admission for initial work or exact checker remediation; durable pre-submit reservation and same-key ready recovery without rerunning checks or PUT; TASK-owned atomic creation with exact assignment ContributionPolicyVersion, locked policy lineage and service/database checked-packet custody; fixed-service artifact binding; exact replay, authority, concurrency and rollback proof. CLI creation/replay and bounded history use these public owners | Bounded local API/CLI unpaid automated-acceptance journeys and hosted immutable Submission creation/exact replay passed. The small hosted POST-to-contribution journey and accepted-state submission replay passed; Garden v3 additionally passed real current-head POST and exact accepted-state replay with one 100 FLOW award. Broader interruption proof remains. Live human-review revision remains separate |
-| Post-submission evaluation and governed outcome | **Selected external execution and production completion routing** | Immutable approved image bindings, Rust service/SDK and typed ART callback grants; exact verified input custody, bounded normalized JSON results and phase authority. Project-owned digest-pinned images implement project requirements inside the generic service contract; the former named terminal-benchmark continuation is retired. The shared service does not interpret project-private build plans or provide a host-side continuation. Production outbox request/completion handlers run selected images and preserve exact restart/replay. True-policy success reaches review_pending; false-policy success invokes shared authorized FinalAcceptance and atomically creates the submitter ContributionRecord and complete frozen award set. Contributor-correctable failures retain exact remediation causes; a supported public system-Operator read and explicit CLI page list expose known finalized infrastructure failures; exact public/CLI retry invokes the existing owner with fresh authority and no spent contributor round. Supported uncertain request/completion reconciliation uses at most one immutable child to verify committed facts or invoke the existing owner after proving no effect; unresolved sources and an UNKNOWN child stay held. PILOT-READ-1 extends the single external result contract with findings carrying `check_id`, `path`, `line` and the `coverage_incomplete` level, and stores each finding immutably. A coverage gap without errors never auto-accepts: under a true ReviewPolicy it reaches review_pending, otherwise it returns to the contributor as `needs_revision` (`checker_coverage_incomplete`) without spending a revision round. Each Submission records its evidence-guarded attempt outcome and decision time. The bounded local public API/Celery drill passed both branches, prefork Celery process restart and late authority revocation | Live human review and human-triggered contributor revision remain separate #554 work. The merged false-activation guard uses the earlier approved requirement inventory; PR #697 replaces that dependency with explicit human phase attachments and the locked ReviewPolicy guard. New false/pass effects require LIVE REV bound to the current reviewed manifest; a known pre-effect refusal retries within the existing OUTBOX budget, then dead-letters if exhausted. The full hosted interruption drill for uncertain request/completion reconciliation remains outstanding. True handoff has no REV/CON prerequisite. Project-specific image correctness, registration, approved-policy activation and qualification on the intended runtime remain separate requirements. Former named-profile experiments are historical evidence. Hosted automatic dispatch and infrastructure-failure retention were observed. The repaired image passed controlled native trials and additive deployment; the small incident-summary pilot independently proves a real negative, corrected positive and exact contribution outcome. [Garden v3](https://github.com/Flow-Research/workstream/blob/d713594ebf04a125917edb0ec981d380cf8047b4/docs/reports/garden-hosted-drill-2026-11-06.md) adds one open-PR current-head POST pass through durable workers to shared acceptance and a 100 FLOW award; its POST negative cases are controlled image evidence only. Advanced benchmark trials/model grading and broader interruption proof remain separate |
+| Contributor ZIP submission | **One raw-ZIP API for initial work and revisions** | PR #708 takes the task, assignment, explicit idempotency key and ZIP, plus optional project feedback. The backend selects and freezes the governing revision and compensation context. The CLI streams up to 500 MiB; MCP carries up to 64 MiB of raw ZIP in Base64. Tighter project archive-limit enforcement remains under qualification. Exact operation reads expose current intake progress and PRE feedback; preparation history routes are removed without deleting retained evidence. | The hosted CLI/MCP journey passed preclaim guide reads, PRE rejection, pending assignment status, POST revision, same-assignment MCP correction, paired replay and unpaid final acceptance. The native project-deadline/isolation fixture also passed with VMs destroyed and normal admission restored. The deployed Celery cleanup consumer deleted the exact aged rejected S3 version and preserved both accepted versions. The hosted required-review branch, remaining native fault cases and supported-upload qualification remain open. The user defers multiple API replicas/runners and broad scalability testing. See the [hosted submission evidence](../.commitrail/initiatives/WS-SUBMIT-001/WS-SUBMIT-001-01.md#hosted-contributor-zip-journey-and-paired-replay-passed). |
+| Pre-submission intake checking | **Public raw-ZIP intake with durable source custody** | Bounded streaming seals one exact source before one PRE session runs the Workstream default and, on success, one approved project image. Current authorization, leases, task locks, source generations and replay fences guard T4. Bounded findings distinguish QC rejection from infrastructure failure. The remote typed adapter separates API/application services from native execution; host-specific isolation stays in the provider. | Hosted intake returned actionable PRE rejection without creating a Submission and retained the accepted T4 receipts for valid sources. The real Smol project-deadline/isolation fixture passed. Verify supported upload/project bounds and the remaining native fault/cleanup cases. Multi-replica/multi-runner scalability qualification is user-deferred until after delivery. |
+| Immutable Submission creation | **Accepted-source finalization with API/CLI/MCP progress** | T4 atomically records pending task custody, accepted receipt and outbox event. Dedicated durable T5 consumes that exact source into one Submission, retained binding and initial POST dispatch under recorded authority. The operation and Submission preserve the terms selected at admission. Source cleanup cannot delete accepted work. Real Redis publication outage and Celery child-death/redelivery preserve one graph; exact replay and rollback have scoped PostgreSQL proof. | Hosted T4/T5 produced two immutable submission versions for the same assignment. Pending and corrected acceptance reads retained their exact operation and submission identities. Verify remaining exact retained-source custody and cleanup and close the applicable acceptance matrix. Live human review remains deferred. |
+| Post-submission evaluation and governed outcome | **Selected external execution and production completion routing** | Immutable approved image bindings, Rust service/SDK and typed ART callback grants; exact verified input custody, bounded normalized JSON results and phase authority. Project-owned digest-pinned images implement project requirements inside the generic service contract; the former named terminal-benchmark continuation is retired. The shared service does not interpret project-private build plans or provide a host-side continuation. Production outbox request/completion handlers run selected images and preserve exact restart/replay. True-policy success reaches review_pending; false-policy success invokes shared authorized FinalAcceptance and atomically creates the submitter ContributionRecord and complete frozen award set. Contributor-correctable failures retain exact remediation causes; a supported public system-Operator read and explicit CLI page list expose known finalized infrastructure failures; exact public/CLI retry invokes the existing owner with fresh authority and no spent contributor round. Supported uncertain request/completion reconciliation uses at most one immutable child to verify committed facts or invoke the existing owner after proving no effect; unresolved sources and an UNKNOWN child stay held. PILOT-READ-1 extends the single external result contract with findings carrying `check_id`, `path`, `line` and the `coverage_incomplete` level, and stores each finding immutably. A coverage gap without errors never auto-accepts: under a true ReviewPolicy it reaches review_pending, otherwise it returns to the contributor as `needs_revision` (`checker_coverage_incomplete`) without spending a revision round. Each Submission records its evidence-guarded attempt outcome and decision time. Earlier local API/Celery evidence covered both policy branches, prefork recovery and later authority revocation. Current connected qualification uses real isolated Keycloak and the exact separate-runner profile; hosted identity qualification remains separate | Live human review and human-triggered contributor revision remain separate #554 work. The merged false-activation guard uses the earlier approved requirement inventory; PR #697 replaces that dependency with explicit human phase attachments and the locked ReviewPolicy guard. New false/pass effects require LIVE REV bound to the current reviewed manifest; a known pre-effect refusal retries within the existing OUTBOX budget, then dead-letters if exhausted. The full hosted interruption drill for uncertain request/completion reconciliation remains outstanding. True handoff has no REV/CON prerequisite. Project-specific image correctness, registration, approved-policy activation and qualification on the intended runtime remain separate requirements. Former named-profile experiments are historical evidence. Hosted automatic dispatch and infrastructure-failure retention were observed. The repaired image passed controlled native trials and additive deployment; the small incident-summary pilot independently proves a real negative, corrected positive and exact contribution outcome. [Garden v3](https://github.com/Flow-Research/workstream/blob/d713594ebf04a125917edb0ec981d380cf8047b4/docs/reports/garden-hosted-drill-2026-11-06.md) adds one open-PR current-head POST pass through durable workers to shared acceptance and a 100 FLOW award; its POST negative cases are controlled image evidence only. Advanced benchmark trials/model grading and broader interruption proof remain separate |
 | Operator uncertain-delivery CLI | **Existing public delivery routes consumed by explicit CLI commands** | WS-CLI-001-40 adds one project-bound page of finalized UNKNOWN deliveries and a deliberate reasoned, UUID-keyed reconciliation of one exact event. Fresh backend authority and classification remain decisive; a page never authorizes a later write. | Native signed PostgreSQL proof is scoped to an owner-produced source; a hosted interruption and deployed CLI remain unproven |
 | Review queue and lease | **Hidden persistence foundation** | Queue/admission idempotency and ReviewLease/preference persistence; complete unavailable REV action/principal catalogue and typed AUTH contracts; ART-07A1 metadata-only packet contract and REV-03B immutable normalized packet persistence with live ingest custody; REV-04A Review/finding/resolution and completed request storage | Future resolver proof; canonical admission from `allow_review`; claim/lease/packet authority; lease copies the Submission-stamped policy version with no CON lookup |
 | Review decision and revision | **Checker revision implemented; human decisions planned** | Review/revision policy identities and mutation authority, with `requires_second_review` fixed false through typed and database boundaries; REV-04A immutable Review storage; REV-04B source storage; REV-04C hidden source-neutral FinalAcceptance/TASK/CON participant; ARCH-04E2-B source AUTH and complete database/audit/outbox closure for hidden automated outcomes. PILOT-08 supplies required project-policy N>=0, assignment-scoped attempts, immediate exhaustion/release, atomic complete-context rebase and acknowledgement, setup-blocked clock pause/resume, PM attention/repair, and durable timeout rejection/reclaim. The CLI now makes the existing exact manager repair POST available with caller-owned key and source, preserving backend eligibility and replay authority | Genuine human decision authority/composition and revision integration remain #554 work under the same intended policy; hosted operation remains unproven |
-| Contribution and compensation truth | **Shared earning plus public policy and evidence APIs** | ContributionPolicyVersion persistence; lifecycle-audit participant; adapter bindings and project-points units (internal Finance commands); public PM/Finance policy administration; REV-04B shared acceptance source storage; CON-03C immutable ContributionRecord/CompensationAward storage; obsolete guide-keyed payment storage and task-local payment fields removed; CON-07 source-neutral submitter participant and complete frozen award sets; REV-04C composes it with FinalAcceptance/TASK effects in the caller transaction; 04F2 checker remediation and terminal infrastructure retry create no contribution or award. The bounded local public drill produced exactly one false-policy FinalAcceptance, submitter ContributionRecord and project-points award, with no Review; the hosted Garden v3 journey independently produced one 100 FLOW award with its accepted submitter record and no Review | ARCH-04E2-B supplies exact routing authority/evidence, complete-set database closure and audit/outbox under REV-12A4A. Selected production request/completion delivery, 04F3 exact-cause replacement and the 04F4 owner with supported public terminal recovery are implemented; supported false-guide activation is implemented. Only actual Reviews create reviewer records. Internal automatic submitter award/root/ordinal and selector-only outbox custody is atomic, with source identity anchored at authorized activation; fixed reviewer storage/export remains supported; Four original-bound report/lookup/source/exception APIs have bounded signed native proof, including immutable allow/evidence replay, response-failure rollback, mixed-callback/revocation/lifecycle races and independent native guard/clock proof. Final-head qualification, Finance admission, delivery, quotes and cutoff/drain remain pending. No financial delivery handler or provider execution is live |
-| Contribution evidence reads | **Public fixed-membership REST and complete CLI export** | PILOT-10A exposes current human self-read and one-project JSON/CSV export for covering Project Managers or exact-project Finance Authorities. Each page has fresh authority and one repeatable-read response transaction; selections through 100,000 contributions retain page-one membership behind signed scope/filter/format/limit-bound cursors, with complete zero-or-one immutable awards, exact decimals, recorded-time filters and formula-neutralized CSV. The CLI follows JSON or CSV continuation internally with unchanged filters, validates cross-page order/identity, and publishes only the complete JSON result or one private no-overwrite CSV | The Garden hosted drill read the exact accepted record and award through contributor and manager exports, equal before and after replay. No recognition mutation, fulfillment, payout or published-binary claim |
+| Contribution and compensation truth | **Hidden shared participant plus public policy administration** | ContributionPolicyVersion persistence; lifecycle-audit participant; adapter bindings and project-points units (internal Finance commands); public Finance policy administration; REV-04B shared acceptance source storage; CON-03C immutable ContributionRecord/CompensationAward storage; obsolete guide-keyed payment storage and task-local payment fields removed; CON-07 source-neutral submitter participant and complete frozen award sets; REV-04C composes it with FinalAcceptance/TASK effects in the caller transaction; 04F2 checker remediation and terminal infrastructure retry create no contribution or award. The bounded local public drill produced exactly one false-policy FinalAcceptance, submitter ContributionRecord and project-points award, with no Review; the hosted Garden v3 journey independently produced one 100 FLOW award with its accepted submitter record and no Review | ARCH-04E2-B supplies exact routing authority/evidence, complete-set database closure and audit/outbox under REV-12A4A. Selected production request/completion delivery, 04F3 exact-cause replacement and the 04F4 owner with supported public terminal recovery are implemented; supported false-guide activation is implemented. Only actual Reviews create reviewer records. Obligation/root/ordinal custody remains deferred until fulfillment activation; no public recognition or fulfillment route is live |
+| Contribution evidence reads | **Public fixed-membership REST and complete CLI export** | PILOT-10A exposes current human self-read and one-project JSON/CSV export for covering Project Managers or exact-project Finance Authorities. Each page has fresh authority and one repeatable-read response transaction; selections through 100,000 contributions retain page-one membership behind signed scope/filter/format/limit-bound cursors, with complete zero/one/two immutable awards, exact decimals, recorded-time filters and formula-neutralized CSV. The CLI follows JSON or CSV continuation internally with unchanged filters, validates cross-page order/identity, and publishes only the complete JSON result or one private no-overwrite CSV | The Garden hosted drill read the exact accepted record and award through contributor and manager exports, equal before and after replay. No recognition mutation, fulfillment, payout or published-binary claim |
 | CLI and terminal interface | **Public CLI clients and contributor workbench with deliberate claim** | Explicit commands retain text/JSON/noninteractive behavior. [WS-CLI-001-48](../.commitrail/initiatives/WS-CLI-001/WS-CLI-001-48.md) supplies scoped contributor reads; [WS-CLI-001-49](../.commitrail/initiatives/WS-CLI-001/WS-CLI-001-49.md) adds verified guide downloads/findings; [WS-CLI-001-50](../.commitrail/initiatives/WS-CLI-001/WS-CLI-001-50.md) improves presentation. [WS-CLI-001-51](../.commitrail/initiatives/WS-CLI-001/WS-CLI-001-51.md) adds direct navigation and exact confirmed claim with caller-owned saved keys, explicit replay and honest unknown outcomes | ZIP preparation/Submission, automatic crash recovery and management remain separate TUI boundaries. Contribution Evidence remains an inert CLI handoff pending a typed single-page port. Protected publication and hosted journey proof remain separate operational claims |
-| Fulfillment, reconciliation, and audit | **Public evidence APIs; Finance execution unavailable** | Immutable earning root/ordinal/source/outbox custody; exact-registry OUTBOX partition and same-transaction family-drain observer prerequisite; request-bound report/exception and bounded lookup/source APIs with signed native allow/evidence, replay, response-loss, rollback, mixed-callback/authority races and independent SQL/clock guard proof. The delivery selector remains unregistered | Final-head/full-suite qualification; Finance admission, execution authority, HTTP/provider handlers, recovery, quotes and cutoff/drain controller remain required |
+| Fulfillment, reconciliation, and audit | **Planned** | Shared audit foundations, provider-neutral adapter convention, AUTH-OUTBOX-02 live dispatcher authority, retained phase audit decisions, Celery delivery/recovery scans and CON-02B custody | Feature-specific handlers and authority, conditional award fulfillment, callbacks, idempotent recovery, reconciliation, bounded operational reads, and release controls |
 | Runtime diagnostics | **Implemented foundation; release configuration prepared** | Closed structured logging, explicit API/Celery tracing, bounded metrics, safe correlation and optional typed OTLP export; hosted composition accepts only an optional HTTPS collector origin and keeps exporter outage outside product correctness | Restrict broker publishers and secure log access, encryption and finite deletion; prove actual-service privacy/correlation. Recorded hosted configuration disables export. If an approved collector is enabled, qualify its access, egress, retention and outage behavior; absence is not an outage pass and optional collector deployment is not a first-journey prerequisite |
 | Frontend and pilot | **Small hosted backend journey proven; operational release checks remain** | The [incident-summary pilot](../examples/incident_summary/README.md) exercised real source-only setup, separate human-selected PRE/POST approvals, guide activation, task creation and immediate claim, PRE rejection without a Submission, verified S3 intake, POST failure and a genuine corrected v2. Passing POST reached shared FinalAcceptance and one submitter ContributionRecord. Contributor/manager exports agree on exact artifact, assignment and locked policy; unpaid policy creates no awards or fabricated review. The [Garden hosted drill](https://github.com/Flow-Research/workstream/blob/d713594ebf04a125917edb0ec981d380cf8047b4/docs/reports/garden-hosted-drill-2026-11-06.md) separately passed an open-PR current-head check through accepted Submission and one 100 FLOW earned award with no Review. | Ordinary final-data database restore and same-Submission infrastructure retry to acceptance passed. Complete final-head verification; keep broader ART/UNKNOWN interruption and isolation limits explicit. Earlier complex benchmark/model failures remain retained and do not block this small project; their grading quality is not certified. Live human review, paid fulfillment and frontend remain deferred. Garden positive-approval and live POST-negative branches remain separate. [Current drill evidence](https://github.com/Flow-Research/workstream/blob/d713594ebf04a125917edb0ec981d380cf8047b4/docs/reports/terminal-systems-hosted-drill-2026-10-27.md). |
+
+The PR #708 contributor reconciliation adds current status and feedback by the
+contributor's assignment ID, preclaim approved project and task guide originals,
+and the same minimal ZIP command for initial work and revisions. The assignment
+ID remains stable across intake attempts and submission versions. Backend-selected terms
+are retained through finalization and can be read before resubmission.
+Existing contribution evidence shows earned awards. Hosted qualification and
+the separately reviewed sized-award fields remain outside this exposure claim.
+
+PR #708 provides optional email for new governed POST revision returns and
+immediate revision-limit rejections. The dedicated outbox consumer uses the
+assignment ID and directs the contributor to the existing authorized feedback
+read. Hosted email activation and a live provider receipt remain pending.
+[Hosted email configuration](../deploy/hosted/README.md#contributor-feedback-email).
 
 ## What Has Been Completed
 
@@ -1023,15 +1060,9 @@ cannot be reused as post-submission review-gate evidence. See the
   and the current active/effective/pre-submit chain. The two historical lists
   return only the newest 100; exact IDs permit older retained inspection.
   These reads neither approve a policy nor authorize a subsequent write.
-  [CLI human sufficiency writes](../.commitrail/initiatives/WS-CLI-001/WS-CLI-001-38.md)
-  record one diagnostic or eligible warning acknowledgement through existing
-  public POSTs with fresh authority and exact caller-key replay. They do not
-  replace owner-produced setup or create an approved artifact policy.
-  [CLI manual artifact-policy drafts](../.commitrail/initiatives/WS-CLI-001/WS-CLI-001-41.md)
-  consume the existing public POST/PATCH after authoritative finalized setup.
-  Create binds the source snapshot; update selects an exact manual draft and
-  expected hash. Fresh authority and exact replay remain backend-owned; neither
-  operation approves an effective policy or activates a guide.
+  The CLI still advertises human sufficiency writes and manual artifact-policy
+  drafting. Those commands target retired API routes and need removal during
+  client reconciliation. Managers acknowledge warnings in the PRE approval.
   [CLI proposal inspection](../.commitrail/initiatives/WS-CLI-001/WS-CLI-001-12.md)
   reads one explicitly selected finalized proposal with its complete findings,
   inventory and intake/evaluation proposals. Blocked/historical results are
@@ -1090,7 +1121,7 @@ cannot be reused as post-submission review-gate evidence. See the
   [CLI contribution-policy inspection](../.commitrail/initiatives/WS-CLI-001/WS-CLI-001-22.md)
   discovers current published/open-draft selectors and reads backend-selected or
   explicit retained versions with complete rules and exact award quantities.
-  Real API proof covers unpaid policy history and current policy-manager authority,
+  Real API proof covers unpaid policy history, current Finance authority,
   suspension/revocation and project/version isolation; compensated precision is
   process-boundary proof. Reads do not publish, activate, pay or infer readiness.
   [CLI Finance decisions](../.commitrail/initiatives/WS-CLI-001/WS-CLI-001-23.md)
@@ -1126,9 +1157,9 @@ cannot be reused as post-submission review-gate evidence. See the
   adds a separate verified-source download through public custody. Evidence export works independently of task origin;
   neither command family creates a dependency on the other.
   [PILOT-13 assigned-guide access](../.commitrail/changes/pilot13-assigned-task-guide-documents.md)
-  lists exact locked originals in assigned contributor context and streams
-  authorized, fully verified ART bytes. `task guide` lists or safely downloads
-  them; setup examples remain private. Successor activation does not move a
+  established locked task originals and verified ART delivery. PR #708 extends
+  the same reads to ready tasks and adds preclaim approved project originals.
+  The CLI lists or downloads these guides for eligible Submitters. Successor activation does not move a
   task's locks; a committed fixable failure prepares the next context and a
   contributor-visible change summary. Live human decision composition remains later work.
   Built-binary HTTP
@@ -1337,10 +1368,10 @@ cannot be reused as post-submission review-gate evidence. See the
   audit vocabulary for the existing binding actions. CP07 guide activation/binding, AUTH-12H live exact-project manager authority
   and AUTH-18 public manager activation are delivered.
 - CP05A exposes ContributionPolicy discovery, read, draft update, publication
-  and retirement. Current policy commands and version lists admit covering human PM
-  or Finance Authority and preserve immutable history and default-denied
-  uncomposed owners. Unit and binding administration remains Finance-only and
-  internal; public manager activation uses exact published selectors.
+  and retirement through exact human Finance Authority, preserving immutable
+  lifecycle history and default-denied uncomposed owners. Compensation-binding
+  administration remains internal; public manager activation uses exact published
+  selectors without granting Finance privileges.
 - Finance Authority can create a project's `project_points` compensation unit
   through the internal `contribution.compensation_unit.create` command, so a
   published policy can award project points without direct database writes.
@@ -1388,7 +1419,8 @@ hidden exact-cause replacement intake and 04F4 supplies the retry owner; the
 supported public Operator discovery/retry path now invokes it. PILOT-04
 registers selected request and completion delivery in production composition; passing
 false-policy results use the shared atomic acceptance operation. ARCH-02I-B
-publishes admission-backed initial and checker-remediation Submission entry.
+supplied the earlier admission-backed entry; WS-SUBMIT-001 now exposes raw-ZIP
+accepted custody and durable finalization for initial work and checker remediation.
 Live setup does not wait for downstream task/checker execution.
 
 The [first complete contributor milestone](../.commitrail/initiatives/WS-ARCH-001/planning/PLAN.md#first-complete-contributor-milestone)
@@ -1573,38 +1605,26 @@ execute/finalize authority. ARCH-02I-B exposes public ZIP preparation and
 admission-backed Submission creation; the complete public API and Celery
 service drill starts from public guide inputs with recorded inference.
 
-Internal root custody is implemented through the existing earning transaction.
-Receipt/exception operations and four request-bound service APIs extend that
-owner with signed native replay, response-loss and rollback proof. Mixed-callback
-ordering and revocation/lifecycle races pass bounded PostgreSQL proof, alongside
-independent native guards, receiver time and rollback-contained guard-removal
-probes. Finance runtime and final-head/full-suite/Celery worker/S3 qualification
-remain pending. The
-[Finance change record](../.commitrail/changes/finance-rewards-fulfillment.md)
-distinguishes bounded development proof from whole-journey readiness.
-
 ## Critical Dependency Map
 
 ```text
-Delivered foundations (bounded local journey proven; no deployment claim)
+Delivered foundations (evidence scope stated per capability)
   privacy-bounded API/Celery diagnostics (current export disabled; collector optional)
   digest-only API/Celery/Beat/checker release configuration (hosted proof still required)
   WS-EXEC-001-01 Smol node + existing typed execution adapter + exact-lease recovery
-  WS-EXEC-001-02 authorized upload/download overlap + trusted guest ZIP/default intake
-  WS-EXEC-001-02 public Smol API/Celery proof + required hosted intake configuration
+  historical WS-EXEC-001-02 upload-overlap receipts remain historical
+  WS-SUBMIT-001 raw ZIP -> sealed source -> one PRE -> atomic T4 pending custody
+    -> dedicated durable T5 -> immutable Submission/binding -> POST
     -> locked true: review_pending; locked false: shared acceptance + contribution + applicable award
-    -> intended hosted deployment proof with actual Flow/AWS identities remains separate
+    -> hosted CLI/MCP contributor journey + separate Smol deadline/isolation verified
+    -> exact aged rejection cleanup confirmed and both accepted versions retained
+    -> remaining native faults and upload/project limits
   verified guide originals -> explicit PM assistance OR provider-free uploaded rules
     -> unified compilation -> separate manager pre/post approvals
     -> existing activation guards (human review defaults true; approved false supported)
     -> Garden v3: explicit GitHub approvals 0 OR omitted 1 / positive count
     -> current-head trusted CI + exact task -> hosted accepted contribution + 100 FLOW award proved once
-  public PM/Finance ContributionPolicy administration + exact selected-version validation
-  manual/import task creation -> explicit immutable size + one current receipt format
-    -> exact Task/Assignment/admission/Submission selection -> shared acceptance + zero-or-one selected award
-    -> bounded money/points automatic path + default human-review handoff proved locally
-    -> original-bound report/lookup/source/exception APIs; bounded concurrency/authority/native-guard proof
-    -> revised-Submission/failure/retry/full-suite/durable-worker qualification; Finance execution remains
+  public Finance ContributionPolicy administration + exact selected-version validation
   public manager activation context + exact guide activation/binding
   WS-CLI-001-38 keyed human guide sufficiency diagnostic + warning acknowledgement
   WS-CLI-001-41 keyed manual artifact-policy draft create + hash-guarded successor
@@ -1620,7 +1640,7 @@ Delivered foundations (bounded local journey proven; no deployment claim)
   WS-CLI-001-51 existing public claim -> explicit TUI confirmation + caller-owned key
     direct Ready/Mine/Submissions navigation; unknown -> explicit unchanged replay
     later ZIP/Submission need per-operation recovery; Evidence needs typed single-page port
-  task/assignment/Submission lineage + public ZIP intake/admission-backed creation
+  task/assignment/Submission lineage + public raw-ZIP accepted-source finalization
   ARCH-03D exact approved historical guide through durable intake handoff
   ARCH-04B hidden verified Submission input
   shared setup/POST model-call ART request/response custody with exact owner authority
@@ -1666,7 +1686,7 @@ Delivered foundations (bounded local journey proven; no deployment claim)
 
   ARCH-04E2-B hidden complete authorized outcomes + actual receipts + DB closure
     true: TASK review_pending handoff, no REV/CON prerequisite
-    false: shared FinalAcceptance + TASK/CON/selected award + COMP root/ordinal + audit/outbox, exact replay
+    false: shared FinalAcceptance + TASK/CON/awards + audit/outbox, exact replay
 
   ARCH-04E1B-B8 hidden completion handler for both branches (commit before ACK)
   ARCH-04F1 verified current failure evidence
@@ -1692,13 +1712,14 @@ Delivered foundations (bounded local journey proven; no deployment claim)
   WS-CLI-001-27 consumes existing manager task-context and history/checker GETs
     with exact project/resource selection; no new backend lifecycle or write dependency
   PILOT-READ-1 stored attempt outcomes + per-finding checker evidence
-    -> PILOT-READ-2 contributor own-work reads A1-A6 + manager task filters B3
+    -> Contributor own-work reads + manager task filters
          exact grants -> projects; current Submitter grant -> assignments,
-         attempts, preparations, summary; one REPEATABLE READ snapshot per response
+         attempts and summary; one REPEATABLE READ snapshot per own-work response
+         exact submission-operation read -> current intake progress and PRE feedback
          signed cursors bound to actor, filters, limit and order; read-only
-    -> PILOT-READ-3 Project Manager reads C1-C9 + PM/Finance policy list D1
+    -> Project Manager reads + Finance policy list
          guides, activation readiness (same conditions as activation), project
-         submissions/assignments/summary, import batches, failed preparations;
+         submissions/assignments/summary and import batches;
          summary award totals under the Project Manager grant; read-only
 
 PR #697 setup seam (guide 26 source-only setup + independent human approvals proven)
@@ -1745,11 +1766,7 @@ Proven bounded local first-layer drill (public guide inputs, recorded inference,
                            trigger          + applicable awards (atomic)
                                                |
                                                v
-                         public receipt/source APIs (bounded native proof)
-                         concurrency and authority-race qualification pending
-                                               |
-                                               v
-                         Finance fulfillment, reconciliation and release proof
+                         fulfillment, reconciliation and release proof
 ```
 
 Future genuine human `needs_revision` will use the same controlled revision
@@ -1780,12 +1797,22 @@ and award history never changes.
 Client scope remains distinct from product completion: the contributor TUI
 presents existing reads/downloads plus deliberate claim with
 externally saved replay keys. It does not complete human review, payment or
-hosted proof. In-TUI Contribution Evidence, ZIP preparation/Submission and
+hosted proof. In-TUI Contribution Evidence, ZIP submission and
 automatic crash recovery remain separate interface boundaries,
 not new backend lifecycle prerequisites. CLI binary distribution still requires
 protected publication and independent public-asset/install verification.
 
 v0.1 is not ready until all of the following are true:
+
+- Qualify the current single-request submission flow, not only its historical
+  preparation/admission predecessors: public native PRE/T4/T5/POST and automatic
+  acceptance, exact retained source/contribution facts, failure/retry behavior,
+  maximum/slow-upload memory, isolation and capacity. The connected local API /
+  separate AWS runner journey and live AWS source IAM/exact-version cleanup pass;
+  activate qualified AWS admission and the hosted API/consumers with
+  measured/approved C01–C07 settings and reconcile A01–A35.
+  Default review_pending remains protected; live human review is deferred from
+  this submission initiative. See [WS-SUBMIT-001](../.commitrail/initiatives/WS-SUBMIT-001/OVERVIEW.md).
 
 - Finish PR #697 proposal/attachment separation verification and reproduce the
   connected guide-to-contribution journey
@@ -1889,10 +1916,9 @@ v0.1 is not ready until all of the following are true:
   Selected production completion already invokes shared acceptance for eligible
   locked false-policy facts. Supported false-guide activation is implemented;
   the bounded local public durable-runtime drill passed. Setup-fault handling is future safety work.
-  Conditional awards now stage exact immutable COMP root/ordinal and initial
-  selector-only outbox custody in the same transaction. Finance obligation
-  admission, durable callback delivery and real cutoff/drain execution remain required before financial
-  delivery is enabled. The new event is intentionally unregistered. No fabricated observation or
+  Conditional awards remain atomic. Fulfillment obligation/root/ordinal storage
+  and real cutoff/drain proof are required when payment fulfillment is enabled,
+  not before the first contribution path. No fabricated observation or
   permissive generation can replace a supported manifest.
 - A reviewer can claim only that admitted version, access only its bounded
   packet, and record one immutable final decision.
@@ -1904,13 +1930,10 @@ v0.1 is not ready until all of the following are true:
   distinct effects.
 - Every final review atomically creates the reviewer ContributionRecord;
   `accept` additionally creates FinalAcceptance and the submitter record.
-- Creation records immutable size; complete current task/revision selection and definition propagation through the shared
-  participant: each ContributionRecord has zero awards when unpaid or one exact
-  award when compensated. Accepted submissions use the locked size; completed
-  reviews use the fixed definition. Commit applicable FinalAcceptance and TASK
-  effects atomically with one current award model and exact current replay. Earlier
-  REV-04C/CON-07 participation is foundation evidence; it does not qualify the current
-  path or payment execution.
+- The delivered REV-04C participant composes FinalAcceptance, TASK effects and
+  CON-07's zero, one, or two frozen CompensationAwards in one caller transaction
+  without controlling Workstream lifecycle truth; isolated hidden participation
+  is not release proof.
 - Fulfillment and recovery are idempotent, observable, reconcilable, and safe
   under durable-job, provider, transaction, and unknown-commit failures.
 - Contribution evidence reads retain complete source/award identities with fresh
@@ -2124,21 +2147,19 @@ The [offline gVisor build spike](https://github.com/Flow-Research/workstream/blo
 selects a sealed-cache Kaniko builder plus a separate gVisor oracle sandbox for
 PILOT-04/PILOT-06. PILOT-04 now has a normalized external request/result
 contract, immutable authorized digest-pinned registry, selected Rust service/SDK
-with a typed Unix-socket adapter and request-bound ART grant, and one versioned
+with typed execution adapters and request-bound ART grants, and one versioned
 Workstream default checker with exactly four blocking outcomes. Both executable
-catalogues are removed. Verified ZIP/default checks precede approved external PRE
-images; only a complete pass permits immutable Submission creation and durable
-POST dispatch. Under PR #697, setup suggestions do not select registered images;
-an authorized Project Manager supplies exact phase attachments, including
-intentional empty lists, and approval locks their digest/configuration identities.
-Registration alone grants no project authority. Both phase lists must be present;
-explicit empty lists are valid, and suggestions impose no image-membership
-requirement. Production completion routes true-policy success to review_pending
+catalogues are removed. The sealed-source PRE session runs default checks before
+one approved external PRE image; passing T4 accepts durable custody for T5 and
+POST. Setup suggestions do not select registered images. An authorized Project
+Manager supplies exactly one attachment per phase, and approval locks its digest
+and configuration. Registration alone grants no project authority; suggestions
+impose no image-membership requirement. Production completion routes true-policy success to review_pending
 and false-policy success through shared atomic acceptance. Default failures prevent
 Submission creation; infrastructure failures retain recoverable outcomes. Local
 Rust/MinIO integration evidence uses runc/docker-dev, not gVisor. ARCH-02I-B
-delivers public Submission entry; CLI25 consumes it through explicit preparation,
-creation/replay and history/findings commands. The spike proves only the included small Linux fixture;
+supplied the earlier public entry; WS-SUBMIT-001 replaces that writer with raw-ZIP
+acceptance, progress and replay across API/CLI/MCP while preserving history/findings. The spike proves only the included small Linux fixture;
 representative task sizing, hosted hardening and macOS fallback evidence
 remain.
 
@@ -2183,7 +2204,7 @@ remaining trace sequence is:
   and minimal Task/Assignment/Submission writers together without superseded economic
   readiness. Atomic assignment-invalidation publication and delivery are complete
   in `ARCH-03C2`, following real authority in `ARCH-03C1` and
-  `ARCH-03B1` metadata and ARCH-03B2/03B3 hidden queues and ARCH-03B4 hidden detail and ARCH-03B5 current work context, ARCH-03B6 locked-context and ARCH-03B7 requirements and ARCH-03B8 hidden audit evidence and ARCH-03B9 hidden assignment invalidation, and authorization/public cutover in `ARCH-03C`. The [completed physical cleanup](../backend/alembic/versions/0023_remove_task_payment_policy.py)
+  `ARCH-03B1` metadata and ARCH-03B2/03B3 hidden queues and ARCH-03B4 hidden detail and ARCH-03B5 current work context, ARCH-03B6 locked-context and ARCH-03B7 requirements and ARCH-03B8 hidden audit evidence and ARCH-03B9 hidden assignment invalidation, and authorization/public cutover in `ARCH-03C`. The [completed physical cleanup](../backend/alembic/versions/0001_v01_baseline.py)
   removes unused guide-keyed payment storage and TASK/Submission fields through
   migration 0023, with retained-data refusal. Historical CP09 sequencing is no
   longer a pending removal or an `allow_review` activation dependency.
@@ -2275,11 +2296,8 @@ remaining trace sequence is:
   scope, snapshot consistency, cursor binding and the evidence-stamp rule for
   incremental attempt reads.
   [PILOT-READ-3 project reads](../.commitrail/changes/pilot-read-project.md)
-  records the original C1–C9 Project Manager reads and D1 Finance policy list,
+  records the C1–C9 Project Manager reads and the D1 Finance policy list,
   including the shared activation-readiness conditions and award-total scope.
-  The [reward-policy change](../.commitrail/changes/finance-rewards-fulfillment.md)
-  extends policy read/list/mutation authority to covering PM or Finance grants
-  and preserves Finance-only unit/binding guards.
 
 For implementation ownership and exact contracts, contributors can follow
 [Commitrail Engineering Index](../.commitrail/INDEX.md). For historical

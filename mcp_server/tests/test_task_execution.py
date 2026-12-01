@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import base64
+import json
 from typing import Any
 from unittest.mock import ANY
 
@@ -11,7 +11,6 @@ from starlette.testclient import TestClient
 
 from workstream_mcp.config import Settings
 from workstream_mcp.http_gateway import TASK_EXECUTION_OPERATIONS, GatewayResult, WorkstreamGateway
-from workstream_mcp.limits import SUBMISSION_BUNDLE_MAX_BASE64_CHARS
 from workstream_mcp.schemas import TASK_EXECUTION_CONTRACT_NAMES, TASK_EXECUTION_INPUT_SCHEMAS
 from workstream_mcp.tools import task_execution
 
@@ -21,21 +20,24 @@ ASSIGNMENT_ID = "019a2a00-0000-7000-8000-000000000703"
 PREPARATION_ID = "019a2a00-0000-7000-8000-000000000704"
 DOCUMENT_ID = "019a2a00-0000-7000-8000-000000000705"
 SUBMISSION_ID = "019a2a00-0000-7000-8000-000000000706"
-ADMISSION_ID = "019a2a00-0000-7000-8000-000000000707"
 KEY = "019a2a00-0000-7000-8000-000000000708"
-PUT_ATTEMPT_ID = "019a2a00-0000-7000-8000-000000000709"
+OPERATION_ID = "019a2a00-0000-7000-8000-000000000709"
+AUTH_ID = "019a2a00-0000-7000-8000-000000000710"
+SHA256 = "sha256:" + "a" * 64
+UPLOAD_TOKEN = f"wsu1.{AUTH_ID}." + "A" * 43
 Adapter = tuple[TestClient, list[httpx.Request], dict[str, Any]]
 
 
 def _arguments(name: str) -> dict[str, Any]:
     values: dict[str, dict[str, Any]] = {
-        "preparation_create": {
+        "submission_operation_get": {"task_id": TASK_ID, "operation_id": OPERATION_ID},
+        "submission_upload_authorize": {
             "task_id": TASK_ID,
             "assignment_id": ASSIGNMENT_ID,
-            "zip_base64": base64.b64encode(b"PK\x03\x04fixture").decode(),
             "idempotency_key": KEY,
-            "summary": "ready",
-            "contributor_attestation": "reviewed",
+            "byte_count": 1024,
+            "sha256": SHA256,
+            "feedback": "ready  for review",
         },
         "preparations_list": {"task_id": TASK_ID, "limit": 25, "cursor": "opaque"},
         "preparation_get": {"task_id": TASK_ID, "preparation_id": PREPARATION_ID},
@@ -45,13 +47,14 @@ def _arguments(name: str) -> dict[str, Any]:
         "task_release": {"task_id": TASK_ID, "idempotency_key": KEY},
         "task_claim": {"task_id": TASK_ID, "idempotency_key": KEY},
         "task_work_context_get": {"task_id": TASK_ID},
+        "task_assignment_get": {"assignment_id": ASSIGNMENT_ID},
+        "project_contributor_guide_get": {"project_id": PROJECT_ID},
+        "project_contributor_guide_document_get": {
+            "project_id": PROJECT_ID, "guide_id": PREPARATION_ID, "document_id": DOCUMENT_ID,
+        },
         "task_guide_document_content_get": {
             "task_id": TASK_ID,
             "document_id": DOCUMENT_ID,
-        },
-        "submission_create": {
-            "task_id": TASK_ID,
-            "body": {"admission_id": ADMISSION_ID, "assignment_id": ASSIGNMENT_ID},
         },
         "task_submissions_list": {"task_id": TASK_ID, "limit": 25},
         "submission_get": {"submission_id": SUBMISSION_ID},
@@ -76,9 +79,25 @@ def _arguments(name: str) -> dict[str, Any]:
     return values[name]
 
 
+def _upload_authorization_response(**overrides: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "authorization_id": AUTH_ID,
+        "generation": 1,
+        "task_id": TASK_ID,
+        "assignment_id": ASSIGNMENT_ID,
+        "idempotency_key": KEY,
+        "byte_count": 1024,
+        "sha256": SHA256,
+        "feedback": "ready  for review",
+        "expires_at": "2026-11-16T12:10:00Z",
+        "token_type": "SubmissionUpload",
+        "upload_token": UPLOAD_TOKEN,
+        "upload_path": f"/api/v1/tasks/{TASK_ID}/submissions",
+    }
+    return base | overrides
+
+
 def _bound_response(name: str) -> dict[str, Any]:
-    if name == "preparation_create":
-        return {"put_attempt_id": PUT_ATTEMPT_ID}
     if name in {"preparations_list", "task_submissions_list", "management_task_submissions_list"}:
         return {"items": [], "next_cursor": None}
     if name == "preparation_get":
@@ -98,15 +117,21 @@ def _bound_response(name: str) -> dict[str, Any]:
         return {"task": {
             "task_id": TASK_ID, "task_size": "small", "compensation": {"task_size": "small"},
         }}
-    if name == "task_guide_document_content_get":
+    if name == "task_assignment_get":
+        return {"assignment": {"task_id": TASK_ID, "assignment_id": ASSIGNMENT_ID}}
+    if name == "project_contributor_guide_get":
+        return {"project_id": PROJECT_ID}
+    if name in {"task_guide_document_content_get", "project_contributor_guide_document_get"}:
         return {
             "media_type": "text/markdown",
             "content_base64": "eA==",
             "byte_count": 1,
             "sha256": "sha256:" + "0" * 64,
         }
-    if name == "submission_create":
-        return {"admission_id": ADMISSION_ID}
+    if name == "submission_operation_get":
+        return {"task_id": TASK_ID, "operation_id": OPERATION_ID, "idempotency_key": KEY}
+    if name == "submission_upload_authorize":
+        return _upload_authorization_response()
     if name in {"submission_get", "management_submission_get"}:
         return {"id": SUBMISSION_ID}
     if name == "management_task_work_context_get":
@@ -180,13 +205,23 @@ def test_task_execution_catalogue_is_exact_closed_and_does_not_dispatch(
             tool["inputSchema"], format_checker=FormatChecker()
         ).validate(_arguments(name))
         assert tool["inputSchema"]["additionalProperties"] is False
-        assert tool["annotations"]["readOnlyHint"] is False
+        assert tool["annotations"]["readOnlyHint"] is (name not in task_execution._MUTATIONS)
+    auth_tool = catalogue["workstream_submission_upload_authorize"]
+    assert auth_tool["annotations"] == {
+        "readOnlyHint": False,
+        "destructiveHint": True,
+        "idempotentHint": False,
+        "openWorldHint": False,
+    }
+    assert "workstream_submission_create" not in catalogue
+    assert "workstream_preparation_create" not in catalogue
     assert received == []
 
 
 @pytest.mark.parametrize(
     "name",
-    [name for name in TASK_EXECUTION_CONTRACT_NAMES if name != "task_guide_document_content_get"],
+    [name for name in TASK_EXECUTION_CONTRACT_NAMES
+     if name not in {"task_guide_document_content_get", "project_contributor_guide_document_get"}],
 )
 @pytest.mark.asyncio
 async def test_every_json_operation_forwards_only_its_fixed_request(
@@ -200,16 +235,15 @@ async def test_every_json_operation_forwards_only_its_fixed_request(
 
     monkeypatch.setattr(WorkstreamGateway, "_request", request)
     arguments = _arguments(name)
-    upload = b"PK\x03\x04fixture" if name == "preparation_create" else None
     async with httpx.AsyncClient(base_url="http://workstream.test") as client:
         result = await WorkstreamGateway(
-            Settings(api_url="http://127.0.0.1:8000"), client
+            Settings(api_url="http://127.0.0.1:8000", public_api_url="https://api.workstream.test"),
+            client,
         ).task_execution_operation(
             name,
             "Bearer caller-token",
             arguments,
             "request-correlation",
-            upload=upload,
         )
 
     method, path_template, status = TASK_EXECUTION_OPERATIONS[name]
@@ -225,8 +259,48 @@ async def test_every_json_operation_forwards_only_its_fixed_request(
         "request-correlation",
     )
     assert captured["kwargs"]["expected_status"] == status
-    assert captured["kwargs"]["json_body"] == arguments.get("body")
-    assert captured["kwargs"]["idempotency_key"] == arguments.get("idempotency_key")
+    if name == "submission_upload_authorize":
+        assert captured["kwargs"]["json_body"] == {
+            "assignment_id": ASSIGNMENT_ID,
+            "byte_count": 1024,
+            "sha256": SHA256,
+            "feedback": "ready  for review",
+        }
+        assert result.data is not None
+        assert result.data["upload"]["url"] == (
+            f"https://api.workstream.test/api/v1/tasks/{TASK_ID}/submissions"
+        )
+    else:
+        assert captured["kwargs"]["json_body"] == arguments.get("body")
+    assert captured["kwargs"]["idempotency_key"] == (
+        arguments.get("idempotency_key") if name in task_execution._MUTATIONS else None
+    )
+
+
+@pytest.mark.asyncio
+async def test_assignment_feedback_uses_one_selector_and_rejects_substitution(monkeypatch):
+    name = "task_assignment_get"
+    args = {"assignment_id": ASSIGNMENT_ID, "limit": 2, "cursor": "next"}
+    validator = Draft202012Validator(TASK_EXECUTION_INPUT_SCHEMAS[name])
+    assert validator.is_valid(args)
+    assert not validator.is_valid(args | {"task_id": TASK_ID})
+    assert not validator.is_valid({"task_id": TASK_ID})
+    assert not validator.is_valid(args | {"cursor": "x" * 513})
+
+    async def request(_gateway, method, path, bearer, _validator, _correlation, **kwargs):
+        assert (method, path, bearer) == (
+            "GET", f"/api/v1/actors/me/assignments/{ASSIGNMENT_ID}", "Bearer caller",
+        )
+        assert kwargs["params"] == {"limit": "2", "cursor": "next"}
+        return GatewayResult(data={
+            "assignment": {"assignment_id": SUBMISSION_ID, "task_id": TASK_ID},
+        })
+
+    monkeypatch.setattr(WorkstreamGateway, "_request", request)
+    async with httpx.AsyncClient(base_url="http://workstream.test") as client:
+        gateway = WorkstreamGateway(Settings(api_url="http://127.0.0.1:8000"), client)
+        result = await gateway.task_execution_operation(name, "Bearer caller", args)
+    assert result.failure is not None and result.failure.error == "invalid_api_response"
 
 
 @pytest.mark.asyncio
@@ -294,19 +368,12 @@ async def test_assigned_guide_document_uses_only_the_fixed_binary_read(
     }
 
 
-def test_preparation_upload_decodes_once_and_forwards_only_reviewed_headers(
+def test_submission_upload_authorize_returns_closed_descriptor_without_text_duplication(
     adapter: Adapter,
 ) -> None:
     client, received, upstream = adapter
-    content = b"PK\x03\x04fixture"
-    upstream["status"] = 202
-    upstream["json"] = {
-        "put_attempt_id": PUT_ATTEMPT_ID,
-        "admission_id": None,
-        "submission_bundle_preparation_status": "put_in_flight",
-        "replayed": False,
-        "pre_submission_results": [],
-    }
+    upstream["status"] = 200
+    upstream["json"] = _upload_authorization_response()
     response = client.post(
         "/mcp",
         headers={
@@ -319,38 +386,56 @@ def test_preparation_upload_decodes_once_and_forwards_only_reviewed_headers(
             "id": 1,
             "method": "tools/call",
             "params": {
-                "name": "workstream_preparation_create",
-                "arguments": _arguments("preparation_create"),
+                "name": "workstream_submission_upload_authorize",
+                "arguments": _arguments("submission_upload_authorize"),
             },
         },
     )
-    assert response.json()["result"]["isError"] is False
+    result = response.json()["result"]
+    assert result["isError"] is False
+    assert result["content"] == []
+    structured = result["structuredContent"]
+    assert structured["status"] == "upload_authorized"
+    assert structured["authorization_id"] == AUTH_ID
+    assert structured["generation"] == 1
+    assert structured["byte_count"] == 1024
+    assert structured["sha256"] == SHA256
+    assert "upload_token" not in structured
+    assert structured["upload"] == {
+        "method": "POST",
+        "url": f"http://127.0.0.1:8000/api/v1/tasks/{TASK_ID}/submissions",
+        "headers": {
+            "Authorization": f"SubmissionUpload {UPLOAD_TOKEN}",
+            "Content-Type": "application/zip",
+            "Content-Length": "1024",
+            "Idempotency-Key": KEY,
+            "X-Task-Assignment-Id": ASSIGNMENT_ID,
+            "X-Submission-Feedback": "ready  for review",
+        },
+    }
+    assert structured["recovery"] == {
+        "tool": "workstream_submission_operation_get",
+        "arguments": {"task_id": TASK_ID, "idempotency_key": KEY},
+    }
     request = received[0]
-    assert request.content == content
-    assert request.headers["authorization"] == 'Bearer api-fixture-token'
-    assert request.headers["content-type"] == "application/zip"
+    assert request.method == "POST"
+    assert request.url.path == f"/api/v1/tasks/{TASK_ID}/submission-upload-authorizations"
+    assert request.headers["authorization"] == "Bearer api-fixture-token"
     assert request.headers["idempotency-key"] == KEY
-    assert request.headers["x-task-assignment-id"] == ASSIGNMENT_ID
-    assert request.headers["x-submission-summary"] == "ready"
-    assert request.headers["x-contributor-attestation"] == "reviewed"
+    assert json.loads(request.content) == {
+        "assignment_id": ASSIGNMENT_ID,
+        "byte_count": 1024,
+        "sha256": SHA256,
+        "feedback": "ready  for review",
+    }
 
 
-def test_preparation_bundle_contract_fits_inside_mcp_ingress() -> None:
-    schema = TASK_EXECUTION_INPUT_SCHEMAS["preparation_create"]
-    assert schema["properties"]["zip_base64"]["maxLength"] == (
-        SUBMISSION_BUNDLE_MAX_BASE64_CHARS
-    )
-    assert Settings(api_url="http://127.0.0.1:8000").max_request_bytes > (
-        SUBMISSION_BUNDLE_MAX_BASE64_CHARS
-    )
-
-
-@pytest.mark.parametrize("field", ["summary", "contributor_attestation"])
-def test_preparation_header_text_rejects_trailing_newline_before_dispatch(
-    adapter: Adapter, field: str
+@pytest.mark.parametrize("text", ["ready\n", " edge", "café", "x" * 4097])
+def test_submission_feedback_rejects_non_wire_text(
+    adapter: Adapter, text: str,
 ) -> None:
     client, received, _ = adapter
-    arguments = {**_arguments("preparation_create"), field: "ready\n"}
+    arguments = {**_arguments("submission_upload_authorize"), "feedback": text}
     response = client.post(
         "/mcp",
         headers={
@@ -362,7 +447,7 @@ def test_preparation_header_text_rejects_trailing_newline_before_dispatch(
             "id": 1,
             "method": "tools/call",
             "params": {
-                "name": "workstream_preparation_create",
+                "name": "workstream_submission_upload_authorize",
                 "arguments": arguments,
             },
         },
@@ -374,10 +459,10 @@ def test_preparation_header_text_rejects_trailing_newline_before_dispatch(
     assert received == []
 
 
-def test_incomplete_revision_preparation_selector_never_dispatches(adapter: Adapter) -> None:
+def test_retired_revision_selector_never_dispatches(adapter: Adapter) -> None:
     client, received, _ = adapter
     arguments = {
-        **_arguments("preparation_create"),
+        **_arguments("submission_upload_authorize"),
         "revision_preparation_id": PREPARATION_ID,
     }
     response = client.post(
@@ -391,7 +476,7 @@ def test_incomplete_revision_preparation_selector_never_dispatches(adapter: Adap
             "id": 1,
             "method": "tools/call",
             "params": {
-                "name": "workstream_preparation_create",
+                "name": "workstream_submission_upload_authorize",
                 "arguments": arguments,
             },
         },
@@ -402,14 +487,212 @@ def test_incomplete_revision_preparation_selector_never_dispatches(adapter: Adap
     assert received == []
 
 
-def test_pre_submit_checker_failure_is_a_safe_tool_outcome(adapter: Adapter) -> None:
+@pytest.mark.asyncio
+async def test_substituted_mutation_response_fails_uncertain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def request(_: WorkstreamGateway, *args: Any, **kwargs: Any) -> GatewayResult:
+        return GatewayResult(
+            data={"task": {"id": PROJECT_ID}, "assignment": {"task_id": PROJECT_ID}}
+        )
+
+    monkeypatch.setattr(WorkstreamGateway, "_request", request)
+    async with httpx.AsyncClient(base_url="http://workstream.test") as client:
+        result = await WorkstreamGateway(
+            Settings(api_url="http://127.0.0.1:8000"), client
+        ).task_execution_operation(
+            "task_claim", "Bearer opaque", _arguments("task_claim")
+        )
+
+    assert result.failure is not None
+    assert result.failure.error == "workstream_execution_uncertain"
+
+
+@pytest.mark.parametrize("change", [
+    {"task_id": PROJECT_ID},
+    {"assignment_id": PROJECT_ID},
+    {"idempotency_key": OPERATION_ID},
+    {"byte_count": 2048},
+    {"sha256": "sha256:" + "b" * 64},
+    {"feedback": "tampered"},
+    {"token_type": "Bearer"},
+    {"upload_token": "not-a-valid-token"},
+    {"upload_path": "/api/v1/other"},
+    {"extra_field": "unexpected"},
+])
+def test_upload_authorize_refuses_substitution_and_invalid_responses(
+    adapter: Adapter, change: dict[str, Any]
+) -> None:
     client, received, upstream = adapter
-    upstream["status"] = 422
+    upstream["status"] = 200
+    upstream["json"] = _upload_authorization_response(**change)
+    response = client.post(
+        "/mcp",
+        headers={"authorization": "Bearer fixture-token",
+                 "accept": "application/json, text/event-stream"},
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+              "params": {"name": "workstream_submission_upload_authorize",
+                         "arguments": _arguments("submission_upload_authorize")}},
+    )
+    result = response.json()["result"]
+    assert result["isError"] is True
+    assert result["structuredContent"]["error"] == "workstream_execution_uncertain"
+    assert len(received) == 1
+
+
+@pytest.mark.parametrize("fields", [
+    {"predecessor_submission_id": SUBMISSION_ID},
+    {"revision_preparation_id": PREPARATION_ID,
+     "revision_preparation_sha256": "sha256:" + "a" * 64},
+    {"zip_base64": "UEsDBAo="},
+])
+def test_submission_has_no_revision_acknowledgement_or_zip_inputs(
+    fields: dict[str, Any],
+) -> None:
+    validator = Draft202012Validator(
+        TASK_EXECUTION_INPUT_SCHEMAS["submission_upload_authorize"], format_checker=FormatChecker()
+    )
+    assert not validator.is_valid(_arguments("submission_upload_authorize") | fields)
+    assert validator.is_valid(
+        {
+            key: value
+            for key, value in _arguments("submission_upload_authorize").items()
+            if key != "feedback"
+        }
+    )
+    assert validator.is_valid(_arguments("submission_upload_authorize") | {"feedback": None})
+
+
+def _operation_progress() -> dict[str, Any]:
+    return {
+        "operation_id": OPERATION_ID,
+        "task_id": TASK_ID,
+        "assignment_id": ASSIGNMENT_ID,
+        "idempotency_key": KEY,
+        "operation_state": "finalization_pending",
+        "processing_stage": "finalization_pending",
+        "accepted_at": "2026-11-16T12:00:00Z",
+        "task_status_at_acceptance": "evaluation_pending",
+        "current_task_status": None,
+        "submission_id": None,
+        "submission_version": None,
+        "evaluation_request_id": None,
+        "pre_submission_results": [],
+        "failure_code": None,
+        "operationally_stalled": False,
+        "post_submission_progress": None,
+        "next_action": "wait",
+    }
+
+
+@pytest.mark.parametrize(
+    "selector,value", [("operation_id", OPERATION_ID), ("idempotency_key", KEY)]
+)
+def test_operation_progress_uses_one_get_and_binds_selector(
+    adapter: Adapter, selector, value
+) -> None:
+    client, received, upstream = adapter
+    upstream["json"] = _operation_progress()
+    arguments = {"task_id": TASK_ID, selector: value}
+
+    def read():
+        return client.post(
+            "/mcp",
+            headers={
+                "authorization": "Bearer fixture-token",
+                "accept": "application/json, text/event-stream",
+            },
+            json={
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "workstream_submission_operation_get", "arguments": arguments},
+            },
+        ).json()["result"]
+
+    assert read()["isError"] is False
+    assert len(received) == 1
+    assert received[0].method == "GET"
+    assert received[0].url.path == f"/api/v1/tasks/{TASK_ID}/submission-operations"
+    assert dict(received[0].url.params) == {selector: value}
+    assert "idempotency-key" not in received[0].headers
+    upstream["json"][selector] = ASSIGNMENT_ID
+    assert read()["isError"] is True
+
+
+@pytest.mark.parametrize(
+    "selectors",
+    [
+        {},
+        {"operation_id": OPERATION_ID, "idempotency_key": KEY},
+        {"operation_id": "bad"},
+        {"idempotency_key": KEY, "actor_id": ASSIGNMENT_ID},
+    ],
+)
+def test_operation_progress_invalid_selectors_never_dispatch(adapter: Adapter, selectors) -> None:
+    client, received, _ = adapter
+    response = client.post(
+        "/mcp",
+        headers={"authorization": "Bearer fixture-token",
+                 "accept": "application/json, text/event-stream"},
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "workstream_submission_operation_get",
+                "arguments": {"task_id": TASK_ID, **selectors},
+            },
+        },
+    )
+    assert response.json()["result"]["isError"] is True
+    assert received == []
+
+
+@pytest.mark.parametrize(
+    "change", ["foreign_task", "private_field", "missing_nullable", "unknown_stage"]
+)
+def test_operation_progress_rejects_unbound_or_noncontract_response(
+    adapter: Adapter, change
+) -> None:
+    client, received, upstream = adapter
+    progress = _operation_progress()
+    if change == "foreign_task":
+        progress["task_id"] = ASSIGNMENT_ID
+    elif change == "private_field":
+        progress["provider_key"] = "private"
+    elif change == "missing_nullable":
+        del progress["evaluation_request_id"]
+    else:
+        progress["processing_stage"] = "invented"
+    upstream["json"] = progress
+    response = client.post("/mcp", headers={"authorization": "Bearer fixture-token",
+                 "accept": "application/json, text/event-stream"},
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+            "name": "workstream_submission_operation_get",
+            "arguments": {"task_id": TASK_ID, "operation_id": OPERATION_ID}}})
+    assert response.json()["result"]["isError"] is True
+    assert len(received) == 1
+
+
+@pytest.mark.parametrize(
+    ("status_code", "code"),
+    [
+        (409, "submission_upload_binding_conflict"),
+        (409, "submission_operation_exists"),
+        (429, "submission_upload_authorization_limit"),
+    ],
+)
+def test_upload_authorize_preserves_safe_error_codes(
+    adapter: Adapter, status_code: int, code: str
+) -> None:
+    client, received, upstream = adapter
+    upstream["status"] = status_code
     upstream["json"] = {
         "error": {
-            "code": "pre_submission_checker_failed",
-            "message": "Pre-submission checks failed",
-            "details": {"eligible_to_submit": False},
+            "code": code,
+            "message": "Safe error",
+            "details": {},
             "correlation_id": KEY,
             "retryable": False,
         }
@@ -425,32 +708,13 @@ def test_pre_submit_checker_failure_is_a_safe_tool_outcome(adapter: Adapter) -> 
             "id": 1,
             "method": "tools/call",
             "params": {
-                "name": "workstream_preparation_create",
-                "arguments": _arguments("preparation_create"),
+                "name": "workstream_submission_upload_authorize",
+                "arguments": _arguments("submission_upload_authorize"),
             },
         },
     )
     result = response.json()["result"]
     assert result["isError"] is True
-    assert result["structuredContent"]["status"] == 422
-    assert result["structuredContent"]["code"] == "pre_submission_checker_failed"
+    assert result["structuredContent"]["status"] == status_code
+    assert result["structuredContent"]["code"] == code
     assert len(received) == 1
-
-
-@pytest.mark.asyncio
-async def test_substituted_mutation_response_fails_uncertain(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def request(_: WorkstreamGateway, *args: Any, **kwargs: Any) -> GatewayResult:
-        return GatewayResult(data={"id": PROJECT_ID})
-
-    monkeypatch.setattr(WorkstreamGateway, "_request", request)
-    async with httpx.AsyncClient(base_url="http://workstream.test") as client:
-        result = await WorkstreamGateway(
-            Settings(api_url="http://127.0.0.1:8000"), client
-        ).task_execution_operation(
-            "task_release", "Bearer opaque", _arguments("task_release")
-        )
-
-    assert result.failure is not None
-    assert result.failure.error == "workstream_execution_uncertain"

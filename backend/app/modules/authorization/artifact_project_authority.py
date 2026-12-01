@@ -4,6 +4,11 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from app.modules.authorization.domain.submission_intake import (
+    IntakeAcceptanceResourceContext,
+    IntakeReservationResourceContext,
+    SubmissionUploadAuthorizeResourceContext,
+)
 from app.modules.authorization.catalogue import ActionAvailability, ActionId
 from app.modules.authorization.schemas import AdminRole
 from app.modules.authorization.domain.task_authority import (
@@ -22,7 +27,8 @@ from app.modules.authorization.runtime import (
 
 
 PROJECT_SUBMITTER_ACTIONS = TASK_SUBMITTER_ACTIONS | {
-    ActionId.ARTIFACT_SUBMISSION_BUNDLE_PREPARE, ActionId.SUBMISSION_CREATE,
+    ActionId.ARTIFACT_SUBMISSION_BUNDLE_PREPARE, ActionId.SUBMISSION_CREATE, ActionId.SUBMISSION_INTAKE_RESERVE,
+    ActionId.SUBMISSION_UPLOAD_AUTHORIZE,
 }
 PROJECT_AUTHORITY_ACTIONS = TASK_ACTIONS | TASK_IMPORT_BATCH_ACTIONS | PROJECT_SUBMITTER_ACTIONS | {
     ActionId.ARTIFACT_GUIDE_SOURCE_INGEST,
@@ -157,7 +163,7 @@ async def lock_submitter_authority(repository, context, scope, locked_context):
         role="submitter",
         for_update=True,
     )
-    if grant is None:
+    if grant is None or (scope.grant_id is not None and grant.id != scope.grant_id):
         raise PreparedAuthorizationUnsupported(AuthorizationDenialCode.PERMISSION_NOT_GRANTED)
     return context, grant
 
@@ -187,9 +193,13 @@ def evaluate_submitter_authority(action, context, authority, resource, lifecycle
     denial = lifecycle_denial
     if denial is None and action.availability is not ActionAvailability.ACTIVE:
         denial = AuthorizationDenialCode.ACTION_UNAVAILABLE
-    elif denial is None and not isinstance(
-        resource,
-        (SubmissionBundlePreparationResourceContext, SubmissionCreationResourceContext),
+    elif denial is None and (
+        type(resource) not in {
+            ActionId.SUBMISSION_INTAKE_RESERVE: (IntakeReservationResourceContext,),
+            ActionId.SUBMISSION_UPLOAD_AUTHORIZE: (SubmissionUploadAuthorizeResourceContext,),
+            ActionId.ARTIFACT_SUBMISSION_BUNDLE_PREPARE: (SubmissionBundlePreparationResourceContext,),
+            ActionId.SUBMISSION_CREATE: (SubmissionCreationResourceContext, IntakeAcceptanceResourceContext),
+        }.get(action.action_id, ())
     ):
         denial = AuthorizationDenialCode.RESOURCE_GUARD_DENIED
     elif denial is None and resource.scope_project_id != authority.scope_project_id:

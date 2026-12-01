@@ -24,7 +24,6 @@ PROFILE = {
     "status": "active",
     "domains": ["contributor"],
     "admin_roles": [],
-    "project_role_grants": [],
     "display_name": "Release smoke",
     "contact_email": None,
     "created_at": "2026-10-01T00:00:00Z",

@@ -30,7 +30,7 @@ TASK_SUBMITTER_ACTIONS = frozenset(
 )
 TASK_PROJECT_ROLE_ACTIONS = TASK_SUBMITTER_ACTIONS | TASK_PROJECT_ROLE_READ_ACTIONS
 TASK_MANAGER_ACTIONS = frozenset({
-    ActionId.PROJECT_TASK_CREATE, ActionId.PROJECT_TASK_SCREEN, ActionId.PROJECT_TASK_RELEASE,
+    ActionId.PROJECT_TASK_CREATE, ActionId.PROJECT_TASK_EDIT_DRAFT, ActionId.PROJECT_TASK_PUBLISH,
     ActionId.PROJECT_TASK_REVISION_REPAIR,
 })
 TASK_IMPORT_BATCH_ACTIONS = frozenset({ActionId.PROJECT_TASK_IMPORT, ActionId.PROJECT_TASK_IMPORT_BATCH_READ})
@@ -166,8 +166,7 @@ def task_resource_guard(action: ActionId, resource: TaskAuthorityResourceContext
                                                resource.assignment_contributor_id)):
             return False
         return resource.task_status == {
-            ActionId.PROJECT_TASK_CREATE: "draft", ActionId.PROJECT_TASK_SCREEN: "draft",
-            ActionId.PROJECT_TASK_RELEASE: "screening",
+            ActionId.PROJECT_TASK_CREATE: "draft", ActionId.PROJECT_TASK_EDIT_DRAFT: "draft", ActionId.PROJECT_TASK_PUBLISH: "draft",
         }[action]
     if action in TASK_CONCEALED_READ_ACTIONS and any(value is not None for value in (
         resource.idempotency_key, resource.replay_assignment_id, resource.request_digest, resource.replay_command_id,
@@ -200,7 +199,7 @@ def task_resource_guard(action: ActionId, resource: TaskAuthorityResourceContext
     if action in TASK_CONTRIBUTOR_READ_ACTIONS:
         return unassigned_ready or own_assignment
     if action is ActionId.TASK_GUIDE_READ:
-        return own_assignment
+        return unassigned_ready or own_assignment
     return action in TASK_MANAGER_READ_ACTIONS | TASK_LOCKED_CONTEXT_READ_ACTIONS | {ActionId.AUDIT_TASK_EVIDENCE_READ}
 
 

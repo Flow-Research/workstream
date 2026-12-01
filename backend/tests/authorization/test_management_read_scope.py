@@ -73,7 +73,7 @@ async def evaluate(repository, action, resource=None):
 
 
 def test_actions_map_to_their_documented_permissions_and_resources():
-    assert len(PROJECT_MANAGEMENT_READ_ACTIONS) == len(MANAGEMENT_RESOURCE_BY_ACTION) == 10
+    assert len(PROJECT_MANAGEMENT_READ_ACTIONS) == len(MANAGEMENT_RESOURCE_BY_ACTION) == 9
     assert set(MANAGEMENT_RESOURCE_BY_ACTION) == PROJECT_MANAGEMENT_READ_ACTIONS
     assert {ACTION_BY_ID[a].permission_id for a in PROJECT_GUIDE_READ_ACTIONS} == {PermissionId.PROJECT_GUIDE_MANAGE}
     assert {ACTION_BY_ID[a].permission_id for a in PROJECT_WORK_READ_ACTIONS} == {PermissionId.PROJECT_TASK_MANAGE}

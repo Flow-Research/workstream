@@ -54,13 +54,14 @@ async def test_agent_token_is_denied_by_actor_admission(rsa_signing_material):
 
     assert response.status_code == 403
     assert response.json() == {
-        "detail": "Unsupported subject kind",
         "error": {
             "code": "unsupported_subject_kind",
-            "message": "Unsupported subject kind",
+            "message": "This identity kind cannot perform this operation.",
             "details": {},
             "correlation_id": response.headers["x-correlation-id"],
             "retryable": False,
+            "violations": [],
+            "violations_truncated": False,
         },
     }
 
