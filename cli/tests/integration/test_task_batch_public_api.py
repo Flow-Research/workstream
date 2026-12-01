@@ -1,4 +1,4 @@
-"""Built CLI over real sockets, PostgreSQL and verified MinIO JSON sources.
+"""Built CLI over real sockets, PostgreSQL and verified MinIO JSON task imports.
 
 Active-guide prerequisites and the canonical development identity verifier are
 qualified fixture setup. Task membership, AUTH, source bytes and all transitions
@@ -20,7 +20,6 @@ import sys
 from time import monotonic
 from uuid import UUID, uuid4
 
-import httpx
 import pytest
 import pytest_asyncio
 from sqlalchemy import or_, select
@@ -33,9 +32,8 @@ sys.path.insert(0, str(BACKEND / "scripts"))
 from app.db import session as db_session  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.modules.authorization.models import AdminRoleGrant  # noqa: E402
-from app.modules.tasks.api.task_import import TaskImportItemInput  # noqa: E402
+from app.modules.tasks.api.task_input import TaskCreate  # noqa: E402
 from tests.conftest import (  # noqa: E402
-    configured_source_instance_id as configured_source_instance_id,
     clean_postgres_database as clean_postgres_database,
     postgres_database_url as postgres_database_url,
     pagination_cursor_hmac_secret as pagination_cursor_hmac_secret,
@@ -111,13 +109,19 @@ async def successful(origin, operation, *args):
 
 
 @pytest.mark.asyncio
-async def test_equivalent_verified_source_recovers_original_and_changed_key_conflicts(
+async def test_task_batch_import_replay_and_changed_payload_conflict(
     import_source_client,
     tmp_path,
 ):
-    """Actual distinct verified selectors preserve one native batch and its originals."""
+    """Exact idempotent replay preserves one native batch; changed bytes conflict."""
     path = tmp_path / "briefs.json"
     path.write_text(json.dumps(document(2), ensure_ascii=False), encoding="utf-8")
+    changed_path = tmp_path / "briefs-changed.json"
+    changed_doc = document(2)
+    changed_doc["tasks"][0]["title"] = "Changed title"
+    changed_path.write_text(
+        json.dumps(changed_doc, ensure_ascii=False), encoding="utf-8"
+    )
     project_response = await import_source_client.post(
         "/api/v1/projects",
         headers=auth_headers(),
@@ -126,39 +130,37 @@ async def test_equivalent_verified_source_recovers_original_and_changed_key_conf
     assert project_response.status_code == 201, project_response.text
     project = project_response.json()["id"]
     async with socket_api(create_app()) as origin:
-        sources = []
-        for _ in range(2):
-            source = await successful(
-                origin,
-                "source-declare",
-                project,
-                "--input",
-                str(path),
-                "--idempotency-key",
-                str(uuid4()),
-            )
-            await successful(
-                origin,
-                "source-upload",
-                project,
-                source["source_id"],
-                "--input",
-                str(path),
-            )
-            sources.append(source["source_id"])
-        assert sources[0] != sources[1]
         key = str(uuid4())
         original = await successful(
-            origin, "import", project, sources[0], "--idempotency-key", key
+            origin,
+            "import",
+            project,
+            "--input",
+            str(path),
+            "--idempotency-key",
+            key,
         )
-        recovered = await successful(
-            origin, "import", project, sources[1], "--idempotency-key", str(uuid4())
-        )
-        assert recovered == original and recovered["source_id"] == sources[0]
         before = await _counts(project)
-        assert before == (1, 2, 2, 2, 2, 2)
+        assert before == (1, 2, 1, 2, 2, 2)
+        recovered = await successful(
+            origin,
+            "import",
+            project,
+            "--input",
+            str(path),
+            "--idempotency-key",
+            key,
+        )
+        assert recovered == original
+        assert await _counts(project) == before
         changed = await invoke(
-            origin, "import", project, sources[1], "--idempotency-key", key
+            origin,
+            "import",
+            project,
+            "--input",
+            str(changed_path),
+            "--idempotency-key",
+            key,
         )
         assert changed.returncode == 1 and changed.stdout == ""
         error = json.loads(changed.stderr)["error"]
@@ -171,106 +173,7 @@ async def test_equivalent_verified_source_recovers_original_and_changed_key_conf
 
 
 @pytest.mark.asyncio
-async def test_source_download_verifies_public_custody_and_fresh_read_authority(
-    import_source_client,
-    tmp_path,
-):
-    original = json.dumps(document(1), ensure_ascii=False).encode()
-    source_file = tmp_path / "briefs.json"
-    source_file.write_bytes(original)
-    project_response = await import_source_client.post(
-        "/api/v1/projects",
-        headers=auth_headers(),
-        json={"name": "CLI source download", "slug": "cli-download-" + uuid4().hex},
-    )
-    assert project_response.status_code == 201, project_response.text
-    project = project_response.json()["id"]
-    profile_response = await import_source_client.get(
-        "/api/v1/actors/me",
-        headers=auth_headers(),
-    )
-    assert profile_response.status_code == 200, profile_response.text
-    actor_id = profile_response.json()["actor_profile_id"]
-
-    async with socket_api(create_app()) as origin:
-        declared = await successful(
-            origin,
-            "source-declare",
-            project,
-            "--input",
-            str(source_file),
-            "--idempotency-key",
-            str(uuid4()),
-        )
-        source_id = declared["source_id"]
-        uploaded = await successful(
-            origin,
-            "source-upload",
-            project,
-            source_id,
-            "--input",
-            str(source_file),
-        )
-        assert uploaded["status"] == "verified"
-        destination = tmp_path / "download"
-        destination.mkdir()
-        receipt = await successful(
-            origin,
-            "source-download",
-            project,
-            source_id,
-            "--download",
-            str(destination),
-        )
-        assert receipt == {"downloaded": source_id + ".json", "source": uploaded}
-        assert (destination / receipt["downloaded"]).read_bytes() == original
-
-        async with db_session.get_session_factory()() as session:
-            grants = list(
-                await session.scalars(
-                    select(AdminRoleGrant)
-                    .where(
-                        AdminRoleGrant.target_actor_profile_id == actor_id,
-                        AdminRoleGrant.role == "project_manager",
-                        AdminRoleGrant.status == "active",
-                        or_(
-                            AdminRoleGrant.scope_type == "system",
-                            AdminRoleGrant.scope_project_id == project,
-                        ),
-                    )
-                    .order_by(AdminRoleGrant.id)
-                )
-            )
-            references = [
-                (grant.id, grant.granted_by_actor_profile_id) for grant in grants
-            ]
-        assert references
-        for grant_id, administrator_id in references:
-            context = await actor_context(administrator_id)
-            async with db_session.get_session_factory()() as session, session.begin():
-                await revoke_manager_grant(session, context, UUID(str(grant_id)))
-
-        revoked_destination = tmp_path / "revoked-download"
-        revoked_destination.mkdir()
-        denied = await invoke(
-            origin,
-            "source-download",
-            project,
-            source_id,
-            "--download",
-            str(revoked_destination),
-        )
-        assert denied.returncode == 1 and denied.stdout == ""
-        error = json.loads(denied.stderr)["error"]
-        assert (
-            error["status"] == 404 and error["code"] == "task_import_source_not_found"
-        )
-        assert not error.get("outcome_unknown", False)
-        assert list(revoked_destination.iterdir()) == []
-
-
-@pytest.mark.asyncio
-async def test_200_row_csv_source_import_screen_release_and_fresh_denial(
+async def test_200_row_csv_import_publish_and_fresh_denial(
     import_source_client,
     tmp_path,
     record_property,
@@ -278,9 +181,7 @@ async def test_200_row_csv_source_import_screen_release_and_fresh_denial(
     """Real complete membership and exact bytes survive replay and denied late calls."""
     csv_path, json_path = tmp_path / "briefs.csv", tmp_path / "briefs.json"
     with csv_path.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(
-            stream, fieldnames=list(TaskImportItemInput.model_fields)
-        )
+        writer = csv.DictWriter(stream, fieldnames=list(TaskCreate.model_fields))
         writer.writeheader()
         for index, row in enumerate(document(200)["tasks"]):
             row.update(
@@ -312,35 +213,20 @@ async def test_200_row_csv_source_import_screen_release_and_fresh_denial(
         )
         commitment = "sha256:" + hashlib.sha256(raw).hexdigest()
         assert converted["sha256"] == commitment and converted["byte_count"] == len(raw)
-        source = await successful(
+
+        started = monotonic()
+        original = await successful(
             origin,
-            "source-declare",
+            "import",
             project,
             "--input",
             str(json_path),
             "--idempotency-key",
             str(uuid4()),
         )
-        source_id = source["source_id"]
-        uploaded = await successful(
-            origin, "source-upload", project, source_id, "--input", str(json_path)
-        )
-        assert uploaded["status"] == "verified" and uploaded["sha256"] == commitment
-        async with httpx.AsyncClient(
-            base_url=origin, timeout=12, trust_env=False
-        ) as client:
-            download = await client.get(
-                f"/api/v1/projects/{project}/task-import-sources/{source_id}/content",
-                headers=auth_headers(),
-            )
-            assert download.status_code == 200 and download.content == raw
-
-        started = monotonic()
-        original = await successful(
-            origin, "import", project, source_id, "--idempotency-key", str(uuid4())
-        )
         record_property("cli_200_import_seconds", monotonic() - started)
         batch_id = original["batch_id"]
+        source_id = original["source_id"]
         assert original["row_count"] == 200 and original["sha256"] == commitment
         assert all(
             row["status"] == "draft" and row["skill_tags"] == ["French", "Arabic"]
@@ -349,57 +235,78 @@ async def test_200_row_csv_source_import_screen_release_and_fresh_denial(
         assert [row["acceptance_criteria"] for row in original["tasks"]] == [
             "Accurate, complete work" if index % 2 else None for index in range(200)
         ]
-        keys = {}
-        results = {}
-        for operation, state in (("screen", "screening"), ("release", "ready")):
-            keys[operation] = str(uuid4())
-            arguments = (
-                project,
-                batch_id,
-                "--idempotency-key",
-                keys[operation],
-                "--reason",
-                "All briefs approved",
-            )
-            started = monotonic()
-            response = await successful(origin, operation, *arguments)
-            results[operation] = response
-            record_property(f"cli_200_{operation}_seconds", monotonic() - started)
-            assert response["row_count"] == 200
-            assert [row["task_id"] for row in response["tasks"]] == [
-                row["id"] for row in original["tasks"]
-            ]
-            assert all(
-                row["status"] == state and row["locked_guide_version"]
-                for row in response["tasks"]
-            )
-            before = await _success_facts(project)
-            replay = await successful(origin, operation, *arguments)
-            assert replay == response
-            after = await _success_facts(project)
-            assert before[:-1] == after[:-1] and len(after[-1] - before[-1]) == 200
+
+        destination = tmp_path / "download"
+        destination.mkdir()
+        download_receipt = await successful(
+            origin,
+            "source-download",
+            project,
+            source_id,
+            "--download",
+            str(destination),
+        )
+        assert download_receipt["downloaded"] == f"{source_id}.json"
+        assert download_receipt["source"]["source_id"] == source_id
+        assert (destination / download_receipt["downloaded"]).read_bytes() == raw
+
+        publish_key = str(uuid4())
+        publish_args = (
+            project,
+            batch_id,
+            "--idempotency-key",
+            publish_key,
+            "--reason",
+            "All briefs approved",
+        )
+        started = monotonic()
+        published = await successful(origin, "publish", *publish_args)
+        record_property("cli_200_publish_seconds", monotonic() - started)
+        assert published["row_count"] == 200
+        assert [row["task_id"] for row in published["tasks"]] == [
+            row["id"] for row in original["tasks"]
+        ]
+        assert all(
+            row["status"] == "ready" and row["locked_guide_version"]
+            for row in published["tasks"]
+        )
+        before_replay = await _success_facts(project)
+        replay = await successful(origin, "publish", *publish_args)
+        assert replay == published
+        after_replay = await _success_facts(project)
+        assert (
+            before_replay[:-1] == after_replay[:-1]
+            and before_replay[-1] <= after_replay[-1]
+            and len(after_replay[-1] - before_replay[-1]) == 200
+        )
+
         observed = await successful(origin, "status", project, batch_id)
         assert (
             observed["creation"] == original and len(observed["current_tasks"]) == 200
         )
+        assert {row["task_id"] for row in observed["current_tasks"]} == {
+            row["id"] for row in original["tasks"]
+        }
         assert all(row["status"] == "ready" for row in observed["current_tasks"])
         before = await _success_facts(project)
-        assert len(before[1]) == 2 and all(len(rows) == 400 for rows in before[2:5])
-        advanced_replay = await successful(
-            origin,
-            "screen",
-            project,
-            batch_id,
-            "--idempotency-key",
-            keys["screen"],
-            "--reason",
-            "All briefs approved",
+        assert len(before[1]) == 1 and all(len(rows) == 200 for rows in before[2:5])
+
+        draft_doc = document(1)
+        draft_doc["tasks"][0]["external_task_id"] = "revocation-draft-0"
+        draft_path = tmp_path / "draft-batch.json"
+        draft_path.write_text(
+            json.dumps(draft_doc, ensure_ascii=False), encoding="utf-8"
         )
-        assert advanced_replay == results["screen"]
-        after = await _success_facts(project)
-        assert before[:-1] == after[:-1]
-        assert before[-1] < after[-1] and len(after[-1] - before[-1]) == 200
-        before = after
+        draft_batch = await successful(
+            origin,
+            "import",
+            project,
+            "--input",
+            str(draft_path),
+            "--idempotency-key",
+            str(uuid4()),
+        )
+        before_revocation = await _success_facts(project)
 
         async with db_session.get_session_factory()() as session:
             grants = list(
@@ -426,18 +333,45 @@ async def test_200_row_csv_source_import_screen_release_and_fresh_denial(
             context = await actor_context(administrator_id)
             async with db_session.get_session_factory()() as session, session.begin():
                 await revoke_manager_grant(session, context, UUID(str(grant_id)))
-        denied = await invoke(
-            origin,
-            "release",
-            project,
-            batch_id,
-            "--idempotency-key",
-            keys["release"],
-            "--reason",
-            "All briefs approved",
-        )
+        denied = await invoke(origin, "publish", *publish_args)
         assert denied.returncode == 1 and denied.stdout == ""
         error = json.loads(denied.stderr)["error"]
         assert error["status"] == 403 and error["code"] == "permission_not_granted"
         assert not error.get("outcome_unknown", False)
-        assert await _success_facts(project) == before
+
+        fresh_denied = await invoke(
+            origin,
+            "publish",
+            project,
+            draft_batch["batch_id"],
+            "--idempotency-key",
+            str(uuid4()),
+        )
+        assert fresh_denied.returncode == 1 and fresh_denied.stdout == ""
+        fresh_error = json.loads(fresh_denied.stderr)["error"]
+        assert (
+            fresh_error["status"] == 403
+            and fresh_error["code"] == "permission_not_granted"
+        )
+        assert not fresh_error.get("outcome_unknown", False)
+
+        revoked_destination = tmp_path / "revoked-download"
+        revoked_destination.mkdir()
+        denied_download = await invoke(
+            origin,
+            "source-download",
+            project,
+            source_id,
+            "--download",
+            str(revoked_destination),
+        )
+        assert denied_download.returncode == 1 and denied_download.stdout == ""
+        download_error = json.loads(denied_download.stderr)["error"]
+        assert (
+            download_error["status"] == 404
+            and download_error["code"] == "task_import_source_not_found"
+        )
+        assert not download_error.get("outcome_unknown", False)
+        assert list(revoked_destination.iterdir()) == []
+
+        assert await _success_facts(project) == before_revocation

@@ -247,9 +247,25 @@ def test_post_correction_transport_and_credentials(cli, tmp_path):
             assert result.returncode == 1 and result.stdout == ""
             assert (
                 bearer not in result.stderr
-                and "correlation_id" not in json.loads(result.stderr)["error"]
+                and json.loads(result.stderr)["error"]["correlation_id"] == KEY
             )
-        assert len(requests) == 19
+        reflected_body = canonical_error(PROJECT)
+        reflected_body["error"]["correlation_id"] = PROJECT
+        response.update(
+            status=403,
+            body=json.dumps(reflected_body).encode(),
+            headers={
+                "Content-Type": "application/json",
+                "X-Correlation-ID": PROJECT,
+            },
+        )
+        result = invoke(cli, origin, path, token=PROJECT)
+        assert result.returncode == 1 and result.stdout == ""
+        assert (
+            PROJECT not in result.stderr
+            and "correlation_id" not in json.loads(result.stderr)["error"]
+        )
+        assert len(requests) == 20
     with goaway_fixture(tmp_path) as (origin, env, bodies, connections):
         unknown(invoke(cli, origin, path, extra_env=env), "service_unavailable")
         assert connections == ["h2"] and bodies == [path.read_bytes()]
