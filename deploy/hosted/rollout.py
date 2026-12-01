@@ -18,7 +18,14 @@ import urllib.request
 DEFAULT_GHCR_PREFIX = "ghcr.io/flow-research/workstream"
 _DIGEST_IMAGE_RE = re.compile(r"^[a-z0-9][a-z0-9._/:@-]*@sha256:[0-9a-f]{64}$")
 _COMMIT_RE = re.compile(r"^[0-9a-f]{12,40}$")
-_ENV_LINE_RE = re.compile(r"^([A-Z0-9_]+)=(.*)$")
+_ENV_LINE_RE = re.compile(r"^\s*([A-Z0-9_]+)\s*=\s*(.*)$")
+
+
+def _strip_matching_quotes(raw: str) -> str:
+    value = raw.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+        return value[1:-1]
+    return value
 
 
 class RolloutError(RuntimeError):
@@ -34,15 +41,15 @@ def validate_digest_image(label: str, image: str) -> str:
 
 
 def parse_env_map(text: str) -> dict[str, str]:
-    """Read active KEY=VALUE entries from a release.env file."""
+    """Read active KEY=VALUE entries from a release.env file, matching preflight normalization."""
     values: dict[str, str] = {}
     for raw_line in text.splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
-        match = _ENV_LINE_RE.match(line)
+        match = _ENV_LINE_RE.match(raw_line)
         if match:
-            values[match.group(1)] = match.group(2).strip()
+            values[match.group(1)] = _strip_matching_quotes(match.group(2))
     return values
 
 
@@ -165,11 +172,14 @@ def rollout(
     registry_prefix: str = DEFAULT_GHCR_PREFIX,
     commit: str | None = None,
     dry_run: bool = False,
+    allow_post_migration_rollback: bool = False,
     runner=_run,
     capturer=_capture,
     health_checker=_check_health,
 ) -> dict[str, str]:
-    """Pull images, update release.env, migrate, restart safely, and roll back on failure."""
+    """Pull images, update release.env, migrate, restart safely, and roll back when schema-safe."""
+    env_file = env_file.resolve()
+    source_dir = source_dir.resolve()
     if not env_file.is_file():
         raise RolloutError(f"env file does not exist: {env_file}")
     compose_py = source_dir / "deploy" / "hosted" / "compose.py"
@@ -211,8 +221,10 @@ def rollout(
 
     compose_base = [sys.executable, str(compose_py), "--env-file", str(env_file)]
     api_port = current_env.get("WORKSTREAM_API_HOST_PORT") or "8000"
+    migrated = False
     try:
         runner([*compose_base, "migrate"], cwd=source_dir)
+        migrated = True
         runner([*compose_base, "stop"], cwd=source_dir)
         runner(
             [*compose_base, "up", "--detach", "--wait", "--wait-timeout", "120"],
@@ -220,11 +232,19 @@ def rollout(
         )
         health_checker(api_port)
     except BaseException:
-        shutil.copy2(backup_path, env_file)
-        try:
-            runner([*compose_base, "resume"], cwd=source_dir)
-        except BaseException as rollback_exc:  # pragma: no cover - best-effort recovery
-            print(f"rollback resume failed: {rollback_exc}", file=sys.stderr)
+        if not migrated or allow_post_migration_rollback:
+            shutil.copy2(backup_path, env_file)
+            try:
+                runner([*compose_base, "resume"], cwd=source_dir)
+            except BaseException as rollback_exc:  # pragma: no cover - best-effort recovery
+                print(f"rollback resume failed: {rollback_exc}", file=sys.stderr)
+        else:
+            print(
+                f"rollout failed after forward-only migration; keeping {env_file} and backup "
+                f"{backup_path} (repair forward or pass --allow-post-migration-rollback only "
+                "when the prior image is verified schema-compatible)",
+                file=sys.stderr,
+            )
         raise
     return updates
 
@@ -239,6 +259,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--backend-image", default=None)
     parser.add_argument("--mcp-image", default=None)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--allow-post-migration-rollback",
+        action="store_true",
+        help="Restore the previous release.env and resume even after migrate completed (use only when prior image is schema-compatible).",
+    )
     return parser.parse_args(argv)
 
 
@@ -254,6 +279,7 @@ def main(argv: list[str] | None = None) -> int:
             registry_prefix=args.registry_prefix,
             commit=args.commit,
             dry_run=args.dry_run,
+            allow_post_migration_rollback=args.allow_post_migration_rollback,
         )
     except RolloutError as exc:
         print(f"hosted rollout failed: {exc}", file=sys.stderr)

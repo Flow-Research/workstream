@@ -112,7 +112,7 @@ global socket directory read-only; it does not own the socket and receives no
 provider key. API and Beat receive neither socket nor provider credential.
 
 Hosted inference uses the same unified digest-pinned backend image for both
-workers and `model-proxy`. The unified image installs both the pinned OpenAI
+runtime processes and `model-proxy`. The unified image installs both the pinned OpenAI
 Agents SDK (`openai 3.x`) and `omnicoreagent` extras together. Its entrypoint
 validates the root-owned `unified` SDK marker before reading only the
 configured proxy-only provider secrets. An OpenRouter-only deployment needs no

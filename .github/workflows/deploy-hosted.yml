@@ -65,7 +65,7 @@ jobs:
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --file mcp_server/Dockerfile \
-            --tag "${mcp_tag}" mcp_server
+            --tag "${mcp_tag}" .
           docker push "${mcp_tag}"
           mcp_digest="$(docker inspect --format '{{index .RepoDigests 0}}' "${mcp_tag}")"
 

@@ -684,6 +684,7 @@ OBSERVABILITY_MODULES = (
     "tests/test_observability.py",
     "tests/test_observability_otlp.py",
     "tests/test_celery_observability.py",
+    "tests/test_worker_supervisor.py",
 )
 
 # Routing PREP proofs share the project-policy family partition.

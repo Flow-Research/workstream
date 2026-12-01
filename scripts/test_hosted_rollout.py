@@ -135,7 +135,60 @@ class HostedRolloutTests(unittest.TestCase):
                 ],
             )
 
-    def test_rollout_restores_backup_and_resumes_on_healthcheck_failure(self) -> None:
+    def test_whitespace_and_quoted_env_entries_match_preflight_normalization(self) -> None:
+        raw = (
+            "  WORKSTREAM_BACKEND_IMAGE = " + f'"{OLD_BACKEND}"\n'
+            f"WORKSTREAM_MCP_IMAGE = '{OLD_MCP}'\n"
+            'WORKSTREAM_PROJECT_AGENT_RUNTIME = "omnicore_agent"\n'
+        )
+        parsed = rollout_mod.parse_env_map(raw)
+        self.assertEqual(parsed["WORKSTREAM_BACKEND_IMAGE"], OLD_BACKEND)
+        self.assertEqual(parsed["WORKSTREAM_MCP_IMAGE"], OLD_MCP)
+        self.assertEqual(parsed["WORKSTREAM_PROJECT_AGENT_RUNTIME"], "omnicore_agent")
+
+        updates = rollout_mod.compute_image_updates(
+            parsed,
+            backend_image=BACKEND_DIGEST,
+            mcp_image=MCP_DIGEST,
+        )
+        rendered = rollout_mod.render_updated_env(raw, updates)
+        self.assertIn(f"WORKSTREAM_BACKEND_IMAGE={BACKEND_DIGEST}", rendered)
+        self.assertIn(f"WORKSTREAM_MCP_IMAGE={MCP_DIGEST}", rendered)
+
+    def test_rollout_restores_backup_when_migrate_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            compose_py = root / "deploy" / "hosted" / "compose.py"
+            compose_py.parent.mkdir(parents=True)
+            compose_py.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+            env_file = root / "release.env"
+            original = (
+                f"WORKSTREAM_BACKEND_IMAGE={OLD_BACKEND}\n"
+                "WORKSTREAM_PROJECT_AGENT_RUNTIME=openai_agents_sdk\n"
+            )
+            env_file.write_text(original, encoding="utf-8")
+
+            commands: list[list[str]] = []
+
+            def fake_runner(argv: list[str], *, cwd: Path | None = None) -> None:
+                commands.append(argv)
+                if argv[-1] == "migrate":
+                    raise rollout_mod.RolloutError("migration failed")
+
+            with self.assertRaises(rollout_mod.RolloutError):
+                rollout_mod.rollout(
+                    env_file=env_file,
+                    source_dir=root,
+                    backend_image=BACKEND_DIGEST,
+                    runner=fake_runner,
+                )
+
+            self.assertEqual(env_file.read_text(encoding="utf-8"), original)
+            self.assertEqual(commands[-1][-1], "resume")
+
+    def test_rollout_preserves_forward_only_env_after_migration_unless_explicitly_allowed(
+        self,
+    ) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             compose_py = root / "deploy" / "hosted" / "compose.py"
@@ -161,6 +214,22 @@ class HostedRolloutTests(unittest.TestCase):
                     env_file=env_file,
                     source_dir=root,
                     backend_image=BACKEND_DIGEST,
+                    runner=fake_runner,
+                    health_checker=failing_health,
+                )
+
+            self.assertIn(f"WORKSTREAM_BACKEND_IMAGE={BACKEND_DIGEST}", env_file.read_text(encoding="utf-8"))
+            self.assertNotEqual(commands[-1][-1], "resume")
+
+            # Explicit opt-in restores prior release.env and resumes.
+            env_file.write_text(original, encoding="utf-8")
+            commands.clear()
+            with self.assertRaises(rollout_mod.RolloutError):
+                rollout_mod.rollout(
+                    env_file=env_file,
+                    source_dir=root,
+                    backend_image=BACKEND_DIGEST,
+                    allow_post_migration_rollback=True,
                     runner=fake_runner,
                     health_checker=failing_health,
                 )

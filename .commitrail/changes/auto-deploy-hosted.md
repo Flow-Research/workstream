@@ -12,12 +12,15 @@ Eliminate duplicate backend image builds, reduce hosted worker container sprawl 
 
 ### Allowed
 
+- `.ci/behavior-ownership/partition.v1.json`
 - `.commitrail/changes/auto-deploy-hosted.md`
 - `.github/workflows/deploy-hosted.yml`
 - `.github/workflows/release-images.yml`
 - `backend/pyproject.toml`
 - `backend/uv.lock`
 - `backend/app/workers/supervisor.py`
+- `backend/scripts/behavior_ownership.py`
+- `backend/scripts/test_lane_catalogue.py`
 - `backend/tests/test_worker_supervisor.py`
 - `docker/backend/Dockerfile.release`
 - `docker/backend/Dockerfile.dev`
