@@ -14,18 +14,45 @@ from app.core.identifiers import new_record_id
 from app.modules.artifacts.api.submission_archive import SubmissionArchiveLimits
 from app.modules.artifacts.preparation import ArtifactPreparationService
 from app.modules.tasks.models import SubmissionDispatch
+from tests.artifacts.test_submission_foreground_command import configure_source_http
 from tests.authorization.post_submit_routing.support import provision_router
 from tests.post_submit_materialization_helpers import (
     _material_storage, archive_with_modes, provision_material_services,
 )
 from tests.project_create_fixtures import grant_fixture_admin_role
+from tests.retained_material_fixtures import finalize_retained_intake
 from tests.selected_policy_fixtures import approved_selected_policy_fixture
 from tests.submission_preparation_auth_helpers import install_submitter_grant
 from tests.tasks.evaluation_delivery.support import delivery_fixture, outcome
-from tests.tasks.submission_lineage_support import _verify_put_attempt
 from tests.tasks.test_public_submission_intake import _client
 from tests.test_artifact_admission import _context, _seed_human_actor
 from tests.trusted_intake_fixtures import LocalIntakeAdapter
+
+
+async def _submit_public_zip(h, tmp_path, monkeypatch, data, *, feedback, idempotency_key=None):
+    """Submit a raw ZIP through public source-first intake and finalize retained custody."""
+    client, configured, errors, calls = await configure_source_http(
+        h.factory, h.client, tmp_path, monkeypatch, data, "completed",
+    )
+    storage = {name: value for name, value in h.settings.model_dump().items() if name.startswith("artifact_")}
+    settings = configured.model_copy(update=storage)
+    monkeypatch.setattr(client._transport.app.state, "settings", settings)
+    headers = {
+        "Content-Type": "application/zip",
+        "Idempotency-Key": str(idempotency_key or new_record_id()),
+        "X-Task-Assignment-Id": str(h.assignment_id),
+        "X-Submission-Feedback": feedback,
+    }
+    response = await client.post(f"/api/v1/tasks/{h.task_id}/submissions", headers=headers, content=data)
+    assert not errors, "\n".join(errors)
+    assert response.status_code == 202, response.text
+    receipt = response.json()
+    assert receipt["status"] == "accepted" and receipt["replayed"] is False
+    assert len(calls) == 1
+    submission_id = await finalize_retained_intake(h.factory, SimpleNamespace(
+        operation_id=UUID(receipt["operation_id"]), store=h.store, namespace=h.namespace, settings=settings,
+    ))
+    return headers, receipt, submission_id
 
 
 @asynccontextmanager
@@ -105,22 +132,13 @@ async def selected_public_work(tmp_path, database_url, monkeypatch, *, human_rev
             h.assignment_id = UUID(claim.json()["assignment"]["id"])
             data = archive_with_modes(policy["evidence_path"], project)
             h.data = data
-            packet = {"summary": "Completed required work and evidence.",
-                "contributor_attestation": "I confirm rights_confirmed and no confidential data, credentials or copied source. "
-                    + " ".join(policy["attestation_terms"])}
-            prepared = await client.post(f"/api/v1/tasks/{h.task_id}/submission-bundle-preparations",
-                headers={"Content-Type": "application/zip", "Idempotency-Key": str(new_record_id()),
-                    "X-Task-Assignment-Id": str(h.assignment_id), "X-Submission-Summary": packet["summary"],
-                    "X-Contributor-Attestation": packet["contributor_attestation"]}, content=data)
-            assert prepared.status_code == 202, prepared.text
-            admission = await _verify_put_attempt(factory, store, namespace, settings, prepared.json()["put_attempt_id"])
-            h.submission_body = packet | {"assignment_id": str(h.assignment_id), "admission_id": str(admission)}
-            submitted = await client.post(f"/api/v1/tasks/{h.task_id}/submissions", json=h.submission_body)
-            assert submitted.status_code == 201, submitted.text
-            h.submission_response = submitted.json()
+            h.tmp_path = tmp_path
+            h.submission_headers, h.submission_receipt, submission_id = await _submit_public_zip(
+                h, tmp_path, monkeypatch, data, feedback="Completed required work and evidence.",
+            )
             async with factory() as session:
                 dispatch = await session.scalar(select(SubmissionDispatch).where(
-                    SubmissionDispatch.submission_id == submitted.json()["submission_id"]))
+                    SubmissionDispatch.submission_id == submission_id))
                 h.created = dispatch.result()
                 h.request = (await evaluation_coordinator(session).read_reserved_evaluation(
                     project_id=project, task_id=h.task_id, submission_id=h.created.submission_id,
@@ -144,23 +162,21 @@ async def selected_public_work(tmp_path, database_url, monkeypatch, *, human_rev
 async def test_medium_public_claim_to_selected_automatic_acceptance(
     tmp_path, isolated_database_env, monkeypatch, live_acceptance_lifecycle, human_review_required, instrument,
 ):
-    from app.adapters import artifacts as artifact_adapters
     from app.adapters.outbox import production_outbox_delivery
+    from tests.checkers.execution.support import ControlledSelectedExecution, live_executor, reserve
 
     async with selected_public_work(tmp_path, isolated_database_env, monkeypatch,
                                     human_review_required=human_review_required, instrument=instrument) as h:
         await provision_router(h.factory)
         await delivery_fixture(h)
-        settings = h.settings.model_copy(update={"external_checker_service_socket": None,
-                                               "external_checker_material_root": None})
-        monkeypatch.setattr("app.core.config.get_settings", lambda: settings)
-        monkeypatch.setattr(artifact_adapters, "worker_post_submission_materialization", lambda *, sessions: h.service)
+        await reserve(h)
+        h.result = await live_executor(
+            h, selected_execution=ControlledSelectedExecution(verdict="passed"),
+        ).evaluate_post_submission(h.request)
         delivery = production_outbox_delivery(h.factory)
-        receipt = await delivery.deliver(h.created.evaluation_event_id, h.request.project_id, "selected-medium-request")
-        assert outcome(receipt)["delivery_state"] == "acknowledged", outcome(receipt)
         async with h.factory() as session:
             completed = await session.scalar(text("SELECT completion_event_id FROM public.checker_runs WHERE id=:id"),
-                                             {"id": h.created.evaluation_attempt_id})
+                                             {"id": h.result.attempt_id})
             assert completed is not None
         receipt = await delivery.deliver(completed, h.request.project_id, "selected-medium-completion")
         assert outcome(receipt)["delivery_state"] == "acknowledged", outcome(receipt)
@@ -305,8 +321,14 @@ async def test_original_claim_replay_after_rebase(tmp_path, isolated_database_en
                                subject=f"human-{foreign.actor_profile_id}") as other:
                 denied = await other.post(f"/api/v1/tasks/{h.task_id}/claim", headers=h.claim_headers, json=h.claim_body)
                 assert denied.status_code == 403, denied.text
-        submission = await h.client.post(f"/api/v1/tasks/{h.task_id}/submissions", json=h.submission_body)
-        assert submission.status_code == 201 and submission.json() == h.submission_response, submission.text
+        submission = await h.client.post(
+            f"/api/v1/tasks/{h.task_id}/submissions",
+            headers=h.submission_headers,
+            content=h.data,
+        )
+        assert submission.status_code == 202 and submission.json() == dict(
+            h.submission_receipt, replayed=True,
+        ), submission.text
         async with h.factory() as session:
             assert await session.scalar(text("SELECT to_jsonb(s) FROM public.submissions s WHERE id=:id"),
                                         {"id": h.created.submission_id}) == original
@@ -315,33 +337,18 @@ async def test_original_claim_replay_after_rebase(tmp_path, isolated_database_en
                 "AND event_type='SensitiveAuthorizationAllowed' AND actor_id=:actor"),
                 {"actor": str(h.actor_context.actor_profile_id)}) > decisions
 
-        # The acknowledged replacement takes the new selection; original evidence stays exact.
+        # The replacement submission takes the new selection; original evidence stays exact.
         from tests.tasks.post_submit_routing.support import revision_archive
         from app.adapters.outbox import production_outbox_delivery
         old_submission = h.created.submission_id
         replacement_data = revision_archive(h.data)
-        headers = {"Content-Type": "application/zip", "Idempotency-Key": str(new_record_id()),
-            "X-Task-Assignment-Id": str(h.assignment_id),
-            "X-Submission-Summary": "Corrected the failed work under the revised guide.",
-            "X-Contributor-Attestation": h.submission_body["contributor_attestation"],
-            "X-Predecessor-Submission-Id": str(old_submission),
-            "X-Revision-Preparation-Id": revision["preparation_id"],
-            "X-Revision-Preparation-Sha256": revision["preparation_sha256"]}
-        stale = await h.client.post(f"/api/v1/tasks/{h.task_id}/submission-bundle-preparations",
-            headers=headers | {"Idempotency-Key": str(new_record_id()), "X-Revision-Preparation-Sha256": "sha256:"+"0"*64}, content=replacement_data)
-        assert stale.status_code == 409, stale.text
-        prepared = await h.client.post(f"/api/v1/tasks/{h.task_id}/submission-bundle-preparations",
-                                       headers=headers, content=replacement_data)
-        assert prepared.status_code == 202, prepared.text
-        admission = await _verify_put_attempt(h.factory, h.store, h.namespace, h.settings, prepared.json()["put_attempt_id"])
-        submitted = await h.client.post(f"/api/v1/tasks/{h.task_id}/submissions", json={
-            "assignment_id": str(h.assignment_id), "admission_id": str(admission),
-            "predecessor_submission_id": str(old_submission), "summary": headers["X-Submission-Summary"],
-            "contributor_attestation": headers["X-Contributor-Attestation"]})
-        assert submitted.status_code == 201, submitted.text
+        _, _, replacement_submission_id = await _submit_public_zip(
+            h, tmp_path, monkeypatch, replacement_data,
+            feedback="Corrected the failed work under the revised guide.",
+        )
         async with h.factory() as session:
             dispatch = await session.scalar(select(SubmissionDispatch).where(
-                SubmissionDispatch.submission_id == submitted.json()["submission_id"]))
+                SubmissionDispatch.submission_id == replacement_submission_id))
             h.created = dispatch.result()
             h.request = (await evaluation_coordinator(session).read_reserved_evaluation(
                 project_id=h.request.project_id, task_id=h.task_id, submission_id=h.created.submission_id,
