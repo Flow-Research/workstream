@@ -2533,7 +2533,7 @@ class WorkstreamGateway:
         failure: SafeFailure, body: bytes, validator: Draft202012Validator,
     ) -> SafeFailure:
         """Expose only the contributor-safe error fields of the raw ZIP route."""
-        def unique_fields(pairs):
+        def unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
             """Refuse duplicate fields when validating a terminal response."""
             value = dict(pairs)
             if len(value) != len(pairs):
@@ -2551,7 +2551,7 @@ class WorkstreamGateway:
             if not isinstance(code, str):
                 return failure
             if failure.status == 504:
-                details = {"next_action": "retry_new_key_after_terminal"}
+                timeout_details: dict[str, Any] = {"next_action": "retry_new_key_after_terminal"}
                 fields = {"code", "message", "details", "correlation_id", "retryable"}
                 if (
                     code != "submission_pre_timeout" or decoded.keys() != {"error"}
@@ -2559,12 +2559,12 @@ class WorkstreamGateway:
                     or not 0 < len(error["message"]) <= 512
                     or not isinstance(error["correlation_id"], str)
                     or str(UUID(error["correlation_id"])) != error["correlation_id"]
-                    or error["retryable"] is not True or error["details"] != details
+                    or error["retryable"] is not True or error["details"] != timeout_details
                 ):
                     return failure
                 return replace(
                     failure, error="workstream_request_failed", code=code, retryable=True,
-                    details=details,
+                    details=timeout_details,
                     message=(
                         "The ZIP uploaded, but pre-submission checks timed out. "
                         "No Submission was created. Retry this assignment with a new "
