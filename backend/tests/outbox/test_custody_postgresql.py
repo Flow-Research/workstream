@@ -37,7 +37,7 @@ async def test_projection_and_receipt_commit_together(delivery_harness, side):
                     await session.execute(
                         text(
                             "update outbox_events set delivery_state='acknowledged',claim_owner=null,"
-                            "claimed_at=null,claim_expires_at=null,finalized_at=cast(:now as timestamptz) where event_id=:id"
+                            "claimed_at=null,claim_expires_at=null,claim_live_until=null,finalized_at=cast(:now as timestamptz) where event_id=:id"
                         ),
                         {
                             "id": claim.event_id,
@@ -122,7 +122,8 @@ async def test_claim_requires_matching_custody_at_commit(delivery_harness):
                     text(
                         "update outbox_events set delivery_state='claimed',attempt_count=1,claim_generation=1,"
                         "next_attempt_at=null,claim_owner='worker',claimed_at=statement_timestamp(),"
-                        "last_attempt_at=statement_timestamp(),claim_expires_at=statement_timestamp()+interval '5 seconds' "
+                        "last_attempt_at=statement_timestamp(),claim_expires_at=statement_timestamp()+interval '5 seconds',"
+                        "claim_live_until=statement_timestamp()+interval '5 seconds' "
                         "where event_id=:id"
                     ),
                     {"id": event.event_id},
@@ -172,7 +173,7 @@ async def _write_paired_outcome(session, claim, value, *, decision=None):
         text(
             "update outbox_events set delivery_state=:state,last_error_code=:code,"
             "next_attempt_at=:retry,finalized_at=:final,claim_owner=null,claimed_at=null,"
-            "claim_expires_at=null where event_id=:id"
+            "claim_expires_at=null,claim_live_until=null where event_id=:id"
         ),
         {
             "id": claim.event_id,
@@ -303,7 +304,7 @@ async def test_sql_claim_lease_is_bounded(delivery_harness):
                     text(
                         "update outbox_events set delivery_state='claimed',attempt_count=1,claim_generation=1,"
                         "next_attempt_at=null,claim_owner='bounded',claimed_at=:now,"
-                        "last_attempt_at=:now,claim_expires_at=:expires where event_id=:id"
+                        "last_attempt_at=:now,claim_expires_at=:expires,claim_live_until=:expires where event_id=:id"
                     ),
                     {"id": event.event_id, "now": now, "expires": now + timedelta(seconds=3601)},
                 )

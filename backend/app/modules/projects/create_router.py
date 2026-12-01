@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,7 +29,16 @@ from app.modules.projects.service import ProjectServiceError
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
+def _guard_project_create_idempotency(request: Request) -> UUID:
+    """Reject missing or invalid Idempotency-Key before mutating actor provisioning runs."""
+    from app.core.api_controls import parse_idempotency_key
+
+    values = request.headers.getlist("Idempotency-Key")
+    return parse_idempotency_key(values[0] if len(values) == 1 else "")
+
+
 async def get_project_create_authorization(
+    _guarded_key: Annotated[UUID, Depends(_guard_project_create_idempotency)],
     idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     prepared: Annotated[

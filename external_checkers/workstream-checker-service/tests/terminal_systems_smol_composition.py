@@ -91,12 +91,12 @@ from tests.checkers.execution.support import (
     provision_post_submit_service,
     reserve,
 )
-from tests.checkers.external.support import post_registry_spec
+from tests.checkers.external.support import (
+    DiagnosticMaterialization,
+    post_registry_spec,
+)
 from tests.checkers.external.test_remote_node import remote_adapter_endpoint
 from tests.checkers.external.test_trial_evidence import _owner
-from tests.checkers.external.test_revision_materialization import (
-    DiagnosticMaterialization,
-)
 from tests.checkers_model_calls.test_public_api import profile_spec
 import tests.post_submit_materialization_helpers as material_helpers
 from tests.post_submit_materialization_helpers import material_fixture

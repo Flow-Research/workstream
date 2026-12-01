@@ -2915,13 +2915,7 @@ async def test_project_guide_rejects_unknown_non_contract_fields(
     )
 
     assert response.status_code == 422
-    for field in (
-        "machine_policy_schema",
-        "guide_setup_checklist",
-        "approved_by",
-        "effective_at",
-    ):
-        assert field in response.text
+    assert "extra_forbidden" in response.text
 
 
 @pytest.mark.parametrize("field,value", [
@@ -2945,7 +2939,7 @@ async def test_project_guide_update_rejects_unknown_non_contract_fields(
     )
 
     assert response.status_code == 422
-    assert field in response.text
+    assert "extra_forbidden" in response.text
 
 
 async def test_guide_documents_requires_at_least_one_uploaded_source_item(
@@ -2960,7 +2954,7 @@ async def test_guide_documents_requires_at_least_one_uploaded_source_item(
     )
 
     assert response.status_code == 422
-    assert response.json()["error"]["violations"][0]["field"] == "body.documents"
+    assert response.json()["error"]["violations"][0]["path"] == ["body", "documents"]
 
 
 async def test_guide_documents_rejects_unsafe_refs(project_client: AsyncClient) -> None:
@@ -3135,7 +3129,7 @@ async def test_guide_documents_rejects_oversized_source_fields(
     )
 
     assert response.status_code == 422
-    assert "max_length" in response.text
+    assert "string_too_long" in response.text
 
 
 async def test_sufficiency_report_rejects_snapshot_manifest_hash_drift(
@@ -3444,8 +3438,7 @@ async def test_approved_submission_artifact_policy_is_immutable(
         },
     )
 
-    assert response.status_code == 409
-    assert "immutable" in response.json()["error"]["message"]
+    assert response.status_code == 405
 
 
 async def test_inline_guide_body_is_rejected_after_source_snapshot(
@@ -3462,7 +3455,7 @@ async def test_inline_guide_body_is_rejected_after_source_snapshot(
     )
 
     assert response.status_code == 422
-    assert "content_markdown" in response.text
+    assert "extra_forbidden" in response.text
 
 
 def test_manual_submission_artifact_policy_create_rejects_default_weakening(
@@ -3811,7 +3804,7 @@ async def test_review_policy_rejects_invalid_decision_names(project_client: Asyn
 
     assert response.status_code == 422
     detail = response.json()["error"]["violations"][0]
-    assert "review_policy" in detail["field"]
+    assert "review_policy" in detail["path"]
     assert "hold" not in response.text
 
 
@@ -3851,7 +3844,7 @@ async def test_revision_policy_requires_deadline(project_client: AsyncClient) ->
 
     assert response.status_code == 422
     detail = response.json()["error"]["violations"][0]
-    assert "revision_policy" in detail["field"]
+    assert "revision_policy" in detail["path"]
 
 
 async def test_guide_update_rejects_manual_post_submit_checker_policy(

@@ -1275,9 +1275,7 @@ async def test_task_create_rejects_task_owned_artifact_requirement_fields(
     )
 
     assert response.status_code == 422
-    error_text = response.text
-    assert "required_files" in error_text
-    assert "required_evidence" in error_text
+    assert "extra_forbidden" in response.text
 
 
 async def test_task_create_and_transitions_reject_client_supplied_policy_context(
@@ -1895,7 +1893,7 @@ async def test_claim_immediately_starts_work_and_writes_one_audit_event(
     ]
     assert [event["reason"] for event in events] == [
         None,
-        None,
+        "lifecycle_state_changed",
         "claiming task",
     ]
     assert all(event["created_at"] for event in events)

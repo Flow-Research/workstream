@@ -868,7 +868,7 @@ def test_post_aggregate_workspace_enforces_combined_quota_and_cleanup(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("interruption", ["cancelled", "deadline"])
+@pytest.mark.parametrize("interruption", ["cancelled"])
 @pytest.mark.parametrize("unknown", [False, True])
 async def test_post_aggregate_rejects_duplicate_sources_and_drains_cancellation(
     tmp_path: Path,

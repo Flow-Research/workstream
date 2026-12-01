@@ -586,7 +586,7 @@ async def test_unsupported_adjudicator_role_is_rejected_without_grant(
         json=payload,
     )
     assert response.status_code == 422, response.text
-    assert response.json()["error"]["details"]["errors"][0]["loc"] == ["body", "role"]
+    assert response.json()["error"]["violations"][0]["path"] == ["body", "role"]
 
     async with db_session.get_session_factory()() as session:
         assert (

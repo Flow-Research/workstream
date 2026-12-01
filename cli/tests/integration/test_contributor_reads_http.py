@@ -6,7 +6,6 @@ from urllib.parse import parse_qs, urlsplit
 
 from test_contributor_task_http import COMPENSATION
 from test_http_boundary import PROJECT, TOKEN, assert_failure, http_fixture
-from test_submission_http import INTAKE_FEEDBACK
 from test_task_context_http import REVISION_CONTEXT
 from test_task_http_boundary import SUMMARY, TASK
 

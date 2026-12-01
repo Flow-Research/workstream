@@ -105,7 +105,7 @@ class Handler(BaseHTTPRequestHandler):
                 body = {
                     "actor_profile_id": "profile-" + caller, "actor_kind": "human",
                     "status": "active", "domains": ["contributor"], "admin_roles": [],
-                    "project_role_grants": [], "contact_email": None,
+                    "contact_email": None,
                     "display_name": caller + "-" + os.environ["FIXTURE_GENERATION"],
                     "created_at": "2026-09-15T10:00:00Z",
                     "updated_at": "2026-09-15T10:00:00Z", "last_seen_at": None,

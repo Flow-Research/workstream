@@ -74,7 +74,7 @@
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "156863db5f8d9e6837dc08de6ab84eed9a69ab05136aeef66591e6fa25a22220",
+      "content_sha256": "ca9932bc9d5909280a14eeb2d681322e2f1caa66dc2a7f55dc1844374f14a68f",
       "end_line": 3299,
       "hard_limit": 1200,
       "kind": "test_file",
@@ -98,11 +98,11 @@
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "303032ea96495da80b658d7bde7555d578b4cb9d82fa21ab1e9c78de2cdbeaae",
-      "end_line": 4302,
+      "content_sha256": "8ed29758f1383774aa0da694a6182898e471e65658e56770cf7e164616e02314",
+      "end_line": 4295,
       "hard_limit": 1200,
       "kind": "test_file",
-      "observed_lines": 4302,
+      "observed_lines": 4295,
       "path": "backend/tests/test_projects.py",
       "qualified_symbol": null,
       "removal_chunk": "WS-AUTH-003-CLOSE",
@@ -170,7 +170,7 @@
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "9ea1773d6528733929c35db3ffdfaa4adeb630f9ba95e9f90b31f6f743e437a5",
+      "content_sha256": "8feb6ba8bc93577d688861e7e26d484089f9fe35b69579f4aa131590bd68e74d",
       "end_line": 1965,
       "hard_limit": 120,
       "kind": "test_function",
@@ -194,7 +194,7 @@
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "b4d952ffe966c506e66c6b5215d9af44e13cdcef188e045964fd7e81cfe8e585",
+      "content_sha256": "99c5664c40b11af594310cb4556ea09e632aabd144d7d7d0d18e40f3326fbe8d",
       "end_line": 1437,
       "hard_limit": 120,
       "kind": "test_function",

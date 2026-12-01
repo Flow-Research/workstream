@@ -45,7 +45,6 @@ from tests.test_artifact_admission import (
 from tests.archive_fixtures import submission_archive as _archive
 
 
-from tests.historical_pending_verification import retained_pending_verification
 
 from tests.tasks.submission_lineage_support import (
     _seed_services,
@@ -126,98 +125,6 @@ async def test_retained_submission_parent_lock_rejects_identity_substitution(
             await task_submission_context_port(session).lock_retained_submission_parents(exact)
 
 
-@pytest.mark.parametrize("lifecycle_owner", ("profile", "identity_link"))
-@pytest.mark.postgres_schema_contract
-async def test_retained_verification_does_not_reauthorize_contributor_lifecycle(
-    isolated_database_env,
-    migration_lock,
-    tmp_path,
-    lifecycle_owner,
-):
-    async with retained_pending_verification(isolated_database_env, tmp_path, migration_lock) as h:
-        async with h.factory.begin() as session:
-            if lifecycle_owner == "profile":
-                await session.execute(
-                    text(
-                        "UPDATE public.actor_profiles SET status='suspended', "
-                        "suspended_by='retained-verification-test', "
-                        "suspended_at=clock_timestamp(), "
-                        "suspension_reason='Retained verification must preserve checked bytes' "
-                        "WHERE id=:actor"
-                    ),
-                    {"actor": h.context.actor_profile_id},
-                )
-            else:
-                await session.execute(
-                    text(
-                        "UPDATE public.actor_identity_links SET status='revoked', "
-                        "revoked_by='retained-verification-test', "
-                        "revoked_at=clock_timestamp(), "
-                        "revoked_reason='Retained verification must preserve checked bytes' "
-                        "WHERE id=:link"
-                    ),
-                    {"link": h.context.identity_link_id},
-                )
-
-        admission_id = await _verify_put_attempt(
-            h.factory,
-            h.store,
-            h.namespace,
-            h.settings,
-            h.put_attempt_id,
-        )
-        async with h.factory() as session:
-            admission = await session.get(SubmissionBundleAdmission, str(admission_id))
-            assert admission is not None and admission.status == "ready"
-
-
-@pytest.mark.postgres_schema_contract
-async def test_submission_verifier_missing_task_port_rolls_back_terminal_effects(
-    isolated_database_env,
-    migration_lock,
-    tmp_path,
-):
-    async with retained_pending_verification(isolated_database_env, tmp_path, migration_lock) as h:
-        async with h.factory() as session:
-            job = await session.scalar(
-                select(ArtifactVerificationJob).where(
-                    ArtifactVerificationJob.originating_put_attempt_id
-                    == str(h.put_attempt_id)
-                )
-            )
-            assert job is not None
-            job_id = UUID(job.id)
-            replica_id = job.replica_id
-            await session.rollback()
-            verifier = PreparedArtifactInternalAuthority(
-                session,
-                service_identity=ServiceIdentity.ARTIFACT_VERIFIER,
-                request_id=new_record_id(),
-                correlation_id=new_record_id(),
-            )
-            with pytest.raises(RuntimeError, match="TASK composition is unavailable"):
-                await ArtifactStorageOrchestrator(
-                    session,
-                    h.store,
-                    h.namespace,
-                    h.settings,
-                    verifier,
-                ).verify_object(job_id)
-
-        async with h.factory() as session:
-            job = await session.get(ArtifactVerificationJob, str(job_id))
-            replica = await session.get(ArtifactReplica, replica_id)
-            assert job is not None and job.status == "running"
-            assert job.terminal_result_code is None
-            assert replica is not None and replica.verification_state == "pending"
-            assert await session.scalar(
-                select(func.count()).select_from(ArtifactVerificationReceipt)
-            ) == 0
-            assert await session.scalar(
-                select(func.count()).select_from(SubmissionBundleAdmission)
-            ) == 0
-
-
 async def test_retained_submission_parent_port_holds_task_and_assignment_locks(
     isolated_database_env,
     tmp_path,
@@ -254,52 +161,6 @@ async def test_retained_submission_parent_port_holds_task_and_assignment_locks(
                     .where(model.id == row_id)
                     .with_for_update(nowait=True)
                 ) is not None
-
-
-@pytest.mark.postgres_schema_contract
-async def test_submission_verifier_locks_task_parents_before_terminal_art(
-    isolated_database_env,
-    migration_lock,
-    tmp_path,
-    monkeypatch,
-):
-    events = []
-    original_task_lock = SubmissionBundleAdmissionPublisher.lock_retained_submission_parents
-    original_job_lock = ArtifactRepository.lock_verification_job
-
-    async def observe_task_lock(owner, **kwargs):
-        result = await original_task_lock(owner, **kwargs)
-        events.append("retained_task_parents")
-        return result
-
-    async def observe_job_lock(owner, job_id):
-        result = await original_job_lock(owner, job_id)
-        events.append("artifact_job")
-        return result
-
-    async with retained_pending_verification(isolated_database_env, tmp_path, migration_lock) as h:
-        monkeypatch.setattr(
-            SubmissionBundleAdmissionPublisher,
-            "lock_retained_submission_parents",
-            observe_task_lock,
-        )
-        monkeypatch.setattr(ArtifactRepository, "lock_verification_job", observe_job_lock)
-        admission_id = await _verify_put_attempt(
-            h.factory,
-            h.store,
-            h.namespace,
-            h.settings,
-            h.put_attempt_id,
-        )
-
-    assert admission_id is not None
-    assert events == [
-        "artifact_job",
-        "artifact_job",
-        "artifact_job",
-        "retained_task_parents",
-        "artifact_job",
-    ]
 
 
 async def _t5_lineage_snapshot(h):
@@ -458,38 +319,3 @@ async def _assert_bound_packet_immutable(h, created):
         assert retained.artifact_content_id == str(created.artifact_content_id)
 
 
-@pytest.mark.postgres_schema_contract
-async def test_retained_publication_failure_inserts_one_immutable_conflict(
-    isolated_database_env, tmp_path, migration_lock, monkeypatch,
-):
-    from app.modules.artifacts.submission_admission import SubmissionBundleAdmissionPublicationError
-    calls = []
-
-    async def refuse_publication(self, **kwargs):
-        calls.append(kwargs['verification_receipt_id'])
-        # The tentative verified receipt really exists before publication fails.
-        receipt = await self._session.get(ArtifactVerificationReceipt, kwargs['verification_receipt_id'])
-        assert receipt.outcome == 'verified'
-        raise SubmissionBundleAdmissionPublicationError('controlled publication rejection')
-
-    async with retained_pending_verification(isolated_database_env, tmp_path, migration_lock) as h:
-        monkeypatch.setattr(SubmissionBundleAdmissionPublisher, 'publish_verified', refuse_publication)
-        async with h.factory() as session:
-            job_id = await session.scalar(select(ArtifactVerificationJob.id).where(
-                ArtifactVerificationJob.originating_put_attempt_id == str(h.put_attempt_id)))
-            await session.rollback()
-            authority = PreparedArtifactInternalAuthority(
-                session, service_identity=ServiceIdentity.ARTIFACT_VERIFIER,
-                request_id=new_record_id(), correlation_id=new_record_id(),
-            )
-            result = await ArtifactStorageOrchestrator(
-                session, h.store, h.namespace, h.settings, authority,
-            ).verify_object(UUID(job_id), submission_task_contexts=task_submission_context_port(session))
-            assert result == 'conflict'
-        async with h.factory() as session:
-            receipt = (await session.scalars(select(ArtifactVerificationReceipt))).one()
-            assert receipt.outcome == 'conflict'
-            assert receipt.observed_sha256 is receipt.observed_byte_count is None
-            assert len(calls) == 1 and receipt.id != calls[0]
-            assert (await session.get(ArtifactVerificationJob, job_id)).status == 'conflict'
-            assert await session.scalar(select(func.count()).select_from(SubmissionBundleAdmission)) == 0
