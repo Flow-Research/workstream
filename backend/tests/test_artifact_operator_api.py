@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.db.session import get_db_session
 from app.main import create_app
-from app.modules.artifacts.operator import artifact_provider_readiness
 from app.modules.artifacts.metrics import artifact_admission_metrics
 from app.modules.artifacts.models import (
     ArtifactBinding,
@@ -57,7 +56,6 @@ EXPECTED = {
     ("GET", "/api/v1/operator/artifacts/recovery-attempts/{recovery_attempt_id}"),
     ("GET", "/api/v1/operator/artifacts/audit-events"),
     ("GET", "/api/v1/operator/artifacts/admission-usage"),
-    ("GET", "/api/v1/operator/artifacts/readiness"),
 }
 
 
@@ -78,18 +76,6 @@ def test_concealed_errors_do_not_expose_authority_or_existence() -> None:
     assert error.detail == "Artifact resource not found"
 
 
-def test_readiness_contract_contains_no_provider_internals() -> None:
-    payload = artifact_provider_readiness(Settings())
-    assert set(payload) == {
-        "backend",
-        "provider_profile",
-        "configured",
-        "active",
-        "status",
-        "prerequisites",
-    }
-    assert "endpoint" not in str(payload).lower()
-    assert "credential" not in str(payload).lower()
 
 
 def test_admission_usage_openapi_represents_unconfigured_limit() -> None:
@@ -162,7 +148,7 @@ async def _assert_operator_concealment(
         f"/api/v1/operator/artifacts/contents/{uuid4()}/replicas"
     )
     assert cross_project.status_code == missing.status_code == 404
-    assert cross_project.json()["detail"] == missing.json()["detail"]
+    assert cross_project.json()["error"]["message"] == missing.json()["error"]["message"]
     assert cross_project.json()["error"]["code"] == missing.json()["error"]["code"]
 
     app.dependency_overrides[get_artifact_operator_authority] = _DenyOperatorAuthority
@@ -185,7 +171,7 @@ async def _assert_operator_concealment(
         json=_retry_payload(project_id, task_id, None, "probe", "denied-probe", 0),
     )
     assert cross_project_retry.status_code == denied_retry.status_code == 404
-    assert cross_project_retry.json()["detail"] == denied_retry.json()["detail"]
+    assert cross_project_retry.json()["error"]["message"] == denied_retry.json()["error"]["message"]
 
 
 @pytest.mark.asyncio
@@ -346,25 +332,19 @@ async def test_real_http_operator_path_returns_redacted_lineage_and_recovery(
                     )
                     receipt_cursor = receipt_page.json().get("next_cursor")
                 assert receipt_types == ["put", "put_observation", "verification"]
-                malformed_receipt_cursor = await client.get(
-                    f"/api/v1/operator/artifacts/replicas/{replica_id}/receipts",
-                    params={"cursor": "invalid"},
-                )
-                assert malformed_receipt_cursor.status_code == 422
+                for link, bad_cursor in (
+                    (f"/api/v1/operator/artifacts/contents/{content_id}/replicas", "not-a-record-id"),
+                    (f"/api/v1/operator/artifacts/replicas/{replica_id}/receipts", "invalid"),
+                    (f"/api/v1/operator/artifacts/replicas/{replica_id}/receipts", "put:not-a-record-id"),
+                ):
+                    malformed = await client.get(link, params={"cursor": bad_cursor})
+                    assert malformed.status_code == 422, malformed.text
+                    error = malformed.json()["error"]
+                    assert error["violations"] == [{"path": ["query", "cursor"], "code": "invalid_cursor", "message": error["message"]}] and bad_cursor not in error["message"]
                 for receipt_id in (observation_receipt_id, verification_receipt_id):
-                    receipt_audit = await client.get(
-                        "/api/v1/operator/artifacts/audit-events",
-                        params={
-                            "resource_type": "artifact_receipt",
-                            "resource_id": receipt_id,
-                        },
-                    )
-                    assert receipt_audit.status_code == 200
-                    assert receipt_audit.json()["items"] == []
-
-                job = await client.get(
-                    f"/api/v1/operator/artifacts/verification-jobs/{source_job_id}"
-                )
+                    receipt_audit = await client.get("/api/v1/operator/artifacts/audit-events", params={"resource_type": "artifact_receipt", "resource_id": receipt_id})
+                    assert receipt_audit.status_code == 200 and receipt_audit.json()["items"] == []
+                job = await client.get(f"/api/v1/operator/artifacts/verification-jobs/{source_job_id}")
                 assert job.status_code == 200
                 assert job.json()["status"] == "provider_unavailable"
 
@@ -480,7 +460,7 @@ async def test_real_http_operator_path_returns_redacted_lineage_and_recovery(
                 )
                 assert missing_project_usage.status_code == wrong_project_usage.status_code == 404
                 assert (
-                    missing_project_usage.json()["detail"] == wrong_project_usage.json()["detail"]
+                    missing_project_usage.json()["error"]["message"] == wrong_project_usage.json()["error"]["message"]
                 )
 
                 deferred_review_lookup = await client.get(
@@ -490,8 +470,7 @@ async def test_real_http_operator_path_returns_redacted_lineage_and_recovery(
                 assert deferred_review_lookup.status_code == 422
 
                 readiness = await client.get("/api/v1/operator/artifacts/readiness")
-                assert readiness.status_code == 200
-                assert readiness.json()["active"] is False
+                assert readiness.status_code == 404
 
                 await _assert_operator_concealment(
                     app, client, content_id=content_id, source_job_id=source_job_id,

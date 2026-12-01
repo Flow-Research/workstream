@@ -12,7 +12,7 @@ import (
 )
 
 func addTaskBatch(project *cobra.Command, client func() (*api.Client, error), output *string, stdout io.Writer) {
-	batch := &cobra.Command{Use: "task-batch", Short: "Explicit task import, screening and release operations"}
+	batch := &cobra.Command{Use: "task-batch", Short: "Explicit task import and publication operations"}
 	addTaskBatchCSV(batch, output, stdout)
 	addTaskBatchSources(batch, client, output, stdout)
 	addTaskBatchCommands(batch, client, output, stdout)
@@ -20,7 +20,7 @@ func addTaskBatch(project *cobra.Command, client func() (*api.Client, error), ou
 }
 
 func addTaskBatchCSV(batch *cobra.Command, output *string, stdout io.Writer) {
-	var input, destination, label string
+	var input, destination string
 	convert := &cobra.Command{
 		Use: "convert-csv", Short: "Convert local CSV briefs to uploadable JSON without contacting the server", Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
@@ -35,7 +35,7 @@ func addTaskBatchCSV(batch *cobra.Command, output *string, stdout io.Writer) {
 				return err
 			}
 			defer file.Close()
-			converted, err := taskimport.ConvertCSV(file, label)
+			converted, err := taskimport.ConvertCSV(file)
 			if err != nil {
 				return commandError{"invalid_task_import_csv", err.Error()}
 			}
@@ -60,7 +60,6 @@ func addTaskBatchCSV(batch *cobra.Command, output *string, stdout io.Writer) {
 	}
 	convert.Flags().StringVar(&input, "input", "", "Required regular UTF-8 CSV file, at most 8MiB")
 	convert.Flags().StringVar(&destination, "out", "", "Required new JSON file; existing files are never overwritten")
-	convert.Flags().StringVar(&label, "label", "", "Optional batch display label, at most 255 characters")
 	batch.AddCommand(convert)
 }
 

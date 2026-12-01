@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import base64
-import binascii
 import json
 from typing import Any
 
@@ -14,26 +12,39 @@ from jsonschema import (  # type: ignore[import-untyped]
 )
 from mcp.types import CallToolResult, ContentBlock, TextContent, Tool, ToolAnnotations
 
-from workstream_mcp.errors import adapter_failure
+from workstream_mcp.errors import adapter_failure, validation_failure
 from workstream_mcp.http_gateway import WorkstreamGateway
-from workstream_mcp.limits import SUBMISSION_BUNDLE_MAX_BYTES
 from workstream_mcp.schemas import (
     TASK_EXECUTION_INPUT_SCHEMAS,
     task_execution_output_schema,
+    task_execution_output_validator,
 )
 
 _DESCRIPTIONS = {
-    "preparation_create": "Prepare and check one bounded submission ZIP.",
-    "preparations_list": "List submission-bundle preparations for one task.",
-    "preparation_get": "Read one submission-bundle preparation.",
     "task_get": "Read one task available to the current contributor.",
     "task_submission_requirements_get": "Read submission requirements for one task.",
-    "task_screen": "Screen one task for release readiness.",
-    "task_release": "Release one screened task to the contributor queue.",
     "task_claim": "Claim and start one ready task atomically.",
     "task_work_context_get": "Read the current contributor work context for one task.",
-    "task_guide_document_content_get": "Read one assigned guide document as bounded bytes.",
-    "submission_create": "Create one submission from a ready admission.",
+    "task_assignment_get": (
+        "Read your assignment status, feedback and earned evidence by assignment ID."
+    ),
+    "project_contributor_guide_get": (
+        "Read the project's approved guide before claiming a task."
+    ),
+    "project_contributor_guide_document_get": (
+        "Read one approved project guide original as bounded bytes."
+    ),
+    "task_guide_document_content_get": (
+        "Read one ready or assigned task's locked guide original as bounded bytes."
+    ),
+    "submission_operation_get": (
+        "Read one authorized submission operation by operation ID or your idempotency key; "
+        "never resubmits."
+    ),
+    "submission_upload_authorize": (
+        "Authorize one direct raw-ZIP submission upload by metadata (byte_count and sha256) "
+        "and return a single-use upload descriptor. Re-issuing rotates any prior unused credential."
+    ),
     "task_submissions_list": "List the current contributor's submissions for one task.",
     "submission_get": "Read one submission visible to the current contributor.",
     "management_task_submissions_list": "List submissions for one managed project task.",
@@ -49,13 +60,11 @@ if tuple(_DESCRIPTIONS) != tuple(TASK_EXECUTION_INPUT_SCHEMAS):  # pragma: no co
 TOOL_NAMES = tuple(f"workstream_{name}" for name in _DESCRIPTIONS)
 _MUTATIONS = frozenset(
     {
-        "preparation_create",
-        "task_screen",
-        "task_release",
         "task_claim",
-        "submission_create",
+        "submission_upload_authorize",
     }
 )
+_NON_IDEMPOTENT_MUTATIONS = frozenset({"submission_upload_authorize"})
 _INPUT_VALIDATORS = {
     name: Draft202012Validator(schema, format_checker=FormatChecker())
     for name, schema in TASK_EXECUTION_INPUT_SCHEMAS.items()
@@ -73,28 +82,17 @@ def definitions() -> list[Tool]:
             input_schema=TASK_EXECUTION_INPUT_SCHEMAS[name],
             output_schema=task_execution_output_schema(name),
             annotations=ToolAnnotations(
-                read_only_hint=False,
+                read_only_hint=name not in _MUTATIONS,
                 destructive_hint=name in _MUTATIONS,
-                idempotent_hint="idempotency_key"
-                in TASK_EXECUTION_INPUT_SCHEMAS[name]["properties"],
+                idempotent_hint=(
+                    name not in _NON_IDEMPOTENT_MUTATIONS
+                    and "idempotency_key" in TASK_EXECUTION_INPUT_SCHEMAS[name]["properties"]
+                ),
                 open_world_hint=name not in _MUTATIONS,
             ),
         )
         for name, description in _DESCRIPTIONS.items()
     ]
-
-
-def _decode_bundle(arguments: dict[str, Any]) -> bytes | None:
-    encoded = arguments.get("zip_base64")
-    if not isinstance(encoded, str):
-        return None
-    try:
-        content = base64.b64decode(encoded, validate=True)
-    except (ValueError, binascii.Error):
-        return None
-    if not content or len(content) > SUBMISSION_BUNDLE_MAX_BYTES:
-        return None
-    return content
 
 
 async def invoke(
@@ -109,24 +107,27 @@ async def invoke(
     name = tool_name.removeprefix("workstream_")
     try:
         _INPUT_VALIDATORS[name].validate(arguments)
-    except ValidationError:
-        return adapter_failure("invalid_tool_input", status=400)
+    except ValidationError as exc:
+        return validation_failure(exc)
 
-    upload: bytes | None = None
-    if name == "preparation_create":
-        upload = _decode_bundle(arguments)
-        if upload is None:
-            return adapter_failure("invalid_tool_input", status=400)
     outcome = await gateway.task_execution_operation(
         name,
         bearer,
         arguments,
         correlation_id,
-        upload=upload,
     )
     if outcome.failure is not None:
-        return outcome.failure.result()
+        result = outcome.failure.result()
+        if outcome.failure.details is not None:
+            result.content.insert(0, TextContent(type="text", text=_UNTRUSTED_DATA_NOTICE))
+        return result
     data = outcome.data or {}
+    if name == "submission_upload_authorize":
+        try:
+            task_execution_output_validator(name).validate(data)
+        except ValidationError:
+            return adapter_failure("workstream_execution_uncertain", status=502)
+        return CallToolResult(content=[], structured_content=data)
     content: list[ContentBlock] = [
         TextContent(type="text", text=json.dumps(data, separators=(",", ":")))
     ]

@@ -1,7 +1,7 @@
 """One real claimed, prepared and submitted task through the shared task harness."""
 
 from tests.checkers.external.support import post_registry_spec
-from tests.submission_fixtures import seed_retained_checker_run, seed_retained_submission
+from tests.submission_fixtures import route_retained_checker_remediation, seed_retained_checker_run, seed_retained_submission
 from tests.test_tasks import (
     admit_and_grant_project_submitter, auth_headers, complete_submission_payload,
     create_active_project, create_started_task, set_dev_actor,
@@ -11,14 +11,17 @@ OWNER, OTHER, MANAGER = "worker-one", "worker-two", "project-manager-subject"
 ME = "/api/v1/actors/me"
 
 
-async def submitted_case(client, monkeypatch, *, slug=None):
+async def submitted_case(client, monkeypatch, *, slug=None, needs_revision=False):
     """worker-one holds a started task with one real prepared Submission and checker run."""
     project = await create_active_project(
         client, post_submit_registry_spec=post_registry_spec(), **({"slug": slug} if slug else {}),
     )
     task = await create_started_task(client, project["id"], monkeypatch)
     submission = await seed_retained_submission(task["id"], complete_submission_payload())
-    await seed_retained_checker_run(submission)
+    if needs_revision:
+        await route_retained_checker_remediation(submission)
+    else:
+        await seed_retained_checker_run(submission)
     return project["id"], task["id"], submission
 
 
@@ -37,10 +40,6 @@ async def get_ok(client, path, **params):
 
 async def status_of(client, path, **params):
     return (await client.get(path, params=params, headers=auth_headers())).status_code
-
-
-def preparations_path(task):
-    return f"/api/v1/tasks/{task}/submission-bundle-preparations"
 
 
 async def start_another(client, monkeypatch, project, subject=OWNER):

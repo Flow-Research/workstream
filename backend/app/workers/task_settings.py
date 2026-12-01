@@ -15,7 +15,6 @@ def sync_task_settings(*tasks: object) -> None:
             task_app.conf.broker_url = settings.celery_broker_url
         elif settings.celery_task_always_eager:
             task_app.conf.broker_url = "memory://"
-        task_app.conf.result_backend = settings.celery_result_backend_url
         task_app.conf.task_always_eager = settings.celery_task_always_eager
         task_app.conf.task_eager_propagates = True
         task_app.conf.broker_transport_options = {

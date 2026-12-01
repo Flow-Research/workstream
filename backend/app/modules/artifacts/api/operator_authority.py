@@ -37,7 +37,7 @@ class ArtifactOperatorAuthorityFacts:
     resource_id: str
     project_ids: tuple[UUID, ...]
     action_id: str
-    record_id: UUID | None = None
+    record_id: UUID
 
 
 @final

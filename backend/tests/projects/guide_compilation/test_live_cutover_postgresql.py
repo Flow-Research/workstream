@@ -12,7 +12,7 @@ from tests.projects.client_fixtures import (
     project_database_env as project_database_env,
 )
 from .pending_source import pending_source as pending_source, request_pending_source
-from .helpers import generated_result, runtime_configuration, manager_runtime_configuration
+from .helpers import generated_result, runtime_configuration
 from .runtime_fixtures import (
     ScriptedGuideRuntime,
     scripted_model_profile as scripted_model_profile,
@@ -1096,38 +1096,30 @@ async def test_manager_authored_rules_compile_through_the_live_worker_without_in
     rules_sha256 = "sha256:" + hashlib.sha256(rules).hexdigest()
     assert {item.sha256 for item in manifest.documents} == {SOURCE_SHA256, rules_sha256}
     _serve_documents(monkeypatch, worker, {SOURCE_SHA256: SOURCE_BYTES, rules_sha256: rules})
-    await request_pending_source(factory, setup_id, manager_runtime_configuration())
+    from .pending_source import manager_actor
+    from .proposals.public_support import proposal_client
+    from app.modules.projects import setup_queue
+    actor = await manager_actor(factory, snapshot["project_id"])
+    monkeypatch.setattr(setup_queue, "enqueue_project_guide_compilation", lambda **kwargs: kwargs["task_id"])
+    guide_path = f"/api/v1/projects/{snapshot['project_id']}/guides/{snapshot['guide_id']}"
+    async with proposal_client(factory, actor) as client:
+        requested = await client.post(guide_path + "/setup", headers={"Idempotency-Key": str(uuid4())}, json={"mode": "manager_authored"})
+        assert requested.status_code == 202, requested.text
     delivery = await _delivery(factory, setup_id)
-
     outcome = await (await worker._coordinator(factory)).run(delivery)
-
     async with factory() as session:
-        attempt = (await session.execute(text(
-            "select id,status,failure_code,runtime_configuration::jsonb as configuration "
-            "from project_guide_compilation_attempts where setup_run_id=:id"),
-            {"id": str(setup_id)})).one()
-        accesses = (await session.execute(text(
-            "select source_item_id::text,attachment_allocation_id from project_guide_document_accesses "
-            "where attempt_id=:id"), {"id": attempt.id})).all()
-        allocations = await session.scalar(text(
-            "select count(*) from project_guide_runtime_allocations where attempt_id=:id"),
-            {"id": attempt.id})
-        compilation = await session.scalar(text(
-            "select canonical_result::jsonb from project_guide_compilations where attempt_id=:id"),
-            {"id": attempt.id})
+        attempt = (await session.execute(text("select id,status,failure_code,runtime_configuration::jsonb as configuration from project_guide_compilation_attempts where setup_run_id=:id"), {"id": str(setup_id)})).one()
+        accesses = (await session.execute(text("select source_item_id::text,attachment_allocation_id from project_guide_document_accesses where attempt_id=:id"), {"id": attempt.id})).all()
+        allocations = await session.scalar(text("select count(*) from project_guide_runtime_allocations where attempt_id=:id"), {"id": attempt.id})
+        compilation = await session.scalar(text("select canonical_result::jsonb from project_guide_compilations where attempt_id=:id"), {"id": attempt.id})
     # Provenance: the stored snapshot states that no provider or model ran.
-    assert {key: attempt.configuration[key] for key in
-            ("runtime_key", "model_provider", "model_api", "model")} == {
-        "runtime_key": "manager_authored", "model_provider": "none",
-        "model_api": "none", "model": "none"}
+    assert {k: attempt.configuration[k] for k in ("runtime_key", "model_provider", "model_api", "model")} == {"runtime_key": "manager_authored", "model_provider": "none", "model_api": "none", "model": "none"}
     assert allocations == 0
-    assert sorted(row[0] for row in accesses) == sorted(
-        str(item.source_item_id) for item in manifest.documents)
+    assert sorted(row[0] for row in accesses) == sorted(str(item.source_item_id) for item in manifest.documents)
     assert {row[1] for row in accesses} == {None}
     if not valid:
         assert (attempt.status, attempt.failure_code) == ("compilation_invalid_terminal", "schema_invalid")
-        assert outcome["attempt_id"] == str(attempt.id)
-        assert compilation is None
+        assert outcome["attempt_id"] == str(attempt.id) and compilation is None
         return
     assert outcome["status"] == "policy_draft_ready"
     assert attempt.status == "compilation_persisted"
@@ -1144,3 +1136,57 @@ async def test_manager_authored_rules_compile_through_the_live_worker_without_in
         assert evidence["sha256"] == rules_sha256
         assert evidence["source_item_id"] == str(rules_item.source_item_id)
         assert suggestion["check_specification"]["check_steps"]
+
+
+    # A manager-authored compilation must reach the same approved active guide
+    # without using either of the standalone manual-policy mutation surfaces.
+    from tests.projects.guide_activation.source_fixtures import _prepare_human_attachments
+    from tests.checkers.external.support import pre_registry_spec, post_registry_spec
+    from tests.projects.public_activation.support import publish, activation_body
+    from .proposals.pg_support import seed_review_actor
+    from app.modules.projects.post_policy import queue
+    from app.workers import post_policy
+    from tests.projects.post_policy.public_support import deliver
+
+    selections = await _prepare_human_attachments(
+        factory, UUID(snapshot["project_id"]), pre_registry_spec(), post_registry_spec(), None, None,
+    )
+    queued = []
+    monkeypatch.setattr(queue, "enqueue_derivation", queued.append)
+    async with proposal_client(factory, actor) as client:
+        setup = await client.get(guide_path + "/setup-runs/latest")
+        assert setup.status_code == 200, setup.text
+        compilation_path = guide_path + "/compilations/" + setup.json()["finalized_compilation_id"]
+        package = await client.get(compilation_path + "/proposal")
+        assert package.status_code == 200, package.text
+        approved = await client.post(compilation_path + "/pre-submission-approval",
+            headers={"Idempotency-Key": str(uuid4())}, json={
+                "target": package.json()["target"],
+                "acknowledged_warning_hashes": package.json()["warning_hashes"],
+                **{name: [item.model_dump(mode="json") for item in items]
+                   for name, items in selections.items()},
+            })
+        assert approved.status_code == 200, approved.text
+        operation = UUID(approved.json()["operation_id"])
+        assert queued == [operation]
+        derived = deliver(post_policy, operation)
+        assert derived["status"] == "policy_draft_ready", derived
+        post_path = compilation_path + "/post-submission-policies/" + derived["policy_id"]
+        post_package = await client.get(post_path)
+        assert post_package.status_code == 200, post_package.text
+        post_approval = await client.post(post_path + "/approval",
+            headers={"Idempotency-Key": str(uuid4())}, json={"target": post_package.json()["target"]})
+        assert post_approval.status_code == 200, post_approval.text
+        finance, _ = await seed_review_actor(factory, UUID(snapshot["project_id"]), role="finance_authority")
+        async with proposal_client(factory, finance) as finance_client:
+            await publish(finance_client, snapshot["project_id"])
+        current = await client.get(post_path)
+        assert current.status_code == 200, current.text
+        body = activation_body(current.json())
+        headers = {"Idempotency-Key": str(uuid4())}
+        activated = await client.post(guide_path + "/activate", headers=headers, json=body)
+        assert activated.status_code == 200, activated.text
+        replay = await client.post(guide_path + "/activate", headers=headers, json=body)
+        assert replay.status_code == 200 and replay.json() == activated.json(), replay.text
+        active = await client.get(f"/api/v1/projects/{snapshot['project_id']}/active-guide")
+        assert active.status_code == 200 and active.json()["guide"]["id"] == snapshot["guide_id"], active.text

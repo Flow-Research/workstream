@@ -36,7 +36,7 @@ class ArtifactOperatorReadResourceContext(BaseModel):
         "artifact_audit_resource",
         "artifact_admission_scope",
     ]
-    resource_id: UUID | Literal["workstream:artifact_storage_readiness"]
+    resource_id: UUID
     selector: str = Field(min_length=1)
     project_ids: tuple[UUID, ...]
     action_id: ActionId
@@ -48,15 +48,7 @@ class ArtifactOperatorReadResourceContext(BaseModel):
             raise ValueError("artifact Operator action/resource mismatch")
         if self.project_ids != tuple(sorted(set(self.project_ids))):
             raise ValueError("artifact Operator projects are not canonical")
-        readiness = self.resource_id == "workstream:artifact_storage_readiness"
-        if readiness != (self.selector == "artifact-storage-readiness"):
-            raise ValueError("artifact Operator readiness selector mismatch")
-        if readiness and (
-            self.action_id is not ActionId.OPERATIONS_ARTIFACT_STORAGE_ADMISSION_READ
-            or self.project_ids
-        ):
-            raise ValueError("artifact Operator readiness shape mismatch")
-        if not readiness and not self.project_ids:
+        if not self.project_ids:
             raise ValueError("artifact Operator resource has no project lineage")
         return self
 

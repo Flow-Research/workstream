@@ -7,7 +7,8 @@ from uuid import UUID
 
 from pydantic import AwareDatetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
+from app.core.api_controls import StructuredHTTPException, invalid_page_cursor
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.tasks.repository import TaskRepository
@@ -29,8 +30,8 @@ from app.modules.tasks.schemas import (
 router = APIRouter(tags=["tasks"], dependencies=[Depends(enforce_human_authorization_read)])
 Authority = Annotated[TaskQueueReadAuthorizationPort, Depends(get_task_queue_authorization)]
 Session = Annotated[AsyncSession, Depends(get_db_session)]
-PageLimit = Annotated[int, Query(ge=1, le=100)]
-PageCursor = Annotated[str | None, Query(max_length=512)]
+PageLimit = Annotated[int, Query(ge=1, le=100, description="Maximum number of tasks to return (1-100).")]
+PageCursor = Annotated[str | None, Query(min_length=1, max_length=512, description="Opaque pagination cursor from the previous page's next_cursor.")]
 
 
 async def _page(project_id, limit, cursor, authority, session, action, read, response_type, filters=()):
@@ -39,9 +40,15 @@ async def _page(project_id, limit, cursor, authority, session, action, read, res
     try:
         position = await authority.authorize_and_decode(query)
     except TaskQueueCursorInvalid as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise invalid_page_cursor("task_queue_cursor_invalid") from exc
     except TaskQueueReadUnavailable as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise StructuredHTTPException(
+            status_code=503,
+            detail="task_queue_unavailable",
+            error_code="task_queue_unavailable",
+            error_message="Task queue is temporarily unavailable.",
+            retryable=True,
+        ) from exc
     after = None if position is None else TaskQueueCursor(project_id, position.created_at, position.task_id)
     page = await read(TaskQueueRequest(project_id, limit, after))
     next_cursor = None if page.next_cursor is None else authority.encode(

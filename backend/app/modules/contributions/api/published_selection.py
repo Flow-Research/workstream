@@ -1,5 +1,7 @@
 """Internal policy selectors; disclosure authority belongs to the caller."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import Literal, Protocol, TypeAlias
 from uuid import UUID
@@ -9,11 +11,12 @@ from app.modules.compensation.api import CompensationInstrumentType
 
 @dataclass(frozen=True, slots=True)
 class PublishedContributionPolicySelection:
-    """No draft identity, rule body or economic configuration crosses this port."""
+    """Current published selector and the exact participant-visible award terms."""
 
     project_id: UUID
     contribution_policy_id: UUID
     contribution_policy_version_id: UUID
+    terms: LockedCompensationTerms
 
 
 class PublishedContributionPolicyPort(Protocol):

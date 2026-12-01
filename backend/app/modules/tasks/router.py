@@ -6,26 +6,20 @@ import json
 from collections.abc import AsyncIterator
 from datetime import datetime
 from uuid import UUID
+from app.modules.tasks.api.task_input import TaskTransitionRequest
 from app.api.deps.authorization import (
     get_task_commands, get_task_import_batch_commands,
     enforce_human_authorization_read,
-    get_authorization_actor_identity, get_submission_creation_command,
 )
 from app.modules.tasks.queue_router import router as queue_router
 from app.modules.tasks.task_batch_transition_router import router as batch_transition_router
 from app.modules.tasks.authorized_commands import AuthorizedTaskCommands
 from app.modules.tasks.api import TaskAuthorityOperation, ContributorTaskDetail, ManagementTaskDetail
 from typing import Annotated
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.responses import StreamingResponse
-from sqlalchemy.exc import SQLAlchemyError
-from app.modules.authorization.api import ActorIdentityFacts
-from app.modules.tasks.api import (
-    SubmissionCreationCommand, SubmissionCreationRequest,
-    SubmissionCreationAdmissionError, SubmissionCreationUnavailable, TaskAuthorityDenied,
-    TaskSubmissionContextUnavailable,
-)
+from app.modules.tasks.api.task_input import TaskDraftChanges
 from app.modules.tasks.api.guide_documents import TaskGuideUnavailable, VerifiedTaskGuideRead
 
 from app.core.api_controls import StructuredHTTPException, error_response, parse_idempotency_key
@@ -35,17 +29,18 @@ from app.modules.tasks.schemas import (
     TaskCreate,
     ManagementTaskLockedContext, OperationalTaskLockedContext, AuditTaskLockedContext,
     TaskResponse,
-    TaskTransitionRequest,
     TaskRevisionRepairRequest,
     TaskClaimResponse,
-    AdmissionBackedSubmissionCreate, AdmissionBackedSubmissionResponse,
 )
 from app.modules.tasks.api.revision import ContributorRevisionContext
-from app.modules.tasks.service import TaskProjectNotReady, TaskServiceError, TaskNotFound
+from app.modules.tasks.http_errors import task_http_error
+from app.modules.tasks.service import TaskServiceError, TaskNotFound, TaskLockedContextInvalid
 from app.modules.tasks.task_import_batches import TaskImportBatchCommands
 from app.modules.tasks.api.task_import_membership import TaskImportBatchError
-from app.modules.tasks.api.task_import import TaskImportBatchAction
-from app.modules.tasks.schemas import TaskImportBatchRequest, TaskImportBatchResponse, TaskImportBatchStatus
+from app.modules.tasks.api.task_import import TASK_IMPORT_MAXIMUM_BYTES, TaskImportBatchAction
+from app.api.task_import import task_import_violations
+from app.core.api_validation import ApiViolation, MAX_VIOLATIONS
+from app.modules.tasks.schemas import TaskImportBatchResponse, TaskImportBatchStatus
 from app.interfaces.artifacts import ArtifactStoreError
 from pydantic import ValidationError
 from app.modules.tasks.api.audit_evidence import AuditTaskEvidenceRequest, AuditTaskEvidencePage, TaskEvidenceCursor
@@ -69,6 +64,12 @@ TASK_IDEMPOTENCY_PARAMETER = {
 }
 
 
+_EDIT_VERSION_RESPONSE = {"headers": {"ETag": {
+    "description": "Version of the returned task. Send this value in If-Match when editing the draft.",
+    "schema": {"type": "string"},
+}}}
+
+
 def require_task_command_key(request: Request) -> UUID:
     """Validate a single retry key before mutating actor resolution."""
     values = request.headers.getlist("Idempotency-Key")
@@ -76,35 +77,58 @@ def require_task_command_key(request: Request) -> UUID:
 
 
 def task_import_error(exc: Exception) -> StructuredHTTPException:
-    """Expose bounded parser/row failures and safe storage outcomes without coordinates."""
-    details = None
+    """Expose indexed corrections without parser input or storage coordinates."""
+    violations: tuple[ApiViolation, ...] = ()
+    truncated = False
     if isinstance(exc, TaskImportBatchError):
         code, status_code = exc.code, exc.status_code
-        if isinstance(exc, TaskImportBatchError) and exc.row_indexes:
-            details = [{"loc": ["tasks", index, "external_task_id"], "type": "external_task_id_conflict"}
-                       for index in exc.row_indexes]
+        message = exc.message
+        violations = tuple(ApiViolation(
+            path=("body", "tasks", index, "external_task_id"),
+            code="external_task_id_conflict",
+            message="Choose an external identifier not already used in this project.",
+        ) for index in exc.row_indexes[:MAX_VIOLATIONS])
+        truncated = len(exc.row_indexes) > MAX_VIOLATIONS
     elif isinstance(exc, (ValidationError, ValueError)):
         code, status_code = "task_import_json_invalid", 422
-        if isinstance(exc, ValidationError):
-            details = [{"loc": list(error["loc"]), "type": error["type"], "msg": error["msg"]}
-                       for error in exc.errors(include_input=False, include_context=False, include_url=False)]
+        message = "Correct the task JSON using the documented fields and indexed errors."
+        violations, truncated = task_import_violations(exc)
     else:
         code, status_code = "task_import_source_unavailable", 503
-    return StructuredHTTPException(status_code=status_code, detail=details or code,
-                                   error_code=code, error_message=code.replace("_", " "), retryable=status_code == 503)
+        message = "Task import storage is temporarily unavailable. Retry the same request with its original key."
+    return StructuredHTTPException(
+        status_code=status_code, detail=code, error_code=code, error_message=message,
+        violations=violations, violations_truncated=truncated, retryable=status_code == 503,
+    )
 
 
 @router.post("/projects/{project_id}/task-import-batches", response_model=TaskImportBatchResponse, status_code=201,
+             responses={413: {"description": "The JSON exceeds the 8 MiB upload limit."},
+                        415: {"description": "Send the task list with Content-Type application/json."}},
              openapi_extra={"x-workstream-action-id": TaskImportBatchAction.IMPORT.value,
-                            "parameters": [TASK_IDEMPOTENCY_PARAMETER]})
+                            "parameters": [TASK_IDEMPOTENCY_PARAMETER],
+                            "requestBody": {"required": True, "content": {"application/json": {"schema": {
+                                "type": "object", "additionalProperties": False, "required": ["tasks"],
+                                "properties": {"tasks": {"type": "array", "minItems": 1, "maxItems": 500,
+                                    "items": {"$ref": "#/components/schemas/TaskCreate"}}},
+                                "example": {"tasks": [{"title": "Verify the sample", "description": "Compare the supplied sample with the guide."}]},
+                            }}}}})
 async def import_task_batch(
-    project_id: UUID, payload: TaskImportBatchRequest,
+    request: Request, project_id: UUID,
     key: Annotated[UUID, Depends(require_task_command_key)],
     commands: Annotated[TaskImportBatchCommands, Depends(get_task_import_batch_commands)],
 ) -> TaskImportBatchResponse:
     """Import every JSON row into DRAFT or recover the original immutable result."""
+    if request.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/json":
+        raise StructuredHTTPException(status_code=415, detail="Expected application/json",
+            error_code="task_import_media_type_invalid", error_message="Send the task list as an application/json request.")
     try:
-        return await commands.import_source(project_id, payload.source_id, idempotency_key=key)
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > TASK_IMPORT_MAXIMUM_BYTES:
+                raise TaskImportBatchError("task_import_source_limit_exceeded", 413)
+            raw.extend(chunk)
+        return await commands.import_upload(project_id, bytes(raw), idempotency_key=key)
     except (TaskImportBatchError, ArtifactStoreError, ValidationError, ValueError) as exc:
         raise task_import_error(exc) from exc
 
@@ -124,23 +148,9 @@ async def read_task_batch(
         raise task_import_error(exc) from exc
 
 
-CANONICAL_ERROR_OBJECT_SCHEMA = {"$ref": "#/components/schemas/ApiError"}
-
-
 TASK_LOCKED_CONTEXT_DOMAIN_ERROR_RESPONSE_SCHEMA = {
-    "oneOf": [
-        {
-            "type": "object",
-            "required": ["error"],
-            "properties": {
-                "error": CANONICAL_ERROR_OBJECT_SCHEMA,
-            },
-            "additionalProperties": False,
-        },
-        {"$ref": "#/components/schemas/HTTPValidationError"},
-    ]
+    "$ref": "#/components/schemas/ApiErrorResponse"
 }
-
 
 TASK_LOCKED_CONTEXT_RESPONSES = {
     422: {
@@ -150,28 +160,6 @@ TASK_LOCKED_CONTEXT_RESPONSES = {
         },
     }
 }
-
-
-def task_http_error(exc: TaskServiceError) -> HTTPException:
-    """Convert a service-layer task error into an HTTP error.
-
-    Args:
-        exc: Task service exception with an API status code.
-
-    Returns:
-        HTTP exception carrying the service error details.
-    """
-    code = getattr(exc, "code", None)
-    if code is not None:
-        message = getattr(exc, "message", str(exc))
-        return StructuredHTTPException(
-            status_code=exc.status_code,
-            detail=message,
-            error_code=code,
-            error_message=message,
-            retryable=getattr(exc, "retryable", False),
-        )
-    return HTTPException(status_code=exc.status_code, detail=str(exc))
 
 
 def task_domain_error_response(request: Request, exc: TaskServiceError) -> JSONResponse:
@@ -199,20 +187,14 @@ def task_domain_error_response(request: Request, exc: TaskServiceError) -> JSONR
     status_code=201,
 )
 async def create_task(
-    project_id: str,
+    project_id: UUID,
     payload: TaskCreate,
     idempotency_key: Annotated[UUID, Depends(require_task_command_key)],
     commands: Annotated[AuthorizedTaskCommands, Depends(get_task_commands)],
 ) -> TaskResponse:
     """Create a draft under exact project-manager authority."""
     try:
-        try:
-            project = UUID(project_id)
-        except ValueError as exc:
-            raise TaskProjectNotReady("project not found") from exc
-        if str(project) != project_id:
-            raise TaskProjectNotReady("project not found")
-        return await commands.create_task(project, payload, idempotency_key=idempotency_key)
+        return await commands.create_task(project_id, payload, idempotency_key=idempotency_key)
     except TaskServiceError as exc:
         raise task_http_error(exc) from exc
 
@@ -225,7 +207,7 @@ def task_read_error(request: Request, exc: TaskServiceError):
             error_code="project_authorization_resource_not_found",
             error_message="Project authorization resource not found",
         ) from exc
-    if getattr(exc, "code", None) is not None:
+    if isinstance(exc, TaskLockedContextInvalid):
         return task_domain_error_response(request, exc)
     raise task_http_error(exc) from exc
 
@@ -248,18 +230,45 @@ async def get_task(
 
 @router.get(
     "/projects/{project_id}/tasks/{task_id}", response_model=ManagementTaskDetail,
+    responses={200: _EDIT_VERSION_RESPONSE},
     dependencies=[Depends(enforce_human_authorization_read)],
     openapi_extra={"x-workstream-action-id": TaskAuthorityOperation.MANAGEMENT_READ.value},
 )
 async def get_management_task(
-    request: Request, project_id: UUID, task_id: UUID,
+    request: Request, response: Response, project_id: UUID, task_id: UUID,
     commands: Annotated[AuthorizedTaskCommands, Depends(get_task_commands)],
 ):
     """Read management instructions without requiring policy locks on drafts."""
     try:
-        return await commands.management_detail(project_id, task_id)
+        detail = await commands.management_detail(project_id, task_id)
+        response.headers["ETag"] = commands.edit_etag(task_id, detail.updated_at)
+        return detail
     except TaskServiceError as exc:
         return task_read_error(request, exc)
+
+
+@router.patch(
+    "/projects/{project_id}/tasks/{task_id}", response_model=TaskResponse,
+    responses={200: _EDIT_VERSION_RESPONSE, 412: {"description": "Read the task again to obtain its current ETag."}},
+    openapi_extra={"x-workstream-action-id": TaskAuthorityOperation.EDIT_DRAFT.value,
+                   "parameters": [TASK_IDEMPOTENCY_PARAMETER]},
+)
+async def edit_draft_task(
+    project_id: UUID, task_id: UUID, changes: TaskDraftChanges, request: Request, response: Response,
+    if_match: Annotated[str, Header(alias="If-Match", min_length=1, max_length=128, description="Exact ETag from the manager task read.")],
+    key: Annotated[UUID, Depends(require_task_command_key)],
+    commands: Annotated[AuthorizedTaskCommands, Depends(get_task_commands)],
+) -> TaskResponse:
+    """Update the supplied instructions of an unlocked draft under current manager authority."""
+    if len(request.headers.getlist("If-Match")) != 1:
+        raise StructuredHTTPException(status_code=422, detail="Invalid If-Match", error_code="invalid_if_match",
+                                      error_message="Send one If-Match header containing the ETag from the task read.")
+    try:
+        result = await commands.edit_draft(project_id, task_id, changes, if_match=if_match, idempotency_key=key)
+        response.headers["ETag"] = commands.edit_etag(task_id, result.updated_at)
+        return result
+    except TaskServiceError as exc:
+        raise task_http_error(exc) from exc
 
 
 @router.get(
@@ -348,39 +357,20 @@ async def get_audit_task_locked_context(
 
 
 @router.post(
-    "/tasks/{task_id}/screen",
-    openapi_extra={"x-workstream-action-id": TaskAuthorityOperation.SCREEN.value,
+    "/projects/{project_id}/tasks/{task_id}/publish",
+    openapi_extra={"x-workstream-action-id": TaskAuthorityOperation.PUBLISH.value,
                    "parameters": [TASK_IDEMPOTENCY_PARAMETER]},
     response_model=TaskResponse,
 )
-async def screen_task(
-    task_id: UUID,
+async def publish_task(
+    project_id: UUID, task_id: UUID,
     idempotency_key: Annotated[UUID, Depends(require_task_command_key)],
     commands: Annotated[AuthorizedTaskCommands, Depends(get_task_commands)],
     payload: TaskTransitionRequest | None = None,
 ) -> TaskResponse:
-    """Apply the exact manager screen command atomically."""
+    """Check the draft, lock its approved policies and make it available to claim."""
     try:
-        return await commands.screen(task_id, payload.reason if payload else None, idempotency_key=idempotency_key)
-    except TaskServiceError as exc:
-        raise task_http_error(exc) from exc
-
-
-@router.post(
-    "/tasks/{task_id}/release",
-    openapi_extra={"x-workstream-action-id": TaskAuthorityOperation.RELEASE.value,
-                   "parameters": [TASK_IDEMPOTENCY_PARAMETER]},
-    response_model=TaskResponse,
-)
-async def release_task(
-    task_id: UUID,
-    idempotency_key: Annotated[UUID, Depends(require_task_command_key)],
-    commands: Annotated[AuthorizedTaskCommands, Depends(get_task_commands)],
-    payload: TaskTransitionRequest | None = None,
-) -> TaskResponse:
-    """Apply the exact manager release command atomically."""
-    try:
-        return await commands.release(task_id, payload.reason if payload else None, idempotency_key=idempotency_key)
+        return await commands.publish(project_id, task_id, payload.reason if payload else None, idempotency_key=idempotency_key)
     except TaskServiceError as exc:
         raise task_http_error(exc) from exc
 
@@ -433,7 +423,12 @@ def task_evidence_request(
                                        datetime.fromisoformat(values["created_at"]), UUID(values["event_id"]))
         return AuditTaskEvidenceRequest(project_id, task_id, limit, after)
     except (ValueError, TypeError, RecursionError):
-        raise HTTPException(status_code=422, detail="task evidence request is invalid") from None
+        message = "Use the cursor returned by this task's previous evidence page without changing it."
+        raise StructuredHTTPException(
+            status_code=422, detail="task_evidence_cursor_invalid",
+            error_code="task_evidence_cursor_invalid", error_message=message,
+            violations=(ApiViolation(path=("query", "cursor"), code="invalid_cursor", message=message),),
+        ) from None
 
 
 @router.get(
@@ -482,12 +477,13 @@ async def get_task_work_context(
     task_id: UUID,
     commands: Annotated[AuthorizedTaskCommands, Depends(get_task_commands)],
 ) -> ContributorTaskWorkContext | JSONResponse:
+    """Read the contributor’s task instructions, locked guide documents and applicable revision context."""
     try:
         return await commands.contributor_work_context(task_id)
     except TaskGuideUnavailable as exc:
         raise guide_integrity_error() from exc
     except TaskServiceError as exc:
-        if getattr(exc, "code", None) is not None:
+        if isinstance(exc, TaskLockedContextInvalid):
             return task_domain_error_response(request, exc)
         raise task_http_error(exc) from exc
 
@@ -545,91 +541,13 @@ async def get_management_task_work_context(
     task_id: UUID,
     commands: Annotated[AuthorizedTaskCommands, Depends(get_task_commands)],
 ) -> ManagementTaskWorkContext | JSONResponse:
+    """Read the manager’s view of the task instructions and the project guide and policies locked for it."""
     try:
         return await commands.management_work_context(project_id, task_id)
     except TaskServiceError as exc:
-        if getattr(exc, "code", None) is not None:
+        if isinstance(exc, TaskLockedContextInvalid):
             return task_domain_error_response(request, exc)
         raise task_http_error(exc) from exc
-
-
-@router.post(
-    "/tasks/{task_id}/submissions",
-    response_model=AdmissionBackedSubmissionResponse,
-    status_code=201,
-    openapi_extra={"x-workstream-action-id": "submission.create"},
-    responses={
-        404: {"description": "Submission or contributor authority unavailable"},
-        409: {"description": "Admission, predecessor or packet conflicts"},
-        422: {"description": "Invalid submission packet"},
-        503: {"description": "Submission infrastructure unavailable"},
-    },
-)
-async def create_admission_backed_submission(
-    task_id: UUID,
-    payload: AdmissionBackedSubmissionCreate,
-    actor: Annotated[ActorIdentityFacts, Depends(get_authorization_actor_identity)],
-    command: Annotated[SubmissionCreationCommand, Depends(get_submission_creation_command)],
-) -> AdmissionBackedSubmissionResponse:
-    """Consume one verified admission through the existing atomic TASK writer."""
-    try:
-        created = await command.create(SubmissionCreationRequest(
-            task_id=task_id,
-            assignment_id=payload.assignment_id,
-            contributor_id=actor.actor_profile_id,
-            predecessor_submission_id=payload.predecessor_submission_id,
-            admission_id=payload.admission_id,
-            summary=payload.summary if payload.summary is not None else "",
-            contributor_attestation=(
-                payload.contributor_attestation
-                if payload.contributor_attestation is not None else ""
-            ),
-        ))
-    except TaskSubmissionContextUnavailable as exc:
-        if exc.code in {"task_submission_predecessor_changed", "revision_limit_reached", "revision_deadline_expired", "revision_context_blocked", "revision_context_changed"}:
-            raise StructuredHTTPException(
-                status_code=409, detail=exc.code,
-                error_code=exc.code, error_message=exc.code,
-            ) from exc
-        raise StructuredHTTPException(
-            status_code=404, detail="Submission unavailable",
-            error_code="submission_unavailable", error_message="Submission unavailable",
-        ) from exc
-    except SubmissionCreationAdmissionError as exc:
-        status_code = 404 if exc.code == "submission_bundle_admission_unavailable" else 409
-        raise StructuredHTTPException(
-            status_code=status_code, detail=exc.code,
-            error_code=exc.code, error_message=exc.code,
-        ) from exc
-    except SubmissionCreationUnavailable as exc:
-        raise StructuredHTTPException(
-            status_code=404, detail="Submission unavailable",
-            error_code="submission_unavailable", error_message="Submission unavailable",
-        ) from exc
-    except TaskAuthorityDenied as exc:
-        raise StructuredHTTPException(
-            status_code=404, detail="Submission unavailable",
-            error_code="submission_unavailable", error_message="Submission unavailable",
-        ) from exc
-    except ValueError as exc:
-        raise StructuredHTTPException(
-            status_code=422, detail="Submission packet invalid",
-            error_code="submission_packet_invalid", error_message="Submission packet invalid",
-        ) from exc
-    except TaskServiceError as exc:
-        raise task_http_error(exc) from exc
-    except SQLAlchemyError as exc:
-        raise StructuredHTTPException(
-            status_code=503, detail="Submission unavailable",
-            error_code="submission_infrastructure_unavailable",
-            error_message="Submission unavailable", retryable=True,
-        ) from exc
-    return AdmissionBackedSubmissionResponse(
-        submission_id=created.submission_id,
-        submission_version=created.submission_version,
-        admission_id=created.admission_id,
-        evaluation_request_id=created.evaluation_request_id,
-    )
 
 
 @router.get("/tasks/{task_id}/submissions", response_model=ContributorSubmissionHistoryPage,

@@ -36,7 +36,7 @@ are outside this matrix.
 
 | # | Operation | Contract and named evidence |
 |---|---|---|
-| 1 | `GET /health` | Exact public health value/shape and request/correlation headers: E `health`. |
+| 1 | `GET /api/v1/health` | Exact public health value/shape and request/correlation headers: E `health`. |
 | 2 | `GET /actors/me` | Canonical identity, every profile field, stable identity, token rejection and actor/link lifecycle admission: E `profile_*`, `*_self_read_*`. |
 | 3 | `PATCH /actors/me` | Editable display-name null/normalization/length/type/NUL, rejected read-only email and mixed-update atomicity with unchanged-state readback: E `display_name_*`, `profile_readonly_*`, `*_self_write_*`. |
 | 4 | `GET /actors/me/authorization-context` | Exact project, actor, roles and effective actions; selector validation, both contributor roles, revoked and foreign-project concealment: E `context_*`, `contributor_context_*`, `revoked_contributor_context_*`. |

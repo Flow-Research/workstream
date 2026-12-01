@@ -220,7 +220,7 @@ async def test_installed_mcp_preserves_policy_lineage_authority_and_replay(
                         "idempotency_key": str(uuid4()),
                         "if_match": _selector(review),
                     },
-                    status=409,
+                    status=412,
                     code="policy_precondition_failed",
                 )
                 await _mcp(
@@ -232,7 +232,7 @@ async def test_installed_mcp_preserves_policy_lineage_authority_and_replay(
                         "idempotency_key": str(uuid4()),
                         "if_match": '"malformed"',
                     },
-                    status=409,
+                    status=422,
                     code="policy_precondition_invalid",
                 )
                 await _mcp(

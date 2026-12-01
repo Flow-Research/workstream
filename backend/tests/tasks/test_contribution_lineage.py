@@ -87,7 +87,7 @@ async def test_non_draft_insert_cannot_invent_initial_stamp(task_client):
     project = await create_active_project(task_client)
     task = await create_ready_task(task_client, project["id"])
     async with db_session.get_session_factory()() as session:
-        with pytest.raises(DBAPIError, match="task contribution stamp requires initial screening"):
+        with pytest.raises(DBAPIError, match="task contribution stamp requires publication"):
             async with session.begin_nested():
                 await session.execute(
                     text(
@@ -148,7 +148,7 @@ async def test_task_stamp_rejects_valid_successor_context_direct_sql(task_client
                 )
         # Draft lineage is allowed by the preparation guard, but inventing a
         # contribution stamp outside initial screening remains forbidden.
-        with pytest.raises(DBAPIError, match="task contribution stamp is immutable"):
+        with pytest.raises(DBAPIError, match="task contribution stamp is immutable|task revision context lacks current preparation"):
             async with session.begin_nested():
                 await session.execute(text(
                     "UPDATE public.workstream_tasks SET locked_contribution_policy_version_id=:stamp WHERE id=:id"

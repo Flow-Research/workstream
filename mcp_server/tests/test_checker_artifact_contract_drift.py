@@ -69,7 +69,7 @@ def test_exact_checker_artifact_contract_set_is_reviewed() -> None:
         )
         for path in CONTRACTS.glob(pattern)
     }
-    assert len(CHECKER_ARTIFACT_CONTRACT_NAMES) == 19
+    assert len(CHECKER_ARTIFACT_CONTRACT_NAMES) == 18
     assert present == set(CHECKER_ARTIFACT_CONTRACT_NAMES)
     assert set(CHECKER_ARTIFACT_CONTRACT_NAMES) == set(CHECKER_ARTIFACT_OPERATIONS)
 

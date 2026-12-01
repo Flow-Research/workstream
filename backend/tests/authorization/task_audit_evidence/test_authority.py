@@ -93,7 +93,7 @@ async def test_concealment(admin_access):
     for p, t, actor in ((project, task, denied), (project, new_record_id(), admin_access.target), (new_record_id(), task, admin_access.target)):
         response = await admin_access.signed.client.get(path(p, t), headers=actor.headers)
         assert response.status_code == 404
-        responses.append((response.json()["detail"], response.json()["error"]["code"]))
+        responses.append((response.json()["error"]["message"], response.json()["error"]["code"]))
     assert len(set(responses)) == 1
 
 

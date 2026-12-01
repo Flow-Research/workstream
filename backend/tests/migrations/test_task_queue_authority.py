@@ -4,10 +4,7 @@ import asyncio
 from app.core.identifiers import new_record_id
 
 import asyncpg
-from alembic import command
 import pytest
-
-from tests.migration_fixtures import _config as config
 
 pytestmark = pytest.mark.postgres_schema_contract
 CONSTRAINT = "ck_audit_events_authorization_action_evidence"
@@ -37,35 +34,6 @@ async def insert(connection, action, permission, *, allowed=True):
     return await connection.fetchval("select to_jsonb(a)::text from audit_events a where id=$1", identity)
 
 
-def test_upgrade_preserves_authorization_evidence(isolated_database_env, migration_lock):
-    with migration_lock():
-        async def reset():
-            connection = await asyncpg.connect(isolated_database_env.replace("+asyncpg", ""))
-            try:
-                await connection.execute("drop schema public cascade; create schema public")
-            finally:
-                await connection.close()
-        asyncio.run(reset())
-        command.upgrade(config(), "0001_uuid7_v01")
-        async def seed():
-            connection = await asyncpg.connect(isolated_database_env.replace("+asyncpg", ""))
-            try:
-                return await insert(connection, "project.read", "project.read")
-            finally:
-                await connection.close()
-        before = asyncio.run(seed())
-        command.upgrade(config(), "0002_task_queue_authority")
-        async def read():
-            connection = await asyncpg.connect(isolated_database_env.replace("+asyncpg", ""))
-            try:
-                return await connection.fetchval("select to_jsonb(a)::text from audit_events a")
-            finally:
-                await connection.close()
-        assert asyncio.run(read()) == before
-        command.upgrade(config(), "head")
-        assert asyncio.run(read()) == before
-
-
 @pytest.mark.parametrize("remove_guard", [False, True])
 def test_queue_audit_permission_pairs_are_closed(isolated_database_env, migration_lock, remove_guard):
     with migration_lock():
@@ -87,3 +55,17 @@ def test_queue_audit_permission_pairs_are_closed(isolated_database_env, migratio
                 asyncio.run(probe())
         else:
             asyncio.run(probe())
+
+
+async def test_contributor_read_audit_permission_pairs_are_closed(isolated_database_env):
+    """The head allows both exact pairs and rejects a substituted permission."""
+    connection = await asyncpg.connect(isolated_database_env.replace("+asyncpg", ""))
+    try:
+        for action in ("task.assignment.read", "project.contributor_guide.read"):
+            for allowed in (False, True):
+                assert await insert(connection, action, "submission.read_own", allowed=allowed)
+                with pytest.raises(asyncpg.CheckViolationError) as failure:
+                    await insert(connection, action, "project.read", allowed=allowed)
+                assert failure.value.constraint_name == CONSTRAINT
+    finally:
+        await connection.close()

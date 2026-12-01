@@ -56,7 +56,8 @@ class ModelCallRepository:
 
     async def now(self):
         """Read the authoritative database clock inside the current transaction."""
-        return await self._session.scalar(select(func.clock_timestamp()))
+        with self._session.no_autoflush:
+            return await self._session.scalar(select(func.clock_timestamp()))
 
     async def advisory(self, key: str) -> None:
         """Take a transaction-scoped advisory lock for one canonical owner key."""

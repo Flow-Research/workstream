@@ -159,12 +159,10 @@ def test_unmarked_fixture_teardown_rejects_hidden_schema_mutation(
     asyncio.run(_verify_test_database_schema(postgres_database_url))
 
 
-async def _protected_state(connection: asyncpg.Connection) -> tuple[str, str | None]:
+async def _protected_state(connection: asyncpg.Connection) -> tuple[str, int]:
     head = await connection.fetchval("select version_num from alembic_version")
-    migration = await connection.fetchval(
-        "select row_to_json(state)::text from actor_profile_migration_state state"
-    )
-    return head, migration
+    currencies = await connection.fetchval("select count(*) from iso_4217_currency_codes")
+    return head, currencies
 
 
 async def _assert_guards_enabled(connection: asyncpg.Connection) -> None:

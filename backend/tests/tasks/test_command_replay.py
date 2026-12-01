@@ -353,5 +353,5 @@ async def test_committed_receipt_is_immutable_through_sql(task_client, monkeypat
                 "select to_jsonb(r)::text from task_command_receipts r order by id"
             ))).scalars().all() == retained
     async with db_session.get_session_factory()() as session, session.begin():
-        assert (await session.execute(text("update task_command_receipts set id=id"))).rowcount == 4
+        assert (await session.execute(text("update task_command_receipts set id=id"))).rowcount == 3
     assert await _counts(task["id"]) == (1, 1, 1)

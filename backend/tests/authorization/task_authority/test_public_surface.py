@@ -9,14 +9,20 @@ def test_task_public_surface_has_no_self_activation_and_one_admission_creation()
     assert "/api/v1/workers/me/profile" not in paths
     assert "/api/v1/tasks/{task_id}/start" not in paths
     assert "/api/v1/operations/tasks/{task_id}/start" not in paths
+    for suffix in ("screen", "release"):
+        assert f"/api/v1/tasks/{{task_id}}/{suffix}" not in paths
+        assert f"/api/v1/projects/{{project_id}}/task-import-batches/{{batch_id}}/{suffix}" not in paths
     submissions = paths["/api/v1/tasks/{task_id}/submissions"]
     assert "get" in submissions and "post" in submissions
     creation = submissions["post"]
     assert creation["security"]
     assert creation["x-workstream-action-id"] == "submission.create"
-    assert "201" in creation["responses"]
+    assert "202" in creation["responses"]
     assert creation["requestBody"]["required"] is True
+    assert set(creation["requestBody"]["content"]) == {"application/zip"}
     for path, method, action in (
+        ("/api/v1/projects/{project_id}/tasks/{task_id}/publish", "post", "project.task.publish"),
+        ("/api/v1/projects/{project_id}/task-import-batches/{batch_id}/publish", "post", "project.task.publish"),
         ("/api/v1/tasks/{task_id}/claim", "post", "task.claim"),
         ("/api/v1/tasks/{task_id}/work-context", "get", "task.work_context.read"),
         ("/api/v1/projects/{project_id}/tasks/{task_id}/work-context", "get", "project.task.work_context.read"),

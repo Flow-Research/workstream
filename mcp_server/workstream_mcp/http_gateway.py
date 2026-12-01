@@ -5,7 +5,7 @@ import base64
 import hashlib
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 from urllib.parse import quote
 from uuid import UUID, uuid4
@@ -30,6 +30,7 @@ from workstream_mcp.schemas import (
     profile_update_output_validator,
     project_grant_output_validator,
     project_output_validator,
+    task_execution_api_output_validator,
     task_execution_output_validator,
     task_operation_output_validator,
     workspace_read_output_validator,
@@ -40,6 +41,19 @@ _SAFE_VALUE = re.compile(
     re.ASCII,
 )
 _CORRELATION_HEADERS = ("x-request-id", "x-correlation-id")
+# Upload and PRE each need up to 300s, with a separate response margin.
+_SUBMISSION_TIMEOUT_SECONDS = 660.0
+_SUBMISSION_ERROR_CODES = frozenset({
+    "submission_unavailable", "submission_packet_invalid", "submission_media_type_unsupported",
+    "submission_archive_limit_exceeded", "submission_upload_timeout",
+    "submission_capacity_exceeded",
+    "submission_operation_in_progress", "submission_operation_terminal",
+    "submission_operation_exists", "submission_idempotency_conflict",
+    "submission_upload_binding_conflict", "submission_upload_authorization_limit",
+    "submission_upload_content_mismatch", "submission_upload_unauthorized",
+    "pre_submission_checker_failed", "revision_deadline_expired", "revision_limit_reached",
+    "revision_context_blocked", "revision_context_changed", "task_submission_predecessor_changed",
+})
 _PUBLIC_ERROR_CODES = frozenset(
     {
         "actor_deactivated",
@@ -47,54 +61,163 @@ _PUBLIC_ERROR_CODES = frozenset(
         "actor_already_suspended",
         "actor_not_suspended",
         "actor_not_found",
+        "actor_registry_error",
         "actor_suspended",
         "actor_resource_not_found",
-        "identity_link_revoked",
-        "identity_link_already_revoked",
-        "identity_link_not_revoked",
-        "identity_verification_unavailable",
         "admin_role_grant_exists",
-        "grant_not_found",
-        "idempotency_mismatch",
-        "internal_error",
-        "invalid_request",
-        "invalid_token",
-        "missing_token",
-        "permission_not_granted",
-        "pre_submission_checker_failed",
-        "project_authorization_resource_not_found",
-        "project_slug_conflict",
-        "proposal_unavailable",
-        "operation_conflict",
-        "storage_unavailable",
-        "authorization_service_unavailable",
-        "idempotency_pending",
-        "invalid_cursor",
-        "project_role_grant_already_revoked",
-        "project_role_grant_exists",
-        "project_role_grant_replay_state_changed",
-        "policy_precondition_failed",
-        "policy_precondition_invalid",
+        "approval_blocked",
+        "artifact_input_mismatch",
+        "artifact_integrity_failure",
+        "artifact_limit_exceeded",
+        "artifact_object_missing",
+        "artifact_operation_conflict",
+        "artifact_precondition_failed",
+        "artifact_preparation_deadline_exceeded",
+        "artifact_range_invalid",
+        "artifact_scratch_capacity_exhausted",
+        "artifact_scratch_integrity_failure",
+        "artifact_storage_configuration_invalid",
+        "artifact_storage_error",
+        "artifact_storage_unavailable",
+        "attempt_unavailable",
+        "authority_unavailable",
         "authorization_handle_invalid",
+        "authorization_service_unavailable",
+        "checker_recovery_source_not_found",
+        "checker_recovery_unavailable",
+        "checker_retry_request_conflict",
+        "context_unavailable",
+        "contribution_export_cursor_invalid",
         "contribution_export_invalid",
         "contribution_policy_conflict",
         "contribution_policy_not_found",
         "contribution_policy_storage_unavailable",
+        "contributor_read_unavailable",
+        "correction_unsupported",
+        "duplicate_external_task_id",
+        "empty_task_edit",
+        "external_task_id_conflict",
+        "grant_not_found",
+        "guide_document_integrity_unavailable",
+        "guide_document_not_uploaded",
+        "guide_document_parser_rejected",
+        "history_unavailable",
+        "idempotency_mismatch",
+        "idempotency_pending",
+        "identity_link_already_revoked",
+        "identity_link_conflict",
+        "identity_link_not_revoked",
+        "identity_link_revoked",
+        "identity_verification_unavailable",
+        "internal_error",
+        "invalid_cursor",
+        "invalid_idempotency_key",
+        "invalid_if_match",
+        "invalid_interval",
+        "invalid_json",
+        "invalid_request",
+        "invalid_request_identifier",
+        "invalid_role_scope",
+        "invalid_token",
+        "last_access_administrator",
+        "missing_token",
+        "operation_conflict",
+        "output_too_large",
+        "permission_not_granted",
+        "policy_precondition_failed",
+        "policy_precondition_invalid",
+        "policy_selector_invalid",
+        "post_submit_delivery_not_found",
+        "post_submit_delivery_reconciliation_unavailable",
+        "post_submit_delivery_request_conflict",
+        "pre_submission_checker_failed",
+        "project_authorization_resource_not_found",
+        "project_catalogue_unavailable",
+        "project_read_unavailable",
+        "project_role_grant_already_revoked",
+        "project_role_grant_exists",
+        "project_role_grant_replay_state_changed",
+        "project_slug_conflict",
+        "proposal_stale",
+        "proposal_unavailable",
+        "provider_outcome_unresolved",
+        "provider_unavailable",
+        "rate_limit_exceeded",
         "resource_guard_denied",
         "resource_not_found",
-        "rate_limit_exceeded",
+        "revision_context_blocked",
+        "revision_context_changed",
+        "revision_deadline_expired",
+        "revision_limit_reached",
+        "runtime_unavailable",
         "scope_not_authorized",
+        "scope_project_id_mismatch",
         "self_grant_forbidden",
         "self_role_revoke_forbidden",
-        "last_access_administrator",
-        "invalid_role_scope",
+        "service_actor_not_provisioned",
         "service_unavailable",
-        "submission_preparation_headers_invalid",
-        "submission_unavailable",
-        "submission_packet_invalid",
+        "source_state_unavailable",
+        "storage_unavailable",
+        "submission_archive_limit_exceeded",
+        "submission_attestation_missing",
+        "submission_cancelled",
+        "submission_capacity_exceeded",
+        "submission_foreground_expired",
+        "submission_idempotency_conflict",
         "submission_infrastructure_unavailable",
+        "submission_media_type_unsupported",
+        "submission_operation_cancelled",
+        "submission_operation_exists",
+        "submission_operation_in_progress",
+        "submission_operation_terminal",
+        "submission_outcome_unknown",
+        "submission_packet_invalid",
+        "submission_summary_missing",
+        "submission_unavailable",
+        "submission_upload_authorization_limit",
+        "submission_upload_binding_conflict",
+        "submission_upload_content_mismatch",
+        "submission_upload_timeout",
+        "submission_upload_unauthorized",
+        "task_assignment_conflict",
+        "task_authority_unavailable",
+        "task_batch_publication_failed",
+        "task_batch_transition_custody_invalid",
+        "task_draft_changed",
+        "task_evidence_cursor_invalid",
+        "task_examples_invalid",
+        "task_examples_missing",
+        "task_import_authority_unavailable",
+        "task_import_batch_custody_invalid",
+        "task_import_batch_not_found",
+        "task_import_external_id_conflict",
+        "task_import_idempotency_mismatch",
+        "task_import_json_invalid",
+        "task_import_media_type_invalid",
+        "task_import_original_upload_required",
+        "task_import_source_bytes_unavailable",
+        "task_import_source_custody_invalid",
+        "task_import_source_limit_exceeded",
+        "task_import_source_not_found",
+        "task_import_source_service_unavailable",
+        "task_import_source_unavailable",
+        "task_import_source_unverified",
+        "task_locked_context_invalid",
+        "task_project_not_ready",
+        "task_submission_predecessor_changed",
+        "task_transition_blocked",
+        "task_validation_failed",
         "unsupported_subject_kind",
         "validation_error",
+    }
+)
+_SAFE_ERROR_DETAIL_KEYS = frozenset(
+    {
+        "eligible_to_submit",
+        "missing_capabilities",
+        "next_action",
+        "results",
+        "status",
     }
 )
 
@@ -144,7 +267,6 @@ WORKSPACE_READ_PATHS = {
     "project_assignments_list": "/api/v1/projects/{project_id}/assignments",
     "project_summary_get": "/api/v1/projects/{project_id}/summary",
     "project_task_import_batches_list": "/api/v1/projects/{project_id}/task-import-batches",
-    "project_preparations_list": "/api/v1/projects/{project_id}/submission-bundle-preparations",
     "active_guide_get": "/api/v1/projects/{project_id}/active-guide",
     "ready_tasks_list": "/api/v1/projects/{project_id}/tasks/ready",
 }
@@ -192,10 +314,10 @@ GUIDE_LIFECYCLE_OPERATIONS = {
         "/api/v1/projects/{project_id}/guides/{guide_id}/compilations/{compilation_id}/proposal",
         200,
     ),
-    "guide_document_upload": (
+    "guide_document_upload_authorize": (
         "POST",
-        "/api/v1/projects/{project_id}/guides/{guide_id}/documents/{document_id}/content",
-        202,
+        "/api/v1/projects/{project_id}/guides/{guide_id}/documents/{document_id}/upload-authorizations",
+        200,
     ),
     "guide_document_content_get": (
         "GET",
@@ -215,9 +337,6 @@ GUIDE_LIFECYCLE_OPERATIONS = {
     "guide_assistance_request": (
         "POST", "/api/v1/projects/{project_id}/guides/{guide_id}/setup", 202,
     ),
-    "guide_requirements_compile": (
-        "POST", "/api/v1/projects/{project_id}/guides/{guide_id}/requirements/compile", 202,
-    ),
     "guide_setup_latest_get": (
         "GET",
         "/api/v1/projects/{project_id}/guides/{guide_id}/setup-runs/latest",
@@ -228,18 +347,8 @@ GUIDE_LIFECYCLE_OPERATIONS = {
         "/api/v1/projects/{project_id}/guides/{guide_id}/submission-artifact-policies",
         200,
     ),
-    "guide_submission_artifact_policy_create": (
-        "POST",
-        "/api/v1/projects/{project_id}/guides/{guide_id}/submission-artifact-policies",
-        201,
-    ),
     "guide_submission_artifact_policy_get": (
         "GET",
-        "/api/v1/projects/{project_id}/guides/{guide_id}/submission-artifact-policies/{policy_id}",
-        200,
-    ),
-    "guide_submission_artifact_policy_update": (
-        "PATCH",
         "/api/v1/projects/{project_id}/guides/{guide_id}/submission-artifact-policies/{policy_id}",
         200,
     ),
@@ -248,19 +357,9 @@ GUIDE_LIFECYCLE_OPERATIONS = {
         "/api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports",
         200,
     ),
-    "guide_sufficiency_report_create": (
-        "POST",
-        "/api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports",
-        201,
-    ),
     "guide_sufficiency_report_get": (
         "GET",
         "/api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports/{report_id}",
-        200,
-    ),
-    "guide_sufficiency_warnings_acknowledge": (
-        "POST",
-        "/api/v1/projects/{project_id}/guides/{guide_id}/sufficiency-reports/{report_id}/acknowledge-warnings",
         200,
     ),
 }
@@ -315,7 +414,6 @@ CHECKER_ARTIFACT_OPERATIONS = {
         "/api/v1/operations/external-checker-registry",
         201,
     ),
-    "artifact_readiness_get": ("GET", "/api/v1/operator/artifacts/readiness", 200),
     "artifact_bindings_list": ("GET", "/api/v1/operator/artifacts/bindings", 200),
     "artifact_replicas_list": (
         "GET",
@@ -363,37 +461,34 @@ _CHECKER_ARTIFACT_MUTATIONS = frozenset(
 )
 
 TASK_EXECUTION_OPERATIONS = {
-    "preparation_create": (
-        "POST",
-        "/api/v1/tasks/{task_id}/submission-bundle-preparations",
-        202,
-    ),
-    "preparations_list": (
-        "GET",
-        "/api/v1/tasks/{task_id}/submission-bundle-preparations",
-        200,
-    ),
-    "preparation_get": (
-        "GET",
-        "/api/v1/tasks/{task_id}/submission-bundle-preparations/{preparation_id}",
-        200,
-    ),
     "task_get": ("GET", "/api/v1/tasks/{task_id}", 200),
     "task_submission_requirements_get": (
         "GET",
         "/api/v1/tasks/{task_id}/submission-requirements",
         200,
     ),
-    "task_screen": ("POST", "/api/v1/tasks/{task_id}/screen", 200),
-    "task_release": ("POST", "/api/v1/tasks/{task_id}/release", 200),
     "task_claim": ("POST", "/api/v1/tasks/{task_id}/claim", 200),
     "task_work_context_get": ("GET", "/api/v1/tasks/{task_id}/work-context", 200),
+    "task_assignment_get": ("GET", "/api/v1/actors/me/assignments/{assignment_id}", 200),
+    "project_contributor_guide_get": (
+        "GET", "/api/v1/projects/{project_id}/contributor-guide", 200,
+    ),
+    "project_contributor_guide_document_get": (
+        "GET",
+        "/api/v1/projects/{project_id}/contributor-guide/{guide_id}/documents/{document_id}/content",
+        200,
+    ),
     "task_guide_document_content_get": (
         "GET",
         "/api/v1/tasks/{task_id}/guide/documents/{document_id}/content",
         200,
     ),
-    "submission_create": ("POST", "/api/v1/tasks/{task_id}/submissions", 201),
+    "submission_operation_get": ("GET", "/api/v1/tasks/{task_id}/submission-operations", 200),
+    "submission_upload_authorize": (
+        "POST",
+        "/api/v1/tasks/{task_id}/submission-upload-authorizations",
+        200,
+    ),
     "task_submissions_list": ("GET", "/api/v1/tasks/{task_id}/submissions", 200),
     "submission_get": ("GET", "/api/v1/submissions/{submission_id}", 200),
     "management_task_submissions_list": (
@@ -419,12 +514,12 @@ TASK_EXECUTION_OPERATIONS = {
 }
 _TASK_EXECUTION_MUTATIONS = frozenset(
     {
-        "preparation_create",
-        "task_screen",
-        "task_release",
         "task_claim",
-        "submission_create",
+        "submission_upload_authorize",
     }
+)
+_UPLOAD_TOKEN_RE = re.compile(
+    r"^wsu1\.[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.[A-Za-z0-9_-]{43}$"
 )
 
 TASK_OPERATIONS = {
@@ -442,14 +537,9 @@ TASK_OPERATIONS = {
         "/api/v1/operations/projects/{project_id}/tasks",
         200,
     ),
-    "task_import_batch_screen": (
+    "task_import_batch_publish": (
         "POST",
-        "/api/v1/projects/{project_id}/task-import-batches/{batch_id}/screen",
-        200,
-    ),
-    "task_import_batch_release": (
-        "POST",
-        "/api/v1/projects/{project_id}/task-import-batches/{batch_id}/release",
+        "/api/v1/projects/{project_id}/task-import-batches/{batch_id}/publish",
         200,
     ),
     "task_import_batch_get": (
@@ -460,6 +550,16 @@ TASK_OPERATIONS = {
     "management_task_get": (
         "GET",
         "/api/v1/projects/{project_id}/tasks/{task_id}",
+        200,
+    ),
+    "management_task_edit_draft": (
+        "PATCH",
+        "/api/v1/projects/{project_id}/tasks/{task_id}",
+        200,
+    ),
+    "management_task_publish": (
+        "POST",
+        "/api/v1/projects/{project_id}/tasks/{task_id}/publish",
         200,
     ),
     "management_task_locked_context_get": (
@@ -508,16 +608,6 @@ TASK_OPERATIONS = {
         "{parent_attempt_id}/recovery-children",
         201,
     ),
-    "task_import_source_declare": (
-        "POST",
-        "/api/v1/projects/{project_id}/task-import-sources",
-        201,
-    ),
-    "task_import_source_content_upload": (
-        "PUT",
-        "/api/v1/projects/{project_id}/task-import-sources/{source_id}/content",
-        200,
-    ),
     "task_import_source_content_get": (
         "GET",
         "/api/v1/projects/{project_id}/task-import-sources/{source_id}/content",
@@ -539,6 +629,7 @@ class GatewayResult:
     data: dict[str, Any] | None = None
     failure: SafeFailure | None = None
     correlation_id: str | None = None
+    etag: str | None = None
 
 
 class ResponseTooLarge(Exception):
@@ -1243,13 +1334,7 @@ class WorkstreamGateway:
             for key, value in arguments.items()
             if value is not None
             and key not in selectors
-            and key
-            not in {
-                "body",
-                "content_base64",
-                "media_type",
-                "idempotency_key",
-            }
+            and key not in {"body", "idempotency_key"}
         }
         mutation = method != "GET"
         outcome = await self._request(
@@ -1270,23 +1355,26 @@ class WorkstreamGateway:
                 "guide_submission_artifact_policies_list",
                 "guide_sufficiency_reports_list",
             },
-            operation_timeout_seconds=(
-                self._settings.document_timeout_seconds
-                if name == "guide_document_upload"
-                else None
-            ),
         )
         if outcome.failure is not None:
             return outcome
         data = outcome.data or {}
-        if name == "guide_document_upload":
-            digest = f"sha256:{hashlib.sha256(upload or b'').hexdigest()}"
+        if name == "guide_document_upload_authorize":
+            body = arguments.get("body") or {}
+            expected_upload_path = (
+                f"/api/v1/projects/{arguments['project_id']}/guides/{arguments['guide_id']}"
+                f"/documents/{arguments['document_id']}/content"
+            )
             matches = (
-                upload is not None
+                self._same_uuid(data.get("project_id"), arguments["project_id"])
+                and self._same_uuid(data.get("guide_id"), arguments["guide_id"])
                 and self._same_uuid(data.get("document_id"), arguments["document_id"])
-                and data.get("sha256") == digest
-                and data.get("byte_count") == len(upload)
-                and data.get("status") in {"document_stored", "object_confirmed"}
+                and self._same_uuid(data.get("idempotency_key"), arguments["idempotency_key"])
+                and data.get("media_type") == body.get("media_type")
+                and data.get("byte_count") == body.get("byte_count")
+                and data.get("sha256") == body.get("sha256")
+                and data.get("token_type") == "GuideDocumentUpload"
+                and data.get("upload_path") == expected_upload_path
             )
         else:
             matches = self._guide_lifecycle_response_matches(name, data, arguments)
@@ -1409,7 +1497,7 @@ class WorkstreamGateway:
         # Initial dispatch receipts intentionally expose no project/guide selectors.
         # The fixed route carries those selectors; the closed output schema validates
         # the operation/run identities without inventing a supplemental lookup.
-        if name in {"guide_assistance_request", "guide_requirements_compile"}:
+        if name == "guide_assistance_request":
             return True
         if name in {"guide_proposal_correct", "guide_pre_submission_approve"}:
             return True
@@ -1437,9 +1525,7 @@ class WorkstreamGateway:
             )
         if name in {
             "guide_submission_artifact_policies_list",
-            "guide_submission_artifact_policy_create",
             "guide_submission_artifact_policy_get",
-            "guide_submission_artifact_policy_update",
         }:
             records = data.get("items") if name.endswith("policies_list") else [data]
             if not isinstance(records, list):
@@ -1449,11 +1535,7 @@ class WorkstreamGateway:
                 and matches(record, "guide_id")
                 and (
                     "policy_id" not in arguments
-                    or (
-                        matches(record, "supersedes_policy_id", "policy_id")
-                        if name == "guide_submission_artifact_policy_update"
-                        else matches(record, "id", "policy_id")
-                    )
+                    or matches(record, "id", "policy_id")
                 )
                 for record in records
             )
@@ -1490,74 +1572,116 @@ class WorkstreamGateway:
             if not isinstance(value, str):  # guarded by the tool schema
                 return self._invalid_read_response(correlation_id)
             path = path.replace(f"{{{selector}}}", quote(value, safe=""))
-        if name == "task_guide_document_content_get":
+        if name in {"task_guide_document_content_get", "project_contributor_guide_document_get"}:
             return await self._request_binary(path, bearer, correlation_id)
 
         excluded = {
             *selectors,
             "body",
-            "zip_base64",
             "assignment_id",
             "idempotency_key",
-            "summary",
-            "contributor_attestation",
-            "predecessor_submission_id",
-            "revision_preparation_id",
-            "revision_preparation_sha256",
+            "byte_count",
+            "sha256",
+            "feedback",
         }
+        if name == "submission_operation_get":
+            excluded.remove("idempotency_key")
         params = {
             key: str(value)
             for key, value in arguments.items()
             if value is not None and key not in excluded
         }
-        extra_headers: dict[str, str] | None = None
-        if name == "preparation_create":
-            if upload is None:
-                return GatewayResult(failure=SafeFailure("invalid_tool_input", status=400))
-            extra_headers = {"X-Task-Assignment-Id": arguments["assignment_id"]}
-            for argument, header in (
-                ("summary", "X-Submission-Summary"),
-                ("contributor_attestation", "X-Contributor-Attestation"),
-                ("predecessor_submission_id", "X-Predecessor-Submission-Id"),
-                ("revision_preparation_id", "X-Revision-Preparation-Id"),
-                ("revision_preparation_sha256", "X-Revision-Preparation-Sha256"),
-            ):
-                value = arguments.get(argument)
-                if isinstance(value, str):
-                    extra_headers[header] = value
+        json_body = arguments.get("body")
+        if name == "submission_upload_authorize":
+            json_body = {
+                "assignment_id": arguments["assignment_id"],
+                "byte_count": arguments["byte_count"],
+                "sha256": arguments["sha256"],
+                "feedback": arguments.get("feedback"),
+            }
 
         mutation = name in _TASK_EXECUTION_MUTATIONS
+        validator = (
+            task_execution_api_output_validator(name)
+            if name == "submission_upload_authorize"
+            else task_execution_output_validator(name)
+        )
         outcome = await self._request(
             method,
             path,
             bearer,
-            task_execution_output_validator(name),
+            validator,
             correlation_id,
-            json_body=arguments.get("body"),
+            json_body=json_body,
             params=params or None,
-            idempotency_key=arguments.get("idempotency_key"),
+            idempotency_key=arguments.get("idempotency_key") if mutation else None,
             expected_status=expected_status,
             mutation=mutation,
-            raw_body=upload,
-            content_type="application/zip" if name == "preparation_create" else None,
-            operation_timeout_seconds=(
-                self._settings.document_timeout_seconds
-                if name == "preparation_create"
-                else None
-            ),
-            extra_headers=extra_headers,
         )
         if outcome.failure is not None:
             return outcome
-        if self._task_execution_response_matches(name, outcome.data or {}, arguments):
-            return outcome
-        return GatewayResult(
-            failure=SafeFailure(
-                "workstream_execution_uncertain" if mutation else "invalid_api_response",
-                status=502,
-                correlation_id=outcome.correlation_id or correlation_id,
+        if not self._task_execution_response_matches(name, outcome.data or {}, arguments):
+            return GatewayResult(
+                failure=SafeFailure(
+                    "workstream_execution_uncertain" if mutation else "invalid_api_response",
+                    status=502,
+                    correlation_id=outcome.correlation_id or correlation_id,
+                )
             )
-        )
+        if name == "submission_upload_authorize":
+            descriptor = self._build_upload_descriptor(outcome.data or {}, arguments)
+            try:
+                task_execution_output_validator(name).validate(descriptor)
+            except ValidationError:
+                return GatewayResult(
+                    failure=SafeFailure(
+                        "workstream_execution_uncertain",
+                        status=502,
+                        correlation_id=outcome.correlation_id or correlation_id,
+                    )
+                )
+            return GatewayResult(data=descriptor, correlation_id=outcome.correlation_id)
+        return outcome
+
+    def _build_upload_descriptor(
+        self, data: dict[str, Any], arguments: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Compose the closed public upload descriptor from validated backend facts."""
+        public_origin = self._settings.public_api_url or self._settings.api_url
+        task_id = str(data["task_id"])
+        assignment_id = str(data["assignment_id"])
+        idempotency_key = str(data["idempotency_key"])
+        byte_count = int(data["byte_count"])
+        headers: dict[str, str] = {
+            "Authorization": f"SubmissionUpload {data['upload_token']}",
+            "Content-Type": "application/zip",
+            "Content-Length": str(byte_count),
+            "Idempotency-Key": idempotency_key,
+            "X-Task-Assignment-Id": assignment_id,
+        }
+        feedback = data.get("feedback")
+        if isinstance(feedback, str):
+            headers["X-Submission-Feedback"] = feedback
+        return {
+            "status": "upload_authorized",
+            "authorization_id": str(data["authorization_id"]),
+            "generation": int(data["generation"]),
+            "expires_at": str(data["expires_at"]),
+            "byte_count": byte_count,
+            "sha256": str(data["sha256"]),
+            "upload": {
+                "method": "POST",
+                "url": f"{public_origin}/api/v1/tasks/{task_id}/submissions",
+                "headers": headers,
+            },
+            "recovery": {
+                "tool": "workstream_submission_operation_get",
+                "arguments": {
+                    "task_id": task_id,
+                    "idempotency_key": idempotency_key,
+                },
+            },
+        }
 
     @classmethod
     def _task_execution_response_matches(
@@ -1565,32 +1689,29 @@ class WorkstreamGateway:
     ) -> bool:
         task_id = arguments.get("task_id")
         project_id = arguments.get("project_id")
-        if name == "preparation_create":
-            put_attempt_id = data.get("put_attempt_id")
-            if not isinstance(put_attempt_id, str):
-                return False
-            try:
-                UUID(put_attempt_id)
-            except ValueError:
-                return False
-            return True
         if name in {"submission_get", "management_submission_get"}:
             return cls._same_uuid(data.get("id"), arguments["submission_id"])
+        if name == "project_contributor_guide_get":
+            return isinstance(project_id, str) and cls._same_uuid(
+                data.get("project_id"), project_id,
+            )
+        if name == "task_assignment_get":
+            assignment = data.get("assignment")
+            assignment_id = arguments.get("assignment_id")
+            return (
+                isinstance(assignment, dict)
+                and isinstance(assignment_id, str)
+                and cls._same_uuid(assignment.get("assignment_id"), assignment_id)
+            )
         if not isinstance(task_id, str):
             return False
         if project_id is not None and not isinstance(project_id, str):
             return False
-        if name == "preparations_list":
-            return cls._items_match(data, {"task_id": task_id}, unique="preparation_id")
-        if name == "preparation_get":
-            return cls._fields_match(
-                data,
-                {"task_id": task_id, "preparation_id": arguments["preparation_id"]},
-            )
+        if name == "submission_operation_get":
+            selector = "operation_id" if "operation_id" in arguments else "idempotency_key"
+            return cls._fields_match(data, {"task_id": task_id, selector: arguments[selector]})
         if name in {"task_get", "task_submission_requirements_get"}:
             return cls._same_uuid(data.get("task_id"), task_id)
-        if name in {"task_screen", "task_release"}:
-            return cls._same_uuid(data.get("id"), task_id)
         if name == "task_claim":
             task = data.get("task")
             assignment = data.get("assignment")
@@ -1615,9 +1736,27 @@ class WorkstreamGateway:
                     )
                 )
             )
-        if name == "submission_create":
-            body = arguments["body"]
-            return cls._same_uuid(data.get("admission_id"), body["admission_id"])
+        if name == "submission_upload_authorize":
+            token = data.get("upload_token")
+            expected_path = f"/api/v1/tasks/{task_id}/submissions"
+            return (
+                cls._fields_match(
+                    data,
+                    {
+                        "task_id": task_id,
+                        "assignment_id": arguments["assignment_id"],
+                        "idempotency_key": arguments["idempotency_key"],
+                    },
+                )
+                and type(data.get("byte_count")) is int
+                and data.get("byte_count") == arguments["byte_count"]
+                and data.get("sha256") == arguments["sha256"]
+                and data.get("feedback") == arguments.get("feedback")
+                and data.get("token_type") == "SubmissionUpload"
+                and isinstance(token, str)
+                and _UPLOAD_TOKEN_RE.fullmatch(token) is not None
+                and data.get("upload_path") == expected_path
+            )
         if name in {"task_submissions_list", "management_task_submissions_list"}:
             return cls._items_match(data, {"task_id": task_id}, unique="id")
         if name == "management_task_submission_requirements_get":
@@ -1650,15 +1789,13 @@ class WorkstreamGateway:
 
         if name == "task_import_source_content_get":
             return await self._request_import_source_content(path, bearer, correlation_id)
-        if name == "task_import_source_content_upload" and upload is None:
-            return GatewayResult(failure=SafeFailure("invalid_tool_input", status=400))
 
         params = {
             key: str(value)
             for key, value in arguments.items()
             if value is not None
             and key not in selectors
-            and key not in {"body", "content_base64", "idempotency_key"}
+            and key not in {"body", "idempotency_key", "if_match"}
         }
         mutation = name in _TASK_OPERATION_MUTATIONS
         outcome = await self._request(
@@ -1670,12 +1807,10 @@ class WorkstreamGateway:
             json_body=arguments.get("body"),
             params=params or None,
             idempotency_key=arguments.get("idempotency_key"),
+            if_match=arguments.get("if_match"),
             expected_status=expected_status,
             mutation=mutation,
             raw_body=upload,
-            content_type=(
-                "application/json" if name == "task_import_source_content_upload" else None
-            ),
         )
         if outcome.failure is not None:
             return outcome
@@ -1779,9 +1914,11 @@ class WorkstreamGateway:
                 arguments["body"]["service_identity"],
             )
         if name == "task_import_batch_create":
-            return cls._fields_match(
-                data,
-                {"project_id": project_id, "source_id": arguments["body"]["source_id"]},
+            tasks = arguments.get("body", {}).get("tasks")
+            return (
+                isinstance(tasks, list)
+                and cls._same_uuid(data.get("project_id"), project_id)
+                and data.get("row_count") == len(tasks)
             )
         if name in {"management_tasks_list", "operational_tasks_list"}:
             return cls._same_uuid(data.get("project_id"), project_id) and cls._items_match(
@@ -1789,7 +1926,7 @@ class WorkstreamGateway:
             )
         if name == "management_task_create":
             return cls._same_uuid(data.get("project_id"), project_id)
-        if name in {"task_import_batch_screen", "task_import_batch_release"}:
+        if name == "task_import_batch_publish":
             return cls._fields_match(
                 data, {"project_id": project_id, "batch_id": batch_id}
             )
@@ -1800,6 +1937,8 @@ class WorkstreamGateway:
             )
         if name == "management_task_get":
             return cls._fields_match(data, {"project_id": project_id, "task_id": task_id})
+        if name in {"management_task_edit_draft", "management_task_publish"}:
+            return cls._fields_match(data, {"project_id": project_id, "id": task_id})
         if name in {
             "management_task_locked_context_get",
             "operational_task_locked_context_get",
@@ -1830,29 +1969,11 @@ class WorkstreamGateway:
             slot_matches = cls._payload_contains(data.get("slot_key"), body.get("slot"))
             digest_matches = data.get("request_sha256") == body.get("request_sha256")
             return bool(slot_matches and digest_matches)
-        if name in {"task_import_source_declare", "task_import_source_get"}:
+        if name == "task_import_source_get":
             expected: dict[str, str] = {"project_id": project_id}
             if source_id is not None:
                 expected["source_id"] = source_id
-            matches = cls._fields_match(data, expected)
-            if name == "task_import_source_declare":
-                body = arguments["body"]
-                matches = (
-                    matches
-                    and data.get("sha256") == body.get("sha256")
-                    and data.get("byte_count") == body.get("byte_count")
-                )
-            return matches
-        if name == "task_import_source_content_upload":
-            return (
-                upload is not None
-                and source_id is not None
-                and cls._fields_match(
-                    data, {"project_id": project_id, "source_id": source_id}
-                )
-                and data.get("byte_count") == len(upload)
-                and data.get("sha256") == f"sha256:{hashlib.sha256(upload).hexdigest()}"
-            )
+            return cls._fields_match(data, expected)
         return False
 
     async def checker_artifact_operation(
@@ -1918,8 +2039,6 @@ class WorkstreamGateway:
     def _checker_artifact_response_matches(
         cls, name: str, data: dict[str, Any], arguments: dict[str, Any]
     ) -> bool:
-        if name == "artifact_readiness_get":
-            return True
         if name in {"submission_checker_runs_list", "project_checker_runs_list"}:
             return cls._items_match(
                 data, {"submission_id": arguments["submission_id"]}, unique="id"
@@ -1958,6 +2077,12 @@ class WorkstreamGateway:
             )
         if name == "post_submit_deliveries_reconcile":
             source = data.get("source")
+            successor = data.get("successor")
+            abandoning = arguments["body"].get("action") == "abandon_unknown"
+            if not isinstance(successor, dict):
+                return False
+            if (successor.get("classification") == "unresolved") != abandoning:
+                return False
             return isinstance(source, dict) and cls._fields_match(
                 source,
                 {
@@ -2185,6 +2310,7 @@ class WorkstreamGateway:
         array_envelope: bool = False,
         operation_timeout_seconds: float | None = None,
         extra_headers: dict[str, str] | None = None,
+        submission_upload: bool = False,
     ) -> GatewayResult:
         request_id = correlation_id or str(uuid4())
         operation_timeout = operation_timeout_seconds or self._settings.total_timeout_seconds
@@ -2220,6 +2346,12 @@ class WorkstreamGateway:
                     ) as response:
                         body = await self._bounded_body(response)
                         correlation_id = self._correlation_id(response, request_id)
+                        media_type = (
+                            response.headers.get("content-type", "")
+                            .split(";", 1)[0]
+                            .strip()
+                            .lower()
+                        )
                         if response.status_code != expected_status:
                             failure = self._api_failure(response.status_code, body, correlation_id)
                             # Proxy errors and unexpected successes cannot prove rollback.
@@ -2232,13 +2364,12 @@ class WorkstreamGateway:
                                     code=failure.code,
                                     correlation_id=correlation_id,
                                 )
+                            if submission_upload and (
+                                400 <= response.status_code < 500 or response.status_code == 503
+                                or response.status_code == 504 and media_type == "application/json"
+                            ):
+                                failure = self._submission_failure(failure, body, output_validator)
                             return GatewayResult(failure=failure)
-                        media_type = (
-                            response.headers.get("content-type", "")
-                            .split(";", 1)[0]
-                            .strip()
-                            .lower()
-                        )
                         if media_type != "application/json":
                             return GatewayResult(
                                 failure=SafeFailure(
@@ -2298,7 +2429,11 @@ class WorkstreamGateway:
                                         correlation_id=correlation_id,
                                     )
                                 )
-                        return GatewayResult(data=payload, correlation_id=correlation_id)
+                        return GatewayResult(
+                            data=payload,
+                            correlation_id=correlation_id,
+                            etag=self._etag(response),
+                        )
         except asyncio.CancelledError:
             raise
         except TimeoutError:
@@ -2376,6 +2511,13 @@ class WorkstreamGateway:
         return bytes(body)
 
     @staticmethod
+    def _etag(response: httpx.Response) -> str | None:
+        raw = response.headers.get("etag")
+        if isinstance(raw, str) and 0 < len(raw) <= 128 and raw.isprintable():
+            return raw
+        return None
+
+    @staticmethod
     def _correlation_id(response: httpx.Response, fallback: str) -> str:
         for name in _CORRELATION_HEADERS:
             value = response.headers.get(name)
@@ -2384,23 +2526,188 @@ class WorkstreamGateway:
         return fallback
 
     @staticmethod
-    def _api_failure(status: int, body: bytes, correlation_id: str) -> SafeFailure:
-        code = None
-        if len(body) <= 8_192:
+    def _submission_failure(
+        failure: SafeFailure, body: bytes, validator: Draft202012Validator,
+    ) -> SafeFailure:
+        """Expose only the contributor-safe error fields of the raw ZIP route."""
+        def unique_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            """Refuse duplicate fields when validating a terminal response."""
+            value = dict(pairs)
+            if len(value) != len(pairs):
+                raise ValueError("duplicate timeout response field")
+            return value
+
+        try:
+            decoded = json.loads(
+                body, object_pairs_hook=unique_fields if failure.status == 504 else None,
+            )
+            error = decoded["error"]
+            if not isinstance(error, dict):
+                return failure
+            code = error.get("code")
+            if not isinstance(code, str):
+                return failure
+            if failure.status == 504:
+                timeout_details: dict[str, Any] = {"next_action": "retry_new_key_after_terminal"}
+                fields = {"code", "message", "details", "correlation_id", "retryable"}
+                if (
+                    code != "submission_pre_timeout" or decoded.keys() != {"error"}
+                    or error.keys() != fields or not isinstance(error["message"], str)
+                    or not 0 < len(error["message"]) <= 512
+                    or not isinstance(error["correlation_id"], str)
+                    or str(UUID(error["correlation_id"])) != error["correlation_id"]
+                    or error["retryable"] is not True or error["details"] != timeout_details
+                ):
+                    return failure
+                return replace(
+                    failure, error="workstream_request_failed", code=code, retryable=True,
+                    details=timeout_details,
+                    message=(
+                        "The ZIP uploaded, but pre-submission checks timed out. "
+                        "No Submission was created. Retry this assignment with a new "
+                        "idempotency key."
+                    ),
+                )
+            if failure.status == 503:
+                # Proxy errors cannot authorize reflection of upstream diagnostic text.
+                recovery = {
+                    "submission_infrastructure_unavailable": (
+                        "Submission processing is temporarily unavailable"
+                    ),
+                    "submission_outcome_unknown": (
+                        "Check the original submission operation or retry "
+                        "with the same idempotency key"
+                    ),
+                }.get(code)
+                return replace(failure, code=code, message=recovery) if recovery else failure
+            if code not in _SUBMISSION_ERROR_CODES:
+                return failure
+            if code == "submission_upload_timeout" and failure.status == 408:
+                return replace(
+                    failure, code=code,
+                    message="The ZIP upload timed out before pre-submission checks started.",
+                )
+            details = error.get("details")
+            message = error.get("message")
+            if not isinstance(message, str) or len(message) > 512 or not message.isprintable():
+                message = None
+            if code == "pre_submission_checker_failed" and failure.status == 422:
+                result_schema = validator.schema["properties"]["pre_submission_results"]
+                if (not isinstance(details, dict)
+                        or details.keys() != {"status", "eligible_to_submit", "results"}
+                        or details["status"] != "failed"
+                        or details["eligible_to_submit"] is not False):
+                    return failure
+                validator.evolve(schema=result_schema).validate(details["results"])
+                return replace(failure, code=code, message=message, details=details)
+            return replace(failure, code=code, message=message)
+        except (KeyError, TypeError, ValueError, RecursionError, ValidationError):
+            return failure
+
+    @staticmethod
+    def _safe_violations(raw: object) -> tuple[list[dict[str, Any]] | None, bool]:
+        if not isinstance(raw, list) or not raw:
+            return None, False
+        truncated = len(raw) > 20
+        cleaned: list[dict[str, Any]] = []
+        for item in raw[:20]:
+            if not isinstance(item, dict):
+                continue
+            raw_path = item.get("path")
+            raw_code = item.get("code")
+            raw_message = item.get("message")
+            if (
+                not isinstance(raw_path, list)
+                or len(raw_path) > 8
+                or not isinstance(raw_code, str)
+                or not 0 < len(raw_code) <= 64
+                or not raw_code.isprintable()
+                or not isinstance(raw_message, str)
+                or not 0 < len(raw_message) <= 256
+                or not raw_message.isprintable()
+            ):
+                continue
+            path: list[str | int] = []
+            valid_path = True
+            for part in raw_path:
+                if (
+                    isinstance(part, int)
+                    and not isinstance(part, bool)
+                    and 0 <= part <= 2_147_483_647
+                ):
+                    path.append(part)
+                elif isinstance(part, str) and 0 < len(part) <= 64 and part.isprintable():
+                    path.append(part)
+                else:
+                    valid_path = False
+                    break
+            if valid_path:
+                cleaned.append({"path": path, "code": raw_code, "message": raw_message})
+        return (cleaned or None), truncated
+
+    @classmethod
+    def _api_failure(cls, status: int, body: bytes, correlation_id: str) -> SafeFailure:
+        code: str | None = None
+        message: str | None = None
+        details: dict[str, Any] | None = None
+        violations: list[dict[str, Any]] | None = None
+        violations_truncated: bool | None = None
+        retryable: bool | None = None
+        if len(body) <= 65_536:
             try:
                 payload = json.loads(body)
                 error = payload.get("error") if isinstance(payload, dict) else None
-                candidate = error.get("code") if isinstance(error, dict) else None
-                if isinstance(candidate, str) and candidate in _PUBLIC_ERROR_CODES:
-                    code = candidate
+                if isinstance(error, dict):
+                    candidate = error.get("code")
+                    if isinstance(candidate, str) and candidate in _PUBLIC_ERROR_CODES:
+                        code = candidate
+                    raw_retryable = error.get("retryable")
+                    if isinstance(raw_retryable, bool):
+                        retryable = raw_retryable
+                    # Proxy/5xx errors cannot authorize reflection of upstream diagnostic text.
+                    if 400 <= status < 500:
+                        raw_message = error.get("message")
+                        if (
+                            isinstance(raw_message, str)
+                            and 0 < len(raw_message) <= 512
+                            and raw_message.isprintable()
+                            and "bearer " not in raw_message.lower()
+                        ):
+                            message = raw_message
+                        cleaned_violations, list_truncated = cls._safe_violations(
+                            error.get("violations")
+                        )
+                        if cleaned_violations is not None:
+                            violations = cleaned_violations
+                            raw_truncated = error.get("violations_truncated")
+                            violations_truncated = (
+                                bool(raw_truncated) or list_truncated
+                                if isinstance(raw_truncated, bool)
+                                else list_truncated
+                            )
+                        raw_details = error.get("details")
+                        if isinstance(raw_details, dict):
+                            allowed_details = {
+                                key: value
+                                for key, value in raw_details.items()
+                                if key in _SAFE_ERROR_DETAIL_KEYS
+                            }
+                            if allowed_details:
+                                details = allowed_details
             except (ValueError, RecursionError):
                 pass
+        if retryable is None:
+            retryable = status in {429, 502, 503, 504} or code == "idempotency_pending"
         return SafeFailure(
             "workstream_request_failed",
             status=status,
             code=code,
             correlation_id=correlation_id,
-            retryable=status in {429, 502, 503, 504} or code == "idempotency_pending",
+            retryable=retryable,
+            message=message,
+            details=details,
+            violations=violations,
+            violations_truncated=violations_truncated,
         )
 
 

@@ -188,8 +188,8 @@ async def test_bucket_helper_retries_transient_first_connection(monkeypatch) -> 
 
 def test_token_helper_issues_distinct_identity_without_authority_claims(monkeypatch) -> None:
     environment = {
-        "WORKSTREAM_FLOW_AUTH_ISSUER": "https://flow.local/pilot",
-        "WORKSTREAM_FLOW_AUTH_AUDIENCE": "workstream-local-pilot",
+        "WORKSTREAM_TOKEN_ISSUER": "https://flow.local/pilot",
+        "WORKSTREAM_TOKEN_AUDIENCE": "workstream-local-pilot",
         "WORKSTREAM_FLOW_AUTH_LOCAL_HMAC_SECRET": "local-test-secret-with-at-least-32-bytes",
     }
     for name, value in environment.items():
@@ -200,8 +200,8 @@ def test_token_helper_issues_distinct_identity_without_authority_claims(monkeypa
         token,
         environment["WORKSTREAM_FLOW_AUTH_LOCAL_HMAC_SECRET"],
         algorithms=["HS256"],
-        audience=environment["WORKSTREAM_FLOW_AUTH_AUDIENCE"],
-        issuer=environment["WORKSTREAM_FLOW_AUTH_ISSUER"],
+        audience=environment["WORKSTREAM_TOKEN_AUDIENCE"],
+        issuer=environment["WORKSTREAM_TOKEN_ISSUER"],
     )
 
     assert claims["sub"] == "pilot-contributor-one"
@@ -213,8 +213,8 @@ def test_token_helper_issues_distinct_identity_without_authority_claims(monkeypa
 
 
 def test_token_helper_requires_the_shared_local_verifier_secret(monkeypatch) -> None:
-    monkeypatch.setenv("WORKSTREAM_FLOW_AUTH_ISSUER", "https://flow.local/pilot")
-    monkeypatch.setenv("WORKSTREAM_FLOW_AUTH_AUDIENCE", "workstream-local-pilot")
+    monkeypatch.setenv("WORKSTREAM_TOKEN_ISSUER", "https://flow.local/pilot")
+    monkeypatch.setenv("WORKSTREAM_TOKEN_AUDIENCE", "workstream-local-pilot")
     monkeypatch.delenv("WORKSTREAM_FLOW_AUTH_LOCAL_HMAC_SECRET", raising=False)
 
     with pytest.raises(RuntimeError, match="WORKSTREAM_FLOW_AUTH_LOCAL_HMAC_SECRET must be set"):

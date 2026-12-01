@@ -14,6 +14,10 @@ _planned = _catalogue._planned
 
 
 ACTION_DEFINITIONS = (
+    _active(ActionId.SUBMISSION_INTAKE_RESERVE, PermissionId.SUBMISSION_CREATE, ActionOwner.SUBMISSION_INTAKE),
+    _active(ActionId.SUBMISSION_UPLOAD_AUTHORIZE, PermissionId.SUBMISSION_CREATE, ActionOwner.SUBMISSION_INTAKE),
+    _active(ActionId.TASK_SUBMISSION_OPERATION_READ, PermissionId.SUBMISSION_READ_OWN, ActionOwner.SUBMISSION_INTAKE),
+    _active(ActionId.PROJECT_TASK_SUBMISSION_OPERATION_READ, PermissionId.PROJECT_TASK_MANAGE, ActionOwner.SUBMISSION_INTAKE),
     _active(
         ActionId.ACTOR_PROJECT_LIST, PermissionId.ACTOR_PROFILE_READ_SELF, ActionOwner.PILOT_READ_2
     ),
@@ -214,34 +218,14 @@ ACTION_DEFINITIONS = (
         ActionOwner.XINT_003_02B,
     ),
     _active(
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_REPORT_CREATE,
-        PermissionId.PROJECT_GUIDE_MANAGE,
-        ActionOwner.AUTH_12E,
-    ),
-    _active(
         ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN,
         PermissionId.PROJECT_GUIDE_MANAGE,
         ActionOwner.AUTH_12E,
     ),
     _active(
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_WARNINGS_ACKNOWLEDGE,
-        PermissionId.PROJECT_GUIDE_MANAGE,
-        ActionOwner.AUTH_12E,
-    ),
-    _active(
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE,
-        PermissionId.PROJECT_EFFECTIVE_POLICY_MANAGE,
-        ActionOwner.AUTH_12F2,
-    ),
-    _active(
         ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE,
         PermissionId.PROJECT_EFFECTIVE_POLICY_MANAGE,
         ActionOwner.AUTH_12F3,
-    ),
-    _active(
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_UPDATE,
-        PermissionId.PROJECT_EFFECTIVE_POLICY_MANAGE,
-        ActionOwner.AUTH_12F2,
     ),
     _active(
         ActionId.PROJECT_GUIDE_COMPILATION_REVIEW_PACKAGE_READ,
@@ -381,8 +365,8 @@ ACTION_DEFINITIONS = (
         PermissionId.PROJECT_TASK_MANAGE,
         ActionOwner.PILOT_02A,
     ),
-    _active(ActionId.PROJECT_TASK_SCREEN, PermissionId.PROJECT_TASK_MANAGE, ActionOwner.ARCH_03C3),
-    _active(ActionId.PROJECT_TASK_RELEASE, PermissionId.PROJECT_TASK_MANAGE, ActionOwner.ARCH_03C3),
+    _active(ActionId.PROJECT_TASK_EDIT_DRAFT, PermissionId.PROJECT_TASK_MANAGE, ActionOwner.ARCH_03C3),
+    _active(ActionId.PROJECT_TASK_PUBLISH, PermissionId.PROJECT_TASK_MANAGE, ActionOwner.ARCH_03C3),
     _active(
         ActionId.PROJECT_TASK_REVISION_REPAIR,
         PermissionId.PROJECT_TASK_MANAGE,
@@ -393,7 +377,7 @@ ACTION_DEFINITIONS = (
         PermissionId.PROJECT_TASK_MANAGE,
         ActionOwner.TASK_PROJECT_GRANT,
     ),
-    _planned(
+    _active(
         ActionId.OPERATIONS_SUBMISSION_GATE_REPAIR,
         PermissionId.OPERATIONS_SUBMISSION_GATE_REPAIR,
         ActionOwner.AUTH_14,
@@ -565,6 +549,16 @@ ACTION_DEFINITIONS = (
         ActionId.ARTIFACT_SUBMISSION_BUNDLE_PREPARE,
         PermissionId.SUBMISSION_CREATE,
         ActionOwner.XINT_002_05A,
+    ),
+    _active(
+        ActionId.ARTIFACT_SOURCE_CLEANUP,
+        PermissionId.ARTIFACT_SOURCE_CLEANUP,
+        ActionOwner.AUTH_ART_02D_INTERNAL,
+    ),
+    _active(
+        ActionId.ARTIFACT_SUBMISSION_FINALIZE,
+        PermissionId.ARTIFACT_BINDING_CREATE,
+        ActionOwner.AUTH_ART_05,
     ),
     _active(
         ActionId.ARTIFACT_SUBMISSION_BINDING_CREATE,

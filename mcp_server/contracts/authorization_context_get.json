@@ -1,10 +1,14 @@
 {
-  "canonical_sha256": "c430757c46cc05fa4af20ac600b875f7bfad7cb8c4461bf505ab3807d51f0102",
+  "canonical_sha256": "331ba2245aee83ca55bf0f7abd16fb2d62d007867fe81370bc7b2a603c2043b2",
   "components": {
     "schemas": {
       "ActionId": {
         "description": "Closed action identifiers reserved by approved owner chunks.",
         "enum": [
+          "submission.intake.reserve",
+          "submission.upload_authorize",
+          "task.submission_operation.read",
+          "project.task.submission_operation.read",
           "task.submission.list",
           "submission.read",
           "submission.checker_run.list",
@@ -19,8 +23,8 @@
           "project.task.create",
           "project.task.import",
           "project.task.import_batch.read",
-          "project.task.screen",
-          "project.task.release",
+          "project.task.edit_draft",
+          "project.task.publish",
           "project.task.revision.repair",
           "task.claim",
           "task.read",
@@ -101,12 +105,8 @@
           "project.guide_compilation.execute",
           "project.review_policy.update",
           "project.revision_policy.update",
-          "project.guide_sufficiency_report.create",
           "project.guide_sufficiency.run",
-          "project.guide_sufficiency.warnings.acknowledge",
-          "project.submission_artifact_policy.create",
           "project.submission_artifact_policy.derive",
-          "project.submission_artifact_policy.update",
           "project.submission_artifact_policy.approve",
           "project.post_submit_checker_policy.approve",
           "project.post_submit_checker_policy.correction.request",
@@ -155,6 +155,8 @@
           "artifact.task_import_source.read",
           "artifact.guide_source.read",
           "artifact.submission_bundle.prepare",
+          "artifact.submission_source.cleanup",
+          "artifact.submission.finalize",
           "artifact.submission.binding.create",
           "artifact.checker_output.binding.create",
           "artifact.verification.execute",
@@ -181,10 +183,10 @@
           "contribution.read_project",
           "actor.project.list",
           "actor.assignment.list",
+          "task.assignment.read",
+          "project.contributor_guide.read",
           "actor.submission.list",
           "actor.work_summary.read",
-          "task.submission_bundle_preparation.list",
-          "task.submission_bundle_preparation.read",
           "project.guide.list",
           "project.guide.read",
           "project.guide.activation_readiness.read",
@@ -193,7 +195,6 @@
           "project.assignment.list",
           "project.summary.read",
           "project.task.import_batch.list",
-          "project.submission_bundle_preparation.list",
           "contribution.policy.list"
         ],
         "title": "ActionId",
@@ -283,6 +284,18 @@
           "retryable": {
             "title": "Retryable",
             "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "$ref": "#/components/schemas/ApiViolation"
+            },
+            "maxItems": 20,
+            "title": "Violations",
+            "type": "array"
+          },
+          "violations_truncated": {
+            "title": "Violations Truncated",
+            "type": "boolean"
           }
         },
         "required": [
@@ -290,24 +303,17 @@
           "message",
           "details",
           "correlation_id",
-          "retryable"
+          "retryable",
+          "violations",
+          "violations_truncated"
         ],
         "title": "ApiError",
         "type": "object"
       },
       "ApiErrorResponse": {
         "additionalProperties": false,
-        "description": "Canonical error plus additive legacy compatibility fields.",
+        "description": "One canonical error envelope.",
         "properties": {
-          "detail": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detail"
-          },
           "error": {
             "$ref": "#/components/schemas/ApiError"
           }
@@ -318,23 +324,47 @@
         "title": "ApiErrorResponse",
         "type": "object"
       },
-      "HTTPValidationError": {
+      "ApiViolation": {
         "additionalProperties": false,
+        "description": "One safe correction to a declared input field or indexed item.",
         "properties": {
-          "detail": {
-            "items": {
-              "type": "object"
-            },
-            "type": "array"
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
           },
-          "error": {
-            "$ref": "#/components/schemas/ApiError"
+          "message": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "maximum": 2147483647.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "Path",
+            "type": "array"
           }
         },
         "required": [
-          "detail",
-          "error"
+          "path",
+          "code",
+          "message"
         ],
+        "title": "ApiViolation",
         "type": "object"
       }
     }
@@ -492,12 +522,45 @@
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/HTTPValidationError"
+              "$ref": "#/components/schemas/ApiErrorResponse"
             }
           }
         },
         "description": "Validation Error",
         "headers": {
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "429": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        },
+        "description": "Request rate limit reached.",
+        "headers": {
+          "Retry-After": {
+            "description": "When supplied, wait this many seconds before retrying.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
           "X-Correlation-ID": {
             "required": true,
             "schema": {
@@ -580,10 +643,9 @@
   },
   "schema_version": 1,
   "source": {
-    "action_id": "actor.authorization_context.read",
-    "backend_git_sha": "8b068f2b788f159b1085d47f162c39ce3323d5b6",
     "method": "GET",
     "openapi_version": "3.1.0",
-    "path": "/api/v1/actors/me/authorization-context"
+    "path": "/api/v1/actors/me/authorization-context",
+    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
   }
 }

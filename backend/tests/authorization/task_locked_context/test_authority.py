@@ -71,7 +71,7 @@ async def test_locked_context_concealment_and_draft(admin_access, kind):
     for p,t,actor in ((project,task,forbidden),(project,new_record_id(),admin_access.target),(new_record_id(),task,admin_access.target)):
         response=await client.get(path(kind,p,t),headers=actor.headers)
         assert response.status_code==404,response.text
-        responses.append((response.json()["detail"],response.json()["error"]["code"]))
+        responses.append((response.json()["error"]["message"],response.json()["error"]["code"]))
     assert len(set(responses))==1
     malformed=await client.get(path(kind,project,"bad"),headers=admin_access.target.headers)
     assert malformed.status_code==422
@@ -124,5 +124,5 @@ async def test_concealment_probe_detects_omitted_action(admin_access, monkeypatc
     from app.api.deps import authorization as owner
     from app.modules.authorization.catalogue import ActionId
     monkeypatch.setattr(owner, "TASK_CONCEALED_READ_ACTIONS", owner.TASK_CONCEALED_READ_ACTIONS - {ActionId(KINDS[kind][1])})
-    with pytest.raises(AssertionError, match="Task authority denied"):
+    with pytest.raises(AssertionError, match="permission_not_granted"):
         await test_locked_context_concealment_and_draft(admin_access, kind)

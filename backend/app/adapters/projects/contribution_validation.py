@@ -55,7 +55,7 @@ class GuideContributionPolicyValidation:
 
 
 class GuideContributionPolicyDiscovery:
-    """Translate only published CON identities into the manager context contract."""
+    """Expose the published version and its exact participant-visible terms."""
 
     def __init__(self, discovery: PublishedContributionPolicyPort) -> None:
         self.discovery = discovery
@@ -69,7 +69,11 @@ class GuideContributionPolicyDiscovery:
             return None
         if value.project_id != project_id:
             raise ValueError("contribution selector project mismatch")
+        if value.terms.contribution_policy_version_id != value.contribution_policy_version_id:
+            raise ValueError("contribution selector terms version mismatch")
         return GuidePublishedContributionSelection(
             contribution_policy_id=value.contribution_policy_id,
             contribution_policy_version_id=value.contribution_policy_version_id,
+            accepted_submission=value.terms.accepted_submission,
+            completed_review=value.terms.completed_review,
         )

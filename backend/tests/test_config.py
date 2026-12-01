@@ -743,7 +743,6 @@ def _flow_settings(**overrides) -> Settings:
         "token_jwks_url": "https://issuer.example.test/jwks",
         "token_algorithms": "RS256",
         "token_introspection_mode": "disabled",
-        "token_introspection_disabled_reason": "short-lived issuer tokens",
     }
     values.update(overrides)
     return Settings(**values)
@@ -788,7 +787,6 @@ def _aws_settings(tmp_path: Path, **overrides: object) -> Settings:
         "artifact_s3_aws_workload_identity_method": "container-role",
         "artifact_s3_operation_total_timeout_seconds": 300,
         "artifact_complete_read_deadline_seconds": 300,
-        "artifact_terminal_persistence_margin_seconds": 120,
     }
     values.update(overrides)
     return Settings(**values)
@@ -801,8 +799,6 @@ def _aws_settings(tmp_path: Path, **overrides: object) -> Settings:
         ({"token_jwks_url": "http://issuer.example.test/jwks"}, "canonical HTTPS"),
         ({"token_algorithms": "HS256"}, "unsupported algorithm"),
         ({"token_algorithms": "RS256,ES256"}, "mix key families"),
-        ({"token_introspection_mode": None}, "INTROSPECTION_MODE"),
-        ({"token_introspection_disabled_reason": None}, "DISABLED_REASON"),
         ({"token_header_max_bytes": 8_192, "token_max_bytes": 4_096}, "header limit"),
         ({"token_issuer": "https://auth.flow.local"}, "placeholder issuer"),
         ({"required_human_scope": "  "}, "HUMAN_SCOPE"),
@@ -822,9 +818,46 @@ def test_required_introspection_requires_endpoint_credentials() -> None:
         FlowAuthVerifier(
             _flow_settings(
                 token_introspection_mode="required",
-                token_introspection_disabled_reason=None,
             )
         )
+
+
+def test_flow_verifier_defaults_introspection_to_disabled() -> None:
+    settings = Settings(
+        environment="test",
+        auth_provider="flow",
+        token_issuer="https://issuer.example.test",
+        token_jwks_url="https://issuer.example.test/jwks",
+        token_algorithms="RS256",
+    )
+    assert settings.token_introspection_mode == "disabled"
+    verifier = FlowAuthVerifier(settings)
+    assert verifier.canonical_issuer() == "https://issuer.example.test"
+
+
+def test_submission_feedback_email_enabled_derives_from_key_file(tmp_path: Path) -> None:
+    disabled = Settings(environment="test")
+    assert disabled.submission_feedback_email_enabled is False
+    enabled = Settings(environment="test", resend_api_key_file=tmp_path / "resend-key")
+    assert enabled.submission_feedback_email_enabled is True
+
+
+def test_submission_source_cleanup_profile_defaults_and_derives_upload_principal(
+    tmp_path: Path,
+) -> None:
+    user_arn = "arn:aws:iam::123456789012:user/workstream-artifact-runtime"
+    settings = _aws_settings(
+        tmp_path,
+        artifact_s3_credential_mode="aws_access_key",
+        artifact_s3_aws_workload_identity_method=None,
+        artifact_s3_runtime_user_arn=user_arn,
+    )
+    assert settings.submission_source_cleanup_profile == {
+        "maximum_candidates": 100,
+        "run_seconds": 240,
+        "lease_seconds": 60,
+        "upload_principal": user_arn,
+    }
 
 
 @pytest.mark.parametrize(
@@ -1301,7 +1334,6 @@ def test_unexpected_validation_errors_do_not_retain_minio_secrets(
     [
         ("artifact_s3_access_key_id", "nested-json-secret"),
         ("artifact_s3_secret_access_key", "nested-json-secret"),
-        ("artifact_s3_session_token", "nested-json-secret"),
         (
             "artifact_s3_endpoint_url",
             "http://user:nested-json-secret@localhost:9000",

@@ -14,8 +14,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.modules.projects.api.guide_activation_context import GuidePolicySelection
 from app.modules.projects.api.locked_policy import GuideDisplayFacts, ProjectDisplayFacts
+from app.modules.tasks.api.task_input import TaskCreate
 from app.modules.tasks.api.task_detail import ContributorTaskDetail, ManagementTaskDetail
-from app.modules.tasks.api.guide_documents import ContributorGuideDocument
+from app.modules.projects.api.guide_reads import ContributorGuideDocument
 
 
 class ContributorTaskLifecycle(BaseModel):
@@ -75,40 +76,14 @@ class ManagementTaskWorkContext(_TaskWorkContext):
         return self
 
 
-class TaskCreate(BaseModel):
-    """Request schema for creating a draft task."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    title: str
-    description: str
-    task_type: str | None = None
-    difficulty: str | None = None
-    skill_tags: list[str] = Field(default_factory=list)
-    estimated_time_minutes: int | None = Field(default=None, ge=1)
-    source_type: Literal["manual", "markdown_import", "csv_import"] = "manual"
-    source_ref: str | None = None
-    source_payload_hash: str | None = None
-    import_batch_id: str | None = None
-    external_task_id: str | None = None
-    acceptance_criteria: str | None = None
-    rejection_criteria: str | None = None
-    deadline_at: datetime | None = None
-
-
 class ImportedTaskCreate(TaskCreate):
     """Server-stamped JSON creation values; not a public manual-create request."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     source_type: Literal["json_import"] = "json_import"
-
-
-class TaskTransitionRequest(BaseModel):
-    """Optional request body for task lifecycle transitions."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    reason: str | None = Field(default=None, max_length=1000)
+    source_ref: str
+    source_payload_hash: str
+    import_batch_id: str
 
 
 class TaskRevisionRepairRequest(BaseModel):
@@ -133,29 +108,6 @@ class TaskRevisionRepairRequest(BaseModel):
         ):
             raise ValueError("revision repair requires one exact parent or missing-root source")
         return self
-
-
-class AdmissionBackedSubmissionCreate(BaseModel):
-    """Contributor packet and selectors for the canonical ready-admission POST."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    admission_id: UUID
-    assignment_id: UUID
-    predecessor_submission_id: UUID | None = None
-    summary: str | None = None
-    contributor_attestation: str | None = None
-
-
-class AdmissionBackedSubmissionResponse(BaseModel):
-    """Stable Workstream result without provider or scratch coordinates."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    submission_id: UUID
-    submission_version: int
-    admission_id: UUID
-    evaluation_request_id: UUID
 
 
 class TaskResponse(BaseModel):
@@ -230,14 +182,6 @@ class ContributorClaimTaskResponse(BaseModel):
     updated_at: datetime
 
 
-class TaskImportBatchRequest(BaseModel):
-    """Select one native verified source; all Task provenance is server-stamped."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    source_id: UUID
-
-
 class TaskImportBatchResponse(BaseModel):
     """Immutable original ordered creation facts, also returned after Tasks advance."""
 
@@ -248,8 +192,8 @@ class TaskImportBatchResponse(BaseModel):
     source_id: UUID
     sha256: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
     byte_count: int = Field(ge=1, le=8388608)
-    schema_version: Literal["workstream.task_import.v1"]
-    mapping_version: Literal["workstream.task_import.draft_mapping.v1"]
+    schema_version: Literal["workstream.task_import.v1", "workstream.task_import.v2"]
+    mapping_version: Literal["workstream.task_import.draft_mapping.v1", "workstream.task_import.draft_mapping.v2"]
     label: str | None = Field(default=None, min_length=1, max_length=255)
     row_count: int = Field(ge=1, le=500)
     created_at: datetime
@@ -258,10 +202,17 @@ class TaskImportBatchResponse(BaseModel):
     @model_validator(mode="after")
     def original_creation_custody(self):
         """Reject foreign, duplicate or relabelled original Task creation responses."""
+        v1 = self.schema_version == "workstream.task_import.v1"
+        if v1 != (self.mapping_version == "workstream.task_import.draft_mapping.v1") or (
+            not v1 and self.label is not None
+        ):
+            raise ValueError("batch creation result has inconsistent format")
         if len(self.tasks) != self.row_count or len({task.id for task in self.tasks}) != self.row_count:
             raise ValueError("batch creation result has invalid membership")
-        external_ids = {task.external_task_id for task in self.tasks}
-        if None in external_ids or len(external_ids) != self.row_count:
+        external_ids = [task.external_task_id for task in self.tasks if task.external_task_id is not None]
+        if len(external_ids) != len(set(external_ids)) or (
+            v1 and len(external_ids) != self.row_count
+        ):
             raise ValueError("batch creation result has invalid external IDs")
         for task in self.tasks:
             if (task.project_id != str(self.project_id) or task.status != "draft"
@@ -367,11 +318,9 @@ class _TaskSubmissionRequirements(BaseModel):
     guide_version: str = Field(pattern=r"\S")
     policy_schema_version: str | None
     merge_algorithm_version: str | None
-    required_packet_fields: tuple[str, ...]
     required_artifacts: tuple[RequiredArtifactRequirement, ...]
     required_evidence: tuple[RequiredEvidenceRequirement, ...]
     forbidden_artifacts: tuple[ForbiddenArtifactRequirement, ...]
-    attestation_terms: tuple[str, ...]
     manifest_required: bool
     artifact_hash_required: bool
     artifact_hash_algorithm: Literal["sha256"]

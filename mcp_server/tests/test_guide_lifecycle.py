@@ -73,7 +73,14 @@ def _approval_arguments() -> dict[str, Any]:
         "idempotency_key": IDEMPOTENCY_KEY,
         "body": {
             "target": target,
-            "pre_submit_attachments": [],
+            "pre_submit_attachments": [
+                {
+                    "requirement_id": "project.intake",
+                    "registry_entry_id": POLICY_ID,
+                    "registry_entry_digest": digest,
+                    "configuration": {},
+                }
+            ],
             "post_submit_attachments": [
                 {
                     "requirement_id": "project.quality",
@@ -112,14 +119,22 @@ def test_approval_forwards_human_image_attachments_unchanged(
 
 
 @pytest.mark.parametrize("field", ["pre_submit_attachments", "post_submit_attachments"])
+@pytest.mark.parametrize("count", [None, 0, 2])
 def test_approval_requires_explicit_phase_image_choice(
     adapter: Adapter,
     call: Call,
     field: str,
+    count: int | None,
 ) -> None:
     client, received, _ = adapter
     arguments = _approval_arguments()
-    del arguments["body"][field]
+    if count is None:
+        del arguments["body"][field]
+    else:
+        member = arguments["body"][field][0]
+        arguments["body"][field] = [
+            member | {"requirement_id": f"member_{i}"} for i in range(count)
+        ]
     result = call(
         client, name="workstream_guide_pre_submission_approve", arguments=arguments
     ).json()["result"]
@@ -139,17 +154,20 @@ def _catalogue(client: TestClient) -> dict[str, Any]:
     return {tool["name"]: tool for tool in response.json()["result"]["tools"]}
 
 
-def test_guide_lifecycle_catalogue_has_26_closed_valid_contracts(adapter: Adapter) -> None:
+def test_guide_lifecycle_catalogue_has_21_closed_valid_contracts(adapter: Adapter) -> None:
     client, received, _ = adapter
     catalogue = _catalogue(client)
-    assert len(guide_lifecycle.TOOL_NAMES) == 26
+    assert len(guide_lifecycle.TOOL_NAMES) == 21
     for name in guide_lifecycle.TOOL_NAMES:
         tool = catalogue[name]
         Draft202012Validator.check_schema(tool["inputSchema"])
         Draft202012Validator.check_schema(tool["outputSchema"])
         assert tool["inputSchema"]["additionalProperties"] is False
         assert tool["outputSchema"]["type"] == "object"
-        assert tool["annotations"]["readOnlyHint"] is False
+        contract_name = name.removeprefix("workstream_")
+        assert tool["annotations"]["readOnlyHint"] is (
+            contract_name not in guide_lifecycle._MUTATIONS
+        )
     assert received == []
 
 
@@ -202,37 +220,60 @@ def test_saved_correction_dispatch_uses_only_fixed_selectors(adapter: Adapter, c
     assert "idempotency-key" not in request.headers
 
 
-def test_document_upload_decodes_once_and_binds_receipt(adapter: Adapter, call: Call) -> None:
+def test_document_upload_authorize_forwards_metadata_and_binds_descriptor(
+    adapter: Adapter, call: Call
+) -> None:
     client, received, upstream = adapter
     content = b"# reviewed guide\n"
     digest = f"sha256:{hashlib.sha256(content).hexdigest()}"
-    upstream["status"] = 202
+    upload_path = (
+        f"/api/v1/projects/{PROJECT_ID}/guides/{GUIDE_ID}/documents/{DOCUMENT_ID}/content"
+    )
+    upload_token = f"wsg1.{DOCUMENT_ID}.{'A' * 43}"
+    upstream["status"] = 200
     upstream["json"] = {
+        "authorization_id": DOCUMENT_ID,
+        "generation": 1,
+        "project_id": PROJECT_ID,
+        "guide_id": GUIDE_ID,
         "document_id": DOCUMENT_ID,
-        "sha256": digest,
+        "idempotency_key": IDEMPOTENCY_KEY,
+        "media_type": "text/markdown",
         "byte_count": len(content),
-        "status": "document_stored",
-        "replayed": False,
+        "sha256": digest,
+        "expires_at": "2026-12-01T12:10:00Z",
+        "token_type": "GuideDocumentUpload",
+        "upload_token": upload_token,
+        "upload_path": upload_path,
     }
     result = call(
         client,
-        name="workstream_guide_document_upload",
+        name="workstream_guide_document_upload_authorize",
         arguments={
             "project_id": PROJECT_ID,
             "guide_id": GUIDE_ID,
             "document_id": DOCUMENT_ID,
-            "media_type": "text/markdown",
-            "content_base64": base64.b64encode(content).decode("ascii"),
             "idempotency_key": IDEMPOTENCY_KEY,
+            "body": {
+                "media_type": "text/markdown",
+                "byte_count": len(content),
+                "sha256": digest,
+            },
         },
     ).json()["result"]
     assert result["isError"] is False
     request = received[0]
-    assert request.content == content
-    assert request.headers["content-type"] == "text/markdown"
+    assert request.url.path.endswith(f"/{DOCUMENT_ID}/upload-authorizations")
     assert request.headers["idempotency-key"] == IDEMPOTENCY_KEY
-    assert request.extensions["timeout"]["read"] == 120.0
-    assert result["structuredContent"]["sha256"] == digest
+    assert json.loads(request.content) == {
+        "media_type": "text/markdown",
+        "byte_count": len(content),
+        "sha256": digest,
+    }
+    assert result["structuredContent"]["token_type"] == "GuideDocumentUpload"  # noqa: S105
+    assert result["structuredContent"]["upload_token"] == upload_token
+    assert result["structuredContent"]["upload_path"] == upload_path
+    assert upload_token not in result["content"][0]["text"]
 
 
 def test_document_read_returns_bounded_base64_and_digest(adapter: Adapter, call: Call) -> None:
@@ -261,12 +302,14 @@ def test_document_read_returns_bounded_base64_and_digest(adapter: Adapter, call:
 
 
 def test_document_contract_matches_supported_media_and_transport_bounds() -> None:
-    schema = guide_lifecycle_input_schema("guide_document_upload")
-    assert schema["properties"]["media_type"]["enum"] == list(GUIDE_DOCUMENT_MEDIA_TYPES)
-    assert schema["properties"]["content_base64"]["maxLength"] == (GUIDE_DOCUMENT_MAX_BASE64_CHARS)
+    schema = guide_lifecycle_input_schema("guide_document_upload_authorize")
+    body_props = schema["properties"]["body"]["properties"]
+    assert set(body_props["media_type"]["enum"]) == set(GUIDE_DOCUMENT_MEDIA_TYPES)
+    assert "content_base64" not in schema["properties"]
+    assert "content_base64" not in body_props
     settings = Settings(api_url="http://127.0.0.1:8000")
     assert settings.max_request_bytes > GUIDE_DOCUMENT_MAX_BASE64_CHARS
-    assert settings.max_response_bytes == 65_536
+    assert settings.max_response_bytes == 524_288
     assert settings.max_document_bytes == GUIDE_DOCUMENT_MAX_BYTES
     assert settings.document_timeout_seconds == 120.0
 
@@ -355,28 +398,42 @@ def test_upload_binding_failure_preserves_upstream_correlation(
     client, _, upstream = adapter
     content = b"reviewed guide"
     response_id = "123e4567-e89b-42d3-a456-426614174000"
-    upstream["status"] = 202
+    upstream["status"] = 200
     upstream["headers"] = {
         "content-type": "application/json",
         "x-request-id": response_id,
     }
+    digest = f"sha256:{hashlib.sha256(content).hexdigest()}"
     upstream["json"] = {
+        "authorization_id": DOCUMENT_ID,
+        "generation": 1,
+        "project_id": PROJECT_ID,
+        "guide_id": GUIDE_ID,
         "document_id": "019a2a00-0000-7000-8000-000000000599",
-        "sha256": f"sha256:{hashlib.sha256(content).hexdigest()}",
+        "idempotency_key": IDEMPOTENCY_KEY,
+        "media_type": "text/markdown",
         "byte_count": len(content),
-        "status": "document_stored",
-        "replayed": False,
+        "sha256": digest,
+        "expires_at": "2026-12-01T12:10:00Z",
+        "token_type": "GuideDocumentUpload",
+        "upload_token": f"wsg1.{DOCUMENT_ID}.{'A' * 43}",
+        "upload_path": (
+            f"/api/v1/projects/{PROJECT_ID}/guides/{GUIDE_ID}/documents/{DOCUMENT_ID}/content"
+        ),
     }
     result = call(
         client,
-        name="workstream_guide_document_upload",
+        name="workstream_guide_document_upload_authorize",
         arguments={
             "project_id": PROJECT_ID,
             "guide_id": GUIDE_ID,
             "document_id": DOCUMENT_ID,
-            "media_type": "text/markdown",
-            "content_base64": base64.b64encode(content).decode("ascii"),
             "idempotency_key": IDEMPOTENCY_KEY,
+            "body": {
+                "media_type": "text/markdown",
+                "byte_count": len(content),
+                "sha256": digest,
+            },
         },
     ).json()["result"]
 
@@ -480,16 +537,6 @@ def test_upload_binding_failure_preserves_upstream_correlation(
             {"project_id": PROJECT_ID, "guide_id": GUIDE_ID, "policy_id": POLICY_ID},
         ),
         (
-            "guide_submission_artifact_policy_update",
-            {
-                "project_id": PROJECT_ID,
-                "guide_id": GUIDE_ID,
-                "id": "019a2a00-0000-7000-8000-000000000513",
-                "supersedes_policy_id": POLICY_ID,
-            },
-            {"project_id": PROJECT_ID, "guide_id": GUIDE_ID, "policy_id": POLICY_ID},
-        ),
-        (
             "guide_sufficiency_report_get",
             {
                 "project_id": PROJECT_ID,
@@ -535,14 +582,17 @@ def test_guide_response_binding_rejects_route_substitution() -> None:
     [
         ("workstream_project_guide_get", {"project_id": "not-a-uuid"}),
         (
-            "workstream_guide_document_upload",
+            "workstream_guide_document_upload_authorize",
             {
                 "project_id": PROJECT_ID,
                 "guide_id": GUIDE_ID,
                 "document_id": DOCUMENT_ID,
-                "media_type": "text/markdown",
-                "content_base64": "not base64!",
                 "idempotency_key": IDEMPOTENCY_KEY,
+                "body": {
+                    "media_type": "text/markdown",
+                    "byte_count": 0,
+                    "sha256": "not-a-sha256",
+                },
             },
         ),
     ],
@@ -562,7 +612,6 @@ def test_invalid_guide_input_never_dispatches(
 
 _INITIAL_DISPATCH_ROUTES = (
     ("guide_assistance_request", "setup"),
-    ("guide_requirements_compile", "requirements/compile"),
 )
 
 
@@ -587,7 +636,9 @@ def test_initial_dispatch_forwards_exact_key_and_caller_without_body(
     upstream["status"] = 202
     upstream["json"] = _initial_dispatch_receipt()
     result = call(
-        client, name=f"workstream_{name}", arguments=_initial_dispatch_arguments(),
+        client,
+        name=f"workstream_{name}",
+        arguments=_initial_dispatch_arguments(),
         token="explicit-guide-caller",
     ).json()["result"]
     assert result["isError"] is False
@@ -606,11 +657,17 @@ def test_initial_dispatch_forwards_exact_key_and_caller_without_body(
 
 
 @pytest.mark.parametrize(("name", "_suffix"), _INITIAL_DISPATCH_ROUTES)
-@pytest.mark.parametrize("change", (
-    {"idempotency_key": None}, {"idempotency_key": "not-a-uuid"},
-    {"project_id": "foreign/path"}, {"guide_id": "not-a-uuid"},
-    {"body": {"inference_required": True}}, {"token": "caller-override"},
-))
+@pytest.mark.parametrize(
+    "change",
+    (
+        {"idempotency_key": None},
+        {"idempotency_key": "not-a-uuid"},
+        {"project_id": "foreign/path"},
+        {"guide_id": "not-a-uuid"},
+        {"body": {"inference_required": True}},
+        {"token": "caller-override"},
+    ),
+)
 def test_initial_dispatch_rejects_invalid_selectors_keys_and_behavior_overrides(
     adapter: Adapter, call: Call, name: str, _suffix: str, change: dict[str, Any]
 ) -> None:
@@ -624,12 +681,15 @@ def test_initial_dispatch_rejects_invalid_selectors_keys_and_behavior_overrides(
 
 
 @pytest.mark.parametrize(("name", "_suffix"), _INITIAL_DISPATCH_ROUTES)
-@pytest.mark.parametrize(("status", "response"), (
-    (200, _initial_dispatch_receipt()),
-    (202, {**_initial_dispatch_receipt(), "setup_run_id": "invalid"}),
-    (202, {**_initial_dispatch_receipt(), "setup_generation": 0}),
-    (202, {**_initial_dispatch_receipt(), "project_id": PROJECT_ID}),
-))
+@pytest.mark.parametrize(
+    ("status", "response"),
+    (
+        (200, _initial_dispatch_receipt()),
+        (202, {**_initial_dispatch_receipt(), "setup_run_id": "invalid"}),
+        (202, {**_initial_dispatch_receipt(), "setup_generation": 0}),
+        (202, {**_initial_dispatch_receipt(), "project_id": PROJECT_ID}),
+    ),
+)
 def test_initial_dispatch_rejects_uncertain_success_without_retry(
     adapter: Adapter, call: Call, name: str, _suffix: str, status: int, response: dict[str, Any]
 ) -> None:
@@ -646,17 +706,27 @@ def test_initial_dispatch_rejects_uncertain_success_without_retry(
 
 
 @pytest.mark.parametrize(("name", "_suffix"), _INITIAL_DISPATCH_ROUTES)
-@pytest.mark.parametrize(("status", "code"), (
-    (404, "proposal_unavailable"), (409, "operation_conflict"),
-    (503, "storage_unavailable"), (503, "authorization_service_unavailable"),
-))
+@pytest.mark.parametrize(
+    ("status", "code"),
+    (
+        (404, "proposal_unavailable"),
+        (409, "operation_conflict"),
+        (503, "storage_unavailable"),
+        (503, "authorization_service_unavailable"),
+    ),
+)
 def test_initial_dispatch_preserves_safe_public_failures(
     adapter: Adapter, call: Call, name: str, _suffix: str, status: int, code: str
 ) -> None:
     client, received, upstream = adapter
     upstream["status"] = status
     upstream["json"] = {
-        "error": {"code": code, "message": "Private detail", "retryable": status == 503}
+        "error": {
+            "code": code,
+            "message": "Public failure summary",
+            "details": {"private": "secret"},
+            "retryable": status == 503,
+        }
     }
     result = call(
         client, name=f"workstream_{name}", arguments=_initial_dispatch_arguments()
@@ -667,7 +737,10 @@ def test_initial_dispatch_preserves_safe_public_failures(
     assert result["structuredContent"]["retryable"] is False
     if status == 503:
         assert result["structuredContent"]["error"] == "workstream_execution_uncertain"
-    assert "Private detail" not in json.dumps(result)
+        assert "Public failure summary" not in json.dumps(result)
+    else:
+        assert result["structuredContent"]["message"] == "Public failure summary"
+    assert "secret" not in json.dumps(result)
     assert len(received) == 1
 
 
@@ -693,3 +766,19 @@ async def test_initial_dispatch_transport_failure_is_uncertain_and_not_retried(
     assert result.failure.error == "workstream_execution_uncertain"
     assert result.failure.retryable is False
     assert attempts == 1
+
+
+@pytest.mark.parametrize("mode", ("assistant", "manager_authored"))
+def test_guide_setup_forwards_optional_mode_body(
+    adapter: Adapter, call: Call, mode: str
+) -> None:
+    client, received, upstream = adapter
+    upstream["status"] = 202
+    upstream["json"] = _initial_dispatch_receipt()
+    arguments = {**_initial_dispatch_arguments(), "body": {"mode": mode}}
+    result = call(
+        client, name="workstream_guide_assistance_request", arguments=arguments
+    ).json()["result"]
+    assert result["isError"] is False
+    assert len(received) == 1
+    assert json.loads(received[0].content) == {"mode": mode}

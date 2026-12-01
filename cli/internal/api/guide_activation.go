@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/big"
 	"net/http"
 	"net/url"
@@ -55,9 +56,17 @@ func (c *Client) ActivateGuide(ctx context.Context, project, guide string, body 
 		}
 	}
 	var input GuideActivationInput
-	if len(body) == 0 || len(body) > MaxGuideInputBytes || decodeGuideActivationInput(body, &input, false) != nil ||
-		!sameUUID(input.Target.Proposal.ProjectID, project) || !sameUUID(input.Target.Proposal.GuideID, guide) {
-		return result, errors.New("--input must contain the bounded public activation request with exact selections for the chosen project and guide")
+	if len(body) == 0 || len(body) > MaxGuideInputBytes {
+		return result, errors.New("--input activation request must be a nonempty JSON file of at most 1MiB")
+	}
+	if err := decodeGuideActivationInput(body, &input, false); err != nil {
+		return result, fmt.Errorf("--input activation request is invalid: %w", err)
+	}
+	if !sameUUID(input.Target.Proposal.ProjectID, project) {
+		return result, errors.New("--input activation request target.proposal.project_id does not match PROJECT_ID")
+	}
+	if !sameUUID(input.Target.Proposal.GuideID, guide) {
+		return result, errors.New("--input activation request target.proposal.guide_id does not match GUIDE_ID")
 	}
 	raw, err := c.requestWithKey(ctx, http.MethodPost,
 		"/api/v1/projects/"+url.PathEscape(project)+"/guides/"+url.PathEscape(guide)+"/activate", "", body, key, http.StatusOK)

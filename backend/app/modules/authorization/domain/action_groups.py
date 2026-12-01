@@ -8,10 +8,12 @@ from app.modules.authorization.domain import (
     model_usage as checker_models,
     checker_outputs,
     checker_registry,
+    checker_retry,
+    post_submit_deliveries,
+    artifact_operator,
     contribution_policies,
 )
 from app.modules.authorization.domain.artifact_operator import ARTIFACT_OPERATOR_ACTIONS
-from app.modules.authorization.runtime import PROJECT_SUBMISSION_POLICY_TARGET_KIND_BY_ACTION
 
 GUIDE_BOUND_PROJECT_MANAGER_ACTIONS = frozenset(
     {
@@ -22,11 +24,6 @@ GUIDE_BOUND_PROJECT_MANAGER_ACTIONS = frozenset(
         ActionId.PROJECT_GUIDE_COMPILATION_REQUEST,
         ActionId.PROJECT_REVIEW_POLICY_UPDATE,
         ActionId.PROJECT_REVISION_POLICY_UPDATE,
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_REPORT_CREATE,
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN,
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_WARNINGS_ACKNOWLEDGE,
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE,
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_UPDATE,
     }
 )
 SYSTEM_OPERATOR_MODEL_MUTATIONS = checker_models.MODEL_ADMIN_ACTIONS
@@ -34,7 +31,6 @@ GUIDE_BOUND_PROJECT_MANAGER_ACTIONS |= GUIDE_PROPOSAL_ACTION_IDS | POST_POLICY_H
 EXACT_PROJECT_MANAGER_SCOPE_ACTIONS = frozenset({
     ActionId.PROJECT_GUIDE_COMPILATION_REQUEST, ActionId.PROJECT_GUIDE_ACTIVATE,
 }) | GUIDE_PROPOSAL_ACTION_IDS | POST_POLICY_HUMAN_ACTION_IDS
-SUBMISSION_POLICY_MUTATIONS = frozenset(PROJECT_SUBMISSION_POLICY_TARGET_KIND_BY_ACTION)
 
 PROJECT_SCOPED_ADMIN_MUTATIONS = frozenset(
     {
@@ -58,8 +54,10 @@ CONTEXT_DIGEST_ACTIONS = frozenset(
         ActionId.TASK_QUEUE_READ, ActionId.PROJECT_TASK_QUEUE_READ, ActionId.OPERATIONS_TASK_QUEUE_READ,
         ActionId.PROJECT_CREATE,
         ActionId.OPERATIONS_POST_SUBMIT_DELIVERY_RECONCILE,
+        ActionId.OPERATIONS_SUBMISSION_GATE_REPAIR,
+        ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN,
+        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE,
         *GUIDE_BOUND_PROJECT_MANAGER_ACTIONS,
-        *SUBMISSION_POLICY_MUTATIONS,
         *POST_POLICY_MUTATION_ACTION_IDS,
         *adapter_bindings.ADAPTER_BINDING_ACTIONS,
         *contribution_policies.CONTRIBUTION_POLICY_ACTIONS,
@@ -70,8 +68,101 @@ CONTEXT_DIGEST_ACTIONS = frozenset(
 )
 
 
+ADMIN_ACTIONS = (
+    frozenset(
+        {
+            ActionId.REVIEW_LIFECYCLE_ACTIVATION_MANAGE,
+            ActionId.AUTHORIZATION_PERMISSION_CATALOGUE_READ,
+            ActionId.AUTHORIZATION_ADMIN_ROLE_DEFINITIONS_READ,
+            ActionId.ADMIN_ROLE_GRANT_LIST,
+            ActionId.ACTOR_ADMIN_ROLE_GRANT_HISTORY_READ,
+            ActionId.ADMIN_ROLE_GRANT_ISSUE,
+            ActionId.ADMIN_ROLE_GRANT_REVOKE,
+            ActionId.ADMIN_ROLE_GRANT_BOOTSTRAP,
+            ActionId.ACTOR_SERVICE_PROVISION,
+            ActionId.ACTOR_PROFILE_READ,
+            ActionId.ACTOR_IDENTITY_LINK_READ,
+            ActionId.ACTOR_PROFILE_SUSPEND,
+            ActionId.ACTOR_PROFILE_REACTIVATE,
+            ActionId.ACTOR_PROFILE_DEACTIVATE,
+            ActionId.ACTOR_IDENTITY_LINK_REVOKE,
+            ActionId.ACTOR_IDENTITY_LINK_REACTIVATE,
+            ActionId.PROJECT_ROLE_GRANT_ISSUE,
+            ActionId.PROJECT_ROLE_GRANT_REVOKE,
+            ActionId.PROJECT_CONTRIBUTOR_CANDIDATE_LIST,
+            ActionId.PROJECT_ROLE_GRANT_LIST,
+            ActionId.PROJECT_ROLE_GRANT_READ,
+            ActionId.PROJECT_SETUP_RUN_READ,
+            ActionId.PROJECT_GUIDE_SUFFICIENCY_REPORT_LIST,
+            ActionId.PROJECT_GUIDE_SUFFICIENCY_REPORT_READ,
+            ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_LIST,
+            ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_READ,
+            ActionId.PROJECT_EFFECTIVE_SUBMISSION_ARTIFACT_POLICY_READ,
+            ActionId.PROJECT_PRE_SUBMIT_CHECKER_POLICY_READ,
+            ActionId.PROJECT_ACTIVE_GUIDE_READ,
+        }
+    )
+    | adapter_bindings.ADAPTER_BINDING_READ_ACTIONS
+    | contribution_policies.CONTRIBUTION_POLICY_READ_ACTIONS
+    | checker_registry.CHECKER_REGISTRY_ACTIONS
+    | checker_models.MODEL_ADMIN_ACTIONS
+    | {ActionId.OPERATIONS_SUBMISSION_GATE_REPAIR}
+    | checker_retry.CHECKER_RETRY_ACTIONS
+    | post_submit_deliveries.POST_SUBMIT_DELIVERY_MUTATION_ACTIONS
+    | artifact_operator.ARTIFACT_OPERATOR_ACTIONS
+)
+SERIALIZED_ADMIN_READS = (
+    frozenset(
+        {
+            ActionId.ACTOR_PROFILE_READ,
+            ActionId.ACTOR_IDENTITY_LINK_READ,
+            ActionId.PROJECT_SETUP_RUN_READ,
+            ActionId.PROJECT_GUIDE_SUFFICIENCY_REPORT_LIST,
+            ActionId.PROJECT_GUIDE_SUFFICIENCY_REPORT_READ,
+            ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_LIST,
+            ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_READ,
+            ActionId.PROJECT_EFFECTIVE_SUBMISSION_ARTIFACT_POLICY_READ,
+            ActionId.PROJECT_PRE_SUBMIT_CHECKER_POLICY_READ,
+            ActionId.PROJECT_ACTIVE_GUIDE_READ,
+        }
+    )
+    | adapter_bindings.ADAPTER_BINDING_READ_ACTIONS
+    | contribution_policies.CONTRIBUTION_POLICY_READ_ACTIONS
+    | checker_registry.CHECKER_REGISTRY_READ_ACTIONS
+    | artifact_operator.ARTIFACT_OPERATOR_READ_ACTIONS
+)
+ADMIN_MUTATIONS = (
+    frozenset(
+        {
+            ActionId.REVIEW_LIFECYCLE_ACTIVATION_MANAGE,
+            ActionId.ADMIN_ROLE_GRANT_REVOKE,
+            ActionId.ACTOR_SERVICE_PROVISION,
+            ActionId.ACTOR_PROFILE_SUSPEND,
+            ActionId.ACTOR_PROFILE_REACTIVATE,
+            ActionId.ACTOR_PROFILE_DEACTIVATE,
+            ActionId.ACTOR_IDENTITY_LINK_REVOKE,
+            ActionId.ACTOR_IDENTITY_LINK_REACTIVATE,
+        }
+    )
+    | PROJECT_SCOPED_ADMIN_MUTATIONS
+    | checker_registry.CHECKER_REGISTRY_MUTATION_ACTIONS
+    | checker_models.MODEL_ADMIN_ACTIONS
+    | {ActionId.OPERATIONS_SUBMISSION_GATE_REPAIR}
+    | checker_retry.CHECKER_RETRY_ACTIONS
+    | post_submit_deliveries.POST_SUBMIT_DELIVERY_MUTATION_ACTIONS
+    | {ActionId.ARTIFACT_VERIFICATION_JOB_RETRY}
+)
+
 def supports_prepared_denial(action_id: ActionId, resource_context: object) -> bool:
     """Admit only the existing action/context pairs for prepare-time denial evidence."""
+    from app.modules.authorization.api.submission_finalization import SubmissionFinalizationResourceContext
+    from app.modules.authorization.api.submission_cleanup import SubmissionSourceCleanupResourceContext
+    from app.modules.authorization.domain.submission_intake import (
+        IntakeAcceptanceResourceContext,
+        IntakeReservationPreflightResourceContext,
+        IntakeReservationResourceContext,
+        SubmissionUploadAuthorizeResourceContext,
+    )
     from app.modules.authorization.domain.task_authority import TASK_ACTIONS, TaskAuthorityResourceContext
     from app.modules.authorization.domain.project_create import ProjectCreateResourceContext
     from app.modules.authorization.domain.checker_retry import (
@@ -79,11 +170,16 @@ def supports_prepared_denial(action_id: ActionId, resource_context: object) -> b
     )
     from app.modules.authorization.runtime import (
         TaskImportSourceResourceContext,
-        ProjectGuideMutationPrepareDenialResourceContext, ProjectGuideSufficiencyMutationResourceContext,
-        ProjectPolicyMutationPrepareDenialResourceContext, ProjectSubmissionArtifactPolicyMutationResourceContext,
+        ProjectGuideMutationPrepareDenialResourceContext,
+        ProjectPolicyMutationPrepareDenialResourceContext,
     )
     return (
-        (
+        (action_id is ActionId.ARTIFACT_SOURCE_CLEANUP and type(resource_context) is SubmissionSourceCleanupResourceContext)
+        or (action_id is ActionId.ARTIFACT_SUBMISSION_FINALIZE and type(resource_context) is SubmissionFinalizationResourceContext)
+        or (action_id is ActionId.SUBMISSION_CREATE and type(resource_context) is IntakeAcceptanceResourceContext)
+        or (action_id is ActionId.SUBMISSION_INTAKE_RESERVE and type(resource_context) in {IntakeReservationResourceContext, IntakeReservationPreflightResourceContext})
+        or (action_id is ActionId.SUBMISSION_UPLOAD_AUTHORIZE and type(resource_context) is SubmissionUploadAuthorizeResourceContext)
+        or (
             action_id in checker_outputs.CHECKER_OUTPUT_ACTIONS
             and type(resource_context) is checker_outputs.CheckerOutputResourceContext
         )
@@ -128,7 +224,6 @@ def supports_prepared_denial(action_id: ActionId, resource_context: object) -> b
                 resource_context,
                 (
                     ProjectGuideMutationPrepareDenialResourceContext,
-                    ProjectGuideSufficiencyMutationResourceContext,
                 ),
             )
         )
@@ -140,11 +235,5 @@ def supports_prepared_denial(action_id: ActionId, resource_context: object) -> b
             }
             and isinstance(resource_context, ProjectPolicyMutationPrepareDenialResourceContext)
         )
-        or (
-            action_id in SUBMISSION_POLICY_MUTATIONS
-            and isinstance(
-                resource_context,
-                ProjectSubmissionArtifactPolicyMutationResourceContext,
-            )
-        )
+
     )

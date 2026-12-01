@@ -10,7 +10,7 @@ from collections.abc import Awaitable
 from typing import Annotated, Literal, TypeVar
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, status
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,7 +23,13 @@ from app.api.deps.authorization import (
     get_authorization_service,
     get_prepared_authorization_service,
 )
-from app.core.api_controls import ApiErrorResponse, StructuredHTTPException
+from app.core.api_controls import (
+    ApiErrorResponse,
+    StructuredHTTPException,
+    invalid_page_cursor,
+    require_idempotency_key,
+)
+from app.core.api_validation import ApiViolation
 from app.core.config import decode_pagination_cursor_hmac_secret
 from app.db.session import get_db_session
 from app.interfaces.auth import AuthVerificationUnavailableError, AuthVerifier
@@ -133,12 +139,15 @@ router = APIRouter(tags=["authorization"])
 T = TypeVar("T")
 
 
-def _domain_error(status_code: int, code: str, message: str) -> StructuredHTTPException:
+def _domain_error(
+    status_code: int, code: str, message: str, *, violations: tuple[ApiViolation, ...] = (),
+) -> StructuredHTTPException:
     return StructuredHTTPException(
         status_code=status_code,
         detail=message,
         error_code=code,
         error_message=message,
+        violations=violations,
     )
 
 
@@ -183,7 +192,10 @@ def _scope_resource_id(scope_type: AdminScope, project_id: UUID | None):
         return "workstream:admin_role_grants"
     if scope_type is AdminScope.PROJECT and project_id is not None:
         return project_id
-    raise _domain_error(400, "invalid_request", "Invalid scope selector")
+    message = "Supply scope_project_id for project scope; omit it for system scope."
+    raise _domain_error(422, "invalid_request", message, violations=(ApiViolation(
+        path=("query", "scope_project_id"), code="scope_project_id_mismatch", message=message,
+    ),))
 
 
 def _validate_role_scope(payload: AdminRoleGrantIssueBody) -> None:
@@ -192,9 +204,15 @@ def _validate_role_scope(payload: AdminRoleGrantIssueBody) -> None:
         payload.scope_project_id is not None
     )
     if not complete_scope:
-        raise _domain_error(400, "invalid_request", "Invalid scope selector")
+        message = "Supply scope_project_id for project scope; omit it for system scope."
+        raise _domain_error(422, "invalid_request", message, violations=(ApiViolation(
+            path=("body", "scope_project_id"), code="scope_project_id_mismatch", message=message,
+        ),))
     if system_only and payload.scope_type is not AdminScope.SYSTEM:
-        raise _domain_error(422, "invalid_role_scope", "Role is incompatible with scope")
+        message = "Access Administrator and Operator grants require system scope."
+        raise _domain_error(422, "invalid_role_scope", message, violations=(ApiViolation(
+            path=("body", "scope_type"), code="invalid_role_scope", message=message,
+        ),))
 
 
 def _issue_request(payload: AdminRoleGrantIssueBody) -> AdminRoleGrantIssueRequest:
@@ -497,44 +515,30 @@ async def _mutate_identity_link_lifecycle(
 )
 async def provision_service_actor(
     payload: ServiceActorProvisionBody,
-    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     verifier: Annotated[AuthVerifier, Depends(get_application_auth_verifier)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> ServiceActorProvisionResponse:
+    """Provision a Workstream service actor for the specified service identity and external subject."""
     issuer = _configured_issuer(verifier)
     canonical = _service_actor_request(payload, issuer)
     actor_profile_id = UUID(resolved.profile.id)
     service = ServiceActorProvisioningService(session)
     reservation = await _database_call(
-        session,
-        service.reserve(
-            idempotency_key=idempotency_key,
-            actor_profile_id=actor_profile_id,
-            request=canonical,
-        ),
+        session, service.reserve(idempotency_key=idempotency_key, actor_profile_id=actor_profile_id, request=canonical),
     )
     decision = await _database_call(
         session,
         authorization.require(
             ActionId.ACTOR_SERVICE_PROVISION,
-            ServiceActorProvisionResourceContext(
-                resource_type="service_actor_provisioning",
-                resource_id=payload.service_identity,
-            ),
+            ServiceActorProvisionResourceContext(resource_type="service_actor_provisioning", resource_id=payload.service_identity),
         ),
     )
     if reservation.outcome == "mismatch":
         await session.rollback()
-        await _database_call(
-            session,
-            service.record_mismatch(
-                actor_profile_id=actor_profile_id,
-                request=canonical,
-                decision=decision,
-            ),
-        )
+        await _database_call(session, service.record_mismatch(actor_profile_id=actor_profile_id, request=canonical, decision=decision))
         await _commit_or_unavailable(session)
         raise _domain_error(409, "idempotency_mismatch", "Idempotency key does not match")
     if reservation.outcome == "replay":
@@ -636,11 +640,12 @@ _LIFECYCLE_CONFLICT_RESPONSE = {
 async def suspend_actor_profile(
     actor_profile_id: UUID,
     payload: ActorLifecycleBody,
-    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> ActorLifecycleMutationResponse:
+    """Temporarily suspend an actor’s Workstream access and record the reason."""
     return await _mutate_actor_lifecycle(
         actor_profile_id=actor_profile_id,
         payload=payload,
@@ -664,11 +669,12 @@ async def suspend_actor_profile(
 async def reactivate_actor_profile(
     actor_profile_id: UUID,
     payload: ActorLifecycleBody,
-    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> ActorLifecycleMutationResponse:
+    """Restore a suspended actor’s Workstream access."""
     return await _mutate_actor_lifecycle(
         actor_profile_id=actor_profile_id,
         payload=payload,
@@ -692,11 +698,12 @@ async def reactivate_actor_profile(
 async def deactivate_actor_profile(
     actor_profile_id: UUID,
     payload: ActorLifecycleBody,
-    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> ActorLifecycleMutationResponse:
+    """Permanently deactivate an actor’s Workstream profile."""
     return await _mutate_actor_lifecycle(
         actor_profile_id=actor_profile_id,
         payload=payload,
@@ -720,11 +727,12 @@ async def deactivate_actor_profile(
 async def revoke_actor_identity_link(
     identity_link_id: UUID,
     payload: ActorLifecycleBody,
-    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> IdentityLinkLifecycleMutationResponse:
+    """Revoke the link between an external identity and its Workstream actor."""
     return await _mutate_identity_link_lifecycle(
         identity_link_id=identity_link_id,
         payload=payload,
@@ -748,11 +756,12 @@ async def revoke_actor_identity_link(
 async def reactivate_actor_identity_link(
     identity_link_id: UUID,
     payload: ActorLifecycleBody,
-    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> IdentityLinkLifecycleMutationResponse:
+    """Restore a revoked identity link for its existing Workstream actor."""
     return await _mutate_identity_link_lifecycle(
         identity_link_id=identity_link_id,
         payload=payload,
@@ -778,6 +787,7 @@ async def read_actor_profile(
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> ActorProfileAdminResponse:
+    """Read the administrative profile for one actor. Use GET /api/v1/actors/me for your own profile."""
     await _database_call(
         session,
         authorization.require(
@@ -820,6 +830,7 @@ async def read_actor_identity_link(
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> ActorIdentityLinkAdminResponse:
+    """Inspect an actor’s identity-link status. The issuer subject is withheld."""
     await _database_call(
         session,
         authorization.require(
@@ -859,6 +870,7 @@ async def read_permission_definitions(
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> PermissionDefinitionsResponse:
+    """Look up the permission identifiers and definitions used by Workstream authorization."""
     await _database_call(
         session,
         authorization.require(
@@ -887,6 +899,7 @@ async def read_admin_role_definitions(
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> AdminRoleDefinitionsResponse:
+    """Look up administrative role names and their definitions before issuing a grant."""
     await _database_call(
         session,
         authorization.require(
@@ -965,8 +978,9 @@ async def list_admin_role_grants(
     scope_project_id: Annotated[UUID | None, Query()] = None,
     grant_status: Annotated[Literal["active", "revoked", "all"], Query(alias="status")] = "active",
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-    cursor: Annotated[str | None, Query(max_length=512)] = None,
+    cursor: Annotated[str | None, Query(min_length=1, max_length=512, description="Opaque pagination cursor from the previous page's next_cursor.")] = None,
 ) -> AdminRoleGrantCollectionResponse:
+    """List administrative grants in the requested system or project scope."""
     return await _grant_page(
         authorization=authorization,
         session=session,
@@ -995,8 +1009,9 @@ async def read_actor_admin_role_grants(
     scope_project_id: Annotated[UUID | None, Query()] = None,
     grant_status: Annotated[Literal["active", "revoked", "all"], Query(alias="status")] = "active",
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-    cursor: Annotated[str | None, Query(max_length=512)] = None,
+    cursor: Annotated[str | None, Query(min_length=1, max_length=512, description="Opaque pagination cursor from the previous page's next_cursor.")] = None,
 ) -> AdminRoleGrantCollectionResponse:
+    """Read one actor’s administrative grant history within the selected scope."""
     return await _grant_page(
         authorization=authorization,
         session=session,
@@ -1020,11 +1035,13 @@ async def read_actor_admin_role_grants(
 )
 async def issue_admin_role_grant(
     payload: AdminRoleGrantIssueBody,
-    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    background_tasks: BackgroundTasks,
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> AuthorityMutationResponse:
+    """Grant an administrative role to an existing actor. For project scope, supply scope_project_id. For system scope, omit it."""
     canonical = _issue_request(payload)
     actor_profile_id = UUID(resolved.profile.id)
     service = AdminRoleGrantService(session)
@@ -1092,6 +1109,9 @@ async def issue_admin_role_grant(
             actor_profile_id=actor_profile_id,
             reason=payload.reason,
         )
+        from app.modules.authorization.welcome_email import enqueue_admin_grant_welcome_email
+        project_row = await ProjectRepository(session).get_project(str(payload.scope_project_id)) if payload.scope_type is AdminScope.PROJECT and payload.scope_project_id is not None else None
+        await enqueue_admin_grant_welcome_email(session, background_tasks, scope_type=payload.scope_type.value, scope_project_id=payload.scope_project_id, project_name=project_row.name if project_row is not None else None, grant_id=response.resource_id, actor_profile_id=payload.target_actor_profile_id, role=payload.role.value, correlation_id=str(decision.correlation_id), causation_event_id=decision.decision_id)
         await session.commit()
         return response
     except IntegrityError as exc:
@@ -1099,16 +1119,7 @@ async def issue_admin_role_grant(
         duplicate = await _database_call(session, service.find_active_duplicate(canonical))
         if duplicate is None:
             raise service_unavailable_error() from exc
-        duplicate_id = duplicate.id
-        await _database_call(
-            session,
-            service.record_issue_conflict(
-                actor_profile_id=actor_profile_id,
-                request=canonical,
-                grant_id=duplicate_id,
-                decision=decision,
-            ),
-        )
+        await _database_call(session, service.record_issue_conflict(actor_profile_id=actor_profile_id, request=canonical, grant_id=duplicate.id, decision=decision))
         await _commit_or_unavailable(session)
         raise _domain_error(409, "admin_role_grant_exists", "Admin role grant exists") from exc
     except SQLAlchemyError as exc:
@@ -1125,11 +1136,12 @@ async def issue_admin_role_grant(
 async def revoke_admin_role_grant(
     grant_id: UUID,
     payload: AdminRoleGrantRevokeBody,
-    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> AuthorityMutationResponse:
+    """Revoke the specified administrative grant and record the reason."""
     canonical = _revoke_request(grant_id, payload.reason)
     actor_profile_id = UUID(resolved.profile.id)
     service = AdminRoleGrantService(session)
@@ -1233,11 +1245,12 @@ def _project_role_response(grant) -> ProjectRoleGrantMutationResponse:
 async def issue_project_role_grant(
     project_id: UUID,
     payload: ProjectRoleGrantIssueBody,
-    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     prepared: Annotated[PreparedAuthorizationService, Depends(get_prepared_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> ProjectRoleGrantMutationResponse:
+    """Grant an actor a project participation role using the qualifications supplied for this project."""
     canonical = ProjectRoleGrantIssueRequest(
         operation=AuthorityOperation.PROJECT_ROLE_GRANT_ISSUE, project_id=project_id,
         target_actor_id=payload.target_actor_profile_id,
@@ -1338,42 +1351,28 @@ async def issue_project_role_grant(
         )
         if (
             reservation.response.resource_type.value != "project_role_grant"
-            or reservation.response.http_status != 201
-            or reservation.response.version != 1
-            or row is None
-            or row[0].status != "active"
-            or row[0].version != 1
-            or row[0].project_id != str(project_id)
-            or row[0].actor_profile_id != str(payload.target_actor_profile_id)
-            or row[0].role != payload.role.value
-            or row[1].id != row[0].qualification_snapshot_id
-            or row[1].project_id != row[0].project_id
-            or row[1].actor_profile_id != row[0].actor_profile_id
+            or reservation.response.http_status != 201 or reservation.response.version != 1
+            or row is None or row[0].status != "active" or row[0].version != 1
+            or row[0].project_id != str(project_id) or row[0].actor_profile_id != str(payload.target_actor_profile_id)
+            or row[0].role != payload.role.value or row[1].id != row[0].qualification_snapshot_id
+            or row[1].project_id != row[0].project_id or row[1].actor_profile_id != row[0].actor_profile_id
             or row[1].requested_role != row[0].role
         ):
-            raise _domain_error(
-                409,
-                "project_role_grant_replay_state_changed",
-                "Project role grant replay state changed",
-            )
+            raise _domain_error(409, "project_role_grant_replay_state_changed", "Project role grant replay state changed")
         await _commit_or_unavailable(session)
         return _project_role_response(row[0])
     try:
         if active_exact_role is not None:
-            raise ProjectRoleGrantConflict(
-                "project_role_grant_exists", active_exact_role.id
-            )
+            raise ProjectRoleGrantConflict("project_role_grant_exists", active_exact_role.id)
         response = await _database_call(
             session,
             service.complete_issue(
-                claim=reservation.claim,
-                request=canonical,
-                decision=decision,
-                resource=resource,
-                actor_profile_id=actor_id,
-                reason=payload.reason,
+                claim=reservation.claim, request=canonical, decision=decision,
+                resource=resource, actor_profile_id=actor_id, reason=payload.reason,
             ),
         )
+        from app.modules.authorization.welcome_email import enqueue_project_grant_welcome_email
+        await _database_call(session, enqueue_project_grant_welcome_email(session, grant_id=response.id, project_id=project_id, actor_profile_id=payload.target_actor_profile_id, role=payload.role.value, project_name=project.name, correlation_id=str(decision.correlation_id), causation_event_id=decision.decision_id))
         await _commit_or_unavailable(session)
         return response
     except ProjectRoleGrantConflict as exc:
@@ -1416,11 +1415,12 @@ async def revoke_project_role_grant(
     project_id: UUID,
     grant_id: UUID,
     payload: ProjectRoleGrantRevokeBody,
-    idempotency_key: Annotated[UUID, Header(alias="Idempotency-Key")],
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     prepared: Annotated[PreparedAuthorizationService, Depends(get_prepared_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> ProjectRoleGrantMutationResponse:
+    """Revoke the specified participation grant within this project."""
     canonical = ProjectRoleGrantRevokeRequest(
         operation=AuthorityOperation.PROJECT_ROLE_GRANT_REVOKE,
         project_id=project_id, grant_id=grant_id,
@@ -1428,46 +1428,27 @@ async def revoke_project_role_grant(
     )
     actor_id = UUID(resolved.profile.id)
     service = project_role_mutation_service(session)
-    reservation = await _database_call(
-        session,
-        service.reserve(key=idempotency_key, actor_profile_id=actor_id, request=canonical),
-    )
-    prepared_input = PreparedAuthorizationInput(
-        idempotency_key=idempotency_key,
-        request_value=canonical.model_dump(mode="json"),
-    )
+    reservation = await _database_call(session, service.reserve(key=idempotency_key, actor_profile_id=actor_id, request=canonical))
+    prepared_input = PreparedAuthorizationInput(idempotency_key=idempotency_key, request_value=canonical.model_dump(mode="json"))
     try:
         handle = await _database_call(
             session,
             prepared.prepare(
-                ActionId.PROJECT_ROLE_GRANT_REVOKE,
-                prepared_input,
-                PreparedAuthorityScope(
-                    kind=PreparedAuthorityScopeKind.PROJECT,
-                    project_id=project_id,
-                    grant_id=grant_id,
-                ),
+                ActionId.PROJECT_ROLE_GRANT_REVOKE, prepared_input,
+                PreparedAuthorityScope(kind=PreparedAuthorityScopeKind.PROJECT, project_id=project_id, grant_id=grant_id),
             ),
         )
     except PreparedAuthorizationUnsupported as exc:
         raise _project_role_resource_not_found() from exc
     project = await _database_call(session, service.repository.lock_project(project_id))
-    row = await _database_call(
-        session,
-        service.repository.lock_project_role_grant(project_id=project_id, grant_id=grant_id),
-    )
+    row = await _database_call(session, service.repository.lock_project_role_grant(project_id=project_id, grant_id=grant_id))
     if project is None or row is None:
         raise _project_role_resource_not_found()
     grant, _snapshot = row
     resource = ProjectRoleGrantRevokeResourceContext(
-        resource_type="project_role_grant",
-        resource_id=grant_id,
-        scope_project_id=project_id,
-        actor_profile_id=UUID(grant.actor_profile_id),
-        role=ProjectRole(grant.role),
-        project_status=project.status,
-        status=grant.status,
-        version=grant.version,
+        resource_type="project_role_grant", resource_id=grant_id, scope_project_id=project_id,
+        actor_profile_id=UUID(grant.actor_profile_id), role=ProjectRole(grant.role),
+        project_status=project.status, status=grant.status, version=grant.version,
     )
     try:
         decision = await _database_call(
@@ -1561,7 +1542,7 @@ async def list_project_contributor_candidates(
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-    cursor: Annotated[str | None, Query(max_length=512)] = None,
+    cursor: Annotated[str | None, Query(min_length=1, max_length=512, description="Opaque pagination cursor from the previous page's next_cursor.")] = None,
 ) -> ContributorCandidateListResponse:
     """List privacy-safe contributor candidates for one canonical project."""
     project = await _canonical_project(session, project_id)
@@ -1574,7 +1555,7 @@ async def list_project_contributor_candidates(
             cursor=cursor,
         )
     except InvalidPaginationCursor as exc:
-        raise _domain_error(400, "invalid_cursor", "Invalid cursor") from exc
+        raise invalid_page_cursor("invalid_cursor") from exc
 
 
 @router.get(
@@ -1594,7 +1575,7 @@ async def list_project_role_grants(
     ] = None,
     role: Annotated[ProjectRole | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-    cursor: Annotated[str | None, Query(max_length=512)] = None,
+    cursor: Annotated[str | None, Query(min_length=1, max_length=512, description="Opaque pagination cursor from the previous page's next_cursor.")] = None,
 ) -> ProjectRoleGrantListResponse:
     """List immutable project-role grant history without a count."""
     project = await _canonical_project(session, project_id)
@@ -1608,7 +1589,7 @@ async def list_project_role_grants(
             cursor=cursor,
         )
     except InvalidPaginationCursor as exc:
-        raise _domain_error(400, "invalid_cursor", "Invalid cursor") from exc
+        raise invalid_page_cursor("invalid_cursor") from exc
 
 
 @router.get(

@@ -313,7 +313,13 @@ def test_guide_api_denial_is_safe(adapter: Adapter, call: Call) -> None:
     client, received, upstream = adapter
     upstream.update(
         status=409,
-        json={"error": {"code": "idempotency_mismatch", "message": "private guide"}},
+        json={
+            "error": {
+                "code": "idempotency_mismatch",
+                "message": "Idempotency key already used with a different payload",
+                "details": {"private": "secret"},
+            }
+        },
     )
     result = call(
         client,
@@ -322,8 +328,12 @@ def test_guide_api_denial_is_safe(adapter: Adapter, call: Call) -> None:
         token="private-token",
     ).json()["result"]
     assert result["structuredContent"]["code"] == "idempotency_mismatch"
+    assert (
+        result["structuredContent"]["message"]
+        == "Idempotency key already used with a different payload"
+    )
     serialized = json.dumps(result)
-    assert "private guide" not in serialized
+    assert "secret" not in serialized
     assert "private-token" not in serialized
     assert len(received) == 1
 

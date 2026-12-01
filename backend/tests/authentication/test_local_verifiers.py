@@ -21,8 +21,8 @@ async def test_local_hmac_fixture_uses_final_claim_shape() -> None:
         Settings(
             environment="test",
             auth_provider="flow",
-            flow_auth_issuer="https://issuer.local.test",
-            flow_auth_audience="workstream",
+            token_issuer="https://issuer.local.test",
+            token_audience="workstream",
             flow_auth_local_hmac_secret=secret,
         )
     )
@@ -55,8 +55,8 @@ async def test_flow_auth_rejects_subject_above_persisted_identity_bound() -> Non
         Settings(
             environment="test",
             auth_provider="flow",
-            flow_auth_issuer="https://issuer.local.test",
-            flow_auth_audience="workstream",
+            token_issuer="https://issuer.local.test",
+            token_audience="workstream",
             flow_auth_local_hmac_secret=secret,
         )
     )
@@ -86,8 +86,8 @@ async def test_flow_auth_rejects_subject_whitespace_before_persistence(subject: 
         Settings(
             environment="test",
             auth_provider="flow",
-            flow_auth_issuer="https://issuer.local.test",
-            flow_auth_audience="workstream",
+            token_issuer="https://issuer.local.test",
+            token_audience="workstream",
             flow_auth_local_hmac_secret=secret,
         )
     )

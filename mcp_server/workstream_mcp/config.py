@@ -36,12 +36,12 @@ def _seconds(name: str, default: float, *, minimum: float, maximum: float) -> fl
     return value
 
 
-def _api_url(value: str) -> str:
+def _origin_url(value: str, *, env_name: str) -> str:
     try:
         parsed = urlsplit(value)
         _port = parsed.port
     except ValueError as exc:
-        raise ConfigurationError("WORKSTREAM_API_URL has an invalid port") from exc
+        raise ConfigurationError(f"{env_name} has an invalid port") from exc
     if (
         parsed.scheme not in {"http", "https"}
         or not parsed.hostname
@@ -51,19 +51,28 @@ def _api_url(value: str) -> str:
         or parsed.fragment
         or parsed.path not in {"", "/"}
     ):
-        raise ConfigurationError("WORKSTREAM_API_URL must be an origin without credentials")
+        raise ConfigurationError(f"{env_name} must be an origin without credentials")
     try:
         is_loopback = ipaddress.ip_address(parsed.hostname).is_loopback
     except ValueError:
         is_loopback = parsed.hostname == "localhost"
     if parsed.scheme != "https" and not is_loopback:
-        raise ConfigurationError("WORKSTREAM_API_URL must use HTTPS outside loopback")
+        raise ConfigurationError(f"{env_name} must use HTTPS outside loopback")
     return value.rstrip("/")
+
+
+def _api_url(value: str) -> str:
+    return _origin_url(value, env_name="WORKSTREAM_API_URL")
+
+
+def _public_api_url(value: str) -> str:
+    return _origin_url(value, env_name="WORKSTREAM_PUBLIC_API_URL")
 
 
 @dataclass(frozen=True, slots=True)
 class Settings:
     api_url: str
+    public_api_url: str | None = None
     oauth: OAuthSettings = field(
         default_factory=lambda: OAuthSettings(
             issuer="https://identity.flowresearch.tech/realms/flow",
@@ -75,7 +84,7 @@ class Settings:
     port: int = 8080
     allowed_hosts: tuple[str, ...] = ("127.0.0.1:*", "localhost:*")
     max_request_bytes: int = MCP_MAX_REQUEST_BYTES
-    max_response_bytes: int = 65_536
+    max_response_bytes: int = 524_288
     max_document_bytes: int = GUIDE_DOCUMENT_MAX_BYTES
     max_header_bytes: int = 16_384
     max_request_frames: int = 128
@@ -88,7 +97,14 @@ class Settings:
     keep_alive_seconds: int = 5
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "api_url", _api_url(self.api_url))
+        normalized_api_url = _api_url(self.api_url)
+        object.__setattr__(self, "api_url", normalized_api_url)
+        normalized_public_url = (
+            _public_api_url(self.public_api_url)
+            if self.public_api_url is not None
+            else normalized_api_url
+        )
+        object.__setattr__(self, "public_api_url", normalized_public_url)
         bounds: tuple[tuple[str, int, int, int], ...] = (
             ("port", self.port, 1, 65_535),
             ("max_request_bytes", self.max_request_bytes, 1_024, MCP_MAX_REQUEST_BYTES),
@@ -96,7 +112,7 @@ class Settings:
                 "max_response_bytes",
                 self.max_response_bytes,
                 1_024,
-                1_048_576,
+                4_194_304,
             ),
             (
                 "max_document_bytes",
@@ -155,6 +171,7 @@ class Settings:
         api_url = os.getenv("WORKSTREAM_API_URL")
         if not api_url:
             raise ConfigurationError("WORKSTREAM_API_URL is required")
+        public_api_url = os.getenv("WORKSTREAM_PUBLIC_API_URL")
         allowed_hosts = tuple(
             item.strip()
             for item in os.getenv("WORKSTREAM_MCP_ALLOWED_HOSTS", "127.0.0.1:*,localhost:*").split(
@@ -163,6 +180,7 @@ class Settings:
         )
         return cls(
             api_url=api_url,
+            public_api_url=public_api_url,
             oauth=OAuthSettings(
                 issuer=os.getenv(
                     "WORKSTREAM_MCP_TOKEN_ISSUER", "https://identity.flowresearch.tech/realms/flow"
@@ -189,9 +207,9 @@ class Settings:
             ),
             max_response_bytes=_integer(
                 "WORKSTREAM_MCP_MAX_RESPONSE_BYTES",
-                65_536,
+                524_288,
                 minimum=1_024,
-                maximum=1_048_576,
+                maximum=4_194_304,
             ),
             max_document_bytes=_integer(
                 "WORKSTREAM_MCP_MAX_DOCUMENT_BYTES",

@@ -7,13 +7,13 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps.authorization import get_authorization_service, get_authorization_actor_identity
-from app.core.api_controls import StructuredHTTPException
+from app.core.api_controls import StructuredHTTPException, invalid_page_cursor
 from app.core.hashing import canonical_json_hash
 from app.db.session import get_db_session
 from app.modules.authorization.api import ActorIdentityFacts
@@ -70,7 +70,7 @@ def _decode(cursor, *, action, actor_id, parent_id, project_id, limit, submissio
             raise ValueError("cursor scope differs")
         return value
     except (ValueError, TypeError, binascii.Error) as exc:
-        raise HTTPException(422, "Invalid history cursor") from exc
+        raise invalid_page_cursor("history_cursor_invalid") from exc
 
 
 def _encode(*, action, actor_id, target, parent_id, limit, last, submission_page):
@@ -121,7 +121,7 @@ class HistoryReadOperation:
             if target is None:
                 raise _missing()
             if after is not None and after.project_id != target.project_id:
-                raise HTTPException(422, "Invalid history cursor")
+                raise invalid_page_cursor("history_cursor_invalid")
             if not await self._submissions.lock_history_task(target):
                 raise _missing()
             if await resolve(parent_id, **selectors) != target:

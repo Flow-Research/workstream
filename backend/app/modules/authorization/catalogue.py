@@ -97,6 +97,7 @@ class PermissionId(StrEnum):
     ARTIFACT_RECOVERY_ATTEMPT_READ = "artifact.recovery_attempt.read"
     ARTIFACT_AUDIT_READ = "artifact.audit.read"
     ARTIFACT_GUIDE_SOURCE_INGEST = "artifact.guide_source.ingest"
+    ARTIFACT_SOURCE_CLEANUP = "artifact.submission_source.cleanup"
     ARTIFACT_BINDING_CREATE = "artifact.binding.create"
     ARTIFACT_VERIFICATION_EXECUTE = "artifact.verification.execute"
     ARTIFACT_PENDING_WORK_SCAN = "artifact.pending_work.scan"
@@ -113,6 +114,10 @@ class PermissionId(StrEnum):
 class ActionId(StrEnum):
     """Closed action identifiers reserved by approved owner chunks."""
 
+    SUBMISSION_INTAKE_RESERVE = "submission.intake.reserve"
+    SUBMISSION_UPLOAD_AUTHORIZE = "submission.upload_authorize"
+    TASK_SUBMISSION_OPERATION_READ = "task.submission_operation.read"
+    PROJECT_TASK_SUBMISSION_OPERATION_READ = "project.task.submission_operation.read"
     TASK_SUBMISSION_LIST = "task.submission.list"
     SUBMISSION_READ = "submission.read"
     SUBMISSION_CHECKER_RUN_LIST = "submission.checker_run.list"
@@ -127,8 +132,8 @@ class ActionId(StrEnum):
     PROJECT_TASK_CREATE = "project.task.create"
     PROJECT_TASK_IMPORT = "project.task.import"
     PROJECT_TASK_IMPORT_BATCH_READ = "project.task.import_batch.read"
-    PROJECT_TASK_SCREEN = "project.task.screen"
-    PROJECT_TASK_RELEASE = "project.task.release"
+    PROJECT_TASK_EDIT_DRAFT = "project.task.edit_draft"
+    PROJECT_TASK_PUBLISH = "project.task.publish"
     PROJECT_TASK_REVISION_REPAIR = "project.task.revision.repair"
     TASK_CLAIM = "task.claim"
     TASK_READ = "task.read"
@@ -212,14 +217,8 @@ class ActionId(StrEnum):
     PROJECT_GUIDE_COMPILATION_EXECUTE = "project.guide_compilation.execute"
     PROJECT_REVIEW_POLICY_UPDATE = "project.review_policy.update"
     PROJECT_REVISION_POLICY_UPDATE = "project.revision_policy.update"
-    PROJECT_GUIDE_SUFFICIENCY_REPORT_CREATE = "project.guide_sufficiency_report.create"
     PROJECT_GUIDE_SUFFICIENCY_RUN = "project.guide_sufficiency.run"
-    PROJECT_GUIDE_SUFFICIENCY_WARNINGS_ACKNOWLEDGE = (
-        "project.guide_sufficiency.warnings.acknowledge"
-    )
-    PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE = "project.submission_artifact_policy.create"
     PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE = "project.submission_artifact_policy.derive"
-    PROJECT_SUBMISSION_ARTIFACT_POLICY_UPDATE = "project.submission_artifact_policy.update"
     PROJECT_SUBMISSION_ARTIFACT_POLICY_APPROVE = "project.submission_artifact_policy.approve"
     PROJECT_POST_SUBMIT_CHECKER_POLICY_APPROVE = "project.post_submit_checker_policy.approve"
     PROJECT_POST_SUBMIT_CHECKER_POLICY_CORRECTION_REQUEST = (
@@ -270,6 +269,8 @@ class ActionId(StrEnum):
     ARTIFACT_TASK_IMPORT_SOURCE_READ = "artifact.task_import_source.read"
     ARTIFACT_GUIDE_SOURCE_READ = "artifact.guide_source.read"
     ARTIFACT_SUBMISSION_BUNDLE_PREPARE = "artifact.submission_bundle.prepare"
+    ARTIFACT_SOURCE_CLEANUP = "artifact.submission_source.cleanup"
+    ARTIFACT_SUBMISSION_FINALIZE = "artifact.submission.finalize"
     ARTIFACT_SUBMISSION_BINDING_CREATE = "artifact.submission.binding.create"
     ARTIFACT_CHECKER_OUTPUT_BINDING_CREATE = "artifact.checker_output.binding.create"
     ARTIFACT_VERIFICATION_EXECUTE = "artifact.verification.execute"
@@ -298,10 +299,10 @@ class ActionId(StrEnum):
     CONTRIBUTION_READ_PROJECT = "contribution.read_project"
     ACTOR_PROJECT_LIST = "actor.project.list"
     ACTOR_ASSIGNMENT_LIST = "actor.assignment.list"
+    TASK_ASSIGNMENT_READ = "task.assignment.read"
+    PROJECT_CONTRIBUTOR_GUIDE_READ = "project.contributor_guide.read"
     ACTOR_SUBMISSION_LIST = "actor.submission.list"
     ACTOR_WORK_SUMMARY_READ = "actor.work_summary.read"
-    TASK_SUBMISSION_BUNDLE_PREPARATION_LIST = "task.submission_bundle_preparation.list"
-    TASK_SUBMISSION_BUNDLE_PREPARATION_READ = "task.submission_bundle_preparation.read"
     PROJECT_GUIDE_LIST = "project.guide.list"
     PROJECT_GUIDE_READ = "project.guide.read"
     PROJECT_GUIDE_ACTIVATION_READINESS_READ = "project.guide.activation_readiness.read"
@@ -310,7 +311,6 @@ class ActionId(StrEnum):
     PROJECT_ASSIGNMENT_LIST = "project.assignment.list"
     PROJECT_SUMMARY_READ = "project.summary.read"
     PROJECT_TASK_IMPORT_BATCH_LIST = "project.task.import_batch.list"
-    PROJECT_SUBMISSION_BUNDLE_PREPARATION_LIST = "project.submission_bundle_preparation.list"
     CONTRIBUTION_POLICY_LIST = "contribution.policy.list"
 
 
@@ -321,10 +321,10 @@ CONTRIBUTION_READ_ACTIONS = frozenset(
 CONTRIBUTOR_WORK_READ_ACTIONS = frozenset(
     {
         ActionId.ACTOR_ASSIGNMENT_LIST,
+        ActionId.TASK_ASSIGNMENT_READ,
+        ActionId.PROJECT_CONTRIBUTOR_GUIDE_READ,
         ActionId.ACTOR_SUBMISSION_LIST,
         ActionId.ACTOR_WORK_SUMMARY_READ,
-        ActionId.TASK_SUBMISSION_BUNDLE_PREPARATION_LIST,
-        ActionId.TASK_SUBMISSION_BUNDLE_PREPARATION_READ,
     }
 )
 CONTRIBUTOR_READ_ACTIONS = CONTRIBUTOR_WORK_READ_ACTIONS | {ActionId.ACTOR_PROJECT_LIST}
@@ -343,7 +343,6 @@ PROJECT_WORK_READ_ACTIONS = frozenset(
         ActionId.PROJECT_ASSIGNMENT_LIST,
         ActionId.PROJECT_SUMMARY_READ,
         ActionId.PROJECT_TASK_IMPORT_BATCH_LIST,
-        ActionId.PROJECT_SUBMISSION_BUNDLE_PREPARATION_LIST,
     }
 )
 PROJECT_MANAGEMENT_READ_ACTIONS = (
@@ -352,6 +351,8 @@ PROJECT_MANAGEMENT_READ_ACTIONS = (
 
 HISTORY_READ_ACTIONS = frozenset(
     {
+        ActionId.TASK_SUBMISSION_OPERATION_READ,
+        ActionId.PROJECT_TASK_SUBMISSION_OPERATION_READ,
         ActionId.TASK_SUBMISSION_LIST,
         ActionId.SUBMISSION_READ,
         ActionId.SUBMISSION_CHECKER_RUN_LIST,
@@ -396,6 +397,7 @@ class ActionOwner(StrEnum):
     PILOT_05 = "PILOT-05"
     PILOT_08 = "PILOT-08"
     PILOT_10 = "PILOT-10"
+    SUBMISSION_INTAKE = "WS-SUBMIT-001"
     PILOT_READ_2 = "PILOT-READ-2"
     CLI_46 = "WS-CLI-001-46"
     PILOT_READ_3 = "PILOT-READ-3"
@@ -418,7 +420,6 @@ class ActionOwner(StrEnum):
     XINT_003_02B = "WS-XINT-003-02B"
     AUTH_12E = "WS-AUTH-001-12E"
     AUTH_12F4 = "WS-AUTH-001-12F4"
-    AUTH_12F2 = "WS-AUTH-001-12F2"
     AUTH_12F3 = "WS-AUTH-001-12F3"
     XINT_002_06A = "WS-XINT-002-06A"
     AUTH_12G = "WS-AUTH-001-12G"
@@ -548,6 +549,7 @@ NEW_PERMISSION_IDS = frozenset(
         PermissionId.ARTIFACT_AUDIT_READ,
         PermissionId.TASK_POST_SUBMIT_ROUTE,
         PermissionId.ARTIFACT_GUIDE_SOURCE_INGEST,
+        PermissionId.ARTIFACT_SOURCE_CLEANUP,
         PermissionId.ARTIFACT_BINDING_CREATE,
         PermissionId.ARTIFACT_VERIFICATION_EXECUTE,
         PermissionId.ARTIFACT_PENDING_WORK_SCAN,
@@ -563,9 +565,9 @@ HISTORICAL_PERMISSION_IDS = PERMISSION_IDS - NEW_PERMISSION_IDS
 
 def _require_catalogue_counts() -> None:
     """Keep the closed action inventory and permission boundary exact."""
-    if len(PERMISSION_IDS) != 94 or len(ACTION_IDS) != 190:
+    if len(PERMISSION_IDS) != 95 or len(ACTION_IDS) != 191:
         raise RuntimeError("authorization catalogue count mismatch")
-    if len(HISTORICAL_PERMISSION_IDS) != 49 or len(NEW_PERMISSION_IDS) != 45:
+    if len(HISTORICAL_PERMISSION_IDS) != 49 or len(NEW_PERMISSION_IDS) != 46:
         raise RuntimeError("authorization permission boundary mismatch")
 
 
@@ -666,12 +668,8 @@ _ACTIVE_ACTION_BOUNDARY = frozenset(
         ActionId.PROJECT_SETUP_RUN_UPDATE,
         ActionId.PROJECT_REVIEW_POLICY_UPDATE,
         ActionId.PROJECT_REVISION_POLICY_UPDATE,
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_REPORT_CREATE,
         ActionId.PROJECT_GUIDE_SUFFICIENCY_RUN,
-        ActionId.PROJECT_GUIDE_SUFFICIENCY_WARNINGS_ACKNOWLEDGE,
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE,
         ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE,
-        ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_UPDATE,
         ActionId.PROJECT_READ,
         ActionId.PROJECT_CATALOGUE_LIST,
         ActionId.ACTOR_AUTHORIZATION_CONTEXT_READ,
@@ -693,9 +691,13 @@ _ACTIVE_ACTION_BOUNDARY = frozenset(
         ActionId.OPERATIONS_ARTIFACT_STORAGE_ADMISSION_READ,
         ActionId.ARTIFACT_GUIDE_SOURCE_INGEST,
         ActionId.ARTIFACT_GUIDE_SOURCE_READ,
+        ActionId.SUBMISSION_INTAKE_RESERVE,
+        ActionId.SUBMISSION_UPLOAD_AUTHORIZE,
         ActionId.ARTIFACT_SUBMISSION_BUNDLE_PREPARE,
         ActionId.SUBMISSION_CREATE,
         ActionId.ARTIFACT_SUBMISSION_BINDING_CREATE,
+        ActionId.ARTIFACT_SOURCE_CLEANUP,
+        ActionId.ARTIFACT_SUBMISSION_FINALIZE,
         ActionId.ARTIFACT_CHECKER_OUTPUT_BINDING_CREATE,
         ActionId.ARTIFACT_VERIFICATION_EXECUTE,
         ActionId.ARTIFACT_PENDING_WORK_SCAN,
@@ -747,8 +749,8 @@ def _index_actions(
         ActionId.TASK_GUIDE_READ,
         ActionId.PROJECT_TASK_WORK_CONTEXT_READ,
         ActionId.PROJECT_TASK_CREATE,
-        ActionId.PROJECT_TASK_SCREEN,
-        ActionId.PROJECT_TASK_RELEASE,
+        ActionId.PROJECT_TASK_EDIT_DRAFT,
+        ActionId.PROJECT_TASK_PUBLISH,
         ActionId.PROJECT_TASK_REVISION_REPAIR,
         ActionId.PROJECT_TASK_IMPORT,
         ActionId.PROJECT_TASK_IMPORT_BATCH_READ,
@@ -764,6 +766,7 @@ def _index_actions(
         ActionId.PROJECT_TASK_SUBMISSION_REQUIREMENTS_READ,
         ActionId.AUDIT_TASK_EVIDENCE_READ,
         ActionId.OPERATIONS_CHECKER_RETRY,
+        ActionId.OPERATIONS_SUBMISSION_GATE_REPAIR,
         ActionId.OPERATIONS_CHECKER_RETRY_SOURCE_LIST,
         ActionId.OPERATIONS_POST_SUBMIT_DELIVERY_LIST,
         ActionId.OPERATIONS_POST_SUBMIT_DELIVERY_RECONCILE,
@@ -806,9 +809,11 @@ _SERVICE_ACTIONS = {
     ServiceIdentity.ARTIFACT_VERIFIER: frozenset({ActionId.ARTIFACT_VERIFICATION_EXECUTE}),
     ServiceIdentity.ARTIFACT_PUT_RESOLVER: frozenset({ActionId.ARTIFACT_PUT_ATTEMPT_RESOLVE}),
     ServiceIdentity.ARTIFACT_SCHEDULER: frozenset({ActionId.ARTIFACT_PENDING_WORK_SCAN}),
+    ServiceIdentity.ARTIFACT_SOURCE_CLEANUP: frozenset({ActionId.ARTIFACT_SOURCE_CLEANUP}),
     ServiceIdentity.ARTIFACT_BINDING: frozenset(
         {
             ActionId.ARTIFACT_SUBMISSION_BINDING_CREATE,
+            ActionId.ARTIFACT_SUBMISSION_FINALIZE,
             ActionId.ARTIFACT_CHECKER_OUTPUT_BINDING_CREATE,
             ActionId.ARTIFACT_REVIEW_EVIDENCE_BINDING_CREATE,
         }
@@ -872,6 +877,8 @@ _EXPECTED_SERVICE_ACTION_MEMBERSHIPS = frozenset(
         (ServiceIdentity.ARTIFACT_PUT_RESOLVER, ActionId.ARTIFACT_PUT_ATTEMPT_RESOLVE),
         (ServiceIdentity.ARTIFACT_SCHEDULER, ActionId.ARTIFACT_PENDING_WORK_SCAN),
         (ServiceIdentity.ARTIFACT_BINDING, ActionId.ARTIFACT_SUBMISSION_BINDING_CREATE),
+        (ServiceIdentity.ARTIFACT_SOURCE_CLEANUP, ActionId.ARTIFACT_SOURCE_CLEANUP),
+        (ServiceIdentity.ARTIFACT_BINDING, ActionId.ARTIFACT_SUBMISSION_FINALIZE),
         (ServiceIdentity.ARTIFACT_BINDING, ActionId.ARTIFACT_CHECKER_OUTPUT_BINDING_CREATE),
         (ServiceIdentity.ARTIFACT_BINDING, ActionId.ARTIFACT_REVIEW_EVIDENCE_BINDING_CREATE),
         (ServiceIdentity.ARTIFACT_GUIDE_READER, ActionId.ARTIFACT_GUIDE_SOURCE_READ),
@@ -938,6 +945,8 @@ _ACTIVE_SERVICE_ACTIONS = {
     ActionId.ARTIFACT_PUT_ATTEMPT_RESOLVE,
     ActionId.ARTIFACT_PENDING_WORK_SCAN,
     ActionId.ARTIFACT_SUBMISSION_BINDING_CREATE,
+    ActionId.ARTIFACT_SOURCE_CLEANUP,
+    ActionId.ARTIFACT_SUBMISSION_FINALIZE,
     ActionId.ARTIFACT_CHECKER_OUTPUT_BINDING_CREATE,
     ActionId.ARTIFACT_GUIDE_SOURCE_READ,
     ActionId.ARTIFACT_PRE_SUBMIT_CHECKER_INPUT_MATERIALIZE,
@@ -1027,6 +1036,12 @@ _SERVICE_ACTION_METADATA = {
     ActionId.ARTIFACT_PENDING_WORK_SCAN: (
         PermissionId.ARTIFACT_PENDING_WORK_SCAN,
         ActionOwner.AUTH_ART_02D_INTERNAL,
+    ),
+    ActionId.ARTIFACT_SOURCE_CLEANUP: (
+        PermissionId.ARTIFACT_SOURCE_CLEANUP, ActionOwner.AUTH_ART_02D_INTERNAL,
+    ),
+    ActionId.ARTIFACT_SUBMISSION_FINALIZE: (
+        PermissionId.ARTIFACT_BINDING_CREATE, ActionOwner.AUTH_ART_05,
     ),
     ActionId.ARTIFACT_SUBMISSION_BINDING_CREATE: (
         PermissionId.ARTIFACT_BINDING_CREATE,

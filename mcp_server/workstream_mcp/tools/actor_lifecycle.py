@@ -10,7 +10,7 @@ from jsonschema import (  # type: ignore[import-untyped]
 )
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 
-from workstream_mcp.errors import adapter_failure
+from workstream_mcp.errors import SafeFailure, validation_failure
 from workstream_mcp.http_gateway import WorkstreamGateway
 from workstream_mcp.schemas import (
     ACTOR_LIFECYCLE_INPUT_SCHEMAS,
@@ -69,18 +69,6 @@ def definitions() -> list[Tool]:
     ]
 
 
-def _valid_arguments(contract_name: str, arguments: dict[str, Any]) -> bool:
-    try:
-        Draft202012Validator(
-            ACTOR_LIFECYCLE_INPUT_SCHEMAS[contract_name],
-            format_checker=_FORMAT_CHECKER,
-        ).validate(arguments)
-    except ValidationError:
-        return False
-    reason = arguments["body"]["reason"]
-    return 1 <= len(reason.encode("utf-8")) <= 500
-
-
 async def invoke(
     gateway: WorkstreamGateway,
     tool_name: str,
@@ -89,8 +77,28 @@ async def invoke(
     arguments: dict[str, Any],
 ) -> CallToolResult:
     contract_name = _CONTRACT_NAMES[tool_name]
-    if not _valid_arguments(contract_name, arguments):
-        return adapter_failure("invalid_tool_input", status=400)
+    try:
+        Draft202012Validator(
+            ACTOR_LIFECYCLE_INPUT_SCHEMAS[contract_name],
+            format_checker=_FORMAT_CHECKER,
+        ).validate(arguments)
+    except ValidationError as exc:
+        return validation_failure(exc)
+    reason = arguments["body"]["reason"]
+    if not 1 <= len(reason.encode("utf-8")) <= 500:
+        return SafeFailure(
+            error="invalid_tool_input",
+            status=400,
+            message="Tool input failed schema validation.",
+            violations=[
+                {
+                    "path": ["body", "reason"],
+                    "code": "maxLength",
+                    "message": "Shorten the text to at most 500 UTF-8 bytes.",
+                }
+            ],
+            violations_truncated=False,
+        ).result()
     outcome = await gateway.actor_lifecycle_mutation(
         contract_name, bearer, arguments, correlation_id
     )

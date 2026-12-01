@@ -121,8 +121,8 @@ def test_project_participation_tools_advertise_closed_contracts(
     Draft202012Validator.check_schema(tool["inputSchema"])
     Draft202012Validator.check_schema(tool["outputSchema"])
     assert tool["inputSchema"]["additionalProperties"] is False
-    assert tool["annotations"]["readOnlyHint"] is False
     mutation = name.endswith(("issue", "revoke"))
+    assert tool["annotations"]["readOnlyHint"] is not mutation
     assert tool["annotations"]["destructiveHint"] is mutation
     assert tool["annotations"]["idempotentHint"] is mutation
     assert tool["annotations"]["openWorldHint"] is not mutation
@@ -289,11 +289,10 @@ def test_invalid_project_participation_input_never_dispatches(
 ) -> None:
     client, received, _ = adapter
     result = call(client, name=name, arguments=arguments).json()["result"]
-    assert result["structuredContent"] == {
-        "error": "invalid_tool_input",
-        "retryable": False,
-        "status": 400,
-    }
+    assert result["isError"] is True
+    assert result["structuredContent"]["error"] == "invalid_tool_input"
+    assert result["structuredContent"]["retryable"] is False
+    assert result["structuredContent"]["status"] == 400
     assert received == []
 
 
@@ -421,7 +420,8 @@ def test_project_grant_public_denial_is_safe(adapter: Adapter, call: Call) -> No
         json={
             "error": {
                 "code": "project_role_grant_exists",
-                "message": "private candidate and qualification details",
+                "message": "Role grant already exists",
+                "details": {"private": "candidate details"},
             }
         },
     )
@@ -432,7 +432,8 @@ def test_project_grant_public_denial_is_safe(adapter: Adapter, call: Call) -> No
         token="private-token",
     ).json()["result"]
     assert result["structuredContent"]["code"] == "project_role_grant_exists"
+    assert result["structuredContent"]["message"] == "Role grant already exists"
     serialized = json.dumps(result)
-    assert "private candidate" not in serialized
+    assert "candidate details" not in serialized
     assert "private-token" not in serialized
     assert len(received) == 1

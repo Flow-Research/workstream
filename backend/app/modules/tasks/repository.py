@@ -51,6 +51,7 @@ from app.modules.tasks.api.assignment_invalidation import (
     AssignmentInvalidationTargetsPage,
 )
 from app.modules.tasks.models import (
+    LOCKED_CONTEXT_REQUIRED_FIELDS,
     AuditEvent,
     Submission,
     TaskAssignment,
@@ -457,6 +458,12 @@ class TaskRepository:
             task.external_task_id,
             task.created_by,
             task.assigned_to,
+            and_(
+                task.status == "draft", task.assigned_to.is_(None),
+                *(getattr(task, field).is_(None) for field in LOCKED_CONTEXT_REQUIRED_FIELDS
+                  if field != "locked_post_submit_checker_policy_body"),
+                func.coalesce(func.json_typeof(task.locked_post_submit_checker_policy_body), "null") == "null",
+            ).label("can_edit"),
         )
         values = await self._read_task_detail_values(request, statement)
         if values is None:
@@ -468,6 +475,7 @@ class TaskRepository:
                 TaskAssignment.task_id == str(request.task_id),
                 TaskAssignment.status == "active",
             ))
+            values["can_edit"] = values["can_edit"] and assignment_id is None
             return ManagementTaskDetail(
                 **values, revision_context=await read_task_revision(
                     self._session, task_id=str(request.task_id), status=values["status"],
@@ -533,7 +541,7 @@ class TaskRepository:
         assignment_id = decision_id = None
         try:
             if row.event_type in {
-                "TaskCreated",
+                "TaskPublished", "TaskDraftEdited", "TaskCreated",
                 "TaskScreened",
                 "TaskReleased",
                 "TaskClaimed",
@@ -546,7 +554,7 @@ class TaskRepository:
                     or UUID(row.reference_task_id) != request.task_id
                 ):
                     raise ValueError("scope")
-                if row.event_type in {"TaskCreated", "TaskScreened", "TaskReleased"}:
+                if row.event_type in {"TaskPublished", "TaskDraftEdited", "TaskCreated", "TaskScreened", "TaskReleased"}:
                     if row.assignment_id is not None:
                         raise ValueError("manager assignment")
                 else:
@@ -722,7 +730,7 @@ class TaskRepository:
         """Lock TASK rows and select one owner-qualified remediation source.
 
         Args:
-            request: Exact task, assignment, contributor, and predecessor selectors.
+            request: Exact task, assignment and contributor. Internal callers may verify a retained predecessor.
 
         Returns:
             Provisional TASK facts and selected immutable routing source. The
@@ -779,7 +787,7 @@ class TaskRepository:
             if request.predecessor_submission_id is not None
             else None
         )
-        if latest_id != requested_predecessor_id:
+        if not request.select_predecessor and latest_id != requested_predecessor_id:
             raise TaskSubmissionContextUnavailable("task_submission_predecessor_changed")
         if (
             (task.status == "in_progress" and latest_assignment_submission is not None)

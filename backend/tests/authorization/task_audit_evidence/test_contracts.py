@@ -44,7 +44,7 @@ def test_cursor_validation(monkeypatch):
     for cursor in invalid:
         with pytest.raises(HTTPException) as error:
             owner.task_evidence_request(project, task, 1, cursor)
-        assert error.value.status_code == 422 and error.value.detail == "task evidence request is invalid"
+        assert error.value.status_code == 422 and error.value.detail == "task_evidence_cursor_invalid"
     for limit in (0, 101, True, "1"):
         with pytest.raises(HTTPException):
             owner.task_evidence_request(project, task, limit)
@@ -84,13 +84,15 @@ async def test_http_cursor_rejection_before_task(admin_access):
             response = await admin_access.signed.client.get(path(project, task),
                 headers=admin_access.target.headers, params={"cursor": cursor})
             assert response.status_code == 422, response.text
-            assert response.json()["detail"] == "task evidence request is invalid"
+            assert response.json()["error"]["code"] == "task_evidence_cursor_invalid"
+            assert response.json()["error"]["violations"][0]["path"] == ["query", "cursor"]
             assert not reached
         # A valid cursor and the same signed actor reach the observed dependency.
         response = await admin_access.signed.client.get(path(project, task),
             headers=admin_access.target.headers, params={"cursor": raw})
         assert response.status_code == 418
-        assert response.json()["detail"] == "TASK composition reached"
+        assert response.json()["error"]["code"] == "http_error"
+        assert "TASK composition reached" not in response.text
         assert reached == [True]
     finally:
         app.dependency_overrides.pop(get_task_commands)

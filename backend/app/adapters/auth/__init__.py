@@ -65,6 +65,15 @@ from app.modules.projects.api.guide_activation import GuideActivationAuthorizati
 from app.modules.tasks.api.routing_outcome import RoutingAuthorityFacts
 
 
+async def has_submission_feedback_recipient_grant(
+    session: AsyncSession, project_id: UUID, actor_id: UUID,
+) -> bool:
+    """Require the same exact active Submitter grant as the assignment feedback read."""
+    return await AdminAuthorizationRepository(session).find_active_project_role(
+        project_id=project_id, actor_profile_id=actor_id, role="submitter",
+    ) is not None
+
+
 def artifact_operator_read_authorization(
     session: AsyncSession, context: AuthorizationContext,
 ) -> ArtifactOperatorReadAuthorization:
@@ -484,6 +493,56 @@ def post_submit_execution_authority(session):
     return PostSubmitExecutionAuthorization(session)
 
 
+def submission_intake_authority(
+    session,
+    context,
+    *,
+    required_grant_id=None,
+    allow_public_read: bool = True,
+):
+    """Compose current contributor reservation and operation-read authority."""
+    from app.modules.authorization.submission_intake import SubmissionIntakeAuthorization
+
+    return SubmissionIntakeAuthorization(
+        session,
+        context,
+        required_grant_id=required_grant_id,
+        allow_public_read=allow_public_read,
+    )
+
+
+def submission_upload_authorization_service(session, context=None):
+    """Compose AUTH's single-use upload credential lifecycle service."""
+    from app.modules.authorization.submission_upload_authorizations import (
+        SubmissionUploadAuthorizationService,
+    )
+
+    return SubmissionUploadAuthorizationService(session, context)
+
+
+def guide_document_upload_authorization_service(session, context=None):
+    """Compose AUTH's single-use guide document upload credential lifecycle service."""
+    from app.modules.authorization.guide_document_upload_authorizations import (
+        GuideDocumentUploadAuthorizationService,
+    )
+
+    return GuideDocumentUploadAuthorizationService(session, context)
+
+
+def upload_credential_auth_context(*, actor_profile_id, identity_link_id, request_id, correlation_id):
+    """Compose the narrow internal auth context after AUTH verifies an upload credential."""
+    from app.modules.authorization.submission_upload_authorizations import (
+        build_upload_credential_auth_context,
+    )
+
+    return build_upload_credential_auth_context(
+        actor_profile_id=actor_profile_id,
+        identity_link_id=identity_link_id,
+        request_id=request_id,
+        correlation_id=correlation_id,
+    )
+
+
 def selected_pre_submit_authority(session):
     """Compose fixed selected-PRE execute/finalize authority."""
     from app.modules.authorization.pre_submit_authorization import (
@@ -620,3 +679,122 @@ class _PreparedTaskRoutingAdapter:
 def task_routing_authorization(session):
     """Compose canonical router AUTH through the designated AUTH composition root."""
     return _TaskRoutingAuthorizationAdapter(session)
+
+
+def submission_recovery_authorization(session: AsyncSession, context: AuthorizationContext):
+    """Compose exact finalization gate repair under current system Operator authority."""
+    from app.modules.authorization.submission_recovery import SubmissionRecoveryAuthorization
+    repository = AdminAuthorizationRepository(session)
+    kernel = AuthorizationService(session, context, admin_repository=repository)
+    return SubmissionRecoveryAuthorization(session, context, kernel)
+
+
+def submission_recovery_cause_authorization(session: AsyncSession):
+    """Validate retained recovery cause; grants no fresh human authority."""
+    from app.modules.authorization.submission_recovery import SubmissionRecoveryAuthorization
+    return SubmissionRecoveryAuthorization(session, None, None)
+
+
+def project_role_welcome_email_handler(sessions, *, observer, settings):
+    """Compose the project-role welcome email handler through the AUTH composition root."""
+    from workstream_external_services import ExternalServiceConfigurationError
+
+    from app.adapters.actors import verified_notification_email
+    from app.adapters.submission_feedback_email import submission_feedback_email_factory
+    from app.interfaces.submission_feedback_email import RESEND_PROVIDER
+    from app.modules.authorization.welcome_email import ProjectRoleGrantWelcomeEmailHandler
+    from app.modules.outbox.api import HandlerOutcome
+
+    issuer = settings.token_issuer
+
+    async def recipient(session, actor_id):
+        if issuer is None:
+            return None
+        return await verified_notification_email(session, actor_id, issuer)
+
+    async def handle(envelope):
+        try:
+            adapter = submission_feedback_email_factory(settings).create(RESEND_PROVIDER)
+        except ExternalServiceConfigurationError:
+            return HandlerOutcome.REJECT
+        return await ProjectRoleGrantWelcomeEmailHandler(
+            sessions, observer=observer, recipient=recipient, adapter=adapter,
+        )(envelope)
+
+    return handle
+
+
+def admin_role_welcome_email_handler(sessions, *, observer, settings):
+    """Compose the project-scoped admin-role welcome email handler through AUTH."""
+    from workstream_external_services import ExternalServiceConfigurationError
+
+    from app.adapters.actors import verified_notification_email
+    from app.adapters.submission_feedback_email import submission_feedback_email_factory
+    from app.interfaces.submission_feedback_email import RESEND_PROVIDER
+    from app.modules.authorization.welcome_email import AdminRoleGrantWelcomeEmailHandler
+    from app.modules.outbox.api import HandlerOutcome
+
+    issuer = settings.token_issuer
+
+    async def recipient(session, actor_id):
+        if issuer is None:
+            return None
+        return await verified_notification_email(session, actor_id, issuer)
+
+    async def handle(envelope):
+        try:
+            adapter = submission_feedback_email_factory(settings).create(RESEND_PROVIDER)
+        except ExternalServiceConfigurationError:
+            return HandlerOutcome.REJECT
+        return await AdminRoleGrantWelcomeEmailHandler(
+            sessions, observer=observer, recipient=recipient, adapter=adapter,
+        )(envelope)
+
+    return handle
+
+
+async def send_system_admin_grant_welcome_email(
+    *,
+    grant_id: UUID,
+    actor_profile_id: UUID,
+    role: str,
+) -> None:
+    """Best-effort post-commit notification for a system-scoped admin role grant."""
+    from sqlalchemy import select
+
+    from app.adapters.actors import verified_notification_email
+    from app.adapters.submission_feedback_email import submission_feedback_email_factory
+    from app.core.config import get_settings
+    from app.db.session import get_session_factory
+    from app.interfaces.submission_feedback_email import RESEND_PROVIDER, is_single_mailbox
+    from app.modules.authorization.models import AdminRoleGrant
+    from app.modules.authorization.welcome_email import build_admin_role_welcome_email
+
+    settings = get_settings()
+    if not settings.submission_feedback_email_enabled or settings.token_issuer is None:
+        return
+    try:
+        adapter = submission_feedback_email_factory(settings).create(RESEND_PROVIDER)
+        async with get_session_factory()() as session:
+            grant = (
+                await session.execute(
+                    select(AdminRoleGrant.status, AdminRoleGrant.role, AdminRoleGrant.scope_type).where(
+                        AdminRoleGrant.id == str(grant_id)
+                    )
+                )
+            ).one_or_none()
+            if grant is None or grant.status != "active" or grant.role != role or grant.scope_type != "system":
+                return
+            mailbox = await verified_notification_email(session, actor_profile_id, settings.token_issuer)
+            if mailbox is None or not is_single_mailbox(mailbox):
+                return
+        await adapter.send(
+            build_admin_role_welcome_email(
+                event_id=grant_id,
+                recipient=mailbox,
+                role=role,
+                scope_type="system",
+            )
+        )
+    except Exception:
+        return

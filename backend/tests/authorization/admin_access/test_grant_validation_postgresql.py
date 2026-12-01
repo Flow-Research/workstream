@@ -117,8 +117,8 @@ async def test_admin_reason_rejection_preserves_state_and_key(
         ("operator_project", 422, "invalid_role_scope"),
         ("oversized_utf8_reason", 422, "invalid_request"),
         ("absent_project", 404, "resource_not_found"),
-        ("system_with_project", 400, "invalid_request"),
-        ("missing_project", 400, "invalid_request"),
+        ("system_with_project", 422, "invalid_request"),
+        ("missing_project", 422, "invalid_request"),
         ("invalid_cursor", 400, "invalid_request"),
     ],
 )
@@ -178,6 +178,15 @@ async def test_invalid_admin_request_is_bounded(
         )
     assert response.status_code == status, response.text
     assert response.json()["error"]["code"] == code
+    if case in {"system_with_project", "missing_project"}:
+        assert response.json()["error"]["violations"] == [{
+            "path": ["query", "scope_project_id"],
+            "code": "scope_project_id_mismatch",
+            "message": "Supply scope_project_id for project scope; omit it for system scope.",
+        }]
+        assert response.json()["error"]["violations_truncated"] is False
+        if "scope_project_id" in params:
+            assert params["scope_project_id"] not in response.text
     after = await authority_snapshot()
     assert after["admin_role_grants"] == before["admin_role_grants"]
     assert after["authority_idempotency_records"] == before["authority_idempotency_records"]

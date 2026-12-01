@@ -1,5 +1,3 @@
-
-INSERT INTO public.actor_profile_migration_state (id, schema_version, classified_count, source_row_set_sha256, manifest_sha256, envelope_sha256, migrated_at, service_identity_mapped_count, service_identity_source_row_set_sha256, service_identity_manifest_sha256, service_identity_envelope_sha256, service_identity_database_binding) VALUES (1, 1, 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945', NULL, NULL, '2026-08-11 08:18:03.06394+00', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945', NULL, NULL, 'postgres-v1:aa1108b4a868ca4330673d1bbe499d99c330d196994696d89e56cf09bfc3c93e');
 INSERT INTO public.authority_control (id, bootstrap_completed, bootstrap_grant_id, version, created_at, updated_at) VALUES (1, false, NULL, 0, '2026-08-11 08:18:13.474128+00', '2026-08-11 08:18:13.474148+00');
 INSERT INTO public.iso_4217_currency_codes (code) VALUES ('AED');
 INSERT INTO public.iso_4217_currency_codes (code) VALUES ('AFN');
@@ -179,5 +177,5 @@ INSERT INTO public.iso_4217_currency_codes (code) VALUES ('YER');
 INSERT INTO public.iso_4217_currency_codes (code) VALUES ('ZAR');
 INSERT INTO public.iso_4217_currency_codes (code) VALUES ('ZMW');
 INSERT INTO public.iso_4217_currency_codes (code) VALUES ('ZWG');
-SELECT pg_catalog.setval('public.actor_profile_migration_state_id_seq', 1, true);
+INSERT INTO public.joint_lifecycle_release_control (id, singleton, phase, generation, created_at, transition_id) VALUES ('01a22d21-3c98-7fec-8a68-516cef820dc4', true, 'disabled', 0, '2026-11-30 15:44:42.671921+00', NULL);
 SELECT pg_catalog.setval('public.authority_control_id_seq', 1, true);

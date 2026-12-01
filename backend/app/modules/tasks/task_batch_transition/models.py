@@ -54,7 +54,7 @@ class TaskBatchTransitionReceipt(Base):
             initially="DEFERRED",
         ),
         CheckConstraint(
-            "action_id in ('project.task.screen','project.task.release')", name="action"
+            "action_id in ('project.task.screen','project.task.release','project.task.publish')", name="action"
         ),
         CheckConstraint(
             "request_digest ~ '^sha256:[0-9a-f]{64}$' and manifest_digest ~ '^sha256:[0-9a-f]{64}$' "

@@ -27,6 +27,8 @@ def _command_receipt(operation, status):
     now = datetime.now(UTC)
     task = WorkstreamTask(id=str(task_id), project_id=str(project_id), title="Task", description="Work",
                          source_type="manual", skill_tags=[], status=status, created_at=now, updated_at=now)
+    if operation is TaskAuthorityOperation.PUBLISH:
+        task.locked_contribution_policy_version_id = new_record_id()
     uses_assignment = operation is TaskAuthorityOperation.CLAIM
     assignment = None
     if uses_assignment:
@@ -48,8 +50,7 @@ def _command_receipt(operation, status):
 
 @pytest.mark.parametrize("operation,status", [
     (TaskAuthorityOperation.CREATE, "draft"),
-    (TaskAuthorityOperation.SCREEN, "screening"),
-    (TaskAuthorityOperation.RELEASE, "ready"),
+    (TaskAuthorityOperation.PUBLISH, "ready"),
     (TaskAuthorityOperation.CLAIM, "in_progress"),
 ])
 def test_current_command_receipts_replay_without_obsolete_payment_fields(operation, status):
@@ -84,8 +85,7 @@ MANAGEMENT_ONLY = {
 
 @pytest.mark.parametrize("operation,status", [
     (TaskAuthorityOperation.CREATE, "draft"),
-    (TaskAuthorityOperation.SCREEN, "screening"),
-    (TaskAuthorityOperation.RELEASE, "ready"),
+    (TaskAuthorityOperation.PUBLISH, "ready"),
     (TaskAuthorityOperation.CLAIM, "in_progress"),
 ])
 async def test_command_http_nulls_and_claim_privacy_preserve_internal_replay(operation, status):
@@ -108,6 +108,8 @@ async def test_command_http_nulls_and_claim_privacy_preserve_internal_replay(ope
     app.dependency_overrides[get_task_commands] = lambda: commands
     create = operation is TaskAuthorityOperation.CREATE
     path = f"/api/v1/projects/{task.project_id}/tasks" if create else f"/api/v1/tasks/{task.id}/{method}"
+    if operation is TaskAuthorityOperation.PUBLISH:
+        path = f"/api/v1/projects/{task.project_id}/tasks/{task.id}/publish"
     payload = {"title": task.title, "description": task.description} if create else {"reason": "Exact request"}
     responses = []
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
@@ -140,3 +142,15 @@ async def test_command_http_nulls_and_claim_privacy_preserve_internal_replay(ope
         assert app.openapi()["paths"]["/api/v1/tasks/{task_id}/claim"]["post"]["responses"]["200"]["content"]["application/json"]["schema"] == {
             "$ref": "#/components/schemas/TaskClaimResponse",
         }
+
+
+@pytest.mark.parametrize("operation", [TaskAuthorityOperation.CREATE, TaskAuthorityOperation.EDIT_DRAFT])
+def test_draft_operation_recovers_original_receipt_after_task_advances(operation):
+    receipt, facts, task, _, original = _command_receipt(operation, "draft")
+    task.title = "Later title"
+    task.status = "in_progress"
+    task.assigned_to = str(new_record_id())
+    # Receipt lookup and current AUTH precede recover() in the command owner.
+    result = TaskCommandReplay.recover(receipt, receipt.request_digest, facts, task, None, reserved=False)
+    assert result == original
+    assert result.status == "draft" and result.title != task.title

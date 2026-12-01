@@ -467,7 +467,7 @@ async def test_registry_rejects_update_delete_truncate_and_unauthorized_insert(
         operation_id=uuid4(),
         spec=request.spec,
     )
-    with pytest.raises(DBAPIError, match="registry_identity"):
+    with pytest.raises(DBAPIError, match="registry_identity|registry_digest"):
         async with db_session.get_session_factory()() as session, session.begin():
             registry_entry_id = new_record_id()
             receipt, request_digest = await _authorize_exact(

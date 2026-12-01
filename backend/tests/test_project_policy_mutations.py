@@ -35,7 +35,7 @@ from app.modules.projects.policy_mutation_service import (
     ProjectPolicyMutationService,
     policy_selector_etag,
 )
-from app.modules.projects.policy_mutation_router import require_policy_mutation_key
+from app.core.api_controls import parse_idempotency_key
 from app.modules.projects.schemas import ReviewPolicyInput, RevisionPolicyInput
 from app.modules.projects.service import GuideEditBlocked, ProjectNotFound
 
@@ -182,7 +182,7 @@ def test_policy_mutation_routes_declare_only_their_exact_primary_actions() -> No
         assert operation["x-workstream-action-id"] == action
         assert set(schema["paths"][path]) == {"put"}
     key = uuid4()
-    assert require_policy_mutation_key(str(key)) == key
+    assert parse_idempotency_key(str(key)) == key
 
 
 def test_policy_prepared_binding_rejects_every_changed_lineage_fact() -> None:
@@ -615,8 +615,7 @@ async def test_replay_repository_owns_claim_classification_and_completion() -> N
 async def test_policy_router_dependencies_errors_and_transaction_outcomes(monkeypatch) -> None:
     key = uuid4()
     with pytest.raises(HTTPException):
-        require_policy_mutation_key("not-a-uuid")
-
+        parse_idempotency_key("not-a-uuid")
     resolved = object()
 
     async def resolve(*_args):
@@ -669,19 +668,14 @@ async def test_policy_router_dependencies_errors_and_transaction_outcomes(monkey
             self.rolled_back += 1
 
     session = Session()
-    response = object()
-    assert (
-        await router_module._finish(session, SimpleNamespace(response=response, replayed=False))
-        is response
-    )
-    assert (
-        await router_module._finish(session, SimpleNamespace(response=response, replayed=True))
-        is response
-    )
+    response = SimpleNamespace(policy_hash=None)
+    http_resp = SimpleNamespace(headers={})
+    assert await router_module._finish(session, http_resp, SimpleNamespace(response=response, replayed=False)) is response
+    assert await router_module._finish(session, http_resp, SimpleNamespace(response=response, replayed=True)) is response
     assert (session.committed, session.rolled_back) == (1, 1)
 
-    review_response = object()
-    revision_response = object()
+    review_response = SimpleNamespace(policy_hash=None)
+    revision_response = SimpleNamespace(policy_hash=None)
 
     class Service:
         def __init__(self, selected_session):
@@ -700,6 +694,7 @@ async def test_policy_router_dependencies_errors_and_transaction_outcomes(monkey
             uuid4(),
             uuid4(),
             _review_payload(),
+            SimpleNamespace(headers={}),
             NO_CURRENT_POLICY_ETAG,
             authorization,
             session,
@@ -711,6 +706,7 @@ async def test_policy_router_dependencies_errors_and_transaction_outcomes(monkey
             uuid4(),
             uuid4(),
             _revision_payload(),
+            SimpleNamespace(headers={}),
             NO_CURRENT_POLICY_ETAG,
             authorization,
             session,
@@ -731,6 +727,7 @@ async def test_policy_router_dependencies_errors_and_transaction_outcomes(monkey
             uuid4(),
             uuid4(),
             _review_payload(),
+            SimpleNamespace(headers={}),
             NO_CURRENT_POLICY_ETAG,
             authorization,
             session,
@@ -740,6 +737,7 @@ async def test_policy_router_dependencies_errors_and_transaction_outcomes(monkey
             uuid4(),
             uuid4(),
             _revision_payload(),
+            SimpleNamespace(headers={}),
             NO_CURRENT_POLICY_ETAG,
             authorization,
             session,

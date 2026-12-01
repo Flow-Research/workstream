@@ -1,4 +1,4 @@
-"""One caller-root SCREEN/RELEASE over complete immutable native batch membership."""
+"""Atomic publication over complete immutable native batch membership."""
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -8,19 +8,30 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.tasks.api.task_input import TaskTransitionRequest
 from app.core.hashing import canonical_json_hash
 from app.core.identifiers import new_record_id
 from app.modules.tasks.api.authorization import TaskAuthorityDecision, TaskAuthorityOperation
 from app.modules.tasks.api.task_batch_transition import (
-    TaskBatchTransitionRequest, TaskBatchTransitionResponse, TaskBatchTransitionResult,
+    TaskBatchTransitionResponse, TaskBatchTransitionResult,
 )
 from app.modules.tasks.api.task_import_membership import TaskImportBatchError, TaskImportMemberIdentity
 from app.modules.tasks.authorized_commands import AuthorizedTaskCommands, TaskTransitionPreparation
 from app.modules.tasks.command_replay import TaskReplayConflict
 from app.modules.tasks.schemas import TaskResponse
-from app.modules.tasks.service import TaskValidationError
+from app.modules.tasks.service import TaskValidationError, TaskTransitionBlocked, TaskServiceError
 from app.modules.tasks.task_batch_transition.models import TaskBatchTransitionMember, TaskBatchTransitionReceipt
 from app.modules.tasks.task_import_membership import TaskImportMembership, TaskImportMembershipSnapshot
+
+
+class TaskBatchPublicationError(TaskServiceError):
+    code = "task_batch_publication_failed"
+    message = "No tasks were published. Check the indicated batch members before trying again."
+
+    def __init__(self, failures: list[tuple[int, TaskServiceError]]) -> None:
+        self.failures = sorted(failures, key=lambda item: item[0])
+        self.status_code = 409 if any(exc.status_code == 409 for _, exc in failures) else 422
+        super().__init__(self.message)
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,18 +62,6 @@ class TaskBatchTransitionCommands:
         self._session, self._actor_id, self._link_id = session, actor_profile_id, identity_link_id
         self._tasks = tasks
         self._membership = TaskImportMembership(session)
-
-    async def screen(
-        self, project_id: UUID, batch_id: UUID, reason: str | None, *, idempotency_key: UUID,
-    ) -> TaskBatchTransitionResponse:
-        """Screen every native member, preserving the normal guide-locking owner."""
-        return await self._transition(project_id, batch_id, TaskAuthorityOperation.SCREEN, reason, idempotency_key)
-
-    async def release(
-        self, project_id: UUID, batch_id: UUID, reason: str | None, *, idempotency_key: UUID,
-    ) -> TaskBatchTransitionResponse:
-        """Release every native member with its normal reason and locked prerequisites."""
-        return await self._transition(project_id, batch_id, TaskAuthorityOperation.RELEASE, reason, idempotency_key)
 
     async def _reserve(
         self, snapshot: TaskImportMembershipSnapshot, operation: TaskAuthorityOperation,
@@ -158,15 +157,14 @@ class TaskBatchTransitionCommands:
             locked_context_hash=canonical.locked_context_hash,
         )
 
-    async def _transition(
-        self, project_id: UUID, batch_id: UUID, operation: TaskAuthorityOperation,
-        reason: str | None, key: UUID,
+    async def publish(
+        self, project_id: UUID, batch_id: UUID, reason: str | None, *, idempotency_key: UUID,
     ) -> TaskBatchTransitionResponse:
+        key = idempotency_key
+        operation = TaskAuthorityOperation.PUBLISH
         if not all(isinstance(value, UUID) for value in (project_id, batch_id, key)):
             raise ValueError("task batch transition selectors are invalid")
-        reason = TaskBatchTransitionRequest(reason=reason).reason
-        if operation is TaskAuthorityOperation.RELEASE and (not reason or not reason.strip()):
-            raise TaskValidationError("release decision reason is required")
+        reason = TaskTransitionRequest(reason=reason).reason
         digest = canonical_json_hash({"project_id": str(project_id), "batch_id": str(batch_id),
                                       "operation": operation.value, "reason": reason})
         async with self._session.begin():
@@ -174,8 +172,14 @@ class TaskBatchTransitionCommands:
             receipt, reserved = await self._reserve(snapshot, operation, reason, key, digest)
             rows, link_count = await self._prepare(snapshot, receipt, operation, reason)
             decisions: list[TaskAuthorityDecision] = []
+            failures = []
             for row in rows:
-                decisions.append(await self._tasks.authorize_transition(row.task))
+                try:
+                    decisions.append(await self._tasks.authorize_transition(row.task))
+                except (TaskValidationError, TaskTransitionBlocked) as exc:
+                    failures.append((row.native.row_index, exc))
+            if failures:
+                raise TaskBatchPublicationError(failures)
             self._validate_custody(snapshot, receipt, rows, digest, reason, link_count, reserved=reserved)
             if (any(row.task.facts.actor_profile_id != self._actor_id for row in rows)
                     or any(decision.identity_link_id != self._link_id for decision in decisions)):
@@ -212,7 +216,7 @@ class TaskBatchTransitionCommands:
                     ))
             response = TaskBatchTransitionResponse(
                 project_id=project_id, batch_id=batch_id,
-                operation="screen" if operation is TaskAuthorityOperation.SCREEN else "release",
+                operation="publish",
                 row_count=len(rows), tasks=tuple(sorted(results, key=lambda row: row.row_index)),
             )
             encoded = response.model_dump(mode="json")

@@ -15,8 +15,8 @@ from app.modules.contributions.api import LockedCompensationTermsPort
 from app.modules.tasks.api.contributor_reads import (
     AssignmentState, ContributorAssignment, ContributorAssignmentCounts, ContributorAssignmentQuery,
     ContributorLatestSubmission, ContributorSubmission,
-    ContributorSubmissionCounts, ContributorSubmissionQuery, ContributorWorkCounts, NextAction,
-    RevisionDisposition,
+    ContributorSubmissionCounts, ContributorSubmissionQuery, ContributorWorkCounts,
+    OwnAssignmentSelection,
 )
 from app.modules.tasks.api.submission_history import (
     SubmissionAttemptStatus, SubmissionFindingCounts, SubmissionFindingCountsPort,
@@ -25,25 +25,6 @@ from app.modules.tasks.models import Submission, TaskAssignment, WorkstreamTask
 from app.modules.tasks.repository import TaskRepository
 from app.modules.tasks.revision.models import TaskRevisionPreparation
 from app.modules.tasks.revision.service import RevisionSource, read_task_revisions
-
-_AWAITING = frozenset({"submitted", "evaluation_pending", "review_pending"})
-
-
-def next_action(
-    state: AssignmentState, task_status: str | None,
-    latest_status: SubmissionAttemptStatus | None, revision: RevisionDisposition | None,
-) -> NextAction:
-    """The one contributor action this claim currently allows, or ``none``."""
-    if state != "active":
-        return "none"
-    if task_status == "in_progress":
-        return "prepare_submission"
-    if task_status in _AWAITING:
-        return "awaiting_evaluation"
-    if task_status == "needs_revision" and latest_status == "needs_revision" and revision == "ready":
-        return "revise"
-    return "none"
-
 
 def _locked_terms(compensation, version_id):
     """A claim without its locked terms is an integrity failure, reported as unavailable."""
@@ -130,10 +111,6 @@ async def read_assignment_page(
             compensation=_locked_terms(compensation, row["submitter_contribution_policy_version_id"]),
             latest_submission=submission[0] if submission is not None else None,
             revision=revision,
-            next_action=next_action(
-                row_state, row["task_status"], submission[0].status if submission is not None else None,
-                revision.disposition if revision is not None else None,
-            ),
             updated_at=row["activity_at"],
         )))
     return tuple(items), len(result) > limit
@@ -238,6 +215,37 @@ class ContributorWorkReader:
         self._session = session
         self._tasks = TaskRepository(session, compensation_terms=compensation_terms)
         self._finding_counts = finding_counts
+
+    @staticmethod
+    def _own_assignment_scope(assignment_id, contributor_id):
+        return (
+            TaskAssignment.id == str(assignment_id),
+            TaskAssignment.contributor_id == str(contributor_id),
+        )
+
+    async def resolve_own_assignment_project(self, assignment_id, contributor_id) -> UUID | None:
+        project = await self._session.scalar(select(TaskAssignment.project_id).where(
+            *self._own_assignment_scope(assignment_id, contributor_id),
+        ))
+        return UUID(project) if project is not None else None
+
+    async def read_own_assignment(
+        self, project_id, assignment_id, contributor_id,
+    ) -> OwnAssignmentSelection | None:
+        rows, _ = await read_assignment_page(self._session, self._tasks, (
+            *self._own_assignment_scope(assignment_id, contributor_id),
+            TaskAssignment.project_id == str(project_id),
+        ), state=None, updated_since=None, after=None, limit=1)
+        if not rows:
+            return None
+        _, assignment = rows[0]
+        operation = None
+        if assignment.state == "active":
+            operation = await self._session.scalar(select(WorkstreamTask.active_submission_operation_id).where(
+                WorkstreamTask.id == str(assignment.task_id), WorkstreamTask.project_id == str(project_id),
+                WorkstreamTask.assigned_to == str(contributor_id),
+            ))
+        return OwnAssignmentSelection(assignment, UUID(operation) if operation is not None else None)
 
     async def read_assignments(self, query: ContributorAssignmentQuery):
         if not query.project_ids:

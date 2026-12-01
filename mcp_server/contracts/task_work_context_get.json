@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "71a41267cce48ef486d90bae34850659edcde9455a75ffd971fcdcb928f43f95",
+  "canonical_sha256": "5346865587c51d998833d07c7dd7b03638f414a7915493a4572a37a893d955cc",
   "components": {
     "schemas": {
       "ApiError": {
@@ -26,6 +26,18 @@
           "retryable": {
             "title": "Retryable",
             "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "$ref": "#/components/schemas/ApiViolation"
+            },
+            "maxItems": 20,
+            "title": "Violations",
+            "type": "array"
+          },
+          "violations_truncated": {
+            "title": "Violations Truncated",
+            "type": "boolean"
           }
         },
         "required": [
@@ -33,24 +45,17 @@
           "message",
           "details",
           "correlation_id",
-          "retryable"
+          "retryable",
+          "violations",
+          "violations_truncated"
         ],
         "title": "ApiError",
         "type": "object"
       },
       "ApiErrorResponse": {
         "additionalProperties": false,
-        "description": "Canonical error plus additive legacy compatibility fields.",
+        "description": "One canonical error envelope.",
         "properties": {
-          "detail": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detail"
-          },
           "error": {
             "$ref": "#/components/schemas/ApiError"
           }
@@ -61,9 +66,52 @@
         "title": "ApiErrorResponse",
         "type": "object"
       },
+      "ApiViolation": {
+        "additionalProperties": false,
+        "description": "One safe correction to a declared input field or indexed item.",
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "maximum": 2147483647.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "Path",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "title": "ApiViolation",
+        "type": "object"
+      },
       "ContributorGuideDocument": {
         "additionalProperties": false,
-        "description": "Public original identity and task-scoped authorized read reference.",
+        "description": "Public original identity and authorized download reference.",
         "properties": {
           "byte_count": {
             "exclusiveMinimum": 0.0,
@@ -106,11 +154,11 @@
         },
         "required": [
           "document_id",
-          "order",
           "label",
+          "order",
           "media_type",
-          "byte_count",
           "sha256",
+          "byte_count",
           "read_reference"
         ],
         "title": "ContributorGuideDocument",
@@ -354,6 +402,16 @@
               }
             ]
           },
+          "pending_submission_operation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendingSubmissionOperation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "project_id": {
             "format": "uuid",
             "title": "Project Id",
@@ -582,23 +640,30 @@
         "title": "GuidePolicySelection",
         "type": "object"
       },
-      "HTTPValidationError": {
-        "additionalProperties": false,
+      "PendingSubmissionOperation": {
+        "description": "Narrow current intake identity and stage, separate from Submission history.",
         "properties": {
-          "detail": {
-            "items": {
-              "type": "object"
-            },
-            "type": "array"
+          "operation_id": {
+            "format": "uuid",
+            "title": "Operation Id",
+            "type": "string"
           },
-          "error": {
-            "$ref": "#/components/schemas/ApiError"
+          "processing_stage": {
+            "enum": [
+              "receiving",
+              "pre_checking",
+              "finalization_pending",
+              "operationally_stalled"
+            ],
+            "title": "Processing Stage",
+            "type": "string"
           }
         },
         "required": [
-          "detail",
-          "error"
+          "operation_id",
+          "processing_stage"
         ],
+        "title": "PendingSubmissionOperation",
         "type": "object"
       },
       "ProjectDisplayFacts": {
@@ -957,6 +1022,7 @@
     }
   },
   "operation": {
+    "description": "Read the contributor\u2019s task instructions, locked guide documents and applicable revision context.",
     "operationId": "get_task_work_context_api_v1_tasks__task_id__work_context_get",
     "parameters": [
       {
@@ -1132,28 +1198,45 @@
         "content": {
           "application/json": {
             "schema": {
-              "oneOf": [
-                {
-                  "additionalProperties": false,
-                  "properties": {
-                    "error": {
-                      "$ref": "#/components/schemas/ApiError"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                },
-                {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              ]
+              "$ref": "#/components/schemas/ApiErrorResponse"
             }
           }
         },
         "description": "Locked task context is missing or inconsistent.",
         "headers": {
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "429": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        },
+        "description": "Request rate limit reached.",
+        "headers": {
+          "Retry-After": {
+            "description": "When supplied, wait this many seconds before retrying.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
           "X-Correlation-ID": {
             "required": true,
             "schema": {
@@ -1239,6 +1322,6 @@
     "method": "GET",
     "openapi_version": "3.1.0",
     "path": "/api/v1/tasks/{task_id}/work-context",
-    "repository_sha": "8b068f2b788f159b1085d47f162c39ce3323d5b6"
+    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
   }
 }

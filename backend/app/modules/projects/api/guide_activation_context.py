@@ -1,6 +1,6 @@
 """Exact activation selectors disclosed by the authorized draft-policy read."""
 
-from typing import Annotated, Protocol
+from typing import Annotated, Literal, Protocol
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -17,12 +17,26 @@ class GuidePolicySelection(BaseModel):
     policy_hash: Digest
 
 
+class GuideContributionAward(BaseModel):
+    """Published participant terms shown to the manager selecting this version."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, from_attributes=True)
+    instrument: Literal["money", "project_points"]
+    unit: str
+    quantity: str
+
+
+GuideContributionTerms = Literal["unpaid"] | tuple[GuideContributionAward, ...]
+
+
 class GuidePublishedContributionSelection(BaseModel):
-    """Published CON identities only; no draft or Finance policy contents."""
+    """Published identities and the terms that apply to each contribution."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
     contribution_policy_id: UUID
     contribution_policy_version_id: UUID
+    accepted_submission: GuideContributionTerms
+    completed_review: GuideContributionTerms
 
 
 class GuideContributionDiscoveryPort(Protocol):

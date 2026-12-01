@@ -1,6 +1,7 @@
 """Public atomic JSON-to-DRAFT import with native AUTH, ART and Task custody."""
 
 import asyncio
+import hashlib
 import json
 from datetime import timedelta
 from uuid import uuid4
@@ -10,7 +11,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError
 
 from app.db import session as db_session
-from app.modules.artifacts.models import ArtifactTaskImportSource, ArtifactReplica
+from app.modules.artifacts.models import ArtifactTaskImportSource, ArtifactReplica, ArtifactPutAttempt
 from app.modules.artifacts.task_import_sources import ArtifactTaskImportSourceCommands
 from app.modules.authorization.task_import_sources import PreparedTaskImportSourceAuthorization
 from app.modules.tasks.authorized_commands import AuthorizedTaskCommands
@@ -20,23 +21,13 @@ from app.modules.tasks.models import (
 )
 from app.modules.tasks.task_import_batches import TaskImportBatchCommands
 from tests.test_task_import_sources import (
-    import_source_client as import_source_client, _declare, _path, _project,
+    import_source_client as import_source_client, _path, _project,
 )
 from tests.test_tasks import (
     auth_headers, complete_task_payload, create_active_project, set_dev_actor,
     task_database_env as task_database_env,
 )
 from tests.tasks.test_task_import_contract import document
-
-
-async def _verified_source(client, project, value):
-    """Retain actual bytes through the existing public declaration and upload."""
-    raw = (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode()
-    source = await _declare(client, project, raw)
-    uploaded = await client.put(_path(project, source) + "/content", content=raw,
-                                headers=auth_headers() | {"Content-Type": "application/json"})
-    assert uploaded.status_code == 200 and uploaded.json()["status"] == "verified", uploaded.text
-    return source
 
 
 def _batch_path(project):
@@ -64,20 +55,20 @@ async def test_200_rows_create_one_native_batch_and_exact_task_evidence(import_s
     client, value = import_source_client, document(200)
     value["tasks"][0]["difficulty"] = "x" * 80
     project = await _project(client)
-    source = await _verified_source(client, project, value)
-    headers = auth_headers()
-    response = await client.post(_batch_path(project), headers=headers, json={"source_id": source["source_id"]})
+    raw = json.dumps(value, ensure_ascii=False).encode()
+    headers = auth_headers() | {"Content-Type": "application/json"}
+    response = await client.post(_batch_path(project), headers=headers, content=raw)
     assert response.status_code == 201, response.text
     result = response.json()
     assert (result["project_id"], result["source_id"], result["sha256"], result["byte_count"], result["row_count"]) == (
-        project, source["source_id"], source["sha256"], source["byte_count"], 200,
+        project, result["source_id"], "sha256:" + hashlib.sha256(raw).hexdigest(), len(raw), 200,
     )
-    assert result["label"] == value["metadata"]["label"]
+    assert result["label"] is None
     assert len({row["id"] for row in result["tasks"]}) == 200
     assert [row["external_task_id"] for row in result["tasks"]] == [row["external_task_id"] for row in value["tasks"]]
     assert all(row["status"] == "draft" and row["source_type"] == "json_import"
-               and row["source_ref"] == f"task-import-source:{source['source_id']}"
-               and row["source_payload_hash"] == source["sha256"]
+               and row["source_ref"] == f"task-import-source:{result['source_id']}"
+               and row["source_payload_hash"] == result["sha256"]
                and row["import_batch_id"] == result["batch_id"] for row in result["tasks"])
     for instructions, task in zip(value["tasks"], result["tasks"], strict=True):
         assert {field: task[field] for field in instructions} == instructions
@@ -97,33 +88,32 @@ async def test_200_rows_create_one_native_batch_and_exact_task_evidence(import_s
             assert decision.action_id == "project.task.create" and decision.event_type == "SensitiveAuthorizationAllowed"
             assert event.event_payload["source_type"] == "json_import"
             assert event.event_payload["references"]["authorization_decision_id"] == decision.id
-    repeated = await client.post(_batch_path(project), headers=headers, json={"source_id": source["source_id"]})
-    recovered = await client.post(_batch_path(project), headers=auth_headers(), json={"source_id": source["source_id"]})
+    repeated = await client.post(_batch_path(project), headers=headers, content=raw)
+    recovered = await client.post(_batch_path(project), headers=auth_headers() | {"Content-Type": "application/json"}, content=raw)
     assert repeated.status_code == recovered.status_code == 201
     assert repeated.json() == recovered.json() == result
     assert await _counts(project) == (1, 200, 2, 200, 200, 200)
 
 
-@pytest.mark.parametrize("metadata", [None, {"label": None}], ids=["omitted", "null-label"])
-async def test_optional_label_import_and_exact_file_recovery(import_source_client, metadata):
-    """Absent and explicit-null display labels retain valid immutable byte custody."""
+async def test_optional_external_ids_and_deadline_survive_exact_file_recovery(import_source_client):
     client, value = import_source_client, document(2)
-    if metadata is None:
-        value.pop("metadata")
-    else:
-        value["metadata"] = metadata
+    del value["tasks"][0]["external_task_id"]
+    value["tasks"][1]["external_task_id"] = None
+    value["tasks"][1]["deadline_at"] = "2026-12-01T12:00:00+02:00"
     project = await _project(client)
-    source = await _verified_source(client, project, value)
-    imported = await client.post(_batch_path(project), headers=auth_headers(),
-                                 json={"source_id": source["source_id"]})
+    raw = json.dumps(value, indent=2).encode()
+    headers = auth_headers() | {"Content-Type": "application/json"}
+    imported = await client.post(_batch_path(project), headers=headers, content=raw)
     assert imported.status_code == 201, imported.text
     result = imported.json()
-    assert result["label"] is None
-    assert (result["sha256"], result["byte_count"]) == (source["sha256"], source["byte_count"])
-    replay = await client.post(_batch_path(project), headers=auth_headers(),
-                               json={"source_id": source["source_id"]})
+    assert [row["external_task_id"] for row in result["tasks"]] == [None, None]
+    assert result["tasks"][0]["deadline_at"] is None
+    assert result["tasks"][1]["deadline_at"] == "2026-12-01T10:00:00Z"
+    assert result["byte_count"] == len(raw)
+    assert result["sha256"] == "sha256:" + hashlib.sha256(raw).hexdigest()
+    replay = await client.post(_batch_path(project), headers=headers, json=value)
     assert replay.status_code == 201 and replay.json() == result, replay.text
-    assert await _counts(project) == (1, 2, 2, 2, 2, 2)
+    assert await _counts(project) == (1, 2, 1, 2, 2, 2)
 
 
 async def test_replay_keeps_original_facts_after_advancement_without_provider_or_parser(import_source_client, monkeypatch):
@@ -132,16 +122,16 @@ async def test_replay_keeps_original_facts_after_advancement_without_provider_or
     project = (await create_active_project(client, slug="batch-advance-" + uuid4().hex))["id"]
     value = document(2)
     value["tasks"][0]["acceptance_criteria"] = "Preserve the source meaning and include supporting evidence."
-    source = await _verified_source(client, project, value)
     headers = auth_headers()
-    imported = await client.post(_batch_path(project), headers=headers, json={"source_id": source["source_id"]})
+    imported = await client.post(_batch_path(project), headers=headers, json=value)
     assert imported.status_code == 201, imported.text
     result = imported.json()
     first = result["tasks"][0]["id"]
-    for action in ("screen", "release"):
-        payload = {"reason": "Release the screened imported Task"} if action == "release" else {}
-        advanced = await client.post(f"/api/v1/tasks/{first}/{action}", headers=auth_headers(), json=payload)
-        assert advanced.status_code == 200, advanced.text
+    advanced = await client.post(
+        f"/api/v1/projects/{project}/tasks/{first}/publish", headers=auth_headers(),
+        json={"reason": "Publish the imported task"},
+    )
+    assert advanced.status_code == 200, advanced.text
     async with db_session.get_session_factory()() as session, session.begin():
         header = await session.get(TaskImportBatch, result["batch_id"])
         replica = await session.get(ArtifactReplica, header.replica_id)
@@ -151,43 +141,36 @@ async def test_replay_keeps_original_facts_after_advancement_without_provider_or
         raise AssertionError("committed batch replay cannot read provider bytes or reinterpret JSON")
 
     monkeypatch.setattr(ArtifactTaskImportSourceCommands, "open", forbidden)
-    monkeypatch.setattr("app.modules.tasks.task_import_batches.parse_task_import", forbidden)
-    for request_headers in (headers, auth_headers()):
-        replay = await client.post(_batch_path(project), headers=request_headers, json={"source_id": source["source_id"]})
-        assert replay.status_code == 201 and replay.json() == result, replay.text
+    monkeypatch.setattr(ArtifactTaskImportSourceCommands, "ensure_uploaded", forbidden)
+    replay = await client.post(_batch_path(project), headers=headers, json=value)
+    assert replay.status_code == 201 and replay.json() == result, replay.text
     status = await client.get(_batch_path(project) + "/" + result["batch_id"], headers=auth_headers())
     assert status.status_code == 200, status.text
     assert status.json()["creation"] == result
     assert [row["status"] for row in status.json()["current_tasks"]] == ["ready", "draft"]
-    assert await _counts(project) == (1, 2, 2, 2, 2, 2)
+    assert await _counts(project) == (1, 2, 1, 2, 2, 2)
 
 
-async def test_different_verified_selector_recovers_but_changed_key_selector_conflicts(import_source_client, monkeypatch):
-    """Another actual verified source may recover a file, never rewrite its retry key."""
+async def test_semantic_conflict_precedes_new_provider_effect(import_source_client, monkeypatch):
     client = import_source_client
     project = await _project(client)
-    value = document(2)
-    original = await _verified_source(client, project, value)
-    headers = auth_headers()
-    response = await client.post(_batch_path(project), headers=headers, json={"source_id": original["source_id"]})
+    headers, value = auth_headers(), document(2)
+    response = await client.post(_batch_path(project), headers=headers, json=value)
     assert response.status_code == 201, response.text
-    alternate = await _verified_source(client, project, value)
-    assert alternate["source_id"] != original["source_id"]
-    # A declared parent claims the same SHA/count, but has no verified receipt.
-    unverified = await _declare(client, project, (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode())
 
     def forbidden(*args, **kwargs):
-        raise AssertionError("exact-file recovery must not consult provider/parser")
+        raise AssertionError("a conflicting request must not initiate a provider operation")
 
-    monkeypatch.setattr(ArtifactTaskImportSourceCommands, "open", forbidden)
-    monkeypatch.setattr("app.modules.tasks.task_import_batches.parse_task_import", forbidden)
-    recovered = await client.post(_batch_path(project), headers=auth_headers(), json={"source_id": alternate["source_id"]})
-    assert recovered.status_code == 201 and recovered.json() == response.json(), recovered.text
-    changed = await client.post(_batch_path(project), headers=headers, json={"source_id": alternate["source_id"]})
-    assert changed.status_code == 409 and changed.json()["error"]["code"] == "task_import_idempotency_mismatch", changed.text
-    denied = await client.post(_batch_path(project), headers=auth_headers(), json={"source_id": unverified["source_id"]})
-    assert denied.status_code == 409, denied.text
-    assert await _counts(project) == (1, 2, 2, 2, 2, 2)
+    monkeypatch.setattr(ArtifactTaskImportSourceCommands, "ensure_uploaded", forbidden)
+    value["tasks"][1]["description"] = "Changed instructions"
+    changed = await client.post(_batch_path(project), headers=headers, json=value)
+    assert changed.status_code == 409, changed.text
+    assert changed.json()["error"]["code"] == "task_import_idempotency_mismatch"
+    assert await _counts(project) == (1, 2, 1, 2, 2, 2)
+    async with db_session.get_session_factory()() as session:
+        assert await session.scalar(select(func.count()).select_from(ArtifactTaskImportSource).where(
+            ArtifactTaskImportSource.project_id == project
+        )) == 1
 
 
 async def test_existing_manual_external_id_rejects_every_row_without_partial_effects(import_source_client):
@@ -195,13 +178,17 @@ async def test_existing_manual_external_id_rejects_every_row_without_partial_eff
     client = import_source_client
     project = await _project(client)
     payload = complete_task_payload() | {"external_task_id": "source-2"}
-    existing = await client.post(f"/api/v1/projects/{project}/tasks", headers=auth_headers(), json=payload)
-    assert existing.status_code == 201, existing.text
-    source = await _verified_source(client, project, document(3))
-    rejected = await client.post(_batch_path(project), headers=auth_headers(), json={"source_id": source["source_id"]})
+    for external_id in ("source-0", "source-2"):
+        existing = await client.post(f"/api/v1/projects/{project}/tasks", headers=auth_headers(),
+                                     json=payload | {"external_task_id": external_id})
+        assert existing.status_code == 201, existing.text
+    rejected = await client.post(_batch_path(project), headers=auth_headers(), json=document(3))
     assert rejected.status_code == 409 and rejected.json()["error"]["code"] == "task_import_external_id_conflict", rejected.text
-    assert rejected.json()["detail"] == [{"loc": ["tasks", 2, "external_task_id"], "type": "external_task_id_conflict"}]
-    assert await _counts(project) == (0, 0, 0, 1, 1, 1)
+    assert rejected.json()["error"]["violations"] == [{
+        "path": ["body", "tasks", index, "external_task_id"], "code": "external_task_id_conflict",
+        "message": "Choose an external identifier not already used in this project.",
+    } for index in (0, 2)]
+    assert await _counts(project) == (0, 0, 1, 2, 2, 2)
     again = await client.post(f"/api/v1/projects/{project}/tasks", headers=auth_headers(), json=payload)
     assert again.status_code == 409, again.text
     other = await _project(client)
@@ -218,7 +205,6 @@ async def test_late_failure_rolls_back_tasks_receipts_and_successful_evidence(im
     """Failure after successful staging leaves no batch or Task creation facts."""
     client = import_source_client
     project = await _project(client)
-    source = await _verified_source(client, project, document(3))
     if failure == "last_row":
         stage = AuthorizedTaskCommands.stage_creation
 
@@ -237,45 +223,46 @@ async def test_late_failure_rolls_back_tasks_receipts_and_successful_evidence(im
             raise RuntimeError("injected failure after all Task and member stages")
 
         monkeypatch.setattr(TaskImportBatchCommands, "_stage_rows", fail_complete)
-    response = await client.post(_batch_path(project), headers=auth_headers(), json={"source_id": source["source_id"]})
+    response = await client.post(_batch_path(project), headers=auth_headers(), json=document(3))
     assert response.status_code == 500, response.text
-    assert await _counts(project) == (0, 0, 0, 0, 0, 0)
+    assert await _counts(project) == (0, 0, 1, 0, 0, 0)
     async with db_session.get_session_factory()() as session:
         assert not list(await session.scalars(select(AuditEvent.id).where(
             AuditEvent.project_id == project, AuditEvent.action_id.in_(["project.task.create", "project.task.import"]),
             AuditEvent.event_type == "SensitiveAuthorizationAllowed",
         )))
-        assert await session.get(ArtifactTaskImportSource, source["source_id"]) is not None
+        assert await session.scalar(select(func.count()).select_from(ArtifactTaskImportSource).where(
+            ArtifactTaskImportSource.project_id == project
+        )) == 1
 
 
-async def test_matching_metadata_label_never_adds_native_membership(import_source_client):
+async def test_manual_create_cannot_claim_native_batch_membership(import_source_client):
     """A manual Task cannot join a batch by spoofing its exposed metadata spelling."""
     client = import_source_client
     project = await _project(client)
-    source = await _verified_source(client, project, document())
-    imported = await client.post(_batch_path(project), headers=auth_headers(), json={"source_id": source["source_id"]})
+    imported = await client.post(_batch_path(project), headers=auth_headers(), json=document())
     assert imported.status_code == 201, imported.text
     batch = imported.json()
     manual = await client.post(f"/api/v1/projects/{project}/tasks", headers=auth_headers(),
                                json=complete_task_payload() | {"import_batch_id": batch["batch_id"]})
-    assert manual.status_code == 201, manual.text
+    assert manual.status_code == 422, manual.text
     status = await client.get(_batch_path(project) + "/" + batch["batch_id"], headers=auth_headers())
     assert status.status_code == 200 and status.json()["creation"] == batch
     assert [row["task_id"] for row in status.json()["current_tasks"]] == [batch["tasks"][0]["id"]]
-    assert await _counts(project) == (1, 1, 1, 2, 2, 2)
+    assert await _counts(project) == (1, 1, 1, 1, 1, 1)
 
 
 async def test_foreign_project_batch_and_source_selectors_are_concealed(import_source_client):
     """A manager covering both projects cannot transplant a stored batch or source."""
     client = import_source_client
     project, other = await _project(client), await _project(client)
-    source = await _verified_source(client, project, document())
-    imported = await client.post(_batch_path(project), headers=auth_headers(), json={"source_id": source["source_id"]})
+    imported = await client.post(_batch_path(project), headers=auth_headers(), json=document())
     assert imported.status_code == 201, imported.text
     before = await _counts(project)
     hidden = await client.get(_batch_path(other) + "/" + imported.json()["batch_id"], headers=auth_headers())
     assert hidden.status_code == 404 and hidden.json()["error"]["code"] == "task_import_batch_not_found", hidden.text
-    refused = await client.post(_batch_path(other), headers=auth_headers(), json={"source_id": source["source_id"]})
+    source = imported.json()
+    refused = await client.get(_path(other, source), headers=auth_headers())
     assert refused.status_code == 404 and refused.json()["error"]["code"] == "task_import_source_not_found", refused.text
     for response in (hidden, refused):
         assert source["source_id"] not in response.text and source["sha256"] not in response.text
@@ -287,9 +274,8 @@ async def test_missing_current_authority_cannot_replay_or_read_committed_batch(i
     """Original receipts and claimed roles cannot replace current covered authority."""
     client = import_source_client
     project = await _project(client)
-    source = await _verified_source(client, project, document())
     headers = auth_headers()
-    imported = await client.post(_batch_path(project), headers=headers, json={"source_id": source["source_id"]})
+    imported = await client.post(_batch_path(project), headers=headers, json=document())
     assert imported.status_code == 201, imported.text
     before = await _counts(project)
     if authority == "ungranted_actor":
@@ -299,7 +285,7 @@ async def test_missing_current_authority_cannot_replay_or_read_committed_batch(i
         from tests.authorization.guide_activation.pg_support import revoke_manager_grant
         from tests.authorization.task_authority.test_concurrency import actor_context
         async with db_session.get_session_factory()() as session:
-            parent = await session.get(ArtifactTaskImportSource, source["source_id"])
+            parent = await session.get(ArtifactTaskImportSource, imported.json()["source_id"])
             grant = (await session.scalars(select(AdminRoleGrant).where(
                 AdminRoleGrant.target_actor_profile_id == parent.actor_profile_id,
                 AdminRoleGrant.role == "project_manager", AdminRoleGrant.status == "active",
@@ -317,14 +303,14 @@ async def test_missing_current_authority_cannot_replay_or_read_committed_batch(i
 
     monkeypatch.setattr(PreparedTaskImportSourceAuthorization, "restage_denial", observe)
     for request_headers in (headers, auth_headers()):
-        denied = await client.post(_batch_path(project), headers=request_headers, json={"source_id": source["source_id"]})
+        denied = await client.post(_batch_path(project), headers=request_headers, json=document())
         assert denied.status_code == 403, denied.text
     hidden = await client.get(_batch_path(project) + "/" + imported.json()["batch_id"], headers=auth_headers())
     assert hidden.status_code == 404, hidden.text
     assert await _counts(project) == before
     async with db_session.get_session_factory()() as session:
         events = list(await session.scalars(select(AuditEvent).where(
-            AuditEvent.action_id == "artifact.task_import_source.read",
+            AuditEvent.action_id.in_(("artifact.task_import_source.read", "artifact.task_import_source.declare")),
             AuditEvent.event_type == "SensitiveAuthorizationDenied",
         )))
         decisions = {str(decision.decision_id): (decision, actor) for decision, actor in captured}
@@ -342,7 +328,6 @@ async def test_two_import_roots_wait_on_actual_file_custody_then_recover_one_bat
     """A gated PostgreSQL wait proves concurrent first imports share one original."""
     client = import_source_client
     project = await _project(client)
-    source = await _verified_source(client, project, document(3))
     original = TaskImportBatchCommands._reserve_batch
     first_reserved, second_entered, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
     pids, calls = [], 0
@@ -361,7 +346,7 @@ async def test_two_import_roots_wait_on_actual_file_custody_then_recover_one_bat
         return batch
 
     monkeypatch.setattr(TaskImportBatchCommands, "_reserve_batch", gated)
-    path, payload = _batch_path(project), {"source_id": source["source_id"]}
+    path, payload = _batch_path(project), document(3)
     first = asyncio.create_task(client.post(path, headers=auth_headers(), json=payload))
     second = None
     try:
@@ -406,10 +391,10 @@ async def test_distinct_covered_actors_with_reversed_ids_wait_then_roll_back_one
     client = import_source_client
     project = await _project(client)
     value = document(2)
-    source = await _verified_source(client, project, value)
-    async with db_session.get_session_factory()() as session:
-        original_source = await session.get(ArtifactTaskImportSource, source["source_id"])
-        first_context = await actor_context(original_source.actor_profile_id)
+    first_document = json.dumps(value).encode()
+    me = await client.get("/api/v1/actors/me", headers=auth_headers())
+    assert me.status_code == 200, me.text
+    first_context = await actor_context(me.json()["actor_profile_id"])
     set_dev_actor(monkeypatch, roles="project_manager", subject="second-covered-importer")
     admitted = await client.get("/api/v1/actors/me", headers=auth_headers())
     assert admitted.status_code == 200, admitted.text
@@ -418,7 +403,7 @@ async def test_distinct_covered_actors_with_reversed_ids_wait_then_roll_back_one
         second_actor = link.actor_profile_id
     second_context = await actor_context(second_actor)
     value["tasks"].reverse()
-    alternate = await _verified_source(client, project, value)
+    second_document = json.dumps(value).encode()
     first_written, second_entered, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
     pids, first_calls, second_calls = {}, 0, 0
     original = AuthorizedTaskCommands.stage_creation
@@ -441,21 +426,21 @@ async def test_distinct_covered_actors_with_reversed_ids_wait_then_roll_back_one
             await asyncio.wait_for(release.wait(), timeout=30)
         return result
 
-    async def run(context, selected_source):
+    async def run(context, raw):
         async with db_session.get_session_factory()() as session:
             commands = task_import_batch_commands(
                 session, authorization=PreparedTaskAuthorization(session, context), audit=task_transition_audit(session),
                 actor_profile_id=context.actor_profile_id, identity_link_id=context.identity_link_id, settings=get_settings(),
                 source=task_import_source_commands(session, settings=get_settings(), context=context),
             )
-            return await commands.import_source(UUID(project), UUID(selected_source), idempotency_key=uuid4())
+            return await commands.import_upload(UUID(project), raw, idempotency_key=uuid4())
 
     monkeypatch.setattr(AuthorizedTaskCommands, "stage_creation", gate)
-    first = asyncio.create_task(run(first_context, source["source_id"]))
+    first = asyncio.create_task(run(first_context, first_document))
     second = None
     try:
         await asyncio.wait_for(first_written.wait(), timeout=30)
-        second = asyncio.create_task(run(second_context, alternate["source_id"]))
+        second = asyncio.create_task(run(second_context, second_document))
         await asyncio.wait_for(second_entered.wait(), timeout=30)
         deadline = asyncio.get_running_loop().time() + 10
         async with db_session.get_session_factory()() as observer:
@@ -470,7 +455,12 @@ async def test_distinct_covered_actors_with_reversed_ids_wait_then_roll_back_one
         outcomes = await asyncio.wait_for(asyncio.gather(first, second, return_exceptions=True), timeout=30)
         assert isinstance(outcomes[0], TaskImportBatchResponse), outcomes
         assert isinstance(outcomes[1], TaskImportBatchError) and outcomes[1].code == "task_import_external_id_conflict", outcomes
-        assert await _counts(project) == (1, 2, 1, 2, 2, 2)
+        assert await _counts(project) == (1, 2, 2, 2, 2, 2)
+        async with db_session.get_session_factory()() as session:
+            commands = dict((await session.execute(select(
+                TaskImportBatchCommandReceipt.actor_profile_id, TaskImportBatchCommandReceipt.status,
+            ).where(TaskImportBatchCommandReceipt.project_id == project))).all())
+            assert commands == {str(first_context.actor_profile_id): "committed", str(second_actor): "pending"}
     finally:
         release.set()
         for pending in (first, second):
@@ -492,10 +482,9 @@ async def test_normal_create_takes_common_authority_before_competing_external_id
 
     client = import_source_client
     project = await _project(client)
-    source = await _verified_source(client, project, document(2))
-    async with db_session.get_session_factory()() as session:
-        parent = await session.get(ArtifactTaskImportSource, source["source_id"])
-        context = await actor_context(parent.actor_profile_id)
+    me = await client.get("/api/v1/actors/me", headers=auth_headers())
+    assert me.status_code == 200, me.text
+    context = await actor_context(me.json()["actor_profile_id"])
     held, entered, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
     pids = {}
     stage, authorize = TaskImportBatchCommands._stage_rows, AuthorizedTaskCommands.authorize_creation
@@ -508,7 +497,7 @@ async def test_normal_create_takes_common_authority_before_competing_external_id
         return result
 
     async def observe_manual(commands, prepared):
-        if json.loads(prepared.payload_json)["source_type"] == "manual":
+        if "source_type" not in json.loads(prepared.payload_json):
             pids["waiter"] = await commands._session.scalar(select(func.pg_backend_pid()))
             entered.set()
         return await authorize(commands, prepared)
@@ -524,7 +513,7 @@ async def test_normal_create_takes_common_authority_before_competing_external_id
 
     monkeypatch.setattr(TaskImportBatchCommands, "_stage_rows", hold_import)
     monkeypatch.setattr(AuthorizedTaskCommands, "authorize_creation", observe_manual)
-    first = asyncio.create_task(client.post(_batch_path(project), headers=auth_headers(), json={"source_id": source["source_id"]}))
+    first = asyncio.create_task(client.post(_batch_path(project), headers=auth_headers(), json=document(2)))
     second = None
     try:
         await asyncio.wait_for(held.wait(), timeout=30)
@@ -557,10 +546,12 @@ async def test_native_commit_refuses_partial_or_foreign_custody(import_source_cl
     client = import_source_client
     project = await _project(client)
     value = document(2)
-    source = await _verified_source(client, project, value)
     foreign_receipt, foreign_task = None, None
     if substitution == "foreign_verification":
-        alternate = await _verified_source(client, project, value)
+        foreign_project = await _project(client)
+        control = await client.post(_batch_path(foreign_project), headers=auth_headers(), json=value)
+        assert control.status_code == 201, control.text
+        alternate = control.json()
         from app.modules.artifacts.models import ArtifactPutAttempt, ArtifactVerificationJob, ArtifactVerificationReceipt
         async with db_session.get_session_factory()() as session:
             foreign_receipt = await session.scalar(select(ArtifactVerificationReceipt.id).join(
@@ -612,10 +603,10 @@ async def test_native_commit_refuses_partial_or_foreign_custody(import_source_cl
 
         event.listen(Session, "before_flush", retain_pending)
     try:
-        rejected = await client.post(_batch_path(project), headers=auth_headers(), json={"source_id": source["source_id"]})
+        rejected = await client.post(_batch_path(project), headers=auth_headers(), json=value)
         assert rejected.status_code == 503, rejected.text
         assert rejected.json()["error"]["retryable"] is True
-        assert await _counts(project) == before
+        assert await _counts(project) == (*before[:2], before[2] + 1, *before[3:])
     finally:
         if substitution == "pending_header":
             event.remove(Session, "before_flush", retain_pending)
@@ -627,8 +618,8 @@ async def test_committed_custody_rejects_direct_sql_mutation(import_source_clien
     """Each native table refuses row mutation and statement-level truncation."""
     client = import_source_client
     project = await _project(client)
-    source = await _verified_source(client, project, document())
-    imported = await client.post(_batch_path(project), headers=auth_headers(), json={"source_id": source["source_id"]})
+    headers = auth_headers()
+    imported = await client.post(_batch_path(project), headers=headers, json=document())
     assert imported.status_code == 201, imported.text
     async with db_session.get_session_factory()() as session, session.begin():
         before = list((await session.execute(text(f"select to_jsonb(t) from {table} t order by id"))).scalars())
@@ -648,5 +639,50 @@ async def test_committed_custody_rejects_direct_sql_mutation(import_source_clien
             async with session.begin_nested():
                 await session.execute(text(statement))
         assert list((await session.execute(text(f"select to_jsonb(t) from {table} t order by id"))).scalars()) == before
-    recovered = await client.post(_batch_path(project), headers=auth_headers(), json={"source_id": source["source_id"]})
+    recovered = await client.post(_batch_path(project), headers=headers, json=document())
     assert recovered.status_code == 201 and recovered.json() == imported.json(), recovered.text
+
+
+@pytest.mark.parametrize("fault", ["row", "duplicate_key"])
+async def test_invalid_import_is_rejected_at_first_parser_with_safe_corrections(
+    import_source_client, monkeypatch, fault,
+):
+    """Malformed input fails before provider writes; valid content creates tasks."""
+    import app.modules.tasks.task_import_batches as owner
+    client = import_source_client
+    project = await _project(client)
+    value = document(2)
+    secret = "private-import-value-do-not-reflect"
+    if fault == "row":
+        value["tasks"][1]["title"] = {secret: secret}
+        raw = json.dumps(value).encode()
+        expected_path, expected_code = ["body", "tasks", 1, "title"], "string_type"
+    else:
+        raw = ('{"' + secret + '":1,"' + secret + '":2,' + json.dumps(value)[1:]).encode()
+        expected_path, expected_code = ["body"], "invalid_json"
+    parsed = []
+    original = owner.parse_task_import
+
+    def observed(content):
+        parsed.append(content)
+        return original(content)
+
+    monkeypatch.setattr(owner, "parse_task_import", observed)
+    response = await client.post(_batch_path(project), content=raw,
+        headers=auth_headers() | {"Content-Type": "application/json"})
+    assert response.status_code == 422, response.text
+    assert parsed == [raw]
+    assert secret not in response.text
+    assert response.json()["error"]["code"] == "task_import_json_invalid"
+    violation = response.json()["error"]["violations"][0]
+    assert (violation["path"], violation["code"]) == (expected_path, expected_code)
+    assert await _counts(project) == (0, 0, 0, 0, 0, 0)
+    async with db_session.get_session_factory()() as session:
+        assert await session.scalar(select(func.count()).select_from(ArtifactPutAttempt).where(
+            ArtifactPutAttempt.task_import_source_id.is_not(None),
+        )) == 0
+    accepted = await client.post(_batch_path(project), headers=auth_headers(),
+                                 json=document(2))
+    assert accepted.status_code == 201, accepted.text
+    assert len(parsed) == 3  # Includes verification of the stored source on successful creation.
+    assert await _counts(project) == (1, 2, 1, 2, 2, 2)

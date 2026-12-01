@@ -1,6 +1,7 @@
 """SQL-port query and classification proof; real contention remains in PostgreSQL."""
 
-from dataclasses import asdict, replace
+from dataclasses import replace
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, call
 from uuid import UUID
@@ -9,22 +10,35 @@ import pytest
 from sqlalchemy import and_
 from sqlalchemy.dialects import postgresql
 
-from app.modules.projects import submission_policy_mutation_service as module
+from app.modules.projects import submission_policy_mutation_repository as module
+from app.modules.projects.guide_compilation.proposal_authority import proposal_resource_json
+from tests.projects.guide_compilation.proposals.contract_support import authority_case
 from app.modules.projects.submission_policy_mutation_repository import (
     SubmissionPolicyMutationReplayRepository,
 )
-from projects.submission_policy_mutations import rows
+
 
 
 @pytest.fixture
 def repo_case():
-    facts = rows.replay_facts()
-    values = asdict(facts)
-    del values["resource_context"]
-    values["resource_context_json"] = facts.resource_context.model_dump(mode="json")
-    values["resource_context_digest"] = module.authorization_resource_digest(facts.resource_context)
+    actor, target, facts, _receipt = authority_case()
+    values = dict(
+        actor_profile_id=str(actor.actor_profile_id),
+        identity_link_id=str(actor.identity_link_id),
+        action_id=facts.locator.action_id,
+        idempotency_key=UUID(int=9),
+        request_digest=facts.request_digest,
+        resource_context_json=proposal_resource_json(facts),
+        resource_context_digest=facts.digest,
+        operation_id=facts.locator.operation_id,
+        project_id=str(target.project_id),
+        guide_id=str(target.guide_id),
+        source_snapshot_id=str(target.source_snapshot_id),
+        policy_id=str(target.artifact_policy_id),
+        setup_generation=target.setup_generation,
+    )
     record = SimpleNamespace(
-        id=rows.OPERATION,
+        id=values["operation_id"],
         status="pending",
         **values,
         service_identity=None,
@@ -47,7 +61,7 @@ def repo_case():
     repository.find_human_namespace = AsyncMock(
         side_effect=AssertionError("exact operation must not use namespace fallback")
     )
-    return SimpleNamespace(session=session, repository=repository, record=record, values=values)
+    return SimpleNamespace(session=session, repository=repository, record=record, values=values, facts=facts)
 
 
 @pytest.mark.parametrize("status,expected", [("pending", "pending"), ("committed", "replayed")])
@@ -55,9 +69,9 @@ async def test_reservation_classifies_existing_exact_row(repo_case, status, expe
     case = repo_case
     case.record.status = status
     if status == "committed":
-        case.record.response_json = {"id": str(rows.POLICY)}
-        case.record.committed_policy_id = str(rows.POLICY)
-        case.record.committed_at = rows.NOW
+        case.record.response_json = {"id": str(case.values["policy_id"])}
+        case.record.committed_policy_id = str(case.values["policy_id"])
+        case.record.committed_at = datetime(2026, 1, 1, tzinfo=UTC)
     assert await case.repository.reserve(**case.values) == (expected, case.record)
     case.repository.find_by_operation.assert_awaited_once_with(case.record.operation_id)
     case.repository.find_human_namespace.assert_not_awaited()
@@ -68,7 +82,7 @@ async def test_reservation_classifies_existing_exact_row(repo_case, status, expe
     "field,value",
     [
         ("request_digest", "sha256:" + "c" * 64),
-        ("idempotency_key", rows.OPERATION),
+        ("idempotency_key", UUID(int=99)),
         ("action_id", "project.submission_artifact_policy.update"),
     ],
 )
@@ -82,22 +96,20 @@ async def test_reservation_rejects_changed_operation_facts(repo_case, field, val
 
 async def test_reservation_rejects_different_operation_in_human_namespace(repo_case):
     case = repo_case
-    original = rows.replay_facts()
     operation, link = UUID(int=99), UUID(int=100)
-    digest = "sha256:" + "e" * 64
-    # A new identity link changes operation custody, not the actor/key namespace.
     facts = replace(
-        original,
+        case.facts,
+        locator=replace(case.facts.locator, operation_id=operation, identity_link_id=link),
+        request_digest="sha256:" + "e" * 64,
+    )
+    # Changed link/operation cannot escape the existing actor/key namespace.
+    values = dict(case.values,
         operation_id=operation,
         identity_link_id=str(link),
-        request_digest=digest,
-        resource_context=original.resource_context.model_copy(
-            update={"operation_id": operation, "request_digest": digest}
-        ),
+        request_digest=facts.request_digest,
+        resource_context_json=proposal_resource_json(facts),
+        resource_context_digest=facts.digest,
     )
-    # Use the unchanged validator to establish admissible input, not an expected
-    # SQL/result oracle. Lookup selectors and mismatch below remain independent.
-    values = module.SubmissionPolicyMutationService._replay_values(facts)
     selectors = {
         name: values[name]
         for name in (
@@ -124,12 +136,12 @@ async def test_reservation_rejects_different_operation_in_human_namespace(repo_c
 
 async def test_reservation_insert_binds_exact_values(repo_case):
     case = repo_case
-    case.session.scalar.return_value = rows.OPERATION
+    case.session.scalar.return_value = case.values["operation_id"]
     assert await case.repository.reserve(**case.values) == ("claimed", case.record)
     case.repository.find_by_operation.assert_not_awaited()
     case.repository.find_human_namespace.assert_not_awaited()
     case.session.get.assert_awaited_once_with(
-        module.SubmissionPolicyMutationIdempotencyRecord, rows.OPERATION
+        module.SubmissionPolicyMutationIdempotencyRecord, case.values["operation_id"]
     )
     compiled = case.session.scalar.await_args.args[0].compile(dialect=postgresql.dialect())
     assert {key: value for key, value in compiled.params.items() if key != "id"} == {
@@ -178,18 +190,18 @@ async def test_namespace_query_binds_exact_human_selectors(repo_case):
     case = repo_case
     await SubmissionPolicyMutationReplayRepository.find_human_namespace(
         case.repository,
-        actor_profile_id=str(rows.ACTOR),
-        idempotency_key=rows.KEY,
+        actor_profile_id=case.values["actor_profile_id"],
+        idempotency_key=case.values["idempotency_key"],
     )
     sql, params = predicates(case.session.scalar.await_args.args[0])
     assert sql == " AND ".join(
         [
-            expected_predicate("actor_profile_id", str(rows.ACTOR)),
+            expected_predicate("actor_profile_id", case.values["actor_profile_id"]),
             expected_predicate("service_identity", None),
-            expected_predicate("idempotency_key", rows.KEY),
+            expected_predicate("idempotency_key", case.values["idempotency_key"]),
         ]
     )
-    assert params == {"actor_profile_id_1": str(rows.ACTOR), "idempotency_key_1": rows.KEY}
+    assert params == {"actor_profile_id_1": case.values["actor_profile_id"], "idempotency_key_1": case.values["idempotency_key"]}
 
 
 @pytest.mark.parametrize(
@@ -201,9 +213,10 @@ async def test_human_reservation_cannot_adopt_retained_service_custody(repo_case
 
 
 async def test_operation_lookup_uses_exact_operation_predicate(repo_case):
+    case = repo_case
     repo_case.session.scalar.return_value = repo_case.record
     result = await SubmissionPolicyMutationReplayRepository.find_by_operation(
-        repo_case.repository, rows.OPERATION
+        repo_case.repository, case.values["operation_id"]
     )
     assert result is repo_case.record
     sql, params = predicates(repo_case.session.scalar.await_args.args[0])
@@ -211,7 +224,7 @@ async def test_operation_lookup_uses_exact_operation_predicate(repo_case):
         sql
         == "submission_policy_mutation_idempotency_records.operation_id = %(operation_id_1)s::UUID"
     )
-    assert params == {"operation_id_1": rows.OPERATION}
+    assert params == {"operation_id_1": case.values["operation_id"]}
 
 
 @pytest.mark.parametrize("matched", [False, True])
@@ -229,9 +242,9 @@ async def test_completion_requires_exact_pending_row(repo_case, matched):
             "resource_context_json",
         }
     }
-    case.session.scalar.return_value = rows.OPERATION if matched else None
+    case.session.scalar.return_value = case.values["operation_id"] if matched else None
     call = case.repository.complete(
-        **values, response_json={"id": str(rows.POLICY)}, committed_policy_id=str(rows.POLICY)
+        **values, response_json={"id": str(case.values["policy_id"])}, committed_policy_id=str(case.values["policy_id"])
     )
     if matched:
         assert await call is None

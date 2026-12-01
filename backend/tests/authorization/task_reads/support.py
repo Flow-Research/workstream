@@ -26,9 +26,12 @@ async def create_task(access, project, manager, *, ready=True):
     assert response.status_code == 201, response.text
     task = UUID(response.json()["id"])
     if ready:
-        for command in ("screen", "release"):
-            response = await client.post(f"/api/v1/tasks/{task}/{command}", headers=manager.headers | {"Idempotency-Key": str(uuid4())}, json={"reason": "Prepare governed task"})
-            assert response.status_code == 200, response.text
+        response = await client.post(
+            f"/api/v1/projects/{project}/tasks/{task}/publish",
+            headers=manager.headers | {"Idempotency-Key": str(uuid4())},
+            json={"reason": "Publish governed task"},
+        )
+        assert response.status_code == 200, response.text
     return task
 
 

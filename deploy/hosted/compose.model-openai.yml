@@ -5,8 +5,8 @@ services:
     secrets:
       - source: model_proxy_openai_api_key
         target: model_proxy_openai_api_key
-        uid: "${WORKSTREAM_RUNTIME_UID}"
-        gid: "${WORKSTREAM_RUNTIME_GID}"
+        uid: "${WORKSTREAM_RUNTIME_UID:-10001}"
+        gid: "${WORKSTREAM_RUNTIME_GID:-10001}"
         mode: 0400
 
 secrets:

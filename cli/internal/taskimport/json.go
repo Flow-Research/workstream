@@ -12,8 +12,8 @@ import (
 	"unicode/utf8"
 )
 
-// ValidateJSON checks the canonical server input without rewriting its bytes.
-// The commitment is therefore usable for separate declaration and upload.
+// ValidateJSON checks the canonical TaskImportDocument {"tasks": [...]} without
+// rewriting its bytes.
 func ValidateJSON(body []byte) (Conversion, error) {
 	if len(body) == 0 || len(body) > MaxBytes {
 		return Conversion{}, invalid(0, "document", "requires_1_to_8388608_bytes")
@@ -21,28 +21,16 @@ func ValidateJSON(body []byte) (Conversion, error) {
 	if !utf8.Valid(body) {
 		return Conversion{}, invalid(0, "document", "requires_utf8_without_nul")
 	}
-	fields, err := jsonObject(body, map[string]bool{"schema_version": true, "metadata": true, "tasks": true})
+	fields, err := jsonObject(body, map[string]bool{"tasks": true})
 	if err != nil {
 		return Conversion{}, invalid(0, "document", "invalid_json_document")
 	}
-	version, err := jsonString(fields["schema_version"], false)
-	if err != nil || version != "workstream.task_import.v1" {
-		return Conversion{}, invalid(0, "schema_version", "invalid_schema_version")
-	}
-	if raw, present := fields["metadata"]; present {
-		metadata, err := jsonObject(raw, map[string]bool{"label": true})
-		if err != nil {
-			return Conversion{}, invalid(0, "metadata", "invalid_metadata")
-		}
-		if raw, present := metadata["label"]; present && !jsonNull(raw) {
-			label, err := jsonString(raw, false)
-			if err != nil || len(label) == 0 || !validText(label, 255, false) {
-				return Conversion{}, invalid(0, "label", "invalid_label")
-			}
-		}
+	rawTasks, present := fields["tasks"]
+	if !present {
+		return Conversion{}, invalid(0, "tasks", "requires_1_to_500_rows")
 	}
 	var members []json.RawMessage
-	if jsonv2.Unmarshal(fields["tasks"], &members) != nil || len(members) < 1 || len(members) > MaxRows {
+	if jsonv2.Unmarshal(rawTasks, &members) != nil || len(members) < 1 || len(members) > MaxRows {
 		return Conversion{}, invalid(0, "tasks", "requires_1_to_500_rows")
 	}
 	seen := make(map[string]bool)
@@ -51,10 +39,12 @@ func ValidateJSON(body []byte) (Conversion, error) {
 		if err != nil {
 			return Conversion{}, err
 		}
-		if seen[id] {
-			return Conversion{}, invalid(index+1, "external_task_id", "duplicate_external_task_id")
+		if id != "" {
+			if seen[id] {
+				return Conversion{}, invalid(index+1, "external_task_id", "duplicate_external_task_id")
+			}
+			seen[id] = true
 		}
-		seen[id] = true
 	}
 	sum := sha256.Sum256(body)
 	return Conversion{Bytes: body, SHA256: "sha256:" + hex.EncodeToString(sum[:]), ByteCount: len(body), RowCount: len(members)}, nil
@@ -96,19 +86,29 @@ func validateJSONRow(raw []byte, index int) (string, error) {
 	allowed := map[string]bool{
 		"external_task_id": true, "title": true, "description": true, "task_type": true,
 		"difficulty": true, "skill_tags": true, "estimated_time_minutes": true,
-		"acceptance_criteria": true, "rejection_criteria": true,
+		"acceptance_criteria": true, "rejection_criteria": true, "deadline_at": true,
 	}
 	fields, err := jsonObject(raw, allowed)
 	if err != nil {
 		return "", invalid(index, "row", "invalid_json_row")
 	}
 	var id string
+	if raw, present := fields["external_task_id"]; present && !jsonNull(raw) {
+		value, err := jsonString(raw, false)
+		if err != nil || value == "" || !validText(value, 200, false) {
+			return "", invalid(index, "external_task_id", "invalid_field")
+		}
+		if strings.TrimSpace(value) != value || strings.IndexFunc(value, unicode.IsControl) >= 0 {
+			return "", invalid(index, "external_task_id", "ambiguous_external_task_id")
+		}
+		id = value
+	}
 	for _, field := range []struct {
 		name     string
 		maximum  int
 		required bool
 	}{
-		{"external_task_id", 200, true}, {"title", 255, true}, {"description", 50000, true},
+		{"title", 255, true}, {"description", 50000, true},
 		{"task_type", 80, false}, {"difficulty", 80, false},
 		{"acceptance_criteria", 50000, false}, {"rejection_criteria", 50000, false},
 	} {
@@ -120,11 +120,11 @@ func validateJSONRow(raw []byte, index int) (string, error) {
 		if err != nil || !validText(value, field.maximum, field.required) {
 			return "", invalid(index, field.name, "invalid_field")
 		}
-		if field.name == "external_task_id" {
-			if strings.TrimSpace(value) != value || strings.IndexFunc(value, unicode.IsControl) >= 0 {
-				return "", invalid(index, field.name, "ambiguous_external_task_id")
-			}
-			id = value
+	}
+	if raw, present := fields["deadline_at"]; present && !jsonNull(raw) {
+		value, err := jsonString(raw, false)
+		if err != nil || !validDeadline(value) {
+			return "", invalid(index, "deadline_at", "invalid_deadline")
 		}
 	}
 	if raw, present := fields["skill_tags"]; present {

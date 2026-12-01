@@ -243,7 +243,7 @@ def test_project_create_reflected_error_metadata_does_not_leak_bearer(cli):
             result = invoke(cli, origin, token=token)
             assert_failure(result, "api_error")
             assert "outcome_unknown" not in json.loads(result.stderr)["error"]
-            assert "correlation_id" not in json.loads(result.stderr)["error"]
+            assert token not in result.stderr
         assert len(requests) == 2
 
 

@@ -18,7 +18,9 @@ from app.modules.artifacts.api import (
     SubmissionAdmissionMaterial,
 )
 from app.modules.artifacts.api.submission_admission import ConsumedSubmissionAdmissionRequest
-from app.modules.artifacts.submission_manifest import SubmissionManifest
+from app.modules.artifacts.api.submission_manifest import (
+    SubmissionManifest,
+)
 from app.modules.checkers.api.external_policy import validate_stored_external_post_policy
 from app.modules.artifacts.models import (
     ArtifactBinding,
@@ -112,6 +114,13 @@ class SubmissionAdmissionConsumptionService:
             raise SubmissionAdmissionConsumptionError(
                 "submission_bundle_admission_unavailable"
             )
+        if (
+            type(request.accepted_operation_id) is not UUID
+            or admission.source_operation_id != str(request.accepted_operation_id)
+        ):
+            raise SubmissionAdmissionConsumptionError("submission_bundle_admission_unavailable")
+        await self._session.execute(text("SELECT public.require_source_submission_admission(a) "
+            "FROM public.submission_bundle_admissions a WHERE id=:id"), {"id": admission.id})
         if admission.status == "stale":
             raise SubmissionAdmissionConsumptionError(
                 "submission_bundle_admission_stale"
@@ -286,8 +295,7 @@ class SubmissionAdmissionConsumptionService:
         except (TypeError, ValueError):
             return False
         return bool(
-            admission.pre_submit_evidence_set_id is None
-            and admission.selected_pre_submit_run_id is not None
+            admission.selected_pre_submit_run_id is not None
             and policy.policy_sha256 == admission.selected_post_submit_policy_sha256
             and content.id == admission.artifact_content_id
             and content.sha256 == admission.archive_sha256
@@ -302,7 +310,6 @@ class SubmissionAdmissionConsumptionService:
         context = request.task_context
         references = context.locked_project_context
         predecessor = context.predecessor
-        revision = context.revision_context
         return bool(
             admission.actor_profile_id == str(context.contributor_id)
             and admission.project_id == str(references.project_id)
@@ -314,17 +321,6 @@ class SubmissionAdmissionConsumptionService:
             == (predecessor.version if predecessor is not None else None)
             and admission.checker_remediation_manifest_id
             == context.checker_remediation_manifest_id
-            and (predecessor is None or (
-                revision is not None and revision.disposition == "ready"
-                and revision.source_submission_id == predecessor.submission_id
-                and revision.source_routing_manifest_id == context.checker_remediation_manifest_id
-            ))
-            and admission.revision_preparation_id == (
-                revision.preparation_id if revision is not None else None
-            )
-            and admission.revision_preparation_sha256 == (
-                revision.preparation_sha256 if revision is not None else None
-            )
             and admission.guide_version == references.guide_version
             and admission.source_snapshot_id == str(references.source_snapshot_id)
             and admission.source_snapshot_sha256 == references.source_snapshot_hash

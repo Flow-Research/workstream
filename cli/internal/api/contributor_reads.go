@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 )
 
 // PageQuery selects one page of a signed list: the caller's own work or a
@@ -22,7 +21,6 @@ type PageQuery struct {
 	State        *string
 	Status       *string
 	UpdatedSince *string
-	Outcome      *string
 }
 
 type ActiveGuide struct {
@@ -68,8 +66,36 @@ type ContributorAssignment struct {
 	Compensation       CompensationTerms `json:"compensation"`
 	LatestSubmission   *LatestSubmission `json:"latest_submission"`
 	Revision           *RevisionContext  `json:"revision"`
-	NextAction         string            `json:"next_action"`
 	UpdatedAt          string            `json:"updated_at"`
+}
+
+type AssignmentIntake struct {
+	OperationID  string                  `json:"operation_id"`
+	Stage        string                  `json:"stage"`
+	FailureCode  *string                 `json:"failure_code"`
+	Submission   *string                 `json:"submission_id"`
+	Feedback     []json.RawMessage       `json:"pre_submission_results"`
+	Stalled      bool                    `json:"operationally_stalled"`
+	PostProgress *PostSubmissionProgress `json:"post_submission_progress"`
+}
+
+type AcceptedAssignmentEvidence struct {
+	ContributionID string              `json:"contribution_id"`
+	SubmissionID   string              `json:"submission_id"`
+	ArtifactHash   string              `json:"artifact_hash"`
+	Awards         []ContributionAward `json:"awards"`
+}
+
+type AssignmentStatus struct {
+	Assignment           ContributorAssignment       `json:"assignment"`
+	CurrentStatus        string                      `json:"current_status"`
+	StatusReason         *string                     `json:"status_reason"`
+	NextAction           string                      `json:"next_action"`
+	Intake               *AssignmentIntake           `json:"intake"`
+	PostFindings         []ContributorFinding        `json:"post_submission_results"`
+	FeedbackSubmissionID *string                     `json:"feedback_submission_id"`
+	NextCursor           *string                     `json:"next_cursor"`
+	AcceptedEvidence     *AcceptedAssignmentEvidence `json:"accepted_evidence"`
 }
 
 type ContributorAssignmentPage struct {
@@ -116,33 +142,6 @@ type ContributorWorkSummary struct {
 	AwardTotals []CompensationAward `json:"award_totals"`
 }
 
-type PreparationSummary struct {
-	PreparationID             string                   `json:"preparation_id"`
-	TaskID                    string                   `json:"task_id"`
-	AssignmentID              string                   `json:"assignment_id"`
-	Outcome                   string                   `json:"outcome"`
-	State                     string                   `json:"state"`
-	StorageStatus             *string                  `json:"storage_status"`
-	InfrastructureFailureCode *string                  `json:"infrastructure_failure_code"`
-	ArchiveSHA256             string                   `json:"archive_sha256"`
-	ArchiveByteCount          *big.Int                 `json:"archive_byte_count"`
-	FindingCounts             *SubmissionFindingCounts `json:"finding_counts"`
-	AdmissionID               *string                  `json:"admission_id"`
-	SubmissionID              *string                  `json:"submission_id"`
-	CreatedAt                 string                   `json:"created_at"`
-	CompletedAt               *string                  `json:"completed_at"`
-}
-
-type PreparationDetail struct {
-	PreparationSummary
-	Findings []json.RawMessage `json:"findings"`
-}
-
-type PreparationPage struct {
-	Items  []PreparationSummary `json:"items"`
-	Cursor *string              `json:"next_cursor"`
-}
-
 func optionalUUID(value *string) bool { return value == nil || submissionSelector(*value) }
 
 func oneOf(value string, allowed ...string) bool {
@@ -163,12 +162,8 @@ var attemptStatuses = []string{"evaluation_pending", "review_pending", "accepted
 func (q PageQuery) encode() (string, error) { return q.encodeWith(attemptStatuses) }
 
 // encodeWith validates and encodes every set filter; status is checked
-// against the list's own stored statuses. Only preparation lists accept an
-// outcome, through encodePreparations.
+// against the list's own stored statuses.
 func (q PageQuery) encodeWith(statuses []string) (string, error) {
-	if q.Outcome != nil {
-		return "", errors.New("only preparation lists accept --outcome")
-	}
 	if q.Limit < 1 || q.Limit > 100 || (q.Cursor != nil && !validTaskCursor(*q.Cursor)) ||
 		!optionalUUID(q.ProjectID) || !optionalUUID(q.TaskID) ||
 		(q.State != nil && !oneOf(*q.State, "active", "closed")) ||
@@ -186,22 +181,6 @@ func (q PageQuery) encodeWith(statuses []string) (string, error) {
 		}
 	}
 	return query.Encode(), nil
-}
-
-// encodePreparations encodes a preparation list page and its optional outcome.
-func (q PageQuery) encodePreparations() (string, error) {
-	outcome := q.Outcome
-	if outcome != nil && !oneOf(*outcome, preparationOutcomes...) {
-		return "", errors.New("--outcome must be " + strings.Join(preparationOutcomes, ", "))
-	}
-	q.Outcome = nil
-	query, err := q.encode()
-	if err != nil || outcome == nil {
-		return query, err
-	}
-	values, _ := url.ParseQuery(query)
-	values.Set("outcome", *outcome)
-	return values.Encode(), nil
 }
 
 func (c *Client) contributorPage(ctx context.Context, path string, q PageQuery) (json.RawMessage, map[string]json.RawMessage, []json.RawMessage, error) {
@@ -292,14 +271,13 @@ func validLatestSubmission(raw json.RawMessage, value *LatestSubmission) bool {
 
 func decodeContributorAssignment(raw json.RawMessage) (ContributorAssignment, bool) {
 	var value ContributorAssignment
-	fields, err := contextObject(raw, &value, []string{"assignment_id", "project_id", "task_id", "title", "state", "assignment_status", "claimed_at", "compensation", "next_action", "updated_at"}, nil)
+	fields, err := contextObject(raw, &value, []string{"assignment_id", "project_id", "task_id", "title", "state", "assignment_status", "claimed_at", "compensation", "updated_at"}, nil)
 	if err != nil || !requiredNullable(fields, "task_status", "started_at", "released_at", "locked_guide_version", "latest_submission", "revision") ||
 		!validUUID(value.AssignmentID) || !validUUID(value.ProjectID) || !validUUID(value.TaskID) ||
 		!oneOf(value.State, "active", "closed") ||
 		!oneOf(value.AssignmentStatus, "active", "completed", "revision_expired", "revision_exhausted", "authority_revoked") ||
 		(value.State == "active") != (value.AssignmentStatus == "active") || (value.State == "closed" && value.TaskStatus != nil) ||
 		(value.TaskStatus != nil && !oneOf(*value.TaskStatus, taskStatuses...)) ||
-		!oneOf(value.NextAction, "prepare_submission", "awaiting_evaluation", "revise", "none") ||
 		!validTime(value.ClaimedAt) || !validTime(value.UpdatedAt) || !ValidCompensation(value.Compensation) ||
 		(value.StartedAt != nil && !validTime(*value.StartedAt)) || (value.ReleasedAt != nil && !validTime(*value.ReleasedAt)) {
 		return value, false
@@ -308,6 +286,58 @@ func decodeContributorAssignment(raw json.RawMessage) (ContributorAssignment, bo
 		return value, false
 	}
 	return value, value.Revision == nil || validateRevisionContext(fields["revision"], value.Revision) == nil
+}
+
+// TaskAssignment reads current status and bounded intake and evaluation feedback for an owned claim.
+func (c *Client) TaskAssignment(ctx context.Context, assignment string, limit int, cursor *string) (Result[AssignmentStatus], error) {
+	var result Result[AssignmentStatus]
+	if !submissionSelector(assignment) ||
+		limit < 1 || limit > 100 || (cursor != nil && !validTaskCursor(*cursor)) {
+		return result, errors.New("task status requires an assignment UUID and a valid feedback page")
+	}
+	query := url.Values{"limit": {strconv.Itoa(limit)}}
+	if cursor != nil {
+		query.Set("cursor", *cursor)
+	}
+	path := "/api/v1/actors/me/assignments/" + canonicalUUID(assignment)
+	raw, err := c.request(ctx, http.MethodGet, path, query.Encode(), nil)
+	if err != nil {
+		return result, err
+	}
+	var value AssignmentStatus
+	fields, err := contextObject(raw, &value, []string{"assignment", "current_status", "next_action", "post_submission_results"}, nil)
+	if err != nil || !requiredNullable(fields, "status_reason", "intake", "feedback_submission_id", "next_cursor", "accepted_evidence") ||
+		!c.safeMutationResponse(raw) || !validOptionalID(value.FeedbackSubmissionID) ||
+		!oneOf(value.CurrentStatus, append(append([]string{}, taskStatuses...), "closed", "rejected")...) ||
+		!oneOf(value.NextAction, "submit", "awaiting_intake", "awaiting_evaluation", "revise", "wait_for_processing", "contact_operator", "none") ||
+		len(value.PostFindings) > limit || !validateContributorFindings(fields["post_submission_results"], value.PostFindings) ||
+		(value.NextCursor != nil && (!validTaskCursor(*value.NextCursor) || len(value.PostFindings) == 0)) {
+		return result, &Failure{Code: "invalid_api_response"}
+	}
+	row, ok := decodeContributorAssignment(fields["assignment"])
+	if !ok || !sameUUID(row.AssignmentID, assignment) ||
+		(value.FeedbackSubmissionID != nil && (row.LatestSubmission == nil ||
+			!sameUUID(*value.FeedbackSubmissionID, row.LatestSubmission.SubmissionID))) {
+		return result, &Failure{Code: "invalid_api_response"}
+	}
+	value.Assignment = row
+	if intake := value.Intake; intake != nil {
+		part, err := contextObject(fields["intake"], intake, []string{"operation_id", "stage", "pre_submission_results", "operationally_stalled"}, nil)
+		if err != nil || !requiredNullable(part, "failure_code", "submission_id", "post_submission_progress") ||
+			!validPostSubmissionProgress(part["post_submission_progress"], intake.PostProgress) || !validUUID(intake.OperationID) ||
+			!validOptionalID(intake.Submission) || intake.Feedback == nil || !validPreSubmissionResults(intake.Feedback, false) {
+			return result, &Failure{Code: "invalid_api_response"}
+		}
+	}
+	if accepted := value.AcceptedEvidence; accepted != nil {
+		if _, err := contextObject(fields["accepted_evidence"], accepted, []string{"contribution_id", "submission_id", "artifact_hash", "awards"}, nil); err != nil ||
+			value.CurrentStatus != "accepted" || !validUUID(accepted.ContributionID) ||
+			row.LatestSubmission == nil || !sameUUID(accepted.SubmissionID, row.LatestSubmission.SubmissionID) ||
+			!contextPolicyDigest.MatchString(accepted.ArtifactHash) || accepted.Awards == nil {
+			return result, &Failure{Code: "invalid_api_response"}
+		}
+	}
+	return Result[AssignmentStatus]{Raw: raw, Value: value}, nil
 }
 
 // MyAssignments lists the caller's claims in projects where it holds a Submitter grant.
@@ -411,86 +441,4 @@ func (c *Client) MySummary(ctx context.Context, project *string) (Result[Contrib
 func contextObjectError(raw json.RawMessage, value any, required ...string) bool {
 	_, err := contextObject(raw, value, required, nil)
 	return err != nil
-}
-
-// validPreparation checks one preparation summary; callers bind its task or project.
-func validPreparation(fields map[string]json.RawMessage, value PreparationSummary) bool {
-	if !requiredNullable(fields, "storage_status", "infrastructure_failure_code", "finding_counts", "admission_id", "submission_id", "completed_at") ||
-		!validUUID(value.PreparationID) || !validUUID(value.TaskID) || !validUUID(value.AssignmentID) ||
-		!oneOf(value.Outcome, "pending", "passed", "failed", "infrastructure_failed") ||
-		!oneOf(value.State, "checking", "checks_failed", "infrastructure_failed", "storing", "ready", "submitted", "stale") ||
-		!policyHash.MatchString(value.ArchiveSHA256) || value.ArchiveByteCount == nil || value.ArchiveByteCount.Sign() <= 0 ||
-		!validTime(value.CreatedAt) || (value.CompletedAt != nil && !validTime(*value.CompletedAt)) ||
-		!optionalUUID(value.AdmissionID) || !optionalUUID(value.SubmissionID) ||
-		(value.State == "submitted") != (value.SubmissionID != nil) || (value.State == "ready") != (value.AdmissionID != nil) {
-		return false
-	}
-	if value.FindingCounts != nil {
-		var counts SubmissionFindingCounts
-		return validFindingCounts(fields["finding_counts"], &counts)
-	}
-	return true
-}
-
-func preparationsPath(task string) (string, error) {
-	if !submissionSelector(task) {
-		return "", errors.New("TASK_ID must be a UUID")
-	}
-	return "/api/v1/tasks/" + url.PathEscape(task) + "/submission-bundle-preparations", nil
-}
-
-// Preparations lists the caller's ZIP preparations for one task, newest first.
-func (c *Client) Preparations(ctx context.Context, task string, q PageQuery) (Result[PreparationPage], error) {
-	var result Result[PreparationPage]
-	path, err := preparationsPath(task)
-	if err != nil {
-		return result, err
-	}
-	query, err := q.encodePreparations()
-	if err != nil {
-		return result, err
-	}
-	raw, fields, items, err := c.readPage(ctx, path, query, q.Limit)
-	if err != nil {
-		return result, err
-	}
-	page := PreparationPage{Items: make([]PreparationSummary, 0, len(items))}
-	if json.Unmarshal(fields["next_cursor"], &page.Cursor) != nil {
-		return result, &Failure{Code: "invalid_api_response"}
-	}
-	seen := map[[16]byte]bool{}
-	for _, item := range items {
-		var value PreparationSummary
-		itemFields, err := contextObject(item, &value, []string{"preparation_id", "task_id", "assignment_id", "outcome", "state", "archive_sha256", "archive_byte_count", "created_at"}, nil)
-		id, _ := uuidIdentity(value.PreparationID)
-		if err != nil || !validPreparation(itemFields, value) || !sameUUID(value.TaskID, task) || seen[id] {
-			return result, &Failure{Code: "invalid_api_response"}
-		}
-		seen[id] = true
-		page.Items = append(page.Items, value)
-	}
-	return Result[PreparationPage]{Raw: raw, Value: page}, nil
-}
-
-// Preparation reads one of the caller's preparations with every intake finding.
-func (c *Client) Preparation(ctx context.Context, task, preparation string) (Result[PreparationDetail], error) {
-	var result Result[PreparationDetail]
-	path, err := preparationsPath(task)
-	if err != nil {
-		return result, err
-	}
-	if !submissionSelector(preparation) {
-		return result, errors.New("PREPARATION_ID must be a UUID")
-	}
-	raw, err := c.requestWithResponseLimit(ctx, http.MethodGet, path+"/"+url.PathEscape(preparation), "", nil, "", http.StatusOK, maxSubmissionReadBytes)
-	if err != nil {
-		return result, err
-	}
-	var value PreparationDetail
-	fields, err := contextObject(raw, &value, []string{"preparation_id", "task_id", "assignment_id", "outcome", "state", "archive_sha256", "archive_byte_count", "created_at", "findings"}, nil)
-	if err != nil || !validPreparation(fields, value.PreparationSummary) || !sameUUID(value.TaskID, task) || !sameUUID(value.PreparationID, preparation) ||
-		value.Findings == nil || !validPreSubmissionResults(value.Findings, value.Outcome == "passed") || !c.safeMutationResponse(raw) {
-		return result, &Failure{Code: "invalid_api_response"}
-	}
-	return Result[PreparationDetail]{Raw: raw, Value: value}, nil
 }

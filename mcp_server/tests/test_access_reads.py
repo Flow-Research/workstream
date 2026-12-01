@@ -52,7 +52,7 @@ def _arguments(name: str) -> dict[str, Any]:
 def _response(name: str) -> dict[str, Any]:
     # Representative entries use the backend's frozen catalogue totals.
     if name == "workstream_permissions_list":
-        return {"items": [{"permission_id": "actor.profile.read_any"}], "total": 94}
+        return {"items": [{"permission_id": "actor.profile.read_any"}], "total": 95}
     if name == "workstream_admin_roles_list":
         return {
             "items": [
@@ -222,7 +222,7 @@ def test_permission_catalogue_drift_still_fails_closed(
             {"permission_id": "task.revision.expire"},
             {"permission_id": "task.revision.recover"},
         ],
-        "total": 94,
+        "total": 95,
     }
     if malformation == "unknown_permission":
         payload["items"][0]["permission_id"] = "task.revision.unknown"
@@ -241,7 +241,7 @@ def test_permission_catalogue_drift_still_fails_closed(
 @pytest.mark.parametrize("name", GRANT_TOOLS)
 @pytest.mark.parametrize(
     ("status", "limit", "cursor"),
-    [("active", 1, ""), ("revoked", 100, "x" * 512), ("all", 50, "  a+/=%2F?&b=c._-  ")],
+    [("active", 1, "a"), ("revoked", 100, "x" * 512), ("all", 50, "  a+/=%2F?&b=c._-  ")],
 )
 def test_grant_queries_preserve_bounds_and_opaque_cursor(
     adapter: Adapter, call: Call, name: str, status: str, limit: int, cursor: str
@@ -425,7 +425,6 @@ def test_access_read_api_failures_are_safe_and_not_retried(
     assert result["structuredContent"]["status"] == status
     assert result["structuredContent"]["code"] == code
     for secret in (
-        "private backend diagnostic",
         "private@example.test",
         "private-subject",
         "private-caller-token",
@@ -433,6 +432,10 @@ def test_access_read_api_failures_are_safe_and_not_retried(
         "subject",
     ):
         assert secret not in response.text
+    if status >= 500:
+        assert "private backend diagnostic" not in response.text
+    else:
+        assert result["structuredContent"]["message"] == "private backend diagnostic"
     assert len(received) == 1
 
 

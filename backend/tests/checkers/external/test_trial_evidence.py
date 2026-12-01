@@ -24,7 +24,7 @@ from app.modules.checkers.trial_evidence import TrialEvidenceReservations
 from tests.checkers.execution.support import ControlledSelectedExecution, live_executor, reserve
 from tests.checkers.external.support import post_registry_spec
 from tests.checkers.external.test_trial_profiles import configuration, digest, profile, projection
-from tests.checkers.external.test_revision_materialization import DiagnosticMaterialization
+from tests.checkers.external.support import DiagnosticMaterialization
 from tests.post_submit_materialization_helpers import material_fixture
 from tests.test_checker_materialization import _limits
 

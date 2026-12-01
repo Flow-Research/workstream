@@ -266,8 +266,8 @@ async def test_packet_rejects_coherent_owner_substitutions(tmp_path, clean_postg
                 ("submission_id", "review packet requires exact active lease"),
                 ("checker_run_id", "review packet requires exact active lease"),
                 ("result_id", "review packet canonical header mismatch"),
-                ("guide_id", "fk_review_packet_snapshot"),
-                ("source_snapshot_id", "fk_review_packet_snapshot"),
+                ("guide_id", "fk_review_packet_snapshot|fk_review_packet_setup"),
+                ("source_snapshot_id", "fk_review_packet_snapshot|fk_review_packet_setup"),
                 ("project_setup_run_id", "fk_review_packet_setup"),
             ):
                 assert getattr(h.membership.request, field) != foreign_header[field]

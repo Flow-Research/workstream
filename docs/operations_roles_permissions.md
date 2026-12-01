@@ -91,8 +91,8 @@ or the exact project; own means record-level ownership still applies.
 | Ready task queue/detail | no | no | no | no | no | exact project under guards | exact project under guards |
 | Task claim | no | no | no | no | no | exact project under guards | no |
 | Submission create/read | no | operational projection only | management projection only | no | read covered | own assignment | read-for-review only |
-| Own projects, claims, attempts, preparations and totals | own grants only | own grants only | own grants only | own grants only | own grants only | own records, exact project under current grant | own grants only |
-| Project guides, submissions, assignments, summary, import batches and preparations | no | no | covered, including summary award totals | no | no | no | no |
+| Own projects, claims, attempts and totals | own grants only | own grants only | own grants only | own grants only | own grants only | own records, exact project under current grant | own grants only |
+| Project guides, submissions, assignments, summary and import batches | no | no | covered, including summary award totals | no | no | no | no |
 | Human review decision | no | no | no without reviewer grant | no | no | no | exact project under review guards |
 | Adjudication action | no | no | no | no | no | no | no |
 | Compensation award read and delivery reconciliation | no | no | award read covered | covered | read covered | no | no |
@@ -127,20 +127,31 @@ actions, or unrelated system authority. A caller without local authority for
 the project receives the concealed not-found response. Token roles do not
 affect either read.
 
+Self-profile GET/PATCH responses do not include a placeholder project-grant
+list. Use the project membership and authorization-context reads for actual
+project authority.
+
 `GET /api/v1/actors/me/projects` lists only projects where the caller holds an
 exact-project grant, with the caller's effective admin and contributor roles
 and the active guide identity. `GET /api/v1/actors/me/assignments`,
-`/submissions` and `/summary`, and the contributor's
-`GET /api/v1/tasks/{task_id}/submission-bundle-preparations[/{preparation_id}]`,
-return only the caller's own records in projects where the caller holds a
-current Submitter grant. A project filter or task without that grant, and
-another contributor's preparation, receive the concealed not-found response.
-Administrative grants add no contributor records to these reads.
+`/submissions` and `/summary` return only the caller's own records in projects
+where the caller holds a current Submitter grant. A project filter without that
+grant receives the concealed not-found response. Administrative grants add no
+contributor records to these self reads.
+
+`GET /api/v1/tasks/{task_id}/submission-operations` exposes current intake
+progress and PRE feedback. An exact operation ID is readable by its contributor
+under current Submitter authority, or by a Project Manager whose grant covers
+the project. An idempotency-key lookup is always scoped to the requesting actor;
+a manager uses the exact operation ID to inspect another contributor's intake.
+Wrong-task, foreign-contributor without management authority, and missing
+operations receive the concealed not-found response. Historical preparation
+list/detail routes are removed; their stored evidence is retained.
 
 The Project Manager reads under `/api/v1/projects/{project_id}` (`guides`,
 `guides/{guide_id}`, its `activation-readiness` and
 `documents/{document_id}/content`, `submissions`, `assignments`, `summary`,
-`task-import-batches` and `submission-bundle-preparations`) require a current
+`task-import-batches`) require a current
 Project Manager grant covering the project, system or exact. The summary
 always includes the project's award totals per instrument and unit, because
 the Project Manager role holds `compensation.award.read`; no Finance grant is
@@ -172,7 +183,7 @@ Recovery is a separate, reasoned, audited path.
 | Operation | Permission | Actor |
 |---|---|---|
 | Normal covered task/setup repair | `project.task.manage` | Covered Project Manager |
-| Submission gate repair (planned; unavailable) | `operations.submission_gate.repair` | Operator |
+| Accepted-finalization recovery (internal owner; no public endpoint) | `operations.submission_gate.repair` | Operator |
 | Checker recovery-source discovery (active public read) | `operations.status.read` via `operations.checker_retry_source.list` | System Operator for one exact project |
 | Checker terminal-failure retry (active public operation) | `operations.checker.retry` | System Operator under exact terminal-failure guards |
 | Immutable project model profile provisioning | `project.model_profile.manage` via `project.model_profile.provision` | System Operator for the exact project; approved POST policy separately binds the registered image |

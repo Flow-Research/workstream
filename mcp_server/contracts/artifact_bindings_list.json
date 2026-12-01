@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "2ead3b5105440a4efb634bb25cbd893adaea3e40d9bba168ed51ea1d22d6aa36",
+  "canonical_sha256": "d24cc258d934119ff41a7dab2ac9480fede2920a4ad69377d91428fdd6fa315d",
   "components": {
     "schemas": {
       "ApiError": {
@@ -26,6 +26,18 @@
           "retryable": {
             "title": "Retryable",
             "type": "boolean"
+          },
+          "violations": {
+            "items": {
+              "$ref": "#/components/schemas/ApiViolation"
+            },
+            "maxItems": 20,
+            "title": "Violations",
+            "type": "array"
+          },
+          "violations_truncated": {
+            "title": "Violations Truncated",
+            "type": "boolean"
           }
         },
         "required": [
@@ -33,24 +45,17 @@
           "message",
           "details",
           "correlation_id",
-          "retryable"
+          "retryable",
+          "violations",
+          "violations_truncated"
         ],
         "title": "ApiError",
         "type": "object"
       },
       "ApiErrorResponse": {
         "additionalProperties": false,
-        "description": "Canonical error plus additive legacy compatibility fields.",
+        "description": "One canonical error envelope.",
         "properties": {
-          "detail": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detail"
-          },
           "error": {
             "$ref": "#/components/schemas/ApiError"
           }
@@ -59,6 +64,49 @@
           "error"
         ],
         "title": "ApiErrorResponse",
+        "type": "object"
+      },
+      "ApiViolation": {
+        "additionalProperties": false,
+        "description": "One safe correction to a declared input field or indexed item.",
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "path": {
+            "items": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "maximum": 2147483647.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                }
+              ]
+            },
+            "maxItems": 8,
+            "title": "Path",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "code",
+          "message"
+        ],
+        "title": "ApiViolation",
         "type": "object"
       },
       "ArtifactBindingResponse": {
@@ -136,25 +184,6 @@
         "title": "ArtifactBindingResponse",
         "type": "object"
       },
-      "HTTPValidationError": {
-        "additionalProperties": false,
-        "properties": {
-          "detail": {
-            "items": {
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "error": {
-            "$ref": "#/components/schemas/ApiError"
-          }
-        },
-        "required": [
-          "detail",
-          "error"
-        ],
-        "type": "object"
-      },
       "OperatorPageResponse_ArtifactBindingResponse_": {
         "additionalProperties": false,
         "properties": {
@@ -186,6 +215,7 @@
     }
   },
   "operation": {
+    "description": "List artifact bindings visible to the operator using the supplied filters.",
     "operationId": "list_artifact_bindings_api_v1_operator_artifacts_bindings_get",
     "parameters": [
       {
@@ -217,18 +247,22 @@
         }
       },
       {
+        "description": "Opaque pagination cursor from the previous page's next_cursor.",
         "in": "query",
         "name": "cursor",
         "required": false,
         "schema": {
           "anyOf": [
             {
+              "maxLength": 512,
+              "minLength": 1,
               "type": "string"
             },
             {
               "type": "null"
             }
           ],
+          "description": "Opaque pagination cursor from the previous page's next_cursor.",
           "title": "Cursor"
         }
       },
@@ -381,12 +415,45 @@
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/HTTPValidationError"
+              "$ref": "#/components/schemas/ApiErrorResponse"
             }
           }
         },
         "description": "Validation Error",
         "headers": {
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "429": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        },
+        "description": "Request rate limit reached.",
+        "headers": {
+          "Retry-After": {
+            "description": "When supplied, wait this many seconds before retrying.",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
           "X-Correlation-ID": {
             "required": true,
             "schema": {
@@ -468,10 +535,9 @@
   },
   "schema_version": 1,
   "source": {
-    "action_id": null,
-    "backend_git_sha": "bb39ac10aed24e3484f3155706f7a8902ef97694",
     "method": "GET",
     "openapi_version": "3.1.0",
-    "path": "/api/v1/operator/artifacts/bindings"
+    "path": "/api/v1/operator/artifacts/bindings",
+    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
   }
 }

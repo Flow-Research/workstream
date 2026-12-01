@@ -7,8 +7,8 @@ services:
     secrets:
       - source: github_app_private_key
         target: github_app_private_key
-        uid: "${WORKSTREAM_RUNTIME_UID}"
-        gid: "${WORKSTREAM_RUNTIME_GID}"
+        uid: "${WORKSTREAM_RUNTIME_UID:-10001}"
+        gid: "${WORKSTREAM_RUNTIME_GID:-10001}"
         mode: 0400
 
 secrets:

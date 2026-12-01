@@ -379,3 +379,200 @@ class AuthorityControl(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class SubmissionUploadAuthorization(Base):
+    """Single-use, hash-only upload credential bound to one exact submission attempt."""
+
+    __tablename__ = "submission_upload_authorizations"
+    __table_args__ = (
+        UniqueConstraint(
+            "actor_profile_id",
+            "idempotency_key",
+            name="uq_submission_upload_auth_actor_key",
+        ),
+        UniqueConstraint(
+            "consumed_operation_id",
+            name="uq_submission_upload_auth_consumed_op",
+        ),
+        ForeignKeyConstraint(
+            ["task_id", "project_id"],
+            ["workstream_tasks.id", "workstream_tasks.project_id"],
+            name="fk_submission_upload_auth_task",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["assignment_id", "task_id", "actor_profile_id"],
+            ["task_assignments.id", "task_assignments.task_id", "task_assignments.contributor_id"],
+            name="fk_submission_upload_auth_assignment",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["identity_link_id", "actor_profile_id"],
+            ["actor_identity_links.id", "actor_identity_links.actor_profile_id"],
+            name="fk_submission_upload_auth_identity",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["issuing_grant_id"],
+            ["project_role_grants.id"],
+            name="fk_submission_upload_auth_grant",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["issuance_decision_id"],
+            ["audit_events.id"],
+            name="fk_submission_upload_auth_decision",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["consumed_operation_id"],
+            ["submission_intake_operations.id"],
+            name="fk_submission_upload_auth_operation",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        CheckConstraint(
+            "(get_byte(uuid_send(id), 6) >> 4) = 7 and (get_byte(uuid_send(id), 8) & 192) = 128",
+            name="id_uuid7",
+        ),
+        CheckConstraint("byte_count between 1 and 524288000", name="byte_count"),
+        CheckConstraint(
+            "sha256 ~ '^sha256:[0-9a-f]{64}$' and metadata_sha256 ~ '^sha256:[0-9a-f]{64}$' "
+            "and token_hash ~ '^sha256:[0-9a-f]{64}$'",
+            name="digests",
+        ),
+        CheckConstraint("generation > 0", name="generation"),
+        CheckConstraint("expires_at = issued_at + interval '10 minutes'", name="expiry"),
+        CheckConstraint(
+            "(consumed_at is null and consumed_operation_id is null) or "
+            "(consumed_at is not null and consumed_operation_id is not null "
+            "and consumed_at >= issued_at and consumed_at < expires_at)",
+            name="consumed_shape",
+        ),
+        CheckConstraint(
+            "not (consumed_at is not null and revoked_at is not null)",
+            name="not_both_consumed_and_revoked",
+        ),
+        Index("ix_submission_upload_auth_assignment", "assignment_id"),
+    )
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    project_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    task_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    assignment_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    actor_profile_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    identity_link_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    byte_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(71), nullable=False)
+    feedback: Mapped[str | None] = mapped_column(String(4096), nullable=True)
+    metadata_sha256: Mapped[str] = mapped_column(String(71), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(71), nullable=False)
+    generation: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    issuing_grant_id: Mapped[UUID] = mapped_column(Uuid(), nullable=False)
+    issuance_decision_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    consumed_operation_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()
+    )
+
+
+class GuideDocumentUploadAuthorization(Base):
+    """Single-use, hash-only upload credential bound to one exact guide document upload."""
+
+    __tablename__ = "guide_document_upload_authorizations"
+    __table_args__ = (
+        UniqueConstraint(
+            "actor_profile_id",
+            "idempotency_key",
+            name="uq_guide_doc_upload_auth_actor_key",
+        ),
+        ForeignKeyConstraint(
+            ["project_id"],
+            ["projects.id"],
+            name="fk_guide_doc_upload_auth_project",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["guide_id"],
+            ["project_guides.id"],
+            name="fk_guide_doc_upload_auth_guide",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["document_id"],
+            ["guide_source_snapshot_items.id"],
+            name="fk_guide_doc_upload_auth_document",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["identity_link_id", "actor_profile_id"],
+            ["actor_identity_links.id", "actor_identity_links.actor_profile_id"],
+            name="fk_guide_doc_upload_auth_identity",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        ForeignKeyConstraint(
+            ["issuance_decision_id"],
+            ["audit_events.id"],
+            name="fk_guide_doc_upload_auth_decision",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        CheckConstraint(
+            "(get_byte(uuid_send(id), 6) >> 4) = 7 and (get_byte(uuid_send(id), 8) & 192) = 128",
+            name="id_uuid7",
+        ),
+        CheckConstraint("byte_count > 0", name="byte_count"),
+        CheckConstraint(
+            "sha256 ~ '^sha256:[0-9a-f]{64}$' and metadata_sha256 ~ '^sha256:[0-9a-f]{64}$' "
+            "and token_hash ~ '^sha256:[0-9a-f]{64}$'",
+            name="digests",
+        ),
+        CheckConstraint("generation > 0", name="generation"),
+        CheckConstraint("expires_at = issued_at + interval '10 minutes'", name="expiry"),
+        CheckConstraint(
+            "consumed_at is null or (consumed_at >= issued_at and consumed_at < expires_at)",
+            name="consumed_shape",
+        ),
+        CheckConstraint(
+            "not (consumed_at is not null and revoked_at is not null)",
+            name="not_both_consumed_and_revoked",
+        ),
+        Index("ix_guide_doc_upload_auth_document", "document_id"),
+    )
+
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    project_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    guide_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    document_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    actor_profile_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    identity_link_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    media_type: Mapped[str] = mapped_column(String(128), nullable=False)
+    byte_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(71), nullable=False)
+    metadata_sha256: Mapped[str] = mapped_column(String(71), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(71), nullable=False)
+    generation: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    issuance_decision_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()
+    )

@@ -12,27 +12,36 @@ from app.modules.tasks.models import AuditEvent
 from tests.test_tasks import actor_id, auth_headers, create_started_task, set_dev_actor
 from tests.submission_fixtures import seed_retained_submission
 from tests.test_tasks import complete_submission_payload
-from .support import ME, MANAGER, OTHER, OWNER, as_actor, get_ok, preparations_path, status_of, submitted_case
+from .support import ME, MANAGER, OTHER, OWNER, as_actor, get_ok, status_of, submitted_case
 
 LISTS = ("assignments", "submissions")
 
 
 async def _preparation(task):
     async with db_session.get_session_factory()() as session:
-        return await session.scalar(select(SelectedPreSubmitRun.id).where(SelectedPreSubmitRun.task_id == task))
+        return await session.scalar(select(SelectedPreSubmitRun).where(SelectedPreSubmitRun.task_id == task))
 
 
 async def test_another_contributor_never_receives_the_owners_records(task_client, monkeypatch):
     project, task, _submission = await submitted_case(task_client, monkeypatch)
     preparation = await _preparation(task)
+    [assignment] = (await get_ok(task_client, f"{ME}/assignments", project_id=project))["items"]
+    assignment_path = f"{ME}/assignments/{assignment['assignment_id']}"
+    assert (await get_ok(task_client, assignment_path))["assignment"]["task_id"] == task
     await as_actor(task_client, monkeypatch, OTHER, grant_project=project)
     for name in LISTS:
         assert (await get_ok(task_client, f"{ME}/{name}"))["items"] == []
         assert (await get_ok(task_client, f"{ME}/{name}", project_id=project))["items"] == []
     summary = await get_ok(task_client, f"{ME}/summary", project_id=project)
     assert summary["assignments"] == {"active": 0, "closed": 0} and not any(summary["submissions"].values())
-    assert await status_of(task_client, preparations_path(task)) == 404
-    assert await status_of(task_client, f"{preparations_path(task)}/{preparation}") == 404
+    assert await status_of(
+        task_client, f"/api/v1/tasks/{task}/submission-operations",
+        operation_id=preparation.source_operation_id,
+    ) == 404
+    foreign = await task_client.get(assignment_path, headers=auth_headers())
+    missing = await task_client.get(f"{ME}/assignments/{new_record_id()}", headers=auth_headers())
+    assert foreign.status_code == missing.status_code == 404
+    assert foreign.json()["error"]["code"] == missing.json()["error"]["code"]
 
 
 async def test_project_filter_without_a_submitter_grant_is_not_found(task_client, monkeypatch):
@@ -54,6 +63,9 @@ async def test_project_filter_without_a_submitter_grant_is_not_found(task_client
 async def test_revoked_submitter_loses_every_own_work_read(task_client, monkeypatch):
     project, task, _submission = await submitted_case(task_client, monkeypatch)
     preparation = await _preparation(task)
+    [assignment] = (await get_ok(task_client, f"{ME}/assignments", project_id=project))["items"]
+    assignment_path = f"{ME}/assignments/{assignment['assignment_id']}"
+    assert await status_of(task_client, assignment_path) == 200
     owner = await actor_id(OWNER)
     async with db_session.get_session_factory()() as session:
         grant = await session.scalar(select(ProjectRoleGrant.id).where(
@@ -69,23 +81,32 @@ async def test_revoked_submitter_loses_every_own_work_read(task_client, monkeypa
     for name in LISTS:
         assert (await get_ok(task_client, f"{ME}/{name}"))["items"] == []
         assert await status_of(task_client, f"{ME}/{name}", project_id=project) == 404
-    assert await status_of(task_client, preparations_path(task)) == 404
-    assert await status_of(task_client, f"{preparations_path(task)}/{preparation}") == 404
+    assert await status_of(
+        task_client, f"/api/v1/tasks/{task}/submission-operations",
+        operation_id=preparation.source_operation_id,
+    ) == 404
+    assert await status_of(task_client, assignment_path) == 404
     assert (await get_ok(task_client, f"{ME}/projects"))["items"] == []
 
 
-async def test_preparation_of_another_contributor_is_not_found(task_client, monkeypatch):
+async def test_submission_operation_of_another_contributor_is_not_found(task_client, monkeypatch):
     project, own_task, _submission = await submitted_case(task_client, monkeypatch)
     foreign_task = (await create_started_task(task_client, project, monkeypatch, subject=OTHER))["id"]
     await seed_retained_submission(foreign_task, complete_submission_payload("sha256:foreign"))
     foreign = await _preparation(foreign_task)
     set_dev_actor(monkeypatch, roles="", subject=OWNER)
-    assert await status_of(task_client, preparations_path(foreign_task)) == 404
-    assert await status_of(task_client, f"{preparations_path(foreign_task)}/{foreign}") == 404
-    assert await status_of(task_client, f"{preparations_path(own_task)}/{foreign}") == 404
-    assert await status_of(task_client, f"{preparations_path(own_task)}/{new_record_id()}") == 404
+    for task in (foreign_task, own_task):
+        assert await status_of(
+            task_client, f"/api/v1/tasks/{task}/submission-operations",
+            operation_id=foreign.source_operation_id,
+        ) == 404
     set_dev_actor(monkeypatch, roles="", subject=OTHER)
-    assert (await get_ok(task_client, f"{preparations_path(foreign_task)}/{foreign}"))["preparation_id"] == foreign
+    assert foreign.source_operation_id is not None
+    progress = await get_ok(
+        task_client, f"/api/v1/tasks/{foreign_task}/submission-operations",
+        operation_id=foreign.source_operation_id,
+    )
+    assert progress["operation_id"] == foreign.source_operation_id
 
 
 async def test_each_read_commits_its_exact_decision_and_denials(task_client, monkeypatch):

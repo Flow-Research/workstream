@@ -4,6 +4,8 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
+from tests.checkers.external.support import pre_registry_spec, post_registry_spec
+
 from app.adapters.artifacts import guide_document_manifest_port
 from app.adapters.auth import (
     artifact_policy_projection_authorization,
@@ -47,18 +49,16 @@ def downstream_artifact_proposal():
 
 
 async def create_unified_submission_policy(
-    report_id,
     snapshot_id,
     *,
     proposal=None,
-    post_submit_registry_spec=None,
+    post_submit_registry_spec=post_registry_spec(),
     document_access_factory=None,
 ):
     """Project the actual scripted result, with no manual policy row replacement."""
     sessions = db_session.get_session_factory()
     proposal = proposal or downstream_artifact_proposal()
     await create_compiled_report_fixture(
-        report_id,
         snapshot_id,
         artifact_proposal=proposal,
         post_submit_registry_spec=post_submit_registry_spec,
@@ -173,8 +173,8 @@ async def create_standalone_unified_policy(
     contribution_awards=(),
     human_review_required=True,
     max_revision_rounds=2,
-    pre_submit_registry_spec=None,
-    post_submit_registry_spec=None,
+    pre_submit_registry_spec=pre_registry_spec(),
+    post_submit_registry_spec=post_registry_spec(),
     post_submit_configuration_setup=None,
     post_submit_configurations_setup=None,
     post_submit_specification=None,

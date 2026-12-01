@@ -185,10 +185,6 @@ async def _direct_user_store(
     settings = direct_user_settings(
         tmp_path,
         artifact_stream_buffer_bytes=1024,
-        artifact_s3_connect_timeout_seconds=10,
-        artifact_s3_read_timeout_seconds=30,
-        artifact_s3_write_timeout_seconds=30,
-        artifact_s3_pool_timeout_seconds=5,
         artifact_s3_operation_total_timeout_seconds=60,
     )
     assert settings.artifact_s3_endpoint_url is None
@@ -338,7 +334,6 @@ async def test_first_upload_allows_identity_load_beyond_s3_pool_deadline(
     manager, preparation = _preparation(tmp_path / "scratch")
     try:
         async with _direct_user_store(monkeypatch, tmp_path / "identity", loopback_s3) as case:
-            assert case.settings.artifact_s3_pool_timeout_seconds == 5
             provider_ref = await _upload(case.store, preparation, SOURCE_BYTES)
             assert b"".join([chunk async for chunk in case.store.open(provider_ref)]) == SOURCE_BYTES
             assert loopback_s3.identity_requests == [ACCESS_KEY_ID]

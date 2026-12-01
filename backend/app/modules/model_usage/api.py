@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Literal, Protocol, Self
 from uuid import RFC_4122, UUID
 
+from pydantic_core import PydanticCustomError
 from pydantic import (
     AwareDatetime,
     BaseModel,
@@ -168,29 +169,51 @@ class ProjectModelProfileSpec(ModelCallValue):
     @model_validator(mode="after")
     def coherent_bounds(self) -> Self:
         if self.maximum_response_bytes < 6 * self.maximum_output_bytes + 4096:
-            raise ValueError("model response evidence cannot preserve the maximum output")
+            raise PydanticCustomError(
+                "invalid_value",
+                "Set maximum_response_bytes to at least 6 * maximum_output_bytes + 4096 so escaped JSON response evidence fits.",
+            )
         if len(set(self.allowed_tools)) != len(self.allowed_tools):
-            raise ValueError("model profile tools must be unique")
+            raise PydanticCustomError(
+                "invalid_value",
+                "List each tool name in allowed_tools only once.",
+            )
         if tuple(sorted(self.allowed_tools)) != self.allowed_tools:
-            raise ValueError("model profile tools must be canonical")
+            raise PydanticCustomError(
+                "invalid_value",
+                "Sort allowed_tools alphabetically in canonical order.",
+            )
         if not self.allowed_tools and (
             self.maximum_tool_calls != 0 or self.maximum_tool_output_bytes != 0
         ):
-            raise ValueError("tool-free model profiles cannot reserve tool capacity")
+            raise PydanticCustomError(
+                "invalid_value",
+                "Set maximum_tool_calls and maximum_tool_output_bytes to 0 when allowed_tools is empty.",
+            )
         if self.allowed_tools and (
             self.maximum_tool_calls == 0 or self.maximum_tool_output_bytes == 0
         ):
-            raise ValueError("tool-enabled model profiles require finite tool bounds")
+            raise PydanticCustomError(
+                "invalid_value",
+                "Provide positive maximum_tool_calls and maximum_tool_output_bytes when allowed_tools is non-empty.",
+            )
         bounded_totals = (
-            (self.maximum_request_bytes, self.maximum_total_request_bytes),
-            (self.maximum_response_bytes, self.maximum_total_response_bytes),
-            (self.maximum_input_tokens, self.maximum_total_input_tokens),
-            (self.maximum_output_tokens, self.maximum_total_output_tokens),
+            ("maximum_request_bytes", "maximum_total_request_bytes", self.maximum_request_bytes, self.maximum_total_request_bytes),
+            ("maximum_response_bytes", "maximum_total_response_bytes", self.maximum_response_bytes, self.maximum_total_response_bytes),
+            ("maximum_input_tokens", "maximum_total_input_tokens", self.maximum_input_tokens, self.maximum_total_input_tokens),
+            ("maximum_output_tokens", "maximum_total_output_tokens", self.maximum_output_tokens, self.maximum_total_output_tokens),
         )
-        if any(per_call > total for per_call, total in bounded_totals):
-            raise ValueError("model run totals cannot be smaller than one call")
-        if any(total > per_call * self.maximum_calls for per_call, total in bounded_totals):
-            raise ValueError("model run totals exceed the finite call envelope")
+        for per_name, total_name, per_call, total in bounded_totals:
+            if per_call > total:
+                raise PydanticCustomError(
+                    "invalid_value",
+                    f"Set {total_name} to at least {per_name}.",
+                )
+            if total > per_call * self.maximum_calls:
+                raise PydanticCustomError(
+                    "invalid_value",
+                    f"Set {total_name} to at most {per_name} * maximum_calls.",
+                )
         return self
 
     @property
@@ -270,23 +293,22 @@ class ProjectModelBudgetConfigurationSpec(ModelCallValue):
 
     project_id: UUID
     configuration_version: StrictInt = Field(ge=1)
-    authorized_total_nanodollars: Nanodollars
+    authorized_total_nanodollars: StrictInt = Field(gt=0)
     externally_reconciled_prior_spend_nanodollars: Nanodollars
-    lifetime_limit_nanodollars: Nanodollars
+    lifetime_limit_nanodollars: StrictInt = Field(gt=0)
 
     _decode_public_uuid = field_validator("project_id", mode="before")(_public_uuid)
 
     @model_validator(mode="after")
     def positive_limit(self) -> Self:
-        if self.lifetime_limit_nanodollars <= 0:
-            raise ValueError("model budget limit must be positive")
-        if self.authorized_total_nanodollars <= 0:
-            raise ValueError("model authorization ceiling must be positive")
         if (
             self.externally_reconciled_prior_spend_nanodollars + self.lifetime_limit_nanodollars
             > self.authorized_total_nanodollars
         ):
-            raise ValueError("model metered allowance exceeds the reconciled authorization")
+            raise PydanticCustomError(
+                "model_budget_allowance_exceeded",
+                "externally_reconciled_prior_spend_nanodollars + lifetime_limit_nanodollars must not exceed authorized_total_nanodollars.",
+            )
         return self
 
 
@@ -1095,8 +1117,8 @@ class ModelUsageInspectionPort(Protocol):
 class ModelCallCurrentExecutionPort(Protocol):
     """Require one current authorized checker execution without granting model effects."""
 
-    async def require_current(self, facts: ModelCallExecutionFacts, slot: ModelPaidSlotKey) -> None:
-        """Require current TASK and checker lease custody before attaching a paid slot."""
+    async def require_current(self, facts: ModelCallExecutionFacts, slot: ModelPaidSlotKey) -> datetime:
+        """Require current custody and return its database-timed live grant limit."""
         ...
 
     async def require_recovery_current(

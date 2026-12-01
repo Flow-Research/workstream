@@ -5,13 +5,14 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps.auth import get_auth_verification_result
 from app.api.deps.authorization import prepared_authorization_service, resolve_authorization_actor
 from app.api.deps.rate_controls import get_rate_control_service
-from app.core.api_controls import StructuredHTTPException
+from app.core.api_controls import StructuredHTTPException, require_idempotency_key
+from app.core.api_validation import ApiViolation
 from app.db.session import get_db_session
 from app.modules.actors.service import ResolvedActor
 from app.modules.api_controls.service import RateControlService
@@ -20,6 +21,7 @@ from app.modules.authorization.prepared import PreparedAuthorizationService
 from app.modules.projects.policy_mutation_service import (
     PolicyMutationConflict,
     ProjectPolicyMutationService,
+    policy_selector_etag,
 )
 from app.modules.projects.schemas import (
     ReviewPolicyInput,
@@ -34,23 +36,8 @@ from app.schemas.auth import AuthVerificationResult
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-def require_policy_mutation_key(
-    idempotency_key: Annotated[str, Header(alias="Idempotency-Key")],
-) -> UUID:
-    """Parse the required policy-mutation replay key."""
-    try:
-        return UUID(idempotency_key)
-    except ValueError as exc:
-        raise StructuredHTTPException(
-            status_code=422,
-            detail="Idempotency-Key must be a UUID",
-            error_code="validation_error",
-            error_message="Idempotency-Key must be a UUID",
-        ) from exc
-
-
 async def policy_authorization_actor(
-    key: Annotated[UUID, Depends(require_policy_mutation_key)],
+    key: Annotated[UUID, Depends(require_idempotency_key)],
     request: Request,
     result: Annotated[AuthVerificationResult, Depends(get_auth_verification_result)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
@@ -73,7 +60,7 @@ async def get_policy_prepared_authorization_service(
 
 
 async def policy_authorization(
-    key: Annotated[UUID, Depends(require_policy_mutation_key)],
+    key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(policy_authorization_actor)],
     prepared: Annotated[
         PreparedAuthorizationService,
@@ -84,10 +71,45 @@ async def policy_authorization(
     return key, resolved, prepared
 
 
-def _error(exc: ProjectServiceError):
+IF_MATCH_HEADER = Annotated[
+    str,
+    Header(
+        alias="If-Match",
+        min_length=1,
+        max_length=128,
+        description=(
+            'Optimistic concurrency ETag from the current policy response, or '
+            '"\\"no-current-policy\\"" when creating the first policy version.'
+        ),
+    ),
+]
+
+
+def _error(exc: ProjectServiceError) -> StructuredHTTPException:
     """Translate one policy mutation domain error to HTTP."""
     if isinstance(exc, PolicyMutationConflict):
         code = str(exc)
+        if code == "policy_precondition_invalid":
+            return StructuredHTTPException(
+                status_code=422,
+                detail=code,
+                error_code=code,
+                error_message='If-Match must be a valid policy ETag or "no-current-policy".',
+                violations=(
+                    ApiViolation(
+                        path=("header", "If-Match"),
+                        code="invalid_if_match",
+                        message='Provide the current policy ETag or "no-current-policy" for the first version.',
+                    ),
+                ),
+            )
+        if code == "policy_precondition_failed":
+            return StructuredHTTPException(
+                status_code=412,
+                detail=code,
+                error_code=code,
+                error_message="Policy version has changed; fetch the latest policy ETag and retry.",
+            )
         return StructuredHTTPException(
             status_code=409,
             detail=code,
@@ -95,13 +117,30 @@ def _error(exc: ProjectServiceError):
             error_message="Policy mutation conflicts with current state",
             retryable=code == "idempotency_pending",
         )
-    return HTTPException(status_code=exc.status_code, detail=str(exc))
+    detail = str(exc)
+    return StructuredHTTPException(
+        status_code=exc.status_code,
+        detail=detail,
+        error_code=(
+            "resource_not_found"
+            if exc.status_code == 404
+            else "invalid_request"
+            if exc.status_code in (400, 422)
+            else "policy_mutation_error"
+        ),
+        error_message=detail or "Policy mutation failed.",
+    )
 
 
-async def _finish(session: AsyncSession, outcome):
-    """Commit a new mutation or roll back a replay-only transaction."""
+async def _finish(session: AsyncSession, response: Response, outcome):
+    """Commit a new mutation or roll back a replay-only transaction and emit ETag."""
     await (session.rollback() if outcome.replayed else session.commit())
-    return outcome.response
+    body = outcome.response
+    if body.policy_hash:
+        response.headers["ETag"] = policy_selector_etag(
+            str(body.id), body.policy_generation, body.policy_hash
+        )
+    return body
 
 
 @router.put(
@@ -113,7 +152,8 @@ async def replace_review_policy(
     project_id: UUID,
     guide_id: UUID,
     payload: ReviewPolicyInput,
-    if_match: Annotated[str, Header(alias="If-Match")],
+    if_match: IF_MATCH_HEADER,
+    response: Response,
     authorization: Annotated[
         tuple[UUID, ResolvedActor, PreparedAuthorizationService],
         Depends(policy_authorization),
@@ -126,7 +166,7 @@ async def replace_review_policy(
         outcome = await ProjectPolicyMutationService(session).replace_review_policy(
             resolved, prepared, key, if_match, project_id, guide_id, payload
         )
-        return await _finish(session, outcome)
+        return await _finish(session, response, outcome)
     except ProjectServiceError as exc:
         await session.rollback()
         raise _error(exc) from exc
@@ -141,7 +181,8 @@ async def replace_revision_policy(
     project_id: UUID,
     guide_id: UUID,
     payload: RevisionPolicyInput,
-    if_match: Annotated[str, Header(alias="If-Match")],
+    if_match: IF_MATCH_HEADER,
+    response: Response,
     authorization: Annotated[
         tuple[UUID, ResolvedActor, PreparedAuthorizationService],
         Depends(policy_authorization),
@@ -154,7 +195,7 @@ async def replace_revision_policy(
         outcome = await ProjectPolicyMutationService(session).replace_revision_policy(
             resolved, prepared, key, if_match, project_id, guide_id, payload
         )
-        return await _finish(session, outcome)
+        return await _finish(session, response, outcome)
     except ProjectServiceError as exc:
         await session.rollback()
         raise _error(exc) from exc

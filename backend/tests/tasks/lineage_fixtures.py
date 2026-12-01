@@ -17,7 +17,7 @@ from app.modules.tasks.models import TaskAssignment, WorkstreamTask
 
 
 async def seed_started_task_for_artifact_test(connection, params):
-    """Screen/ready through TASK, then arrange the exact assignment for ART-only tests."""
+    """Publish through TASK, then arrange the exact assignment for ART-only tests."""
     async with AsyncSession(bind=connection, expire_on_commit=False) as session:
         task = WorkstreamTask(
             id=params["task"],
@@ -42,8 +42,8 @@ async def seed_started_task_for_artifact_test(connection, params):
         commands = task_commands(session, authorization=PreparedTaskAuthorization(session, context),
                                  audit=task_transition_audit(session), actor_profile_id=context.actor_profile_id,
                                  settings=get_settings())
-        await commands.screen(UUID(task.id), "ART fixture initial screening", idempotency_key=new_record_id())
-        await commands.release(UUID(task.id), "ART fixture ready", idempotency_key=new_record_id())
+        await commands.publish(UUID(task.project_id), UUID(task.id), "Publish evidence task",
+                               idempotency_key=new_record_id())
         session.add(
             TaskAssignment(
                 id=params["assignment"],

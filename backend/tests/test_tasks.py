@@ -32,6 +32,7 @@ from sqlalchemy.schema import CreateIndex
 
 from projects.guide_fixtures import complete_guide_payload
 from tests.projects.policy_read_faults import corrupt_locked_policy_reads
+from tests.checkers.external.support import post_registry_spec
 from auth_concurrency_support import wait_for_named_database_lock
 from tests.submission_fixtures import seed_retained_submission, route_retained_checker_remediation
 
@@ -43,8 +44,6 @@ from app.main import create_app
 from app.modules.actors.models import (
     ActorIdentityLink,
     ActorProfile,
-    LegacyActorIdentity,
-    LegacyWorkflowEligibility,
 )
 from app.modules.projects.models import (
     EffectiveProjectSubmissionArtifactPolicy,
@@ -389,16 +388,6 @@ async def test_task_repository_delegates_audit_persistence() -> None:
         ("_policy_object", ({"rules": []}, "rules"), "effective_policy.rules"),
         ("_optional_policy_text", ({"note": ""}, "note"), "effective_policy.note"),
         ("_optional_policy_non_negative_int", ({"limit": -1}, "limit"), "effective_policy.limit"),
-        (
-            "_required_packet_fields",
-            ({"required_packet_fields": "summary"},),
-            "effective_policy.required_packet_fields",
-        ),
-        (
-            "_required_packet_fields",
-            ({"required_packet_fields": [""]},),
-            "effective_policy.required_packet_fields",
-        ),
         ("_policy_rule_text", ([], "path", "files"), "effective_policy.files"),
         (
             "_policy_rule_text",
@@ -618,8 +607,9 @@ async def create_policy_bundle_for_guide(
     guide_id: str,
     artifact_proposal=None,
     *,
-    post_submit_registry_spec=None,
+    post_submit_registry_spec=post_registry_spec(),
     document_access_factory=None,
+    revision_deadline_hours=48,
 ) -> dict:
     for kind, body in (
         (
@@ -640,7 +630,7 @@ async def create_policy_bundle_for_guide(
             "revision",
             {
                 "max_revision_rounds": 7,
-                "revision_deadline_hours": 48,
+                "revision_deadline_hours": revision_deadline_hours,
                 "allowed_resubmission_states": ["needs_revision"],
                 "reviewer_reassignment_rule": "same reviewer preferred",
             },
@@ -678,9 +668,6 @@ def complete_task_payload() -> dict:
         "difficulty": "medium",
         "skill_tags": ["stem", "proofs"],
         "estimated_time_minutes": 45,
-        "source_type": "manual",
-        "source_ref": "local-ticket-1",
-        "source_payload_hash": "hash-123",
         "acceptance_criteria": "Proof is correct and evidence is present.",
         "rejection_criteria": "Proof is unsupported.",
     }
@@ -721,7 +708,8 @@ def complete_submission_payload(package_hash: str = "sha256:package-v1") -> dict
 
 
 async def create_active_project(
-    client: AsyncClient, *, slug: str = "task-queue-project", post_submit_registry_spec=None,
+    client: AsyncClient, *, slug: str = "task-queue-project", post_submit_registry_spec=post_registry_spec(),
+    revision_deadline_hours=48,
 ) -> dict:
     project_response = await client.post(
         "/api/v1/projects",
@@ -744,6 +732,7 @@ async def create_active_project(
     guide = guide_response.json()
     await create_policy_bundle_for_guide(
         client, project["id"], guide["id"], post_submit_registry_spec=post_submit_registry_spec,
+        revision_deadline_hours=revision_deadline_hours,
     )
 
     await seed_active_guide_for_downstream_test(
@@ -772,19 +761,11 @@ async def create_ready_task(
     payload: dict | None = None,
 ) -> dict:
     task = await create_draft_task(client, project_id, payload)
-    screen = await client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
-        headers=auth_headers(),
-        json={"reason": "screening checklist passed"},
+    published = await client.post(
+        f"/api/v1/projects/{project_id}/tasks/{task['id']}/publish", headers=auth_headers(),
     )
-    assert screen.status_code == 200, screen.text
-    release = await client.post(
-        f"/api/v1/tasks/{task['id']}/release",
-        headers=auth_headers(),
-        json={"reason": "release decision recorded"},
-    )
-    assert release.status_code == 200, release.text
-    return release.json()
+    assert published.status_code == 200, published.text
+    return published.json()
 
 
 async def create_started_task(
@@ -867,18 +848,6 @@ async def seed_task_test_actor(subject: str, *, stored_role: str = "worker") -> 
                     linked_by=worker_actor_id,
                     last_verified_at=datetime.now(UTC),
                 ),
-                LegacyActorIdentity(
-                    actor_id=worker_actor_id,
-                    external_subject=subject,
-                    external_issuer="flow-test",
-                    display_name=subject.replace("-", " ").title(),
-                    email=f"{subject}@example.test",
-                    last_seen_roles=[stored_role],
-                    last_claim_snapshot={"seeded_for_task_test": True},
-                    auth_source="dev_mock",
-                    is_dev_auth=True,
-                ),
-
             ]
         )
         await session.commit()
@@ -1089,8 +1058,6 @@ def test_task_models_are_registered_for_alembic_metadata() -> None:
     expected_tables = {
         "actor_profiles",
         "actor_identity_links",
-        "legacy_actor_identities",
-        "legacy_workflow_eligibility",
         "workstream_tasks",
         "task_assignments",
         "submissions",
@@ -1101,10 +1068,10 @@ def test_task_models_are_registered_for_alembic_metadata() -> None:
     assert expected_tables.issubset(Base.metadata.tables)
     assert "worker_profiles" not in Base.metadata.tables
     assert "reviewer_profiles" not in Base.metadata.tables
+    assert "legacy_actor_identities" not in Base.metadata.tables
+    assert "legacy_workflow_eligibility" not in Base.metadata.tables
     assert db_models.ActorProfile is ActorProfile
     assert db_models.ActorIdentityLink is ActorIdentityLink
-    assert db_models.LegacyActorIdentity is LegacyActorIdentity
-    assert db_models.LegacyWorkflowEligibility is LegacyWorkflowEligibility
     assert not hasattr(db_models, "WorkerProfile")
     assert not hasattr(db_models, "ReviewerProfile")
     assert db_models.WorkstreamTask is WorkstreamTask
@@ -1123,8 +1090,6 @@ async def test_chunk4_migration_creates_expected_tables(task_database_env: str) 
     assert {
         "actor_profiles",
         "actor_identity_links",
-        "legacy_actor_identities",
-        "legacy_workflow_eligibility",
         "workstream_tasks",
         "task_assignments",
         "submissions",
@@ -1154,11 +1119,10 @@ def test_task_context_openapi_documents_locked_context_domain_error(path: str) -
     responses = schema["paths"][path]["get"]["responses"]
     response_422 = responses["422"]["content"]["application/json"]["schema"]
 
-    assert {"$ref": "#/components/schemas/HTTPValidationError"} in response_422["oneOf"]
-    domain_schema = next(option for option in response_422["oneOf"] if "properties" in option)
-    assert domain_schema["properties"] == {"error": {"$ref": "#/components/schemas/ApiError"}}
-    assert set(domain_schema["required"]) == {"error"}
-    assert domain_schema["additionalProperties"] is False
+    assert response_422 == {"$ref": "#/components/schemas/ApiErrorResponse"}
+    api_error_response = schema["components"]["schemas"]["ApiErrorResponse"]
+    assert api_error_response["properties"] == {"error": {"$ref": "#/components/schemas/ApiError"}}
+    assert set(api_error_response["required"]) == {"error"}
 
 
 def test_task_locked_context_constraints_bind_task_submission_and_hashes() -> None:
@@ -1261,14 +1225,13 @@ async def test_task_router_service_errors_use_canonical_request_context(
         ("management_locked_context", "GET", f"/api/v1/projects/{new_record_id()}/tasks/{new_record_id()}/locked-context", None),
         ("operational_locked_context", "GET", f"/api/v1/operations/projects/{new_record_id()}/tasks/{new_record_id()}/locked-context", None),
         ("audit_locked_context", "GET", f"/api/v1/audit/projects/{new_record_id()}/tasks/{new_record_id()}/locked-context", None),
-        ("screen", "POST", f"/api/v1/tasks/{new_record_id()}/screen", None),
-        ("release", "POST", f"/api/v1/tasks/{new_record_id()}/release", None),
+        ("publish", "POST", f"/api/v1/projects/{new_record_id()}/tasks/{new_record_id()}/publish", None),
         ("audit_evidence", "GET", f"/api/v1/audit/projects/{new_record_id()}/tasks/{new_record_id()}/evidence", None),
     ]
 
     for service_method, method, path, payload in cases:
         owner = ("app.modules.tasks.authorized_commands.AuthorizedTaskCommands."
-                 if service_method in {"create_task", "screen", "release", "contributor_detail", "contributor_requirements", "management_locked_context", "operational_locked_context", "audit_locked_context", "audit_evidence"}
+                 if service_method in {"create_task", "publish", "contributor_detail", "contributor_requirements", "management_locked_context", "operational_locked_context", "audit_locked_context", "audit_evidence"}
                  else "app.modules.tasks.service.TaskService.")
         monkeypatch.setattr(owner + service_method, fail_with_service_error)
         response = await task_client.request(
@@ -1279,7 +1242,8 @@ async def test_task_router_service_errors_use_canonical_request_context(
         )
 
         assert response.status_code == 400
-        assert response.json()["detail"] == "bounded task failure"
+        assert response.json()["error"]["message"] == "The task request could not be completed. Check its inputs and current task state."
+        assert "bounded task failure" not in response.text
         assert response.json()["error"]["code"] == "invalid_request"
         assert response.json()["error"]["correlation_id"] == response.headers["x-correlation-id"]
 
@@ -1290,7 +1254,8 @@ async def test_task_can_be_created_in_draft(task_client: AsyncClient) -> None:
     assert task["status"] == "draft"
     assert task["locked_guide_version"] is None
     assert task["skill_tags"] == ["stem", "proofs"]
-    assert task["source_ref"] == "local-ticket-1"
+    assert task["source_type"] == "manual"
+    assert task["source_ref"] is None
     assert "required_files" not in task
     assert "required_evidence" not in task
 
@@ -1310,9 +1275,7 @@ async def test_task_create_rejects_task_owned_artifact_requirement_fields(
     )
 
     assert response.status_code == 422
-    error_text = response.text
-    assert "required_files" in error_text
-    assert "required_evidence" in error_text
+    assert "extra_forbidden" in response.text
 
 
 async def test_task_create_and_transitions_reject_client_supplied_policy_context(
@@ -1337,25 +1300,18 @@ async def test_task_create_and_transitions_reject_client_supplied_policy_context
 
     task = await create_draft_task(task_client, project["id"])
     screen_response = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
+        f"/api/v1/projects/{task['project_id']}/tasks/{task['id']}/publish",
         headers=auth_headers(),
         json={"reason": "screen", **locked_context_payload},
     )
     assert screen_response.status_code == 422
 
     valid_screen = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
+        f"/api/v1/projects/{task['project_id']}/tasks/{task['id']}/publish",
         headers=auth_headers(),
         json={"reason": "screen"},
     )
     assert valid_screen.status_code == 200, valid_screen.text
-
-    release_response = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/release",
-        headers=auth_headers(),
-        json={"reason": "release", **locked_context_payload},
-    )
-    assert release_response.status_code == 422
 
 
 async def test_screening_requires_active_guide_context(task_client: AsyncClient) -> None:
@@ -1368,13 +1324,13 @@ async def test_screening_requires_active_guide_context(task_client: AsyncClient)
     task = await create_draft_task(task_client, project_response.json()["id"])
 
     response = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
+        f"/api/v1/projects/{task['project_id']}/tasks/{task['id']}/publish",
         headers=auth_headers(),
         json={"reason": "screen"},
     )
 
     assert response.status_code == 422
-    assert "active guide" in response.json()["detail"]
+    assert "active guide" in response.json()["error"]["message"]
 
 
 async def test_screening_maps_unavailable_active_policy_context_to_controlled_error(
@@ -1390,7 +1346,7 @@ async def test_screening_maps_unavailable_active_policy_context_to_controlled_er
             raise ProjectLockedPolicyContextUnavailable("invalid activation custody")
         patch.setattr(ProjectLockedPolicyRepository, "lock_active_policy_context", unavailable)
         response = await task_client.post(
-            f"/api/v1/tasks/{task['id']}/screen", headers=auth_headers(), json={"reason": "screen"},
+            f"/api/v1/projects/{task['project_id']}/tasks/{task['id']}/publish", headers=auth_headers(), json={"reason": "screen"},
         )
     assert response.status_code == 422
     async with db_session.get_session_factory()() as session:
@@ -1402,18 +1358,23 @@ async def test_screening_maps_unavailable_active_policy_context_to_controlled_er
 @pytest.mark.parametrize("field", ["title", "description"])
 async def test_screening_rejects_missing_task_contract_fields(task_client: AsyncClient, field: str) -> None:
     project = await create_active_project(task_client)
-    payload = complete_task_payload()
-    payload[field] = " \n"
-    task = await create_draft_task(task_client, project["id"], payload)
+    task = await create_draft_task(task_client, project["id"])
+    # Old stored drafts can predate the create/edit input validation.
+    async with db_session.get_session_factory()() as session, session.begin():
+        draft = await session.get(WorkstreamTask, task["id"])
+        setattr(draft, field, "  ")
 
     response = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
+        f"/api/v1/projects/{task['project_id']}/tasks/{task['id']}/publish",
         headers=auth_headers(),
         json={"reason": "screen"},
     )
 
     assert response.status_code == 422
-    assert field in response.json()["detail"]
+    assert response.json()["error"]["violations"] == [{
+        "path": ["task", field], "code": "required_nonempty",
+        "message": "Edit this field on the draft task before publishing.",
+    }]
     async with db_session.get_session_factory()() as session:
         stored = await session.get(WorkstreamTask, task["id"])
         assert stored.status == "draft"
@@ -1427,14 +1388,14 @@ async def test_screening_locks_exact_activated_policy_context(
     task = await create_draft_task(task_client, project["id"])
 
     response = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
+        f"/api/v1/projects/{task['project_id']}/tasks/{task['id']}/publish",
         headers=auth_headers(),
         json={"reason": "screen"},
     )
 
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["status"] == "screening"
+    assert body["status"] == "ready"
     assert body["locked_guide_version"] == "v1"
     assert body["locked_review_policy_id"]
     assert body["locked_review_policy_generation"] == 1
@@ -1486,17 +1447,13 @@ async def test_screening_locks_exact_activated_policy_context(
     )
 
 
-async def test_release_rejects_crossed_post_submit_policy_sidecar(
-    task_client: AsyncClient,
+async def test_claim_rejects_crossed_post_submit_policy_sidecar(
+    task_client: AsyncClient, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     project = await create_active_project(task_client)
-    task = await create_draft_task(task_client, project["id"])
-    screen = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
-        headers=auth_headers(),
-        json={"reason": "screening checklist passed"},
-    )
-    assert screen.status_code == 200, screen.text
+    task = await create_ready_task(task_client, project["id"])
+    await admit_and_grant_project_submitter(task_client, monkeypatch, project["id"], "custody-claimant")
+
     async with db_session.get_session_factory()() as session:
         persisted_task = await session.get(WorkstreamTask, task["id"])
         assert persisted_task is not None
@@ -1513,23 +1470,23 @@ async def test_release_rejects_crossed_post_submit_policy_sidecar(
     from tests.projects.post_submit_fixtures import crossed_post_policy_read
 
     with crossed_post_policy_read(policy_id) as seen:
-        release = await task_client.post(
-            f"/api/v1/tasks/{task['id']}/release",
+        response = await task_client.post(
+            f"/api/v1/tasks/{task['id']}/claim",
             headers=auth_headers(),
-            json={"reason": "release decision recorded"},
+            json={"reason": "Claim under locked rules"},
         )
     assert seen
 
-    assert release.status_code == 422, release.text
-    assert release.json()["error"]["code"] == "task_locked_context_invalid"
-    assert "task locked policy custody is invalid" in release.json()["detail"]
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "task_locked_context_invalid"
+    assert response.json()["error"]["code"] == "task_locked_context_invalid"
     async with db_session.get_session_factory()() as session:
         persisted_task = await session.get(WorkstreamTask, task["id"])
         assert sorted(await session.scalars(select(AuditEvent.id))) == audit_ids
         assert await session.scalar(select(func.count()).select_from(Submission)) == 0
         assert await session.scalar(select(func.count()).select_from(db_models.CheckerRun)) == 0
     assert persisted_task is not None
-    assert persisted_task.status == "screening"
+    assert persisted_task.status == "ready"
     assert persisted_task.locked_post_submit_checker_policy_body == locked_body
 
 
@@ -1540,7 +1497,6 @@ async def test_worker_task_response_redacts_locked_policy_hashes(
 ) -> None:
     project = await create_active_project(task_client)
     payload = complete_task_payload()
-    payload["import_batch_id"] = "private-import-batch"
     payload["external_task_id"] = "private-external-task"
     ready_task = await create_ready_task(task_client, project["id"], payload=payload)
     operator_response = await task_client.get(
@@ -1588,7 +1544,6 @@ async def test_task_context_apis_return_worker_requirements_and_operator_provena
 ) -> None:
     project = await create_active_project(task_client)
     payload = complete_task_payload()
-    payload["import_batch_id"] = "private-import-batch"
     payload["external_task_id"] = "private-external-task"
     started_task = await create_started_task(
         task_client, project["id"], monkeypatch, payload=payload
@@ -1633,12 +1588,8 @@ async def test_task_context_apis_return_worker_requirements_and_operator_provena
     assert requirements.status_code == 200, requirements.text
     requirements_body = requirements.json()
     assert requirements_body["guide_version"] == "v1"
-    assert requirements_body["required_packet_fields"] == [
-        "summary",
-        "package_hash",
-        "artifact_hash_manifest",
-        "worker_attestation",
-    ]
+    assert "required_packet_fields" not in requirements_body
+    assert "attestation_terms" not in requirements_body
     assert requirements_body["required_artifacts"] == [
         {
             "key": "required-artifact-001",
@@ -1689,7 +1640,9 @@ async def test_task_context_apis_return_worker_requirements_and_operator_provena
     )
     assert locked_body["locked_pre_submit_checker_bundle_hash"].startswith("sha256:")
     assert locked_body["locked_post_submit_checker_policy_hash"].startswith("sha256:")
-    assert locked_body["locked_post_submit_checker_policy_body_summary"]["required_checkers"] == []
+    assert locked_body["locked_post_submit_checker_policy_body_summary"]["required_checkers"] == [
+        post_registry_spec().capability_id
+    ]
 
 
 async def test_ready_worker_work_context_omits_private_task_source_fields(
@@ -1698,7 +1651,6 @@ async def test_ready_worker_work_context_omits_private_task_source_fields(
 ) -> None:
     project = await create_active_project(task_client)
     payload = complete_task_payload()
-    payload["import_batch_id"] = "ready-private-import"
     payload["external_task_id"] = "ready-private-external"
     ready_task = await create_ready_task(task_client, project["id"], payload)
     await admit_and_grant_project_submitter(
@@ -1884,24 +1836,18 @@ async def test_tasks_under_same_active_guide_share_project_pre_submit_checker(
     )
 
 
-async def test_release_requires_decision_reason(task_client: AsyncClient) -> None:
+async def test_publish_accepts_an_omitted_reason(task_client: AsyncClient) -> None:
     project = await create_active_project(task_client)
     task = await create_draft_task(task_client, project["id"])
-    screen = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
-        headers=auth_headers(),
-        json={"reason": "screen"},
-    )
-    assert screen.status_code == 200, screen.text
-
     response = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/release",
-        headers=auth_headers(),
-        json={},
+        f"/api/v1/projects/{project['id']}/tasks/{task['id']}/publish", headers=auth_headers(),
     )
-
-    assert response.status_code == 422
-    assert "release decision reason" in response.json()["detail"]
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "ready"
+    events = await stored_task_audit_events(task["id"])
+    assert [(row["event_type"], row["reason"]) for row in events] == [
+        ("TaskCreated", None), ("TaskPublished", "lifecycle_state_changed"),
+    ]
 
 
 async def stored_task_audit_events(task_id: str) -> list[dict]:
@@ -1937,34 +1883,29 @@ async def test_claim_immediately_starts_work_and_writes_one_audit_event(
     events = audit
     assert [event["to_status"] for event in events] == [
         "draft",
-        "screening",
         "ready",
         "in_progress",
     ]
     assert [event["from_status"] for event in events] == [
         None,
         "draft",
-        "screening",
         "ready",
     ]
     assert [event["reason"] for event in events] == [
         None,
-        "screening checklist passed",
-        "release decision recorded",
+        "lifecycle_state_changed",
         "claiming task",
     ]
     assert all(event["created_at"] for event in events)
-    screening_event = next(event for event in events if event["to_status"] == "screening")
-    release_event = next(event for event in events if event["to_status"] == "ready")
-    for event in (screening_event, release_event):
-        assert event["event_payload"]["locked_guide_version"] == "v1"
-        assert event["event_payload"]["locked_review_policy_id"]
-        assert event["event_payload"]["locked_review_policy_generation"] == 1
-        assert event["event_payload"]["locked_review_policy_hash"].startswith("sha256:")
-        assert event["event_payload"]["locked_revision_policy_id"]
-        assert event["event_payload"]["locked_revision_policy_generation"] == 1
-        assert event["event_payload"]["locked_revision_policy_hash"].startswith("sha256:")
-        assert UUID(event["event_payload"]["locked_contribution_policy_version_id"])
+    publication = next(event for event in events if event["to_status"] == "ready")
+    assert publication["event_payload"]["locked_guide_version"] == "v1"
+    assert publication["event_payload"]["locked_review_policy_id"]
+    assert publication["event_payload"]["locked_review_policy_generation"] == 1
+    assert publication["event_payload"]["locked_review_policy_hash"].startswith("sha256:")
+    assert publication["event_payload"]["locked_revision_policy_id"]
+    assert publication["event_payload"]["locked_revision_policy_generation"] == 1
+    assert publication["event_payload"]["locked_revision_policy_hash"].startswith("sha256:")
+    assert UUID(publication["event_payload"]["locked_contribution_policy_version_id"])
     claim_event = next(event for event in events if event["to_status"] == "in_progress")
     assert claim_event["actor_id"] == worker_actor_id
     assert claim_event["actor_roles"] == []
@@ -2106,7 +2047,8 @@ async def test_stored_role_metadata_does_not_authorize_task_creation(
     )
 
     assert response.status_code == 403
-    assert response.json()["detail"] == "Task authority denied"
+    assert response.json()["error"]["code"] == "permission_not_granted"
+    assert "project permissions" in response.json()["error"]["message"]
 
 
 async def test_registered_claim_route_rejects_identity_spoof_fields(
@@ -2135,7 +2077,8 @@ async def test_registered_claim_route_rejects_identity_spoof_fields(
             json={"reason": "claim", field_name: field_value},
         )
         assert response.status_code == 422
-        assert field_name in response.text
+        assert response.json()["error"]["code"] == "invalid_request"
+        assert any(v["code"] == "extra_forbidden" for v in response.json()["error"]["violations"])
 
     async with db_session.get_session_factory()() as session:
         profile = await session.get(ActorProfile, grant["actor_profile_id"])
@@ -2213,28 +2156,24 @@ async def test_different_worker_cannot_claim_or_read_assigned_task(
     assert audit.status_code == 404
 
 
-async def test_release_rejects_detached_effective_policy_not_matching_approval(
+async def test_claim_rejects_detached_effective_policy_not_matching_approval(
     task_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     project = await create_active_project(task_client)
 
-    task = await create_draft_task(task_client, project["id"])
-    screen = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
-        headers=auth_headers(),
-        json={"reason": "screening checklist passed"},
-    )
-    assert screen.status_code == 200, screen.text
+    task = await create_ready_task(task_client, project["id"])
+    await admit_and_grant_project_submitter(task_client, monkeypatch, project["id"], "custody-claimant")
+
     await corrupt_locked_policy_reads(monkeypatch, task["id"], "evidence")
     response = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/release",
+        f"/api/v1/tasks/{task['id']}/claim",
         headers=auth_headers(),
-        json={"reason": "release decision recorded"},
+        json={"reason": "Claim under locked rules"},
     )
 
     assert response.status_code == 422, response.text
-    assert response.json()["detail"] == "task locked policy custody is invalid"
+    assert response.json()["error"]["code"] == "task_locked_context_invalid"
 
     async with db_session.get_session_factory()() as session:
         submissions = (
@@ -2247,28 +2186,24 @@ async def test_release_rejects_detached_effective_policy_not_matching_approval(
     assert checker_runs == []
 
 
-async def test_submission_pre_submit_rejects_hash_consistent_malformed_packaging_policy(
+async def test_claim_rejects_hash_consistent_malformed_packaging_policy(
     task_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     project = await create_active_project(task_client)
 
-    task = await create_draft_task(task_client, project["id"])
-    screen = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
-        headers=auth_headers(),
-        json={"reason": "screening checklist passed"},
-    )
-    assert screen.status_code == 200, screen.text
+    task = await create_ready_task(task_client, project["id"])
+    await admit_and_grant_project_submitter(task_client, monkeypatch, project["id"], "custody-claimant")
+
     await corrupt_locked_policy_reads(monkeypatch, task["id"], "packaging")
     response = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/release",
+        f"/api/v1/tasks/{task['id']}/claim",
         headers=auth_headers(),
-        json={"reason": "release decision recorded"},
+        json={"reason": "Claim under locked rules"},
     )
 
     assert response.status_code == 422, response.text
-    assert response.json()["detail"] == "task locked policy custody is invalid"
+    assert response.json()["error"]["code"] == "task_locked_context_invalid"
 
     async with db_session.get_session_factory()() as session:
         submissions = (
@@ -2281,28 +2216,24 @@ async def test_submission_pre_submit_rejects_hash_consistent_malformed_packaging
     assert checker_runs == []
 
 
-async def test_submission_pre_submit_rejects_hash_consistent_incomplete_checker_bundle(
+async def test_claim_rejects_hash_consistent_incomplete_checker_bundle(
     task_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     project = await create_active_project(task_client)
 
-    task = await create_draft_task(task_client, project["id"])
-    screen = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
-        headers=auth_headers(),
-        json={"reason": "screening checklist passed"},
-    )
-    assert screen.status_code == 200, screen.text
+    task = await create_ready_task(task_client, project["id"])
+    await admit_and_grant_project_submitter(task_client, monkeypatch, project["id"], "custody-claimant")
+
     await corrupt_locked_policy_reads(monkeypatch, task["id"], "bundle")
     response = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/release",
+        f"/api/v1/tasks/{task['id']}/claim",
         headers=auth_headers(),
-        json={"reason": "release decision recorded"},
+        json={"reason": "Claim under locked rules"},
     )
 
     assert response.status_code == 422, response.text
-    assert response.json()["detail"] == "task locked policy custody is invalid"
+    assert response.json()["error"]["code"] == "task_locked_context_invalid"
 
     async with db_session.get_session_factory()() as session:
         submissions = (
@@ -2464,9 +2395,11 @@ async def test_retained_submission_versions_are_readable_without_exposing_packet
     v2_payload = complete_submission_payload("sha256:package-v2")
     v2_payload["artifact_hash_manifest"][0]["hash"] = "sha256:answer-v2"
 
-    v2_id = await seed_retained_submission(
-        started_task["id"], v2_payload, predecessor_id=v1_id,
-    )
+    from tests.tasks.submission_dispatch.accepted_revision_probes import probe_revision_insert
+    with probe_revision_insert():
+        v2_id = await seed_retained_submission(
+            started_task["id"], v2_payload, predecessor_id=v1_id,
+        )
     v2 = await task_client.get(
         f"/api/v1/submissions/{v2_id}", headers=auth_headers(),
     )
@@ -2488,6 +2421,29 @@ async def test_retained_submission_versions_are_readable_without_exposing_packet
     assert dispatch is not None
     assert str(dispatch.checker_remediation_manifest_id) == remediation_id
 
+    # Finalized revisions retain exact accepted custody, independent of the
+    # contributor's later eligibility. Probe the SQL owner with forged records.
+    async with db_session.get_session_factory()() as session:
+        assert await session.scalar(text("""
+            SELECT public.accepted_revision_submission_valid(s, true)
+            FROM public.submissions s WHERE s.id=:id
+        """), {"id": v2_id}) is True
+        for field, value in (
+            ("task_assignment_id", str(new_record_id())),
+            ("contributor_id", str(new_record_id())),
+            ("supersedes_submission_id", str(new_record_id())),
+            ("version", 99),
+            ("locked_review_policy_hash", "sha256:" + "0" * 64),
+        ):
+            with pytest.raises(IntegrityError, match="accepted revision submission custody mismatch"):
+                async with session.begin_nested():
+                    await session.execute(text("""
+                        SELECT public.accepted_revision_submission_valid(
+                            jsonb_populate_record(NULL::public.submissions,
+                                to_jsonb(s) || CAST(:replacement AS jsonb)), true)
+                        FROM public.submissions s WHERE s.id=:id
+                    """), {"id": v2_id, "replacement": json.dumps({field: value})})
+
     listed = await task_client.get(
         f"/api/v1/tasks/{started_task['id']}/submissions",
         headers=auth_headers(),
@@ -2504,6 +2460,8 @@ async def test_retained_submission_versions_are_readable_without_exposing_packet
         headers=auth_headers(),
     )
     assert denied.status_code == 404
+
+
 
 
 async def test_retained_submission_history_preserves_locked_guide_after_activation(
@@ -2614,15 +2572,9 @@ async def test_submitted_task_rejects_earlier_lifecycle_actions_without_new_task
     audit_before = await stored_task_audit_events(started_task["id"])
 
     set_dev_actor(monkeypatch, roles="project_manager", subject="project-manager-subject")
-    screen = await task_client.post(
-        f"/api/v1/tasks/{started_task['id']}/screen",
+    publish = await task_client.post(
+        f"/api/v1/projects/{project['id']}/tasks/{started_task['id']}/publish",
         headers=auth_headers(),
-        json={"reason": "try rescreen"},
-    )
-    release = await task_client.post(
-        f"/api/v1/tasks/{started_task['id']}/release",
-        headers=auth_headers(),
-        json={"reason": "try release"},
     )
     set_dev_actor(monkeypatch, roles="worker", subject="worker-one")
     claim = await task_client.post(
@@ -2632,11 +2584,8 @@ async def test_submitted_task_rejects_earlier_lifecycle_actions_without_new_task
     )
     audit_after = await stored_task_audit_events(started_task["id"])
 
-    assert screen.status_code == 403
-    assert release.status_code == 403
-    assert screen.json()["error"]["code"] == "permission_not_granted"
-    assert release.json()["error"]["code"] == "permission_not_granted"
-    # Canonical AUTH rejects stale manager and contributor resources before TASK writes.
+    assert publish.status_code == 409, publish.text
+    assert publish.json()["error"]["code"] == "task_transition_blocked"
     assert claim.status_code == 403, claim.text
     assert claim.json()["error"]["code"] == "permission_not_granted"
     assert len(audit_after) == len(audit_before)
@@ -2768,7 +2717,7 @@ async def test_database_enforces_unique_submission_version(
             Submission.task_id == started_task["id"]))) == [stored_id]
 
 
-async def test_worker_cannot_create_screen_or_release_tasks(
+async def test_worker_cannot_create_or_publish_tasks(
     task_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2782,19 +2731,12 @@ async def test_worker_cannot_create_screen_or_release_tasks(
         json=complete_task_payload(),
     )
     screen = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/screen",
+        f"/api/v1/projects/{task['project_id']}/tasks/{task['id']}/publish",
         headers=auth_headers(),
         json={"reason": "screen"},
     )
-    release = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/release",
-        headers=auth_headers(),
-        json={"reason": "release"},
-    )
-
     assert create.status_code == 403
     assert screen.status_code == 403
-    assert release.status_code == 403
 
 
 async def test_invalid_transitions_are_rejected(
@@ -2803,11 +2745,6 @@ async def test_invalid_transitions_are_rejected(
     project = await create_active_project(task_client)
     task = await create_draft_task(task_client, project["id"])
 
-    release_from_draft = await task_client.post(
-        f"/api/v1/tasks/{task['id']}/release",
-        headers=auth_headers(),
-        json={"reason": "release"},
-    )
     await admit_and_grant_project_submitter(
         task_client, monkeypatch, project["id"], "draft-task-submitter",
     )
@@ -2817,8 +2754,6 @@ async def test_invalid_transitions_are_rejected(
         json={"reason": "start"},
     )
 
-    assert release_from_draft.status_code == 403
-    assert release_from_draft.json()["error"]["code"] == "permission_not_granted"
     assert claim_from_draft.status_code == 403
     assert claim_from_draft.json()["error"]["code"] == "permission_not_granted"
     async with db_session.get_session_factory()() as session:
@@ -2907,4 +2842,78 @@ async def test_task_metadata_round_trips(task_client: AsyncClient) -> None:
 
     assert task is not None
     assert task.skill_tags == ["stem", "proofs"]
-    assert task.source_payload_hash == "hash-123"
+    assert task.source_type == "manual"
+    assert task.source_payload_hash is None
+
+
+async def test_active_revision_prevents_manager_target_change_before_acceptance(task_client, monkeypatch):
+    """A genuine PM rebase cannot invalidate an in-flight successful PRE."""
+    from app.modules.artifacts.intake.foreground_admission import ForegroundIntakeAdmission
+    from app.modules.tasks.authorized_commands import AuthorizedTaskCommands
+    from tests.tasks.submission_dispatch.accepted_revision_probes import revision_target_snapshot
+
+    project = await create_active_project(task_client)
+    task = await create_started_task(task_client, project["id"], monkeypatch)
+    first = await seed_retained_submission(task["id"], complete_submission_payload())
+    await route_retained_checker_remediation(first)
+    factory = db_session.get_session_factory()
+    original_accept = ForegroundIntakeAdmission.accept
+    original_repair = AuthorizedTaskCommands.repair_revision_context
+    failures, observed = [], []
+
+    async def observe_repair(commands, *args, **kwargs):
+        try:
+            return await original_repair(commands, *args, **kwargs)
+        except IntegrityError as exc:
+            failures.append(str(exc.orig))
+            raise
+
+    async def before_accept(admission, owner, request, terminal_digest, **kwargs):
+        # PRE has committed; T4 has not acquired its transaction or TASK lock.
+        assert request.admission_lineage.predecessor_submission_id == UUID(first)
+        async with factory() as session:
+            pending = (await session.execute(text("""
+                SELECT state,command_metadata FROM submission_intake_operations WHERE id=:id
+            """), {"id": owner.operation_id})).one()
+            assert pending.state == "pre_checking"
+        set_dev_actor(monkeypatch, roles="project_manager", subject="project-manager-subject")
+        guide = await task_client.post(
+            f"/api/v1/projects/{project['id']}/guides", headers=auth_headers(),
+            json=complete_guide_payload("v2"),
+        )
+        assert guide.status_code == 201, guide.text
+        await create_policy_bundle_for_guide(task_client, project["id"], guide.json()["id"])
+        await seed_active_guide_for_downstream_test(
+            factory, project_id=project["id"], guide_id=guide.json()["id"],
+        )
+        before = await revision_target_snapshot(factory, task["id"])
+        assert guide.json()["version"] == "v2" != before[0]["locked_guide_version"]
+        response = await task_client.post(
+            f"/api/v1/projects/{project['id']}/tasks/{task['id']}/revision-context/repair",
+            headers=auth_headers() | {"Idempotency-Key": str(new_record_id())},
+            json={"parent_preparation_id": pending.command_metadata["revision_preparation_id"],
+                  "parent_preparation_sha256": pending.command_metadata["revision_preparation_sha256"],
+                  "reason": "Adopt the corrected active guide after successful PRE"},
+        )
+        assert response.status_code == 503, response.text
+        assert response.json()["error"]["code"] == "task_authority_unavailable"
+        assert len(failures) == 1 and "intake task custody mismatch" in failures[0]
+        assert await revision_target_snapshot(factory, task["id"]) == before
+        set_dev_actor(monkeypatch, roles="worker", subject="worker-one")
+        receipt = await original_accept(admission, owner, request, terminal_digest, **kwargs)
+        assert receipt["status"] == "accepted"
+        observed.append(owner.operation_id)
+        return receipt
+
+    set_dev_actor(monkeypatch, roles="worker", subject="worker-one")
+    with monkeypatch.context() as patch:
+        patch.setattr(ForegroundIntakeAdmission, "accept", before_accept)
+        patch.setattr(AuthorizedTaskCommands, "repair_revision_context", observe_repair)
+        second = await seed_retained_submission(task["id"], complete_submission_payload(), predecessor_id=first)
+    assert len(observed) == 1
+    async with factory() as session:
+        prior, current = await session.get(Submission, first), await session.get(Submission, second)
+        assert current.version == 2 and current.supersedes_submission_id == first
+        assert current.locked_guide_version == prior.locked_guide_version
+        stored_task = await session.get(WorkstreamTask, task["id"])
+        assert stored_task.active_submission_operation_id is None

@@ -20,15 +20,15 @@ FORMAT = "workstream-identifier-inventory-1"
 GENERATION_CLASSIFICATION_FORMAT = "workstream-uuid-generation-classifications-1"
 GENERATION_CLASSIFICATIONS = "identifier_generation_classifications.json"
 SEMANTIC_KEYS = {
+    "submission_source_cleanup_claims": ("intake-operation-owned cleanup tombstone", ("operation_id",)),
+    "submission_source_upload_receipts": ("intake-operation-owned upload receipt", ("operation_id",)),
+    "submission_source_capacity_profiles": ("ART namespace-owned source allocation", ("namespace_id",)),
+    "submission_source_charges": ("intake-operation-owned physical obligation", ("operation_id",)),
     "submission_dispatches": ("submission-owned original dispatch receipt", ("submission_id",)),
     "submission_binding_receipts": ("admission-owned binding authority receipt", ("admission_id",)),
     "review_packet_guide_items": (
         "packet-to-declared-source membership",
         ("packet_id", "source_item_id"),
-    ),
-    "actor_profile_migration_state": (
-        "seeded schema-state singleton, not a record sequence",
-        ("id",),
     ),
     "api_rate_control_counters": ("rate-limit scope and digest", ("control_scope", "key_digest")),
     "artifact_admission_scopes": ("artifact quota scope", ("scope_type", "scope_id")),
@@ -38,7 +38,6 @@ SEMANTIC_KEYS = {
     "checker_submission_fences": ("submission-owned shared primary key", ("submission_id",)),
     "guide_source_extraction_retry_budgets": ("binding-owned shared primary key", ("binding_id",)),
     "iso_4217_currency_codes": ("ISO currency code", ("code",)),
-    "legacy_actor_identities": ("external legacy actor key", ("actor_id",)),
     "model_usage_budget_accounts": (
         "project-owned lifetime budget account",
         ("project_id",),

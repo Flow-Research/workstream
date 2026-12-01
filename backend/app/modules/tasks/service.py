@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,6 +27,7 @@ from app.modules.tasks.lifecycle import (
     ensure_allowed_transition,
 )
 from app.modules.tasks.models import (
+    LOCKED_CONTEXT_REQUIRED_FIELDS,
     WorkstreamTask,
 )
 from app.modules.tasks.api.task_detail import ContributorTaskDetailRequest
@@ -44,68 +45,71 @@ from app.modules.tasks.schemas import (
     TaskResponse,
 )
 
-SUBMISSION_CREATE_REQUIRED_PACKET_FIELDS = (
-    "summary",
-    "package_hash",
-    "artifact_hash_manifest",
-    "worker_attestation",
-)
-LOCKED_CONTEXT_REQUIRED_FIELDS = (
-    "locked_guide_version",
-    "locked_post_submit_checker_policy_id",
-    "locked_post_submit_checker_policy_version",
-    "locked_post_submit_checker_policy_hash",
-    "locked_post_submit_checker_policy_body",
-    "locked_review_policy_id",
-    "locked_review_policy_generation",
-    "locked_review_policy_hash",
-    "locked_revision_policy_id",
-    "locked_revision_policy_generation",
-    "locked_revision_policy_hash",
-    "locked_contribution_policy_version_id",
-    "locked_guide_source_snapshot_id",
-    "locked_guide_source_snapshot_hash",
-    "locked_effective_project_submission_artifact_policy_id",
-    "locked_effective_project_submission_artifact_policy_hash",
-    "locked_pre_submit_checker_policy_id",
-    "locked_pre_submit_checker_bundle_hash",
-)
-
 
 class TaskServiceError(Exception):
     """Base error for task service failures mapped to API responses."""
 
     status_code = 400
+    code = "invalid_request"
+    message = "The task request could not be completed. Check its inputs and current task state."
 
 
 class TaskNotFound(TaskServiceError):
     """Raised when a task id does not match a stored task."""
 
     status_code = 404
+    code = "resource_not_found"
+    message = "Resource not found"
 
 
 class TaskProjectNotReady(TaskServiceError):
     """Raised when a project does not have active guide and policy context."""
 
     status_code = 422
+    code = "task_project_not_ready"
+    message = "An active guide with approved policies is required. Ask the project manager to complete guide activation."
+
+
+class EmptyTaskDraftEdit(TaskServiceError):
+    status_code = 422
+    code = "empty_task_edit"
+    message = "Supply at least one task instruction or metadata field to edit."
+
+
+class TaskDraftChanged(TaskServiceError):
+    status_code = 412
+    code = "task_draft_changed"
+    message = "This draft changed. Read the task again and use its latest ETag before editing."
 
 
 class TaskTransitionBlocked(TaskServiceError):
     """Raised when a task lifecycle transition is blocked by policy."""
 
     status_code = 409
+    code = "task_transition_blocked"
+    message = "This operation is not allowed in the current task state. Read the task status before choosing the next operation."
 
 
 class TaskValidationError(TaskServiceError):
     """Raised when a task is missing fields required by its guide."""
 
     status_code = 422
+    code = "task_validation_failed"
+    message = "Correct the indicated task fields, or reload the task before retrying the operation."
+
+    def __init__(self, message: str, *, fields: tuple[str, ...] = (),
+                 field_context: Literal["request", "task"] = "request") -> None:
+        super().__init__(message)
+        self.fields = fields
+        self.field_context = field_context
 
 
 class TaskAssignmentConflict(TaskServiceError):
     """Raised when a task already has an active Contributor assignment."""
 
     status_code = 409
+    code = "task_assignment_conflict"
+    message = "This task already has an active assignment. Choose another available task."
 
 
 class TaskLockedContextInvalid(TaskServiceError):
@@ -113,6 +117,7 @@ class TaskLockedContextInvalid(TaskServiceError):
 
     status_code = 422
     code = "task_locked_context_invalid"
+    message = "Task locked policy custody is invalid. Ask an operator to investigate; do not change the locked rules."
 
     def __init__(self, message: str, details: dict[str, Any] | None = None) -> None:
         """Create a locked-context error with machine-readable details.
@@ -330,7 +335,6 @@ class TaskService:
                 policy,
                 "merge_algorithm_version",
             ),
-            required_packet_fields=tuple(self._required_packet_fields(policy)),
             required_artifacts=tuple(
                 RequiredArtifactRequirement(
                     key=self._policy_rule_text(rule, "key", "required_artifacts"),
@@ -396,7 +400,6 @@ class TaskService:
                 )
                 for rule in forbidden_artifacts
             ),
-            attestation_terms=tuple(self._policy_string_list(policy, "attestation_terms")),
             manifest_required=self._policy_bool(policy, "manifest_required"),
             artifact_hash_required=self._policy_bool(policy, "artifact_hash_required"),
             artifact_hash_algorithm="sha256",
@@ -515,26 +518,6 @@ class TaskService:
             )
         return value
 
-    def _required_packet_fields(self, policy: dict[str, Any]) -> list[str]:
-        """Return exact submission packet fields required by API and policy."""
-        required_fields: list[str] = []
-        policy_fields = policy.get("required_packet_fields", [])
-        if not isinstance(policy_fields, list):
-            raise TaskLockedContextInvalid(
-                "task locked effective project submission artifact policy is invalid",
-                {"field": "effective_policy.required_packet_fields"},
-            )
-        for field in (*SUBMISSION_CREATE_REQUIRED_PACKET_FIELDS, *policy_fields):
-            if not isinstance(field, str) or not field.strip():
-                raise TaskLockedContextInvalid(
-                    "task locked effective project submission artifact policy is invalid",
-                    {"field": "effective_policy.required_packet_fields"},
-                )
-            normalized = field.strip()
-            if normalized not in required_fields:
-                required_fields.append(normalized)
-        return required_fields
-
     def _policy_rule_text(self, rule: object, key: str, collection: str) -> str:
         """Return a required text field from a locked policy rule or fail closed."""
         if not isinstance(rule, dict):
@@ -650,7 +633,7 @@ class TaskService:
             if not self._field_has_value(field_values.get(field))
         ]
         if missing:
-            raise TaskValidationError(f"task missing required fields: {', '.join(missing)}")
+            raise TaskValidationError(f"task missing required fields: {', '.join(missing)}", fields=tuple(missing), field_context="task")
 
     @staticmethod
     def _field_has_value(value: object) -> bool:

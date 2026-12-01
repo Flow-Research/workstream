@@ -35,7 +35,7 @@ class PermissionDefinitionsResponse(BaseModel):
 
     model_config = _STRICT
     items: tuple[PermissionDefinitionResponse, ...]
-    total: Literal[94]
+    total: Literal[95]
 
 
 class AdminRoleDefinitionResponse(BaseModel):
@@ -58,12 +58,18 @@ class AdminRoleDefinitionsResponse(BaseModel):
 class AdminRoleGrantIssueBody(BaseModel):
     """Request body for one administrative grant issuance."""
 
-    model_config = _STRICT
-    target_actor_profile_id: UUID
+    model_config = ConfigDict(extra="forbid", json_schema_extra={"examples": [{
+        "target_actor_profile_id": "01900000-0000-7000-8000-000000000001",
+        "role": "project_manager",
+        "scope_type": "project",
+        "scope_project_id": "01900000-0000-7000-8000-000000000002",
+        "reason": "Manage tasks for the project.",
+    }]})
+    target_actor_profile_id: UUID = Field(description="Workstream actor profile ID of the grant recipient.")
     role: AdminRole
-    scope_type: AdminScope
-    scope_project_id: UUID | None = None
-    reason: Reason
+    scope_type: AdminScope = Field(description="Access Administrator and Operator require system scope.")
+    scope_project_id: UUID | None = Field(default=None, description="Supply the project ID for project scope. Omit it for system scope.")
+    reason: Reason = Field(description="Reason for issuing the grant, in 1 to 500 UTF-8 bytes.")
 
 
 class AdminRoleGrantRevokeBody(BaseModel):

@@ -705,6 +705,7 @@ async def test_unified_runtime_accepts_complete_sdk_output(monkeypatch, kind):
     [
         ({"agent_version": "wrong"}, "agent version is invalid", "schema_invalid"),
         ({"status": "guide_blocked"}, "blocked compilation requires blocking evidence", "schema_invalid"),
+        ({"status": "draft_ready_with_warnings"}, "warning-ready compilation requires a warning", "schema_invalid"),
         ({"findings": [{"severity": "info", "code": "bad", "message": "token=secret123"}]},
          "model-produced text is unsafe", "unsafe_text"),
     ],

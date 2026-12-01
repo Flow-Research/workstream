@@ -81,7 +81,6 @@ def configure_manual_dispatch(monkeypatch, tmp_path, broker_failure):
     from app.modules.projects import setup_queue
 
     monkeypatch.setenv("WORKSTREAM_CELERY_BROKER_URL", "memory://")
-    monkeypatch.setenv("WORKSTREAM_CELERY_RESULT_BACKEND_URL", "cache+memory://")
     configure_scripted_model_transport(monkeypatch, tmp_path / "unused-model-proxy.sock")
     get_settings.cache_clear()
     from app.workers import project_setup as worker

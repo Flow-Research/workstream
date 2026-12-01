@@ -6,10 +6,21 @@ from app.interfaces.guide_document_tools import GuideDocumentMediaType
 from app.modules.projects.api.task_examples import ProjectGuideTaskExamples
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
+from pydantic_core import PydanticCustomError
 
 
 class ReviewPolicyInput(BaseModel):
@@ -28,9 +39,14 @@ class ReviewPolicyInput(BaseModel):
     ] = "optional"
     requires_second_review: Literal[False] = False
     allowed_decisions: list[Literal["accept", "needs_revision", "reject"]] = Field(
-        default_factory=lambda: ["accept", "needs_revision", "reject"]
+        default_factory=lambda: ["accept", "needs_revision", "reject"],
+        min_length=1,
+        max_length=3,
     )
-    minimum_finding_fields: list[str] = Field(default_factory=list)
+    minimum_finding_fields: list[Annotated[str, Field(min_length=1, max_length=100)]] = Field(
+        default_factory=list,
+        max_length=50,
+    )
 
 
 class RevisionPolicyInput(BaseModel):
@@ -45,7 +61,12 @@ class RevisionPolicyInput(BaseModel):
         min_length=1,
         max_length=1,
     )
-    reviewer_reassignment_rule: str | None = None
+    reviewer_reassignment_rule: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=100,
+        description="Optional reviewer reassignment preference for revision rounds.",
+    )
 
 
 class ProjectGuideDocumentInput(BaseModel):
@@ -101,6 +122,39 @@ class GuideArtifactIngestResponse(BaseModel):
     replayed: bool
 
 
+GuideDocumentSha256 = Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")]
+
+
+class GuideDocumentUploadAuthorizationRequest(BaseModel):
+    """Metadata-only request to authorize one exact streamed guide document upload."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    media_type: GuideDocumentMediaType
+    byte_count: StrictInt = Field(ge=1)
+    sha256: GuideDocumentSha256
+
+
+class GuideDocumentUploadAuthorizationResponse(BaseModel):
+    """Committed single-use guide document upload authorization descriptor."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    authorization_id: UUID
+    generation: StrictInt = Field(ge=1)
+    project_id: UUID
+    guide_id: UUID
+    document_id: UUID
+    idempotency_key: UUID
+    media_type: GuideDocumentMediaType
+    byte_count: StrictInt = Field(ge=1)
+    sha256: GuideDocumentSha256
+    expires_at: AwareDatetime
+    token_type: Literal["GuideDocumentUpload"] = "GuideDocumentUpload"
+    upload_token: str = Field(repr=False)
+    upload_path: str
+
+
 class ProjectSetupRunResponse(BaseModel):
     """Setup status and discoverable immutable compilation/correction lineage."""
 
@@ -153,12 +207,6 @@ class GuideSufficiencyReportCreate(BaseModel):
     summary: str | None = Field(default=None, max_length=2000)
 
 
-class GuideSufficiencyAcknowledgement(BaseModel):
-    """Request schema for acknowledging non-blocking sufficiency warnings."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    acknowledgement_note: str | None = Field(default=None, max_length=1000)
 
 
 class GuideSufficiencyReportResponse(BaseModel):
@@ -173,7 +221,7 @@ class GuideSufficiencyReportResponse(BaseModel):
     source_snapshot_id: str
     source_snapshot_hash: str
     status: str
-    findings: list[dict[str, Any]]
+    findings: list[GuideSufficiencyFindingInput]
     summary: str | None
     agent_name: str | None
     agent_version: str | None
@@ -261,48 +309,8 @@ class SubmissionArtifactPolicyInput(BaseModel):
     )
 
 
-class SubmissionArtifactPolicyCreate(BaseModel):
-    """Request schema for creating a draft project submission artifact policy."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    source_snapshot_id: UUID
-    policy_version: str = Field(min_length=1, max_length=50)
-    policy_body: SubmissionArtifactPolicyInput
-    change_summary: str | None = Field(default=None, max_length=2000)
-
-    @field_validator("policy_version")
-    @classmethod
-    def reject_reserved_agent_policy_version(cls, value: str) -> str:
-        """Reserve agent-derived policy version names for Workstream."""
-        stripped_value = value.strip()
-        if value != stripped_value:
-            raise ValueError("policy_version cannot include surrounding whitespace")
-        if stripped_value.casefold().startswith("agent-"):
-            raise ValueError("policy_version prefix 'agent-' is reserved")
-        return value
 
 
-class SubmissionArtifactPolicyUpdate(BaseModel):
-    """Request schema for creating an authorized replacement draft policy."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    expected_policy_hash: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
-    successor_policy_version: str = Field(min_length=1, max_length=50)
-    policy_body: SubmissionArtifactPolicyInput | None = None
-    change_summary: str | None = Field(default=None, max_length=2000)
-
-    @field_validator("successor_policy_version")
-    @classmethod
-    def reject_reserved_successor_policy_version(cls, value: str) -> str:
-        """Reserve agent-derived policy versions for fixed-service output."""
-        stripped_value = value.strip()
-        if value != stripped_value:
-            raise ValueError("successor_policy_version cannot include surrounding whitespace")
-        if stripped_value.casefold().startswith("agent-"):
-            raise ValueError("successor_policy_version prefix 'agent-' is reserved")
-        return value
 
 
 class SubmissionArtifactPolicyResponse(BaseModel):
@@ -417,9 +425,23 @@ class ProjectCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(max_length=200, pattern=r"^[^\x00]*$")
-    slug: str = Field(max_length=120, pattern=r"^[^\x00]*$")
-    description: str | None = Field(default=None, pattern=r"^[^\x00]*$")
+    name: str = Field(min_length=1, max_length=200, pattern=r"^[^\x00]*$")
+    slug: str = Field(min_length=1, max_length=120, pattern=r"^[^\x00]*$")
+    description: str | None = Field(default=None, max_length=10_000, pattern=r"^[^\x00]*$")
+
+    @field_validator("name")
+    @classmethod
+    def _non_blank_name(cls, value: str) -> str:
+        if not value.strip():
+            raise PydanticCustomError("blank_value", "Project name cannot be blank.")
+        return value
+
+    @field_validator("slug")
+    @classmethod
+    def _non_blank_slug(cls, value: str) -> str:
+        if not value.strip():
+            raise PydanticCustomError("blank_value", "Project slug cannot be blank.")
+        return value
 
 
 class ProjectResponse(BaseModel):
@@ -451,7 +473,7 @@ class ProjectGuideCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    version: str = Field(max_length=50, pattern=r"^[^\x00]*$")
+    version: str = Field(min_length=1, max_length=50, pattern=r"^[^\x00]*$")
     change_summary: str | None = Field(default=None, max_length=1000, pattern=r"^[^\x00]*$")
     task_examples: ProjectGuideTaskExamples
     documents: list[ProjectGuideDocumentInput] = Field(min_length=1, max_length=100)

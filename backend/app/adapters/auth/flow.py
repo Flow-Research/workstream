@@ -122,8 +122,13 @@ def _canonical_https_url(value: str | None, *, name: str) -> str:
     return value
 
 
-def _http_timeout(connect: float, read: float, write: float, pool: float) -> httpx.Timeout:
-    return httpx.Timeout(connect=connect, read=read, write=write, pool=pool)
+def _http_timeout(total_seconds: float) -> httpx.Timeout:
+    return httpx.Timeout(
+        connect=min(2.0, total_seconds),
+        read=min(3.0, total_seconds),
+        write=min(3.0, total_seconds),
+        pool=min(1.0, total_seconds),
+    )
 
 
 class FlowAuthVerifier:
@@ -169,14 +174,18 @@ class FlowAuthVerifier:
         self._negative_kids: OrderedDict[str, float] = OrderedDict()
 
         if self._local_hmac_secret:
-            self._issuer = settings.flow_auth_issuer
+            self._issuer = (
+                "https://auth.flow.local"
+                if settings.token_issuer is None
+                else settings.token_issuer
+            )
             if (
                 not self._issuer
                 or len(self._issuer.encode("utf-8"))
                 > MAX_VERIFIED_IDENTITY_ANCHOR_CHARACTERS
             ):
-                raise RuntimeError("WORKSTREAM_FLOW_AUTH_ISSUER is invalid")
-            self._audience = settings.flow_auth_audience
+                raise RuntimeError("WORKSTREAM_TOKEN_ISSUER is invalid")
+            self._audience = settings.token_audience
             self._algorithms = ("HS256",)
             self._jwks_url = None
             self._introspection_mode = "disabled"
@@ -207,17 +216,8 @@ class FlowAuthVerifier:
         )
 
         mode = settings.token_introspection_mode
-        if mode is None:
-            raise RuntimeError("WORKSTREAM_TOKEN_INTROSPECTION_MODE must be configured")
         self._introspection_mode = mode
         if mode == "disabled":
-            if (
-                not settings.token_introspection_disabled_reason
-                or not settings.token_introspection_disabled_reason.strip()
-            ):
-                raise RuntimeError(
-                    "WORKSTREAM_TOKEN_INTROSPECTION_DISABLED_REASON must document issuer policy"
-                )
             self._introspection_url = None
         else:
             self._introspection_url = _canonical_https_url(
@@ -452,6 +452,7 @@ class FlowAuthVerifier:
             subject_kind=subject_kind,
             scopes=scopes,
             email=claims.get("email"),
+            email_verified=claims.get("email_verified") is True and claims.get("email") is not None,
             name=claims.get("name"),
         )
         return AuthVerificationResult(token=verified)
@@ -517,12 +518,7 @@ class FlowAuthVerifier:
             method="GET",
             url=self._jwks_url,
             maximum_bytes=self._settings.token_jwks_max_response_bytes,
-            timeout=_http_timeout(
-                self._settings.token_jwks_connect_timeout_seconds,
-                self._settings.token_jwks_read_timeout_seconds,
-                self._settings.token_jwks_write_timeout_seconds,
-                self._settings.token_jwks_pool_timeout_seconds,
-            ),
+            timeout=_http_timeout(self._settings.token_jwks_total_timeout_seconds),
             total_timeout=self._settings.token_jwks_total_timeout_seconds,
             client_factory=self._jwks_client_factory,
         )
@@ -600,12 +596,7 @@ class FlowAuthVerifier:
                 method="POST",
                 url=self._introspection_url,
                 maximum_bytes=self._settings.token_introspection_max_response_bytes,
-                timeout=_http_timeout(
-                    self._settings.token_introspection_connect_timeout_seconds,
-                    self._settings.token_introspection_read_timeout_seconds,
-                    self._settings.token_introspection_write_timeout_seconds,
-                    self._settings.token_introspection_pool_timeout_seconds,
-                ),
+                timeout=_http_timeout(self._settings.token_introspection_total_timeout_seconds),
                 total_timeout=self._settings.token_introspection_total_timeout_seconds,
                 client_factory=self._introspection_client_factory,
                 auth=(

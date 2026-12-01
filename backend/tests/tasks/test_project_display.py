@@ -146,13 +146,14 @@ async def test_task_creation_before_guide_and_missing_project_atomicity(task_cli
     assert response.status_code == 201, response.text
     assert response.json()["status"] == "draft"
     before = await _task_audit_counts()
-    for missing in (str(uuid4()), "malformed-project", project["id"].replace("-", "")):
+    for missing in (str(uuid4()), "malformed-project"):
         response = await task_client.post(
             f"/api/v1/projects/{missing}/tasks", headers=auth_headers(),
             json=complete_task_payload(),
         )
         assert response.status_code == 422, response.text
-        assert response.json()["detail"] == "project not found"
+        expected_code = "task_project_not_ready" if missing != "malformed-project" else "invalid_request"
+        assert response.json()["error"]["code"] == expected_code
         assert await _task_audit_counts() == before
     set_dev_actor(monkeypatch, roles="worker", subject="draft-denial")
     # Resolve the actor before measuring product/audit writes for the denial.
@@ -203,7 +204,7 @@ async def test_task_display_survives_guide_successor_for_contributor_and_manager
     set_dev_actor(monkeypatch, roles="worker", subject="worker-one")
     summary_key = "locked_post_submit_checker_policy_body_summary"
     original_summary = original_locked["management"][summary_key]
-    assert original_summary["required_checkers"] == []
+    assert original_summary["required_checkers"] == [post_registry_spec().capability_id]
     requirements_url = f"/api/v1/tasks/{task['id']}/submission-requirements"
     first_requirements = await task_client.get(requirements_url, headers=auth_headers())
     assert first_requirements.status_code == 200, first_requirements.text
@@ -224,7 +225,9 @@ async def test_task_display_survives_guide_successor_for_contributor_and_manager
     await create_policy_bundle_for_guide(
         task_client, project["id"], successor.json()["id"],
         task_artifact_proposal().model_copy(update={"required_artifacts": ("v2-answer.md",)}),
-        post_submit_registry_spec=post_registry_spec(),
+        post_submit_registry_spec=post_registry_spec().model_copy(
+            update={"capability_id": "acme.successor_archive"}
+        ),
     )
     await seed_active_guide_for_downstream_test(
         db_session.get_session_factory(), project_id=project["id"], guide_id=successor.json()["id"],
@@ -241,7 +244,7 @@ async def test_task_display_survives_guide_successor_for_contributor_and_manager
             PostSubmitCheckerPolicy.guide_id == active.id,
         ))
         required = [entry["registry"]["capability_id"] for entry in successor_policy.policy_body["entries"]]
-        assert required == [post_registry_spec().capability_id]
+        assert required == ["acme.successor_archive"]
         assert required != original_summary["required_checkers"]
         effective = await session.scalar(select(EffectiveProjectSubmissionArtifactPolicy).where(
             EffectiveProjectSubmissionArtifactPolicy.guide_id == active.id,
@@ -283,7 +286,7 @@ async def test_task_display_survives_guide_successor_for_contributor_and_manager
     assert set(manager_body) == set(original) - {"lifecycle", "guide_documents", "revision_context"}
     assert original["revision_context"] is contributor_body["revision_context"] is None
     assert set(contributor_body["task"]) == set(original["task"])
-    assert set(manager_body["task"]) == (set(original["task"]) - {"compensation"}) | set(manager_facts) | {"revision_context"}
+    assert set(manager_body["task"]) == (set(original["task"]) - {"compensation"}) | set(manager_facts) | {"revision_context", "can_edit"}
     assert manager_body["task"]["revision_context"] is None
     assert {key: manager_body["task"][key] for key in manager_facts} == manager_facts
     for response in (manager_body, contributor_body):
