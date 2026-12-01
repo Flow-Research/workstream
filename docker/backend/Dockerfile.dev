@@ -17,7 +17,6 @@ ENV PATH="/opt/venv/bin:$PATH" \
 
 ARG LOCAL_UID=1000
 ARG LOCAL_GID=1000
-ARG WORKSTREAM_PROJECT_AGENT_SDK_ENVIRONMENT
 
 # Docker Desktop ARM VMs can advertise OpenSSL acceleration capabilities that
 # still SIGILL when PyCA's bundled OpenSSL dispatches to them. The generic
@@ -46,13 +45,9 @@ COPY backend/ ./
 # Install the committed resolution into a virtual environment outside the
 # bind-mounted source tree using the committed dependency resolution.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    case "${WORKSTREAM_PROJECT_AGENT_SDK_ENVIRONMENT}" in \
-        agents|omnicore) ;; \
-        *) echo "WORKSTREAM_PROJECT_AGENT_SDK_ENVIRONMENT must be agents or omnicore" >&2; exit 1 ;; \
-    esac \
-    && uv sync --locked --extra "${WORKSTREAM_PROJECT_AGENT_SDK_ENVIRONMENT}" --extra dev \
+    uv sync --locked --extra agents --extra omnicore --extra dev \
     && install -d -m 0755 /etc/workstream \
-    && printf '%s\n' "${WORKSTREAM_PROJECT_AGENT_SDK_ENVIRONMENT}" \
+    && printf '%s\n' "unified" \
         > /etc/workstream/project-agent-sdk-environment \
     && chmod 0444 /etc/workstream/project-agent-sdk-environment \
     && chown -R "${LOCAL_UID}:${LOCAL_GID}" /workspace /opt/venv

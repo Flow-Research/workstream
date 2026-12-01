@@ -1,11 +1,27 @@
 # Hosted Release Configuration
 
-This directory prepares the Workstream API, general Celery worker, exclusive
-submission-finalization and source-cleanup workers, Beat, fixed guide-document
-parser and optional trusted model proxy on an app-only Linux amd64 host.
-PostgreSQL and Redis may use the host-local data overlay or separately managed
-services. Project PRE/POST and trusted ZIP intake run only on the separately
-administered, always-on remote runner.
+This directory runs the Workstream hosted app stack on a Linux amd64 host using
+one unified, digest-pinned `WORKSTREAM_BACKEND_IMAGE` (and optional `WORKSTREAM_MCP_IMAGE`):
+
+- `api` — FastAPI backend server
+- `guide-setup-worker` — per-queue Celery processes for `workstream.project_setup` and `workstream.project_control`
+- `submission-evaluation-worker` — per-queue Celery processes for `workstream.outbox` (post-submit checks) and `workstream.submission_finalization`
+- `platform-ops-worker` — per-queue Celery processes for `workstream.artifacts`, `workstream.outbox_scan`, and optional `workstream.submission_feedback_email`
+- `submission-source-cleanup-worker` — isolated single-queue worker for `workstream.source_cleanup` (the only container mounted with S3 cleanup delete credentials)
+- `beat`, `guide-document-parser` (`network_mode: none`), and optional `model-proxy`
+
+All containers use `json-file` log rotation (`max-size: 20m`, `max-file: 5`) and
+prefork workers recycle children via `WORKSTREAM_CELERY_MAX_TASKS_PER_CHILD` (default `100`).
+PostgreSQL and Redis may use the host-local data overlay or managed services.
+Project PRE/POST and trusted ZIP intake run only on the separately administered remote runner.
+
+## Quick Operator Command Cheatsheet
+
+For the full, copy-pasteable day-1 & day-2 operator command reference
+(bootstrap, GHCR rollout, rollback, start/stop/restart, switching
+`omnicore_agent` ↔ `openai_agents_sdk`, tuning per-queue concurrency, logs,
+queue inspection, backups, admin commands, and troubleshooting), see
+[OPERATIONS_RUNBOOK.md](OPERATIONS_RUNBOOK.md).
 
 The checked-in [release environment template](release.env.example),
 [Compose wrapper](compose.py), [preflight](preflight.py), and
@@ -65,23 +81,19 @@ the resulting `repository@sha256:...` identity in the release environment.
 Compose never builds and rejects tags.
 
 ```sh
-docker build --build-arg WORKSTREAM_PROJECT_AGENT_SDK_ENVIRONMENT=agents \
+docker build \
   --file docker/backend/Dockerfile.release \
-  --tag registry.example/workstream/backend-agents:<source-commit> .
-docker build --build-arg WORKSTREAM_PROJECT_AGENT_SDK_ENVIRONMENT=omnicore \
-  --file docker/backend/Dockerfile.release \
-  --tag registry.example/workstream/backend-omnicore:<source-commit> .
+  --tag registry.example/workstream/backend:<source-commit> .
 ```
 
-Backend and intake image definitions pin their base images. Each backend build requires one exact SDK
-environment and installs only its committed `agents` or `omnicore` resolution,
-without the development extra. The image records that choice in a root-owned
-read-only marker. Select the worker image that matches the configured setup SDK.
-For every model-proxy-enabled release, also publish the `agents` build separately as
-`WORKSTREAM_MODEL_PROXY_IMAGE`: the dedicated trusted proxy uses its pinned
-OpenAI 3.x input-count and Responses dependencies for both setup SDKs and POST
-checkers. The proxy rejects any non-`agents` image before reading the provider
-credential. `manager_authored` is accepted in either worker image with the exact
+Backend and intake image definitions pin their base images. The unified backend
+build installs both committed `agents` and `omnicore` extras (without the
+development extra) into one image and records `unified` in its root-owned
+read-only SDK environment marker. The same digest-pinned backend image serves
+API, the 4 purpose-named worker containers (`guide-setup-worker`,
+`submission-evaluation-worker`, `platform-ops-worker`,
+`submission-source-cleanup-worker`), Beat, the isolated guide parser, and the
+optional `model-proxy`. `manager_authored` is accepted with the exact
 `none/none/none` setup tuple; `WORKSTREAM_MODEL_PROXY_ENABLED` independently
 decides whether approved POST images can use the proxy. Build and install the
 native service, static guest, remote edge and pinned image cache on the separate
@@ -99,12 +111,11 @@ explicit `native-hosted` scope from a clean checkout of the exact source:
 ```sh
 python3 scripts/verify_hosted_release_images.py --scope native-hosted \
   --expected-head <source-commit> --container-owner <numeric-run>-<attempt> \
-  --backend-agents-image <agents-image> \
-  --backend-omnicore-image <omnicore-image> \
+  --backend-image <backend-image> \
   --evidence /private/backend-image-evidence.json
 ```
 
-This scope proves both backend SDK images without requiring a checker controller
+This scope proves the unified backend image without requiring a checker controller
 OCI image. It rejects `--checker-image` and records a closed backend-only
 evidence shape. Installed runner service, Smol, guest and cache identities remain
 the runner qualification's responsibility. Backend-image proof establishes no native
@@ -123,9 +134,9 @@ separate controller artifact still used by the opt-in
 it is not a native hosted deployment prerequisite. These checks do not
 start Workstream or run a project checker. Its fixed JSON artifact records source
 identity and local image IDs, not publishable repository digests. Full hosted
-operation remains separate evidence. The proof builds and inspects both SDK
-closures and rejects either SDK appearing in the other image. An unconditional workflow cleanup verifies
-that no smoke container owned by that run remains after inspection or timeout.
+operation remains separate evidence. The proof builds and inspects the unified
+backend closure and verifies that no smoke container owned by that run remains
+after inspection or timeout.
 
 ## Prepare the app host
 
@@ -340,9 +351,11 @@ key scoped to that domain. Set `WORKSTREAM_RESEND_API_KEY_FILE` to its private
 absolute host path outside the deployment runtime tree. Give the regular file
 the release runtime UID/GID and mode `0400`. Store only the key on one line.
 Set `WORKSTREAM_SUBMISSION_FEEDBACK_EMAIL_ENABLED=true`. Release preflight
-selects the email overlay and checks that only the dedicated
-`workstream.submission_feedback_email` worker mounts the key. This worker uses
-SQL, Redis and the fixed Resend HTTPS endpoint.
+selects the email overlay and checks that only `platform-ops-worker` mounts
+`resend_api_key` (running `workstream.submission_feedback_email` in its own
+dedicated Celery process alongside `workstream.artifacts` and
+`workstream.outbox_scan`). This process uses SQL, Redis and the fixed Resend
+HTTPS endpoint.
 
 Before activation, apply the mailbox claim and verify a fresh signed contributor
 self-profile observation with a designated test account. The worker uses the
@@ -571,19 +584,14 @@ remain owned by the application.
 sudo python3 deploy/hosted/compose.py --env-file /etc/workstream/release.env stop
 ```
 
-For an intentional worker-only interruption, the existing wrapper also accepts
-exactly `stop worker` followed by `start worker`. Stop preserves API, Beat, proxy,
-parser and the external runner while allowing the configured 7,320-second worker drain;
-its CLI deadline adds 60 seconds for management. This is not a full deployment
-drain: producers can continue creating durable work. Start repeats the full
-private-input and typed native readiness checks, then reconciles only the worker
-with a 60-second health wait and a 120-second CLI deadline. It does not start
-dependencies. A failed or timed-out command requires state inspection; it never
-automatically force-kills, retries or stops another service.
+For an intentional guide-worker interruption, the wrapper accepts
+`stop guide-setup-worker` followed by `start guide-setup-worker`. Stop preserves
+API, Beat, proxy, parser, and the external runner while allowing the configured
+7,320-second drain window.
 
 ```sh
-sudo python3 deploy/hosted/compose.py --env-file /etc/workstream/release.env stop worker
-sudo python3 deploy/hosted/compose.py --env-file /etc/workstream/release.env start worker
+sudo python3 deploy/hosted/compose.py --env-file /etc/workstream/release.env stop guide-setup-worker
+sudo python3 deploy/hosted/compose.py --env-file /etc/workstream/release.env start guide-setup-worker
 ```
 
 For a restart or upgrade, preserve scratch until cleanup/recovery has classified
@@ -611,18 +619,6 @@ Preserve guardian recovery and use the exact owner-scoped inventory; never prune
 shared resources or stop another deployment. Exercise an interrupted
 job and verify the existing exact retry/reconciliation operations rather than
 editing rows or replaying unknown work blindly.
-
-Before upgrading through `0059_neutral_guide_runtime`, inspect retained guide
-attempts using the currently deployed release's supported diagnostics and
-recovery operations. The migration refuses an inferred attempt without
-`adapter_profile` in `compilation_reserved` or `provider_result_accepted`, with
-`old inferred guide attempt requires removed runtime recovery before upgrade`.
-Finish supported recovery under the existing image and its compatible schema
-before retrying the explicit migration. If that command refuses, do not start
-the new API or enable its host recovery unit. If recovery cannot complete, keep
-the upgrade blocked; do not edit the attempt, delete evidence, or redispatch uncertain work
-under the new runtime. The new image preserves retained evidence and exact-ID
-cleanup, not the removed inference implementation.
 
 Database migrations are forward-only. Never downgrade a protected migration or
 delete immutable rows/objects to force a code rollback. An older application
@@ -713,3 +709,34 @@ rejection and per-call authentication remain necessary. For public OAuth clients
 qualify the actual client before sharing the URL. It preserves these private
 listeners and browser-Origin denial. Discovery support alone does not prove
 Garden interoperability; that requires its registered client and live flow.
+
+## Automatic image publishing on merge to `main` and one-command server rollout
+
+The [Publish Hosted Release Images](../../.github/workflows/deploy-hosted.yml)
+workflow runs automatically on every push to `main` (and via manual
+`workflow_dispatch`), building and publishing digest-pinned `linux/amd64`
+Workstream core images to GitHub Container Registry (`ghcr.io`):
+
+- `ghcr.io/flow-research/workstream/backend:sha-<12-char-sha>`
+- `ghcr.io/flow-research/workstream/mcp:sha-<12-char-sha>`
+
+No SSH keys, open port 22, or deployment secrets are stored in GitHub. External
+project checker images remain in their own project/runner registry (such as AWS
+ECR).
+
+When you are ready to roll out a merged `main` commit on your hosted app server,
+run one command on the host:
+
+```bash
+cd /opt/workstream/source && git fetch origin main && git checkout --detach origin/main && \
+  python3 deploy/hosted/rollout.py \
+    --env-file /etc/workstream/release.env \
+    --source-dir /opt/workstream/source \
+    --from-ghcr
+```
+
+`rollout.py` pulls the commit's GHCR images, resolves their exact immutable
+`@sha256:...` digests, backs up `/etc/workstream/release.env`, atomically
+updates only active image digest lines, runs `compose.py migrate -> stop -> up --detach --wait`,
+and verifies `GET /api/v1/health` — automatically restoring the backup and
+running `compose.py resume` if migration, startup, or healthcheck fails.

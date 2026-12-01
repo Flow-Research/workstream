@@ -114,10 +114,15 @@ def canonical_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
-def expected_packages(root: Path, sdk_environment: str) -> dict[str, str]:
+def expected_packages(root: Path, sdk_environment: str = "unified") -> dict[str, str]:
     # uv owns dependency resolution. This only evaluates its exported markers.
     from packaging.requirements import Requirement
 
+    extra_args = (
+        ["--extra", "agents", "--extra", "omnicore"]
+        if sdk_environment == "unified"
+        else ["--extra", sdk_environment]
+    )
     exported = checked(
         [
             "uv",
@@ -126,8 +131,7 @@ def expected_packages(root: Path, sdk_environment: str) -> dict[str, str]:
             str(root / "backend"),
             "--frozen",
             "--offline",
-            "--extra",
-            sdk_environment,
+            *extra_args,
             "--no-dev",
             "--no-hashes",
             "--no-header",
@@ -184,7 +188,7 @@ def read_sdk_environment_marker() -> str:
         "SDK environment marker differs",
     )
     value = marker.read_text(encoding="utf-8").strip()
-    require(value in {"agents", "omnicore"}, "SDK environment marker differs")
+    require(value == "unified", "SDK environment marker differs")
     return value
 
 
@@ -368,10 +372,8 @@ def inspect_image(image: str, role: str, owner: str) -> dict:
 
 def verify_backend_entrypoint(image: str, sdk_environment: str, owner: str) -> None:
     """Check restricted parser code access and fail-closed inference SDK binding."""
-    require(sdk_environment in {"agents", "omnicore"}, "SDK environment differs")
-    wrong_runtime = (
-        "omnicore_agent" if sdk_environment == "agents" else "openai_agents_sdk"
-    )
+    require(sdk_environment == "unified", "SDK environment differs")
+    wrong_runtime = "unsupported_runtime"
     parser_import = (
         "from pathlib import Path; "
         "Path('/workspace/backend/app/__init__.py').read_bytes(); "
@@ -465,8 +467,7 @@ def write_evidence(path: Path, evidence: dict) -> None:
         "proof_scope",
         "source_sha",
         "tree_sha",
-        "backend_agents_image_id",
-        "backend_omnicore_image_id",
+        "backend_image_id",
         "backend_source_sha256",
         "backend_lock_sha256",
         "loader_sha256",
@@ -508,8 +509,7 @@ def main() -> None:
     parser.add_argument("--expected-head")
     parser.add_argument("--container-owner")
     parser.add_argument("--cleanup-owner")
-    parser.add_argument("--backend-agents-image")
-    parser.add_argument("--backend-omnicore-image")
+    parser.add_argument("--backend-image")
     parser.add_argument("--checker-image")
     parser.add_argument(
         "--scope",
@@ -528,10 +528,7 @@ def main() -> None:
             )
         )
         return
-    require(
-        bool(args.backend_agents_image) and bool(args.backend_omnicore_image),
-        "both backend SDK images are required",
-    )
+    require(bool(args.backend_image), "backend image is required")
     require(
         bool(args.checker_image) == (args.scope == "all-release-images"),
         "checker image is required only for all-release-images scope",
@@ -542,25 +539,17 @@ def main() -> None:
     require(head == args.expected_head, "proof checkout differs from requested head")
     require(not checked(["git", "status", "--porcelain"]), "proof checkout is dirty")
     inventory = source_inventory(root / "backend", root / "packages/external-services/workstream_external_services")
-    agents_packages = expected_packages(root, "agents")
-    omnicore_packages = expected_packages(root, "omnicore")
+    packages = expected_packages(root, "unified")
     loader = file_hash(root / "docker/backend/release-entrypoint.sh")
-    backend_agents_id = image_metadata(args.backend_agents_image, "backend")
-    backend_omnicore_id = image_metadata(args.backend_omnicore_image, "backend")
-    backend_agents = inspect_image(backend_agents_id, "backend", args.container_owner)
-    verify_backend(backend_agents, inventory, agents_packages, loader, "agents")
-    verify_backend_entrypoint(backend_agents_id, "agents", args.container_owner)
-    backend_omnicore = inspect_image(
-        backend_omnicore_id, "backend", args.container_owner
-    )
-    verify_backend(backend_omnicore, inventory, omnicore_packages, loader, "omnicore")
-    verify_backend_entrypoint(backend_omnicore_id, "omnicore", args.container_owner)
+    backend_id = image_metadata(args.backend_image, "backend")
+    backend = inspect_image(backend_id, "backend", args.container_owner)
+    verify_backend(backend, inventory, packages, loader, "unified")
+    verify_backend_entrypoint(backend_id, "unified", args.container_owner)
     evidence = {
         "proof_scope": args.scope,
         "source_sha": head,
         "tree_sha": checked(["git", "rev-parse", "HEAD^{tree}"]).decode().strip(),
-        "backend_agents_image_id": backend_agents_id,
-        "backend_omnicore_image_id": backend_omnicore_id,
+        "backend_image_id": backend_id,
         "backend_source_sha256": hashlib.sha256(
             json.dumps(inventory, sort_keys=True).encode()
         ).hexdigest(),

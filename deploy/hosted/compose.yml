@@ -46,12 +46,19 @@ x-backend-environment: &backend-environment
   WORKSTREAM_SUBMISSION_EXECUTION_PROFILE: ${WORKSTREAM_SUBMISSION_EXECUTION_PROFILE:?set the approved finite submission execution profile JSON}
   WORKSTREAM_SUBMISSION_SOURCE_CLEANUP_PROFILE: ${WORKSTREAM_SUBMISSION_SOURCE_CLEANUP_PROFILE:-}
 
+x-container-logging: &container-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 x-backend-runtime: &backend-runtime
   image: ${WORKSTREAM_BACKEND_IMAGE:?set a digest-qualified backend image}
   pull_policy: always
   init: true
   user: "${WORKSTREAM_RUNTIME_UID:-10001}:${WORKSTREAM_RUNTIME_GID:-10001}"
   environment: *backend-environment
+  logging: *container-logging
   read_only: true
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
@@ -64,6 +71,7 @@ services:
     pull_policy: always
     init: true
     user: "0:0"
+    logging: *container-logging
     environment:
       WORKSTREAM_RELEASE_ROLE: parser
       WORKSTREAM_GUIDE_DOCUMENT_PARSER_SOCKET: ${WORKSTREAM_DEPLOYMENT_ROOT:-/var/lib/workstream}/guide-runtime/guide.sock
@@ -177,7 +185,7 @@ services:
       retries: 6
       start_period: 30s
 
-  worker: &project-guide-worker
+  guide-setup-worker: &standard-worker
     <<: *backend-runtime
     environment:
       <<: *backend-environment
@@ -221,16 +229,13 @@ services:
     command:
       - python
       - -m
-      - celery
-      - -A
-      - app.workers.celery_app
-      - worker
-      - --pool=prefork
-      - --concurrency=${WORKSTREAM_CELERY_WORKER_CONCURRENCY:-1}
-      - --hostname=worker@%h
-      - --queues=workstream.project_setup
-      - --pidfile=/tmp/celery-worker.pid
-      - --loglevel=INFO
+      - app.workers.supervisor
+      - --pid-dir
+      - /tmp/workstream-workers
+      - --queue
+      - workstream.project_setup:project-setup:WORKSTREAM_GUIDE_SETUP_CONCURRENCY:1
+      - --queue
+      - workstream.project_control:project-control:WORKSTREAM_PROJECT_CONTROL_CONCURRENCY:1
     volumes:
       - type: bind
         source: ${WORKSTREAM_DEPLOYMENT_ROOT:-/var/lib/workstream}/scratch
@@ -251,144 +256,82 @@ services:
     restart: on-failure:5
     stop_grace_period: 7320s
     healthcheck:
-      test: [CMD-SHELL, "test -s /tmp/celery-worker.pid && kill -0 $$(cat /tmp/celery-worker.pid)"]
+      test:
+        - CMD
+        - python
+        - -m
+        - app.workers.supervisor
+        - --healthcheck
+        - --pid-dir
+        - /tmp/workstream-workers
+        - --queue
+        - workstream.project_setup:project-setup:WORKSTREAM_GUIDE_SETUP_CONCURRENCY:1
+        - --queue
+        - workstream.project_control:project-control:WORKSTREAM_PROJECT_CONTROL_CONCURRENCY:1
       interval: 20s
       timeout: 10s
       retries: 6
       start_period: 30s
 
-  project-control-worker:
-    <<: *project-guide-worker
+  submission-evaluation-worker:
+    <<: *standard-worker
     command:
       - python
       - -m
-      - celery
-      - -A
-      - app.workers.celery_app
-      - worker
-      - --pool=prefork
-      - --concurrency=1
-      - --hostname=project-control@%h
-      - --queues=workstream.project_control
-      - --pidfile=/tmp/celery-worker.pid
-      - --loglevel=INFO
-
-  artifact-worker:
-    <<: *project-guide-worker
-    command:
-      - python
-      - -m
-      - celery
-      - -A
-      - app.workers.celery_app
-      - worker
-      - --pool=prefork
-      - --concurrency=1
-      - --hostname=artifacts@%h
-      - --queues=workstream.artifacts
-      - --pidfile=/tmp/celery-worker.pid
-      - --loglevel=INFO
-
-  outbox-worker:
-    <<: *project-guide-worker
-    command:
-      - python
-      - -m
-      - celery
-      - -A
-      - app.workers.celery_app
-      - worker
-      - --pool=prefork
-      - --concurrency=1
-      - --hostname=outbox@%h
-      - --queues=workstream.outbox
-      - --pidfile=/tmp/celery-worker.pid
-      - --loglevel=INFO
-
-  outbox-scan-worker:
-    <<: *backend-runtime
-    environment:
-      <<: *backend-environment
-      WORKSTREAM_RELEASE_ROLE: worker
-      WORKSTREAM_DATABASE_URL_FILE: /run/secrets/database_url
-      WORKSTREAM_CELERY_BROKER_URL_FILE: /run/secrets/celery_broker_url
-    secrets:
-      - source: database_url
-        target: database_url
-        uid: "${WORKSTREAM_RUNTIME_UID:-10001}"
-        gid: "${WORKSTREAM_RUNTIME_GID:-10001}"
-        mode: 0400
-      - source: celery_broker_url
-        target: celery_broker_url
-        uid: "${WORKSTREAM_RUNTIME_UID:-10001}"
-        gid: "${WORKSTREAM_RUNTIME_GID:-10001}"
-        mode: 0400
-    command:
-      - python
-      - -m
-      - celery
-      - -A
-      - app.workers.celery_app
-      - worker
-      - --pool=prefork
-      - --concurrency=1
-      - --hostname=outbox-scan@%h
-      - --queues=workstream.outbox_scan
-      - --pidfile=/tmp/celery-outbox-scan.pid
-      - --loglevel=INFO
-    depends_on:
-      api:
-        condition: service_healthy
-    restart: on-failure:5
-    stop_grace_period: 120s
+      - app.workers.supervisor
+      - --pid-dir
+      - /tmp/workstream-workers
+      - --queue
+      - workstream.outbox:outbox:WORKSTREAM_POST_CHECK_CONCURRENCY:2
+      - --queue
+      - workstream.submission_finalization:submission-finalization:WORKSTREAM_FINALIZATION_CONCURRENCY:1
     healthcheck:
-      test: [CMD-SHELL, "test -s /tmp/celery-outbox-scan.pid && kill -0 $$(cat /tmp/celery-outbox-scan.pid)"]
+      test:
+        - CMD
+        - python
+        - -m
+        - app.workers.supervisor
+        - --healthcheck
+        - --pid-dir
+        - /tmp/workstream-workers
+        - --queue
+        - workstream.outbox:outbox:WORKSTREAM_POST_CHECK_CONCURRENCY:2
+        - --queue
+        - workstream.submission_finalization:submission-finalization:WORKSTREAM_FINALIZATION_CONCURRENCY:1
       interval: 20s
       timeout: 10s
       retries: 6
       start_period: 30s
 
-  submission-finalization-worker:
-    <<: *backend-runtime
-    environment:
-      <<: *backend-environment
-      WORKSTREAM_RELEASE_ROLE: worker
-      WORKSTREAM_DATABASE_URL_FILE: /run/secrets/database_url
-      WORKSTREAM_CELERY_BROKER_URL_FILE: /run/secrets/celery_broker_url
-      WORKSTREAM_ARTIFACT_S3_DIRECT_USER_CREDENTIAL_FILE: /run/workstream-artifact-credentials/aws-access-key.json
-    secrets:
-      - source: database_url
-        target: database_url
-        uid: "${WORKSTREAM_RUNTIME_UID:-10001}"
-        gid: "${WORKSTREAM_RUNTIME_GID:-10001}"
-        mode: 0400
-      - source: celery_broker_url
-        target: celery_broker_url
-        uid: "${WORKSTREAM_RUNTIME_UID:-10001}"
-        gid: "${WORKSTREAM_RUNTIME_GID:-10001}"
-        mode: 0400
+  platform-ops-worker:
+    <<: *standard-worker
     command:
       - python
       - -m
-      - celery
-      - -A
-      - app.workers.celery_app
-      - worker
-      - --pool=prefork
-      - --concurrency=1
-      - --hostname=submission-finalization@%h
-      - --queues=workstream.submission_finalization
-      - --pidfile=/tmp/celery-submission-finalization.pid
-      - --loglevel=INFO
-    volumes:
-      - type: bind
-        source: ${WORKSTREAM_ARTIFACT_S3_DIRECT_USER_CREDENTIAL_HOST_FILE:?set the private AWS access-key file path}
-        target: /run/workstream-artifact-credentials/aws-access-key.json
-        read_only: true
-    restart: on-failure:5
-    stop_grace_period: 420s
+      - app.workers.supervisor
+      - --pid-dir
+      - /tmp/workstream-workers
+      - --queue
+      - workstream.artifacts:artifacts:WORKSTREAM_ARTIFACTS_CONCURRENCY:1
+      - --queue
+      - workstream.outbox_scan:outbox-scan:WORKSTREAM_OUTBOX_SCAN_CONCURRENCY:1
+      - --optional-queue
+      - WORKSTREAM_SUBMISSION_FEEDBACK_EMAIL_ENABLED:workstream.submission_feedback_email:submission-feedback-email:WORKSTREAM_FEEDBACK_EMAIL_CONCURRENCY:1
     healthcheck:
-      test: [CMD-SHELL, "test -s /tmp/celery-submission-finalization.pid && kill -0 $$(cat /tmp/celery-submission-finalization.pid)"]
+      test:
+        - CMD
+        - python
+        - -m
+        - app.workers.supervisor
+        - --healthcheck
+        - --pid-dir
+        - /tmp/workstream-workers
+        - --queue
+        - workstream.artifacts:artifacts:WORKSTREAM_ARTIFACTS_CONCURRENCY:1
+        - --queue
+        - workstream.outbox_scan:outbox-scan:WORKSTREAM_OUTBOX_SCAN_CONCURRENCY:1
+        - --optional-queue
+        - WORKSTREAM_SUBMISSION_FEEDBACK_EMAIL_ENABLED:workstream.submission_feedback_email:submission-feedback-email:WORKSTREAM_FEEDBACK_EMAIL_CONCURRENCY:1
       interval: 20s
       timeout: 10s
       retries: 6
@@ -423,6 +366,7 @@ services:
       - worker
       - --pool=prefork
       - --concurrency=1
+      - --max-tasks-per-child=${WORKSTREAM_CELERY_MAX_TASKS_PER_CHILD:-100}
       - --hostname=submission-source-cleanup@%h
       - --queues=workstream.source_cleanup
       - --pidfile=/tmp/celery-submission-source-cleanup.pid

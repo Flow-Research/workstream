@@ -7,10 +7,10 @@ license-files = ["LICENSE"]
 requires-python = ">=3.11,<3.13"
 dependencies = [
   "workstream-external-services==0.1.0",
-  "aiobotocore==3.8.0",
+  "aiobotocore==3.10.0",
   "alembic>=1.13,<2.0",
   "asyncpg>=0.29,<1.0",
-  "botocore==1.43.3",
+  "botocore==1.43.117",
   "celery[redis]>=5.6,<6.0",
   "defusedxml @ https://files.pythonhosted.org/packages/07/6c/aa3f2f849e01cb6a001cd8554a88d4c77c5c1a31c95bdf1cf9301e6d9ef4/defusedxml-0.7.1-py2.py3-none-any.whl#sha256=a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61",
   "fastapi>=0.118.0,<1.0",
@@ -37,14 +37,14 @@ include = ["app*"]
 [project.optional-dependencies]
 agents = [
   "openai-agents==0.24.0",
-  "openai==3.37.0",
-  "httpx2==2.12.0",
+  "openai==3.61.0",
+  "httpx2==2.17.0",
 ]
 
 omnicore = [
-  "omnicoreagent==0.6.0; python_version >= '3.12'",
-  "litellm==1.106.2; python_version >= '3.12'",
-  "openai==2.54.0; python_version >= '3.12'",
+  "omnicoreagent==0.6.1; python_version >= '3.12'",
+  "litellm==1.111.1; python_version >= '3.12'",
+  "openai==3.61.0; python_version >= '3.12'",
 ]
 
 dev = [
@@ -72,12 +72,6 @@ line-length = 100
 target-version = "py311"
 
 [tool.uv]
-conflicts = [
-  [
-    { extra = "agents" },
-    { extra = "omnicore" },
-  ],
-]
 environments = [
   "sys_platform == 'linux' and platform_machine == 'aarch64' and platform_python_implementation == 'CPython'",
   "sys_platform == 'linux' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython'",
