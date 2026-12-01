@@ -86,7 +86,7 @@ class GuideDocumentUploadAuthorizationService:
                 "guide document upload authorization requires a root transaction"
             )
 
-    async def issue_or_rotate(
+    async def _authorize_issuance(
         self,
         *,
         project_id: UUID,
@@ -97,21 +97,10 @@ class GuideDocumentUploadAuthorizationService:
         media_type: str,
         byte_count: int,
         sha256: str,
-    ) -> IssuedGuideUploadAuthorization:
-        """Authorize via ARTIFACT_GUIDE_SOURCE_INGEST and issue or rotate a single-use token."""
-        self._require_transaction()
-        if not isinstance(self._context, HumanAuthorizationContext) or self._prepared is None:
-            raise GuideUploadAuthorizationAuthorityDenied("human authorization context required")
-        actor_id = self._context.actor_profile_id
-        identity_link_id = self._context.identity_link_id
-        metadata_sha256 = guide_upload_metadata_sha256(
-            project_id=project_id,
-            guide_id=guide_id,
-            document_id=document_id,
-            media_type=media_type,
-            byte_count=byte_count,
-            sha256=sha256,
-        )
+        metadata_sha256: str,
+    ) -> UUID:
+        """Verify live ARTIFACT_GUIDE_SOURCE_INGEST authority and return decision_id."""
+        assert self._prepared is not None
         caller_input = PreparedAuthorizationInput(
             idempotency_key=new_record_id(),
             request_value={
@@ -163,71 +152,91 @@ class GuideDocumentUploadAuthorizationService:
             raise AuthorizationUnavailable(
                 "guide document upload authorization evidence unavailable"
             ) from exc
+        return decision.decision_id
 
-        existing = await self._session.scalar(
-            select(GuideDocumentUploadAuthorization)
-            .where(
-                GuideDocumentUploadAuthorization.actor_profile_id == str(actor_id),
-                GuideDocumentUploadAuthorization.idempotency_key == str(idempotency_key),
+    async def _rotate_existing(
+        self,
+        existing: GuideDocumentUploadAuthorization,
+        *,
+        project_id: UUID,
+        guide_id: UUID,
+        document_id: UUID,
+        metadata_sha256: str,
+        decision_id: UUID,
+        now,
+        expires_at,
+    ) -> tuple[UUID, int, str]:
+        """Rotate an unconsumed authorization bound to identical inputs."""
+        if existing.consumed_at is not None:
+            raise GuideUploadAuthorizationAlreadyConsumed(
+                "guide document upload authorization already consumed"
             )
-            .with_for_update()
+        if (
+            existing.revoked_at is not None
+            or existing.project_id != str(project_id)
+            or existing.guide_id != str(guide_id)
+            or existing.document_id != str(document_id)
+            or existing.metadata_sha256 != metadata_sha256
+        ):
+            raise GuideUploadAuthorizationBindingConflict(
+                "idempotency key is already bound to different guide upload inputs"
+            )
+        total_generations = await self._session.scalar(
+            select(func.coalesce(func.sum(GuideDocumentUploadAuthorization.generation), 0)).where(
+                GuideDocumentUploadAuthorization.document_id == str(document_id)
+            )
         )
-        now = await self._session.scalar(select(func.clock_timestamp()))
-        if now is None:
-            raise AuthorizationUnavailable("database clock unavailable")
-        expires_at = now + GUIDE_UPLOAD_TOKEN_TTL
-
-        if existing is not None:
-            if existing.consumed_at is not None:
-                raise GuideUploadAuthorizationAlreadyConsumed(
-                    "guide document upload authorization already consumed"
-                )
-            if (
-                existing.revoked_at is not None
-                or existing.project_id != str(project_id)
-                or existing.guide_id != str(guide_id)
-                or existing.document_id != str(document_id)
-                or existing.metadata_sha256 != metadata_sha256
-            ):
-                raise GuideUploadAuthorizationBindingConflict(
-                    "idempotency key is already bound to different guide upload inputs"
-                )
-            total_generations = await self._session.scalar(
-                select(func.coalesce(func.sum(GuideDocumentUploadAuthorization.generation), 0))
-                .where(GuideDocumentUploadAuthorization.document_id == str(document_id))
+        if int(total_generations or 0) >= MAX_GENERATIONS_PER_DOCUMENT:
+            raise GuideUploadAuthorizationBudgetExhausted(
+                "document upload authorization rotation budget exhausted"
             )
-            if int(total_generations or 0) >= MAX_GENERATIONS_PER_DOCUMENT:
-                raise GuideUploadAuthorizationBudgetExhausted(
-                    "document upload authorization rotation budget exhausted"
-                )
-            authorization_id = UUID(existing.id)
-            raw_token, token_hash = _generate_guide_upload_token(authorization_id)
-            existing.token_hash = token_hash
-            existing.generation += 1
-            existing.issuance_decision_id = str(decision.decision_id)
-            existing.issued_at = now
-            existing.expires_at = expires_at
-            await self._session.flush()
-            generation = existing.generation
-        else:
-            count_row = (
-                await self._session.execute(
-                    select(
-                        func.count(GuideDocumentUploadAuthorization.id),
-                        func.coalesce(func.sum(GuideDocumentUploadAuthorization.generation), 0),
-                    ).where(GuideDocumentUploadAuthorization.document_id == str(document_id))
-                )
-            ).one()
-            if (
-                int(count_row[0]) >= MAX_AUTHORIZATIONS_PER_DOCUMENT
-                or int(count_row[1]) >= MAX_GENERATIONS_PER_DOCUMENT
-            ):
-                raise GuideUploadAuthorizationBudgetExhausted(
-                    "document upload authorization budget exhausted"
-                )
-            authorization_id = new_record_id()
-            raw_token, token_hash = _generate_guide_upload_token(authorization_id)
-            row = GuideDocumentUploadAuthorization(
+        authorization_id = UUID(existing.id)
+        raw_token, token_hash = _generate_guide_upload_token(authorization_id)
+        existing.token_hash = token_hash
+        existing.generation += 1
+        existing.issuance_decision_id = str(decision_id)
+        existing.issued_at = now
+        existing.expires_at = expires_at
+        await self._session.flush()
+        return authorization_id, existing.generation, raw_token
+
+    async def _create_new(
+        self,
+        *,
+        project_id: UUID,
+        guide_id: UUID,
+        document_id: UUID,
+        actor_id: UUID,
+        identity_link_id: UUID,
+        idempotency_key: UUID,
+        media_type: str,
+        byte_count: int,
+        sha256: str,
+        metadata_sha256: str,
+        decision_id: UUID,
+        now,
+        expires_at,
+    ) -> tuple[UUID, int, str]:
+        """Insert a new generation-1 upload authorization within document budget."""
+        count_row = (
+            await self._session.execute(
+                select(
+                    func.count(GuideDocumentUploadAuthorization.id),
+                    func.coalesce(func.sum(GuideDocumentUploadAuthorization.generation), 0),
+                ).where(GuideDocumentUploadAuthorization.document_id == str(document_id))
+            )
+        ).one()
+        if (
+            int(count_row[0]) >= MAX_AUTHORIZATIONS_PER_DOCUMENT
+            or int(count_row[1]) >= MAX_GENERATIONS_PER_DOCUMENT
+        ):
+            raise GuideUploadAuthorizationBudgetExhausted(
+                "document upload authorization budget exhausted"
+            )
+        authorization_id = new_record_id()
+        raw_token, token_hash = _generate_guide_upload_token(authorization_id)
+        self._session.add(
+            GuideDocumentUploadAuthorization(
                 id=str(authorization_id),
                 project_id=str(project_id),
                 guide_id=str(guide_id),
@@ -241,14 +250,90 @@ class GuideDocumentUploadAuthorizationService:
                 metadata_sha256=metadata_sha256,
                 token_hash=token_hash,
                 generation=1,
-                issuance_decision_id=str(decision.decision_id),
+                issuance_decision_id=str(decision_id),
                 issued_at=now,
                 expires_at=expires_at,
             )
-            self._session.add(row)
-            await self._session.flush()
-            generation = 1
+        )
+        await self._session.flush()
+        return authorization_id, 1, raw_token
 
+    async def issue_or_rotate(
+        self,
+        *,
+        project_id: UUID,
+        guide_id: UUID,
+        snapshot_id: UUID,
+        document_id: UUID,
+        idempotency_key: UUID,
+        media_type: str,
+        byte_count: int,
+        sha256: str,
+    ) -> IssuedGuideUploadAuthorization:
+        """Authorize via ARTIFACT_GUIDE_SOURCE_INGEST and issue or rotate a single-use token."""
+        self._require_transaction()
+        if not isinstance(self._context, HumanAuthorizationContext) or self._prepared is None:
+            raise GuideUploadAuthorizationAuthorityDenied("human authorization context required")
+        actor_id = self._context.actor_profile_id
+        identity_link_id = self._context.identity_link_id
+        metadata_sha256 = guide_upload_metadata_sha256(
+            project_id=project_id,
+            guide_id=guide_id,
+            document_id=document_id,
+            media_type=media_type,
+            byte_count=byte_count,
+            sha256=sha256,
+        )
+        decision_id = await self._authorize_issuance(
+            project_id=project_id,
+            guide_id=guide_id,
+            snapshot_id=snapshot_id,
+            document_id=document_id,
+            idempotency_key=idempotency_key,
+            media_type=media_type,
+            byte_count=byte_count,
+            sha256=sha256,
+            metadata_sha256=metadata_sha256,
+        )
+        existing = await self._session.scalar(
+            select(GuideDocumentUploadAuthorization)
+            .where(
+                GuideDocumentUploadAuthorization.actor_profile_id == str(actor_id),
+                GuideDocumentUploadAuthorization.idempotency_key == str(idempotency_key),
+            )
+            .with_for_update()
+        )
+        now = await self._session.scalar(select(func.clock_timestamp()))
+        if now is None:
+            raise AuthorizationUnavailable("database clock unavailable")
+        expires_at = now + GUIDE_UPLOAD_TOKEN_TTL
+        if existing is not None:
+            authorization_id, generation, raw_token = await self._rotate_existing(
+                existing,
+                project_id=project_id,
+                guide_id=guide_id,
+                document_id=document_id,
+                metadata_sha256=metadata_sha256,
+                decision_id=decision_id,
+                now=now,
+                expires_at=expires_at,
+            )
+        else:
+            authorization_id, generation, raw_token = await self._create_new(
+                project_id=project_id,
+                guide_id=guide_id,
+                document_id=document_id,
+                actor_id=actor_id,
+                identity_link_id=identity_link_id,
+                idempotency_key=idempotency_key,
+                media_type=media_type,
+                byte_count=byte_count,
+                sha256=sha256,
+                metadata_sha256=metadata_sha256,
+                decision_id=decision_id,
+                now=now,
+                expires_at=expires_at,
+            )
         return IssuedGuideUploadAuthorization(
             authorization_id=authorization_id,
             generation=generation,

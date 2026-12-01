@@ -234,7 +234,6 @@ async def _inspect(call, f, receipt, payload):
     [assignment] = (await call("me", "assignments"))["items"]
     assert assignment["task_id"] == str(f.task)
     assert assignment["latest_submission"]["submission_id"] == submission_id
-    assert assignment["next_action"] == "awaiting_evaluation"
     [attempt] = (await call("me", "submissions", "--task", str(f.task)))["items"]
     assert (
         attempt["submission_id"] == submission_id

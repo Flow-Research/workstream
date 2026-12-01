@@ -14,18 +14,6 @@
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "4914e8cf37694f6aff0b84327cb7fbaeeb64cf19811ccd491dc0492acde6e3da",
-      "end_line": 266,
-      "hard_limit": 100,
-      "kind": "production_function",
-      "observed_lines": 178,
-      "path": "backend/app/modules/authorization/guide_document_upload_authorizations.py",
-      "qualified_symbol": "GuideDocumentUploadAuthorizationService.issue_or_rotate",
-      "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 89
-    },
-    {
-      "capability": "oversized_authorization_structure",
       "content_sha256": "bae6d1bf2568947ee4125b3389d861fb7c077a346da1efcef3167b68ce7cafd5",
       "end_line": 710,
       "hard_limit": 100,
@@ -86,7 +74,7 @@
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "03e98a8b741305d8e79c34a245203cb4e329b0f7408a76576e9484a7e6e93de6",
+      "content_sha256": "8cdf1eecff56c0f5acadb936b0c80990a523efbb2ccfe3e42c16a43d0853f296",
       "end_line": 3299,
       "hard_limit": 1200,
       "kind": "test_file",
@@ -182,7 +170,7 @@
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "9b4237d9d8c2f464b800f6908347674a8620937388816bd4cbbbef69740a3c53",
+      "content_sha256": "cbf29e65b21848ccdbe1e4b82c465cef0ce3f31c37b923b6a372c9789483b5ce",
       "end_line": 1965,
       "hard_limit": 120,
       "kind": "test_function",
@@ -206,7 +194,7 @@
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "b4d952ffe966c506e66c6b5215d9af44e13cdcef188e045964fd7e81cfe8e585",
+      "content_sha256": "e6b64d675ec8e5a8cfaeae916e24e239097366ceb238b2f5c299c5a2821b867c",
       "end_line": 1437,
       "hard_limit": 120,
       "kind": "test_function",

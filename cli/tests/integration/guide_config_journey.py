@@ -113,7 +113,7 @@ async def exercise_guide_configuration(
         write(
             "set-review-policy", review_body, str(uuid4()), match='"no-current-policy"'
         ),
-        409,
+        412,
         "policy_precondition_failed",
     )
     denied(
@@ -176,7 +176,7 @@ async def exercise_guide_configuration(
             str(uuid4()),
             match='"no-current-policy"',
         ),
-        409,
+        412,
         "policy_precondition_failed",
     )
     selected = await direct.get(root, headers=caller)

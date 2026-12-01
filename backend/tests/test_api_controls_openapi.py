@@ -339,16 +339,22 @@ def _check_openapi_batches_and_models(ns: dict) -> None:
         operation = schema["paths"][path][method.lower()]
         assert operation["x-workstream-action-id"] == action
         assert operation["security"]
-    assert len(route_inventory) == 125
+    assert len(route_inventory) == 126
     contributor_journey_routes = {
         "GET /api/v1/actors/me/assignments/{assignment_id}",
         "GET /api/v1/projects/{project_id}/contributor-guide",
         "GET /api/v1/projects/{project_id}/contributor-guide/{guide_id}/documents/{document_id}/content",
         "POST /api/v1/tasks/{task_id}/submission-upload-authorizations",
+        "POST /api/v1/projects/{project_id}/guides/{guide_id}/documents/{document_id}/upload-authorizations",
     }
     upload_auth_op = schema["paths"]["/api/v1/tasks/{task_id}/submission-upload-authorizations"]["post"]
     assert upload_auth_op["x-workstream-action-id"] == "submission.upload_authorize"
     assert upload_auth_op["security"]
+    guide_upload_auth_op = schema["paths"][
+        "/api/v1/projects/{project_id}/guides/{guide_id}/documents/{document_id}/upload-authorizations"
+    ]["post"]
+    assert guide_upload_auth_op["x-workstream-action-id"] == "artifact.guide_source.ingest"
+    assert guide_upload_auth_op["security"]
     excluded = (
         proposal_routes | post_policy_routes | queue_routes | new_manager_reads | guide_read
         | set(contribution_reads) | set(public_entry_actions) | set(registry_actions)
@@ -359,7 +365,7 @@ def _check_openapi_batches_and_models(ns: dict) -> None:
     assert sha256("\n".join(retained_routes).encode()).hexdigest() == (
         "4f9130c2c9ef58c4af8d48031e979cada99c338331081dc27996d91fc8830382"
     )
-    assert len(protected_inventory) == 124
+    assert len(protected_inventory) == 125
     ns.update(batch_actions=batch_actions, model_actions=model_actions, revision_repair=revision_repair, retained_protected=retained_protected)
 
 
@@ -543,6 +549,9 @@ def _expected_actions_part2(_ns: dict) -> dict:
         ),
         "GET /api/v1/projects/{project_id}/active-guide": "project.active_guide.read",
         "POST /api/v1/tasks/{task_id}/submission-upload-authorizations": "submission.upload_authorize",
+        "POST /api/v1/projects/{project_id}/guides/{guide_id}/documents/{document_id}/upload-authorizations": (
+            "artifact.guide_source.ingest"
+        ),
     }
 
 

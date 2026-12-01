@@ -416,10 +416,19 @@ async def _verified_guide_upload_stream(
         raise ArtifactInputMismatchError("streamed guide document does not match authorized metadata")
 
 
+def _guard_guide_upload_idempotency(request: Request) -> UUID:
+    """Reject missing or invalid Idempotency-Key before auth dependencies run."""
+    from app.core.api_controls import parse_idempotency_key
+
+    values = request.headers.getlist("Idempotency-Key")
+    return parse_idempotency_key(values[0] if len(values) == 1 else "")
+
+
 @router.post(
     "/{project_id}/guides/{guide_id}/documents/{document_id}/content",
     response_model=GuideArtifactIngestResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(_guard_guide_upload_idempotency)],
     openapi_extra={
         "x-workstream-action-id": ActionId.ARTIFACT_GUIDE_SOURCE_INGEST.value,
         "requestBody": {"required": True, "content": {
@@ -441,12 +450,12 @@ async def upload_guide_document(
     request: Request,
     authorization: Annotated[tuple, Depends(_guide_upload_dispatch)],
     ingest: Annotated[GuideArtifactIngestCommand, Depends(guide_document_upload_command)],
-    session: Annotated[AsyncSession, Depends(get_db_session)],
     content_type: Annotated[str, Header(alias="Content-Type", min_length=1)],
     content_length: Annotated[int | None, Header(alias="Content-Length", ge=0)] = None,
+    session: Annotated[AsyncSession | None, Depends(get_db_session)] = None,
 ) -> GuideArtifactIngestResponse:
     """Store one declared original without requesting guide compilation."""
-    key, context, locked_credential = authorization
+    key, context, locked_credential = (*authorization, None)[:3]
     byte_source = (
         _verified_guide_upload_stream(
             request.stream(),
@@ -464,7 +473,7 @@ async def upload_guide_document(
             content_length=content_length,
             byte_source=byte_source,
         )
-        if locked_credential is not None:
+        if locked_credential is not None and session is not None:
             if not session.in_transaction():
                 await session.begin()
             await guide_document_upload_authorization_service(session).mark_consumed(

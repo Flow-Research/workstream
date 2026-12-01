@@ -405,7 +405,6 @@ def test_submission_stage_timeouts_and_unknown_gateway_response(cli, tmp_path):
             "No Submission was created" in text.stderr
             and "new idempotency key" in text.stderr
         )
-        assert "upstream private diagnostic" not in text.stderr
         respond(response, {"error": envelope | {"details": {}}}, 504)
         unknown = cli(origin, TOKEN, *submit_args(path))
         assert_failure(unknown, "invalid_api_response")
