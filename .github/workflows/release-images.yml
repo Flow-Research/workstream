@@ -82,11 +82,7 @@ jobs:
         run: |
           set -euo pipefail
           timeout --kill-after=30s 1200s docker build --no-cache --pull \
-            --build-arg WORKSTREAM_PROJECT_AGENT_SDK_ENVIRONMENT=agents \
-            --file docker/backend/Dockerfile.release --tag workstream-backend-agents-proof .
-          timeout --kill-after=30s 1200s docker build --no-cache --pull \
-            --build-arg WORKSTREAM_PROJECT_AGENT_SDK_ENVIRONMENT=omnicore \
-            --file docker/backend/Dockerfile.release --tag workstream-backend-omnicore-proof .
+            --file docker/backend/Dockerfile.release --tag workstream-backend-proof .
           timeout --kill-after=30s 1200s docker build --no-cache --pull \
             --file docker/checker/Dockerfile.release --tag workstream-checker-proof .
       - name: Inspect bounded networkless images and write fixed evidence
@@ -98,8 +94,7 @@ jobs:
             scripts/verify_hosted_release_images.py \
             --expected-head "$SOURCE_SHA" \
             --container-owner "$PROOF_OWNER" \
-            --backend-agents-image workstream-backend-agents-proof \
-            --backend-omnicore-image workstream-backend-omnicore-proof \
+            --backend-image workstream-backend-proof \
             --checker-image workstream-checker-proof \
             --evidence "$RUNNER_TEMP/release-image-evidence.json"
       - name: Prove guide parser child isolation in the exact release image
@@ -112,7 +107,7 @@ jobs:
           timeout --kill-after=30s 420s backend/.venv/bin/python \
             scripts/verify_guide_parser_isolation.py \
             --expected-head "$SOURCE_SHA" \
-            --backend-image workstream-backend-agents-proof \
+            --backend-image workstream-backend-proof \
             --container-owner "$PROOF_OWNER" \
             --evidence "$RUNNER_TEMP/guide-parser-isolation-evidence.json"
       - name: Remove only this run's smoke containers and prove absence

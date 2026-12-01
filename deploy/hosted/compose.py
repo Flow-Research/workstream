@@ -74,7 +74,7 @@ def main() -> int:
                 )
             validate_identity_host_inputs(values)
             return run_compose(args.env_file, values, args.compose_arguments)
-        worker_start = args.compose_arguments == ["start", "worker"]
+        worker_start = args.compose_arguments == ["start", "guide-setup-worker"]
         launch = worker_start or (
             args.compose_arguments and args.compose_arguments[0] == "up"
         )
@@ -98,7 +98,7 @@ def main() -> int:
             if launch:
                 validate_typed_submission_profiles(args.env_file, values)
         if args.compose_arguments and args.compose_arguments[0] == "stop":
-            if args.compose_arguments == ["stop", "worker"]:
+            if args.compose_arguments == ["stop", "guide-setup-worker"]:
                 return run_compose(args.env_file, values, args.compose_arguments)
             if args.compose_arguments != ["stop"]:
                 raise PreflightError(

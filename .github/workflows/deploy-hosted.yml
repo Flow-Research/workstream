@@ -44,33 +44,22 @@ jobs:
           set -euo pipefail
           printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
 
-      - name: Build and push backend-agents, backend-omnicore, and mcp images
+      - name: Build and push backend and mcp images
         env:
           PREFIX: ${{ steps.meta.outputs.registry_prefix }}
           SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
         run: |
           set -euo pipefail
-          agents_tag="${PREFIX}/backend-agents:sha-${SHORT_SHA}"
-          omnicore_tag="${PREFIX}/backend-omnicore:sha-${SHORT_SHA}"
+          backend_tag="${PREFIX}/backend:sha-${SHORT_SHA}"
           mcp_tag="${PREFIX}/mcp:sha-${SHORT_SHA}"
 
           docker build --platform linux/amd64 \
-            --build-arg WORKSTREAM_PROJECT_AGENT_SDK_ENVIRONMENT=agents \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --file docker/backend/Dockerfile.release \
-            --tag "${agents_tag}" .
-          docker push "${agents_tag}"
-          agents_digest="$(docker inspect --format '{{index .RepoDigests 0}}' "${agents_tag}")"
-
-          docker build --platform linux/amd64 \
-            --build-arg WORKSTREAM_PROJECT_AGENT_SDK_ENVIRONMENT=omnicore \
-            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
-            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
-            --file docker/backend/Dockerfile.release \
-            --tag "${omnicore_tag}" .
-          docker push "${omnicore_tag}"
-          omnicore_digest="$(docker inspect --format '{{index .RepoDigests 0}}' "${omnicore_tag}")"
+            --tag "${backend_tag}" .
+          docker push "${backend_tag}"
+          backend_digest="$(docker inspect --format '{{index .RepoDigests 0}}' "${backend_tag}")"
 
           docker build --platform linux/amd64 \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
@@ -82,8 +71,7 @@ jobs:
 
           {
             echo "### Published Workstream Release Images (\`${SHORT_SHA}\`)"
-            echo "- \`backend-agents\`: \`${agents_digest}\`"
-            echo "- \`backend-omnicore\`: \`${omnicore_digest}\`"
+            echo "- \`backend\`: \`${backend_digest}\`"
             echo "- \`mcp\`: \`${mcp_digest}\`"
             echo ""
             echo "### Roll out on your hosted server"

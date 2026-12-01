@@ -236,9 +236,10 @@ Each affected Backend job binds its checkout to `GITHUB_SHA`, installs pinned
 docstring and coverage commands through `uv run --frozen`. Its download cache is
 keyed by `backend/uv.lock` and the workflow, but the environment itself is never
 restored from cache. This makes hosted proof use the exact selected backend lock
-without restoring an environment from cache. Semantic lane metadata selects
-`agents` for the existing lanes and `omnicore` for the actual OmniCore/MinIO
-lane; the mutually exclusive SDK closures are never co-installed. The reusable CLI contract keeps its
+without restoring an environment from cache. Semantic lane metadata selects `agents` for standard lanes and `omnicore` for
+the OmniCore/MinIO lane; both extras resolve cleanly together in `backend/uv.lock`
+(with `omnicoreagent==0.6.1`, `litellm==1.111.1`, and `openai==3.61.0`) and are
+installed together in the unified release backend image. The reusable CLI contract keeps its
 independent Go verification and build, while its Backend Ruff checks, isolated
 runner and five pytest groups use the pinned, frozen `agents` environment.
 The reusable MCP real-API job runs its OpenAPI subprocess, isolated runner, API

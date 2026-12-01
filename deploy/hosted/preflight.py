@@ -22,7 +22,17 @@ from urllib.parse import urlsplit
 
 COMPOSE_PATH = Path(__file__).with_name("compose.yml")
 FEEDBACK_EMAIL_COMPOSE_PATH = Path(__file__).with_name("compose.submission-feedback-email.yml")
-FEEDBACK_EMAIL_WORKER = "submission-feedback-email-worker"
+FEEDBACK_EMAIL_WORKER = "platform-ops-worker"
+FEEDBACK_EMAIL_ENABLED_KEY = "WORKSTREAM_SUBMISSION_FEEDBACK_EMAIL_ENABLED"
+SUPERVISED_WORKERS = (
+    "guide-setup-worker",
+    "submission-evaluation-worker",
+    "platform-ops-worker",
+)
+ALL_HOSTED_WORKERS = (
+    *SUPERVISED_WORKERS,
+    "submission-source-cleanup-worker",
+)
 RESEND_KEY_FILE = "WORKSTREAM_RESEND_API_KEY_FILE"
 INFERENCE_COMPOSE_PATH = Path(__file__).with_name("compose.inference.yml")
 TRIAL_COMPOSE_PATH = Path(__file__).with_name("compose.trials.yml")
@@ -1105,11 +1115,11 @@ def run_compose(
             "upgrade",
             "head",
         ]
-    elif compose_arguments == ["stop", "worker"]:
+    elif compose_arguments == ["stop", "guide-setup-worker"]:
         # The fixed grace period matches validate_compose's worker contract.
-        compose_arguments = ["stop", "--timeout", "7320", "worker"]
+        compose_arguments = ["stop", "--timeout", "7320", "guide-setup-worker"]
         command_timeout = 7380
-    elif compose_arguments == ["start", "worker"]:
+    elif compose_arguments == ["start", "guide-setup-worker"]:
         compose_arguments = [
             "up",
             "--detach",
@@ -1117,7 +1127,7 @@ def run_compose(
             "--wait",
             "--wait-timeout",
             "60",
-            "worker",
+            "guide-setup-worker",
         ]
         command_timeout = 120
     elif not compose_arguments or compose_arguments[0] not in {
@@ -1130,19 +1140,14 @@ def run_compose(
     # MCP attached to a retired API namespace after a Compose-managed update.
     selected_services = set(compose_arguments) & {
         "postgres", "redis",
-        "api", "mcp", "worker", "project-control-worker", "artifact-worker",
-        "outbox-scan-worker", "outbox-worker", "submission-finalization-worker",
-        "submission-source-cleanup-worker", "beat", "model-proxy", "identity",
+        "api", "mcp", *ALL_HOSTED_WORKERS,
+        "beat", "model-proxy", "identity",
         "guide-document-parser",
-        FEEDBACK_EMAIL_WORKER,
     }
     targets_api = not selected_services or "api" in selected_services or (
         "--no-deps" not in compose_arguments
         and bool(selected_services & {
-            "mcp", "beat", "worker", "project-control-worker", "artifact-worker",
-            "outbox-scan-worker", "outbox-worker", "submission-finalization-worker",
-            "submission-source-cleanup-worker",
-            FEEDBACK_EMAIL_WORKER,
+            "mcp", "beat", *ALL_HOSTED_WORKERS,
         })
     )
     couple_mcp = bool(values.get("WORKSTREAM_MCP_IMAGE")) and (
@@ -1155,13 +1160,7 @@ def run_compose(
             compose_arguments = [
                 *compose_arguments,
                 "api",
-                "worker",
-                "project-control-worker",
-                "artifact-worker",
-                "outbox-scan-worker",
-                "outbox-worker",
-                "submission-finalization-worker",
-                "submission-source-cleanup-worker",
+                *ALL_HOSTED_WORKERS,
                 "beat",
                 "guide-document-parser",
             ]
@@ -1171,8 +1170,6 @@ def run_compose(
                 compose_arguments.append("identity")
             if values["WORKSTREAM_MODEL_PROXY_ENABLED"] == "true":
                 compose_arguments.append("model-proxy")
-            if values.get(RESEND_KEY_FILE):
-                compose_arguments.append(FEEDBACK_EMAIL_WORKER)
         else:
             compose_arguments = [item for item in compose_arguments if item != "mcp"]
             if selected_services == {"mcp"}:
@@ -1331,21 +1328,14 @@ def _run_points_operator(
 
 
 def run_shutdown(environment_path: Path, values: dict[str, str]) -> int:
-    """Stop producers, drain the worker, then stop its isolated dependencies."""
+    """Stop producers, drain the workers, then stop isolated dependencies."""
     phases = [
         ["stop", "beat", "api"],
-        ["stop", "--timeout", "7320", "worker", "project-control-worker",
-         "artifact-worker", "outbox-worker"],
-        [
-            "stop", "--timeout", "420",
-            "submission-finalization-worker", "submission-source-cleanup-worker",
-        ],
-        ["stop", "--timeout", "120", "outbox-scan-worker"],
+        ["stop", "--timeout", "7320", *SUPERVISED_WORKERS],
+        ["stop", "--timeout", "420", "submission-source-cleanup-worker"],
     ]
     if values.get("WORKSTREAM_MCP_IMAGE"):
         phases.insert(0, ["stop", "mcp"])
-    if values.get(RESEND_KEY_FILE):
-        phases.append(["stop", "--timeout", "120", FEEDBACK_EMAIL_WORKER])
     if values["WORKSTREAM_MODEL_PROXY_ENABLED"] == "true":
         phases.append(["stop", "--timeout", "7320", "model-proxy"])
     phases.append(["stop", "guide-document-parser"])
@@ -1607,16 +1597,9 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
     """Check the rendered release process and privilege topology."""
     paths = deployment_paths(values)
     services = rendered.get("services")
-    standard_workers = {
-        "worker", "project-control-worker", "artifact-worker", "outbox-worker",
-    }
-    bounded_workers = {
-        "outbox-scan-worker", "submission-finalization-worker",
-        "submission-source-cleanup-worker",
-    }
+    standard_workers = set(SUPERVISED_WORKERS)
+    bounded_workers = {"submission-source-cleanup-worker"}
     feedback_enabled = bool(values.get(RESEND_KEY_FILE))
-    if feedback_enabled:
-        bounded_workers.add(FEEDBACK_EMAIL_WORKER)
     all_workers = standard_workers | bounded_workers
     expected_services = {
         "api",
@@ -1722,20 +1705,19 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
     )
     expected_mounts = {
         "api": shared_backend_mounts | direct_user_credential_mount,
-        "worker": cloned_worker_mounts
+        "guide-setup-worker": cloned_worker_mounts
         | (
             {str(paths.model_root): (str(paths.model_root), True)}
             if model_proxy_enabled
             else {}
         ),
-        "project-control-worker": cloned_worker_mounts,
-        "artifact-worker": cloned_worker_mounts,
-        "outbox-worker": cloned_worker_mounts | (
+        "submission-evaluation-worker": cloned_worker_mounts
+        | (
             {str(paths.model_root): (str(paths.model_root), True)}
-            if model_proxy_enabled else {}
+            if model_proxy_enabled
+            else {}
         ),
-        "outbox-scan-worker": {},
-        "submission-finalization-worker": direct_user_credential_mount,
+        "platform-ops-worker": cloned_worker_mounts,
         "submission-source-cleanup-worker": {
             str(DIRECT_USER_CREDENTIAL_TARGET): (
                 values[CLEANUP_USER_CREDENTIAL_HOST_FILE_KEY],
@@ -1747,8 +1729,6 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
             str(paths.guide_root): (str(paths.guide_root), False),
         },
     }
-    if feedback_enabled:
-        expected_mounts[FEEDBACK_EMAIL_WORKER] = {}
     if model_proxy_enabled:
         expected_mounts["model-proxy"] = {
             str(paths.scratch): (str(paths.scratch), False),
@@ -1860,91 +1840,71 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
         != set(parser_tmpfs[0].split(":", 1)[1].split(","))
     ):
         raise PreflightError("guide parser tmpfs is unbounded or unsafe")
-    worker_dependencies = services["worker"].get("depends_on")
+    worker_dependencies = services["guide-setup-worker"].get("depends_on")
     if not isinstance(worker_dependencies, dict) or worker_dependencies.get(
         "guide-document-parser"
     ) != {"condition": "service_healthy", "required": True}:
-        raise PreflightError("worker must wait for a healthy guide parser")
+        raise PreflightError("guide-setup-worker must wait for a healthy guide parser")
     if model_proxy_enabled and worker_dependencies.get("model-proxy") != {
         "condition": "service_healthy",
         "required": True,
     }:
-        raise PreflightError("worker must wait for a healthy model proxy")
+        raise PreflightError("guide-setup-worker must wait for a healthy model proxy")
     if model_proxy_enabled and (
-        services["outbox-worker"].get("depends_on") or {}
+        services["submission-evaluation-worker"].get("depends_on") or {}
     ).get("model-proxy") != {
         "condition": "service_healthy", "required": True,
     }:
-        raise PreflightError("outbox worker must wait for a healthy model proxy")
-    worker = services["worker"]
-    worker_command = worker.get("command")
-    if (
-        worker.get("stop_grace_period") not in {"7320s", "2h2m0s"}
-        or not isinstance(worker_command, list)
-        or "--pool=prefork" not in worker_command
-        or [value for value in worker_command
-            if str(value).startswith(("-Q", "--queues"))]
-        != ["--queues=workstream.project_setup"]
-    ):
-        raise PreflightError("project guide worker delivery profile is invalid")
-    bounded_worker_profiles = {
-        "project-control-worker": (
-            "--queues=workstream.project_control",
-            "--hostname=project-control@%h",
-            "--pidfile=/tmp/celery-worker.pid",
+        raise PreflightError(
+            "submission-evaluation-worker must wait for a healthy model proxy"
+        )
+    supervised_worker_specs = {
+        "guide-setup-worker": (
+            "workstream.project_setup:project-setup:WORKSTREAM_GUIDE_SETUP_CONCURRENCY:1",
+            "workstream.project_control:project-control:WORKSTREAM_PROJECT_CONTROL_CONCURRENCY:1",
         ),
-        "artifact-worker": (
-            "--queues=workstream.artifacts",
-            "--hostname=artifacts@%h",
-            "--pidfile=/tmp/celery-worker.pid",
+        "submission-evaluation-worker": (
+            "workstream.outbox:outbox:WORKSTREAM_POST_CHECK_CONCURRENCY:2",
+            "workstream.submission_finalization:submission-finalization:WORKSTREAM_FINALIZATION_CONCURRENCY:1",
         ),
-        "outbox-worker": (
-            "--queues=workstream.outbox",
-            "--hostname=outbox@%h",
-            "--pidfile=/tmp/celery-worker.pid",
-        ),
-        "outbox-scan-worker": (
-            "--queues=workstream.outbox_scan",
-            "--hostname=outbox-scan@%h",
-            "--pidfile=/tmp/celery-outbox-scan.pid",
-        ),
-        "submission-finalization-worker": (
-            "--queues=workstream.submission_finalization",
-            "--hostname=submission-finalization@%h",
-            "--pidfile=/tmp/celery-submission-finalization.pid",
-        ),
-        "submission-source-cleanup-worker": (
-            "--queues=workstream.source_cleanup",
-            "--hostname=submission-source-cleanup@%h",
-            "--pidfile=/tmp/celery-submission-source-cleanup.pid",
+        "platform-ops-worker": (
+            "workstream.artifacts:artifacts:WORKSTREAM_ARTIFACTS_CONCURRENCY:1",
+            "workstream.outbox_scan:outbox-scan:WORKSTREAM_OUTBOX_SCAN_CONCURRENCY:1",
+            "WORKSTREAM_SUBMISSION_FEEDBACK_EMAIL_ENABLED:workstream.submission_feedback_email:submission-feedback-email:WORKSTREAM_FEEDBACK_EMAIL_CONCURRENCY:1",
         ),
     }
-    if feedback_enabled:
-        bounded_worker_profiles[FEEDBACK_EMAIL_WORKER] = (
-            "--queues=workstream.submission_feedback_email",
-            "--hostname=submission-feedback-email@%h",
-            "--pidfile=/tmp/celery-submission-feedback-email.pid",
-        )
-    for name, required_arguments in bounded_worker_profiles.items():
-        bounded_worker = services[name]
-        command = bounded_worker.get("command")
+    for name, expected_specs in supervised_worker_specs.items():
+        supervised = services[name]
+        command = supervised.get("command")
+        health = supervised.get("healthcheck", {}).get("test")
         if (
-            bounded_worker.get("stop_grace_period") not in (
-                {"120s", "2m0s"} if name in {"outbox-scan-worker", FEEDBACK_EMAIL_WORKER} else
-                {"7320s", "2h2m0s"} if name in {
-                    "project-control-worker", "artifact-worker", "outbox-worker",
-                } else {"420s", "7m0s"}
-            )
+            supervised.get("stop_grace_period") not in {"7320s", "2h2m0s"}
             or not isinstance(command, list)
-            or "--pool=prefork" not in command
-            or "--concurrency=1" not in command
-            or any(argument not in command for argument in required_arguments)
-            or len(
-                [value for value in command if str(value).startswith(("-Q", "--queues"))]
-            )
-            != 1
+            or command[:3] != ["python", "-m", "app.workers.supervisor"]
+            or any(spec not in command for spec in expected_specs)
+            or not isinstance(health, list)
+            or health[:5] != ["CMD", "python", "-m", "app.workers.supervisor", "--healthcheck"]
+            or any(spec not in health for spec in expected_specs)
         ):
-            raise PreflightError(f"exclusive worker delivery profile is invalid: {name}")
+            raise PreflightError(f"supervised worker delivery profile is invalid: {name}")
+    cleanup_worker = services["submission-source-cleanup-worker"]
+    cleanup_command = cleanup_worker.get("command")
+    if (
+        cleanup_worker.get("stop_grace_period") not in {"420s", "7m0s"}
+        or not isinstance(cleanup_command, list)
+        or "--pool=prefork" not in cleanup_command
+        or "--concurrency=1" not in cleanup_command
+        or "--queues=workstream.source_cleanup" not in cleanup_command
+        or "--hostname=submission-source-cleanup@%h" not in cleanup_command
+        or "--pidfile=/tmp/celery-submission-source-cleanup.pid" not in cleanup_command
+        or len(
+            [value for value in cleanup_command if str(value).startswith(("-Q", "--queues"))]
+        )
+        != 1
+    ):
+        raise PreflightError(
+            "exclusive worker delivery profile is invalid: submission-source-cleanup-worker"
+        )
     if model_proxy_enabled:
         proxy = services["model-proxy"]
         if (
@@ -1981,7 +1941,7 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
         expected_direct_credential = (
             str(DIRECT_USER_CREDENTIAL_TARGET)
             if role in {"api", "model-proxy", *standard_workers,
-                         "submission-finalization-worker", "submission-source-cleanup-worker"}
+                         "submission-source-cleanup-worker"}
             else None
         )
         if environment.get(DIRECT_USER_CREDENTIAL_FILE_KEY) != expected_direct_credential:
@@ -1995,10 +1955,10 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
             {"WORKSTREAM_DATABASE_URL_FILE", "WORKSTREAM_CELERY_BROKER_URL_FILE"}
             if policy_role == "bounded-worker"
             else set(ROLE_SECRET_FILE_KEYS["worker"])
-            if role in standard_workers - {"worker"}
+            if role in standard_workers - {"guide-setup-worker"}
             else set(_role_secret_file_keys(policy_role, values))
         )
-        if role == FEEDBACK_EMAIL_WORKER:
+        if feedback_enabled and role == FEEDBACK_EMAIL_WORKER:
             required_file_keys.add(RESEND_KEY_FILE)
         for key, (_, target) in SECRET_FILE_TARGETS.items():
             if key in REMOTE_RUNNER_SECRET_FILE_KEYS:
@@ -2049,6 +2009,7 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
                     "WORKSTREAM_RELEASE_ROLE",
                     "WORKSTREAM_GUIDE_DOCUMENT_PARSER_SOCKET",
                     "WORKSTREAM_CHECKER_MODEL_PROXY_SOCKET",
+                    FEEDBACK_EMAIL_ENABLED_KEY,
                     DIRECT_USER_CREDENTIAL_FILE_KEY,
                     *REMOTE_RUNNER_ENVIRONMENT_KEYS,
                     *TRIAL_KEYS,
@@ -2170,19 +2131,21 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
             raise PreflightError(
                 "trial authority is exposed outside its model-proxy owner"
             )
-    worker_environment = environments["worker"]
+    worker_environment = environments["guide-setup-worker"]
     if worker_environment.get("WORKSTREAM_GUIDE_DOCUMENT_PARSER_SOCKET") != str(
         paths.guide_socket
     ):
-        raise PreflightError("worker lacks the fixed guide parser socket")
+        raise PreflightError("guide-setup-worker lacks the fixed guide parser socket")
     if model_proxy_enabled and worker_environment.get(
         "WORKSTREAM_CHECKER_MODEL_PROXY_SOCKET"
     ) != str(paths.model_socket):
-        raise PreflightError("worker lacks the fixed model proxy socket")
-    if model_proxy_enabled and environments["outbox-worker"].get(
+        raise PreflightError("guide-setup-worker lacks the fixed model proxy socket")
+    if model_proxy_enabled and environments["submission-evaluation-worker"].get(
         "WORKSTREAM_CHECKER_MODEL_PROXY_SOCKET"
     ) != str(paths.model_socket):
-        raise PreflightError("outbox worker lacks the fixed model proxy socket")
+        raise PreflightError(
+            "submission-evaluation-worker lacks the fixed model proxy socket"
+        )
     if model_proxy_enabled and environments["model-proxy"].get(
         "WORKSTREAM_CHECKER_MODEL_PROXY_SOCKET"
     ) != str(paths.model_socket):
@@ -2213,7 +2176,7 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
                 GITHUB_APP_KEYS[1]: SECRET_FILE_TARGETS[GITHUB_APP_KEYS[1]][1],
                 GITHUB_APP_KEYS[2]: values.get(GITHUB_APP_KEYS[2], ""),
             }
-            if name == "worker" and values.get(GITHUB_APP_KEYS[0])
+            if name == "guide-setup-worker" and values.get(GITHUB_APP_KEYS[0])
             else {}
         )
         actual_github = {

@@ -16,11 +16,10 @@ rollout_mod = importlib.util.module_from_spec(SPEC)
 sys.modules["hosted_rollout"] = rollout_mod
 SPEC.loader.exec_module(rollout_mod)
 
-AGENTS_DIGEST = "ghcr.io/flow-research/workstream/backend-agents@sha256:" + "a" * 64
-OMNICORE_DIGEST = "ghcr.io/flow-research/workstream/backend-omnicore@sha256:" + "b" * 64
+BACKEND_DIGEST = "ghcr.io/flow-research/workstream/backend@sha256:" + "a" * 64
 MCP_DIGEST = "ghcr.io/flow-research/workstream/mcp@sha256:" + "c" * 64
-OLD_BACKEND = "ghcr.io/flow-research/workstream/backend-agents@sha256:" + "1" * 64
-OLD_PROXY = "ghcr.io/flow-research/workstream/backend-agents@sha256:" + "2" * 64
+OLD_BACKEND = "ghcr.io/flow-research/workstream/backend@sha256:" + "1" * 64
+OLD_PROXY = "ghcr.io/flow-research/workstream/backend@sha256:" + "2" * 64
 OLD_MCP = "ghcr.io/flow-research/workstream/mcp@sha256:" + "3" * 64
 
 
@@ -31,11 +30,11 @@ class HostedRolloutTests(unittest.TestCase):
         with self.assertRaises(rollout_mod.RolloutError):
             rollout_mod.validate_digest_image("backend", "ghcr.io/org/app@sha256:short")
         self.assertEqual(
-            rollout_mod.validate_digest_image("backend", AGENTS_DIGEST),
-            AGENTS_DIGEST,
+            rollout_mod.validate_digest_image("backend", BACKEND_DIGEST),
+            BACKEND_DIGEST,
         )
 
-    def test_selects_omnicore_backend_but_keeps_agents_for_model_proxy(self) -> None:
+    def test_updates_unified_backend_model_proxy_and_mcp(self) -> None:
         updates = rollout_mod.compute_image_updates(
             {
                 "WORKSTREAM_PROJECT_AGENT_RUNTIME": "omnicore_agent",
@@ -43,15 +42,14 @@ class HostedRolloutTests(unittest.TestCase):
                 "WORKSTREAM_MODEL_PROXY_IMAGE": OLD_PROXY,
                 "WORKSTREAM_MCP_IMAGE": OLD_MCP,
             },
-            backend_agents_image=AGENTS_DIGEST,
-            backend_omnicore_image=OMNICORE_DIGEST,
+            backend_image=BACKEND_DIGEST,
             mcp_image=MCP_DIGEST,
         )
         self.assertEqual(
             updates,
             {
-                "WORKSTREAM_BACKEND_IMAGE": OMNICORE_DIGEST,
-                "WORKSTREAM_MODEL_PROXY_IMAGE": AGENTS_DIGEST,
+                "WORKSTREAM_BACKEND_IMAGE": BACKEND_DIGEST,
+                "WORKSTREAM_MODEL_PROXY_IMAGE": BACKEND_DIGEST,
                 "WORKSTREAM_MCP_IMAGE": MCP_DIGEST,
             },
         )
@@ -62,11 +60,10 @@ class HostedRolloutTests(unittest.TestCase):
                 "WORKSTREAM_PROJECT_AGENT_RUNTIME": "openai_agents_sdk",
                 "WORKSTREAM_BACKEND_IMAGE": OLD_BACKEND,
             },
-            backend_agents_image=AGENTS_DIGEST,
-            backend_omnicore_image=OMNICORE_DIGEST,
+            backend_image=BACKEND_DIGEST,
             mcp_image=MCP_DIGEST,
         )
-        self.assertEqual(updates, {"WORKSTREAM_BACKEND_IMAGE": AGENTS_DIGEST})
+        self.assertEqual(updates, {"WORKSTREAM_BACKEND_IMAGE": BACKEND_DIGEST})
 
     def test_rollout_from_ghcr_resolves_digests_and_runs_health_check(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -97,8 +94,8 @@ class HostedRolloutTests(unittest.TestCase):
                 if argv[:2] == ["git", "-C"]:
                     return "abcdef1234567890abcdef1234567890abcdef12"
                 tag = argv[-1]
-                if "backend-agents:" in tag:
-                    return AGENTS_DIGEST
+                if "backend:" in tag:
+                    return BACKEND_DIGEST
                 if "mcp:" in tag:
                     return MCP_DIGEST
                 raise AssertionError(f"unexpected inspect tag: {tag}")
@@ -116,15 +113,15 @@ class HostedRolloutTests(unittest.TestCase):
             self.assertEqual(health_ports, ["8010"])
             updated = env_file.read_text(encoding="utf-8")
             self.assertIn("# Operator release config", updated)
-            self.assertIn(f"WORKSTREAM_BACKEND_IMAGE={AGENTS_DIGEST}", updated)
-            self.assertIn(f"WORKSTREAM_MODEL_PROXY_IMAGE={AGENTS_DIGEST}", updated)
+            self.assertIn(f"WORKSTREAM_BACKEND_IMAGE={BACKEND_DIGEST}", updated)
+            self.assertIn(f"WORKSTREAM_MODEL_PROXY_IMAGE={BACKEND_DIGEST}", updated)
             self.assertIn(f"WORKSTREAM_MCP_IMAGE={MCP_DIGEST}", updated)
 
             pulled = [cmd for cmd in commands if cmd[:2] == ["docker", "pull"]]
             self.assertEqual(
                 pulled,
                 [
-                    ["docker", "pull", "ghcr.io/flow-research/workstream/backend-agents:sha-abcdef123456"],
+                    ["docker", "pull", "ghcr.io/flow-research/workstream/backend:sha-abcdef123456"],
                     ["docker", "pull", "ghcr.io/flow-research/workstream/mcp:sha-abcdef123456"],
                 ],
             )
@@ -163,8 +160,7 @@ class HostedRolloutTests(unittest.TestCase):
                 rollout_mod.rollout(
                     env_file=env_file,
                     source_dir=root,
-                    backend_agents_image=AGENTS_DIGEST,
-                    backend_omnicore_image=OMNICORE_DIGEST,
+                    backend_image=BACKEND_DIGEST,
                     runner=fake_runner,
                     health_checker=failing_health,
                 )

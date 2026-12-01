@@ -49,19 +49,14 @@ def parse_env_map(text: str) -> dict[str, str]:
 def compute_image_updates(
     current_env: dict[str, str],
     *,
-    backend_agents_image: str,
-    backend_omnicore_image: str,
+    backend_image: str,
     mcp_image: str | None = None,
 ) -> dict[str, str]:
     """Select exact image keys to update based on the host's configured profile."""
-    agents = validate_digest_image("backend_agents_image", backend_agents_image)
-    omnicore = validate_digest_image("backend_omnicore_image", backend_omnicore_image)
-    runtime = current_env.get("WORKSTREAM_PROJECT_AGENT_RUNTIME", "openai_agents_sdk")
-    selected_backend = omnicore if runtime == "omnicore_agent" else agents
-
-    updates: dict[str, str] = {"WORKSTREAM_BACKEND_IMAGE": selected_backend}
+    backend = validate_digest_image("backend_image", backend_image)
+    updates: dict[str, str] = {"WORKSTREAM_BACKEND_IMAGE": backend}
     if current_env.get("WORKSTREAM_MODEL_PROXY_IMAGE"):
-        updates["WORKSTREAM_MODEL_PROXY_IMAGE"] = agents
+        updates["WORKSTREAM_MODEL_PROXY_IMAGE"] = backend
     if mcp_image and current_env.get("WORKSTREAM_MCP_IMAGE"):
         updates["WORKSTREAM_MCP_IMAGE"] = validate_digest_image("mcp_image", mcp_image)
     return updates
@@ -141,7 +136,7 @@ def resolve_ghcr_digests(
     commit: str | None = None,
     runner=_run,
     capturer=_capture,
-) -> tuple[str, str, str | None]:
+) -> tuple[str, str | None]:
     """Pull sha-<commit> tags from GHCR and return immutable @sha256: digests."""
     resolved_commit = (commit or capturer(["git", "-C", str(source_dir), "rev-parse", "HEAD"])).lower()
     if not _COMMIT_RE.fullmatch(resolved_commit):
@@ -155,23 +150,16 @@ def resolve_ghcr_digests(
         digest = capturer(["docker", "inspect", "--format", "{{index .RepoDigests 0}}", tag])
         return validate_digest_image(repo_name, digest)
 
-    runtime = current_env.get("WORKSTREAM_PROJECT_AGENT_RUNTIME", "openai_agents_sdk")
-    need_agents = runtime != "omnicore_agent" or bool(current_env.get("WORKSTREAM_MODEL_PROXY_IMAGE"))
-    need_omnicore = runtime == "omnicore_agent"
-    need_mcp = bool(current_env.get("WORKSTREAM_MCP_IMAGE"))
-
-    agents_digest = pull_and_digest("backend-agents") if need_agents else ("ghcr.io/unused/backend-agents@sha256:" + "0" * 64)
-    omnicore_digest = pull_and_digest("backend-omnicore") if need_omnicore else agents_digest
-    mcp_digest = pull_and_digest("mcp") if need_mcp else None
-    return agents_digest, omnicore_digest, mcp_digest
+    backend_digest = pull_and_digest("backend")
+    mcp_digest = pull_and_digest("mcp") if current_env.get("WORKSTREAM_MCP_IMAGE") else None
+    return backend_digest, mcp_digest
 
 
 def rollout(
     *,
     env_file: Path,
     source_dir: Path,
-    backend_agents_image: str | None = None,
-    backend_omnicore_image: str | None = None,
+    backend_image: str | None = None,
     mcp_image: str | None = None,
     from_ghcr: bool = False,
     registry_prefix: str = DEFAULT_GHCR_PREFIX,
@@ -192,7 +180,7 @@ def rollout(
     current_env = parse_env_map(original_text)
 
     if from_ghcr:
-        backend_agents_image, backend_omnicore_image, mcp_image = resolve_ghcr_digests(
+        backend_image, mcp_image = resolve_ghcr_digests(
             source_dir=source_dir,
             current_env=current_env,
             registry_prefix=registry_prefix,
@@ -200,15 +188,12 @@ def rollout(
             runner=runner,
             capturer=capturer,
         )
-    elif not backend_agents_image or not backend_omnicore_image:
-        raise RolloutError(
-            "provide either --from-ghcr or both --backend-agents-image and --backend-omnicore-image"
-        )
+    elif not backend_image:
+        raise RolloutError("provide either --from-ghcr or --backend-image")
 
     updates = compute_image_updates(
         current_env,
-        backend_agents_image=backend_agents_image,
-        backend_omnicore_image=backend_omnicore_image,
+        backend_image=backend_image,
         mcp_image=mcp_image,
     )
     rendered = render_updated_env(original_text, updates)
@@ -251,8 +236,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--from-ghcr", action="store_true")
     parser.add_argument("--registry-prefix", default=DEFAULT_GHCR_PREFIX)
     parser.add_argument("--commit", default=None)
-    parser.add_argument("--backend-agents-image", default=None)
-    parser.add_argument("--backend-omnicore-image", default=None)
+    parser.add_argument("--backend-image", default=None)
     parser.add_argument("--mcp-image", default=None)
     parser.add_argument("--dry-run", action="store_true")
     return parser.parse_args(argv)
@@ -264,8 +248,7 @@ def main(argv: list[str] | None = None) -> int:
         updates = rollout(
             env_file=args.env_file,
             source_dir=args.source_dir,
-            backend_agents_image=args.backend_agents_image,
-            backend_omnicore_image=args.backend_omnicore_image,
+            backend_image=args.backend_image,
             mcp_image=args.mcp_image,
             from_ghcr=args.from_ghcr,
             registry_prefix=args.registry_prefix,

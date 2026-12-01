@@ -26,15 +26,15 @@ class ReleaseImageProofTests(unittest.TestCase):
             lock = root / "backend/uv.lock"
             lock.write_text('[[package]]\nname="workstream-external-services"\nversion="0.1.0"\nsource={directory="../packages/external-services"}\n')
             with patch.object(proof, "checked", return_value=b"../packages/external-services ; python_version >= '3.11'\n"):
-                self.assertEqual(proof.expected_packages(root, "agents"), {
+                self.assertEqual(proof.expected_packages(root, "unified"), {
                     "workstream-backend": "0.1.0", "workstream-external-services": "0.1.0",
                 })
                 lock.write_text(lock.read_text().replace('version="0.1.0"', 'version="0.2.0"'))
                 with self.assertRaisesRegex(ValueError, "shared adapter lock differs"):
-                    proof.expected_packages(root, "agents")
+                    proof.expected_packages(root, "unified")
             with patch.object(proof, "checked", return_value=b"../packages/unapproved\n"):
                 with self.assertRaises(ValueError):
-                    proof.expected_packages(root, "agents")
+                    proof.expected_packages(root, "unified")
 
     def test_installed_shared_adapter_bytes_remain_part_of_source_custody(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -49,13 +49,13 @@ class ReleaseImageProofTests(unittest.TestCase):
                 expected = proof.source_inventory(backend, shared)
                 self.assertIn("shared-adapter/__init__.py", expected)
                 actual = self.backend | {"source": expected}
-                proof.verify_backend(actual, expected, self.packages, self.loader, "agents")
+                proof.verify_backend(actual, expected, self.packages, self.loader, "unified")
                 mode = module.stat().st_mode
                 module.write_text("# substituted adapter\n")
                 self.assertEqual(module.stat().st_mode, mode)
                 changed = self.backend | {"source": proof.source_inventory(backend, shared)}
                 with self.assertRaisesRegex(ValueError, "source inventory differs"):
-                    proof.verify_backend(changed, expected, self.packages, self.loader, "agents")
+                    proof.verify_backend(changed, expected, self.packages, self.loader, "unified")
 
     def test_release_workflow_selected_backend_tests_exist(self):
         workflow = Path(".github/workflows/release-images.yml").read_text()
@@ -72,36 +72,19 @@ class ReleaseImageProofTests(unittest.TestCase):
                 }
                 self.assertIn(function, definitions, selection)
 
-    def test_release_workflow_builds_and_verifies_both_sdk_environments(self):
+    def test_release_workflow_builds_and_verifies_unified_backend_image(self):
         workflow = Path(".github/workflows/release-images.yml").read_text(
             encoding="utf-8"
         )
         built_backend_tags = set(
             re.findall(
                 r"--file docker/backend/Dockerfile\.release "
-                r"--tag (workstream-backend-[a-z]+-proof)",
+                r"--tag (workstream-backend-proof)",
                 workflow,
             )
         )
-        self.assertEqual(
-            built_backend_tags,
-            {
-                "workstream-backend-agents-proof",
-                "workstream-backend-omnicore-proof",
-            },
-        )
-        for environment in ("agents", "omnicore"):
-            self.assertEqual(
-                workflow.count(
-                    "--build-arg "
-                    f"WORKSTREAM_PROJECT_AGENT_SDK_ENVIRONMENT={environment}"
-                ),
-                1,
-            )
-            self.assertEqual(
-                workflow.count(f"--backend-{environment}-image"),
-                1,
-            )
+        self.assertEqual(built_backend_tags, {"workstream-backend-proof"})
+        self.assertEqual(workflow.count("--backend-image workstream-backend-proof"), 2)
         parser_image = re.search(
             r"scripts/verify_guide_parser_isolation\.py[\s\\]+"
             r"--expected-head \"\$SOURCE_SHA\"[\s\\]+"
@@ -114,23 +97,20 @@ class ReleaseImageProofTests(unittest.TestCase):
     def test_backend_image_omits_obsolete_roles_anywhere_helper(self):
         root = Path(__file__).resolve().parents[1]
         dockerfile = (root / "docker/backend/Dockerfile.release").read_text()
-        self.assertIn("ARG WORKSTREAM_PROJECT_AGENT_SDK_ENVIRONMENT", dockerfile)
-        self.assertIn(
-            '--extra "${WORKSTREAM_PROJECT_AGENT_SDK_ENVIRONMENT}"', dockerfile
-        )
+        self.assertIn("--extra agents --extra omnicore", dockerfile)
         self.assertIn("/etc/workstream/project-agent-sdk-environment", dockerfile)
         self.assertNotIn("rolesanywhere", dockerfile.casefold())
         self.assertNotIn("aws_signing_helper", dockerfile)
 
     def setUp(self):
         self.source = {"app/main.py": "a" * 64, "uv.lock": "b" * 64}
-        self.packages = {"openai-agents": "0.22.2", "jsonschema": "4.26.0"}
+        self.packages = {"openai-agents": "0.24.0", "jsonschema": "4.26.0"}
         self.loader = "c" * 64
         self.backend = {
             "source": self.source,
             "packages": self.packages,
             "loader": self.loader,
-            "sdk_environment": "agents",
+            "sdk_environment": "unified",
         }
         self.checker = {
             "status": 1,
@@ -142,7 +122,7 @@ class ReleaseImageProofTests(unittest.TestCase):
 
     def test_valid_backend_allows_production_dev_overlap(self):
         proof.verify_backend(
-            self.backend, self.source, self.packages, self.loader, "agents"
+            self.backend, self.source, self.packages, self.loader, "unified"
         )
         with self.assertRaisesRegex(ValueError, "SDK environment marker"):
             proof.verify_backend(
@@ -262,8 +242,7 @@ class ReleaseImageProofTests(unittest.TestCase):
             ),
         )
         for sdk_environment, wrong_runtime in (
-            ("agents", "omnicore_agent"),
-            ("omnicore", "openai_agents_sdk"),
+            ("unified", "unsupported_runtime"),
         ):
             with (
                 self.subTest(sdk_environment=sdk_environment),
@@ -331,7 +310,7 @@ class ReleaseImageProofTests(unittest.TestCase):
                         ValueError, f"backend {case} entrypoint behavior differs"
                     ),
                 ):
-                    proof.verify_backend_entrypoint("fixture", "agents", "123-1")
+                    proof.verify_backend_entrypoint("fixture", "unified", "123-1")
 
     def test_loader_must_have_the_exact_nonwritable_executable_mode(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -460,8 +439,7 @@ class ReleaseImageProofTests(unittest.TestCase):
             proof_scope="all-release-images",
             source_sha="b" * 40,
             tree_sha="c" * 40,
-            backend_agents_image_id="sha256:" + "d" * 64,
-            backend_omnicore_image_id="sha256:" + "f" * 64,
+            backend_image_id="sha256:" + "d" * 64,
             checker_image_id="sha256:" + "e" * 64,
         )
         with tempfile.TemporaryDirectory() as directory:
@@ -479,7 +457,7 @@ class ReleaseImageProofTests(unittest.TestCase):
                 proof.write_evidence(linked, evidence)
             self.assertEqual(json.loads(output.read_text()), evidence)
 
-    def test_native_hosted_proves_both_backends_without_controller_image(self):
+    def test_native_hosted_proves_unified_backend_without_controller_image(self):
         head = "a" * 40
         for checker_image in (False, True):
             arguments = [
@@ -490,10 +468,8 @@ class ReleaseImageProofTests(unittest.TestCase):
                 head,
                 "--container-owner",
                 "123-1",
-                "--backend-agents-image",
-                "agents",
-                "--backend-omnicore-image",
-                "omnicore",
+                "--backend-image",
+                "backend",
                 "--evidence",
                 "/unused/evidence.json",
             ]
@@ -505,7 +481,6 @@ class ReleaseImageProofTests(unittest.TestCase):
                     return b""
                 return (head + "\n").encode()
 
-            omnicore = self.backend | {"sdk_environment": "omnicore"}
             with (
                 self.subTest(checker_image=checker_image),
                 patch.object(sys, "argv", arguments),
@@ -517,7 +492,7 @@ class ReleaseImageProofTests(unittest.TestCase):
                     proof, "image_metadata", side_effect=lambda image, role: image
                 ) as metadata,
                 patch.object(
-                    proof, "inspect_image", side_effect=[self.backend, omnicore]
+                    proof, "inspect_image", return_value=self.backend
                 ) as inspect,
                 patch.object(proof, "verify_backend_entrypoint") as entrypoint,
                 patch.object(proof, "verify_checker") as checker,
@@ -530,12 +505,9 @@ class ReleaseImageProofTests(unittest.TestCase):
                     write.assert_not_called()
                     continue
                 proof.main()
-                self.assertEqual(metadata.call_args_list[0].args, ("agents", "backend"))
-                self.assertEqual(
-                    metadata.call_args_list[1].args, ("omnicore", "backend")
-                )
-                self.assertEqual(inspect.call_count, 2)
-                self.assertEqual(entrypoint.call_count, 2)
+                self.assertEqual(metadata.call_args_list[0].args, ("backend", "backend"))
+                self.assertEqual(inspect.call_count, 1)
+                self.assertEqual(entrypoint.call_count, 1)
                 checker.assert_not_called()
                 evidence = write.call_args.args[1]
                 self.assertEqual(evidence["proof_scope"], "native-hosted")
@@ -546,8 +518,7 @@ class ReleaseImageProofTests(unittest.TestCase):
             "proof_scope": "native-hosted",
             "source_sha": "a" * 40,
             "tree_sha": "b" * 40,
-            "backend_agents_image_id": "sha256:" + "c" * 64,
-            "backend_omnicore_image_id": "sha256:" + "d" * 64,
+            "backend_image_id": "sha256:" + "c" * 64,
             **{
                 key: "e" * 64
                 for key in (
