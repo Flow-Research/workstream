@@ -38,7 +38,6 @@ def _guard_project_create_idempotency(request: Request) -> UUID:
 
 
 async def get_project_create_authorization(
-    _guarded_key: Annotated[UUID, Depends(_guard_project_create_idempotency)],
     idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     prepared: Annotated[
@@ -86,6 +85,7 @@ def project_create_http_error(
     "",
     response_model=ProjectResponse,
     status_code=201,
+    dependencies=[Depends(_guard_project_create_idempotency)],
     openapi_extra={"x-workstream-action-id": ActionId.PROJECT_CREATE.value},
 )
 async def create_project(

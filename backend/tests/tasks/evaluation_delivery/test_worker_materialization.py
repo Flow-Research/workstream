@@ -4,7 +4,7 @@ import asyncio
 import json
 
 import pytest
-from sqlalchemy import select, func
+from sqlalchemy import select
 
 from app.adapters.artifacts import worker_post_submission_materialization
 from app.adapters.artifacts import internal_workers
@@ -228,12 +228,8 @@ async def test_worker_known_missing_object_records_infrastructure_result(
             assert saved["events"] == 0
             async with h.factory() as session:
                 events = list(await session.scalars(select(OutboxEvent.event_type)))
-                non_email = [
-                    e for e in events
-                    if e not in {"ProjectRoleGrantWelcomeEmailRequested", "AdminRoleGrantWelcomeEmailRequested"}
-                ]
-                assert len(non_email) == 2
-                assert set(non_email) == {
+                assert len(events) == 3
+                assert set(events) == {
                     "SubmissionFinalizationRequested", REQUEST_EVENT,
                 }
             await _scratch_is_closed(h)

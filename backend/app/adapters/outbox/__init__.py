@@ -2,7 +2,6 @@
 
 from collections.abc import Callable, Mapping
 from typing import Literal
-from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.modules.authorization.api.outbox_dispatch import OutboxDispatchAuthorizationPort

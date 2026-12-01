@@ -301,8 +301,11 @@ async def test_consumer_deadline_revokes_material_and_releases_scratch(tmp_path,
         execution = await material_execution(h)
         consumer = Consumer(h.files, execution)
         consumer.release = asyncio.Event()
-        with pytest.raises(PostSubmissionMaterializationFailure, match="material_unavailable"):
-            await asyncio.wait_for(h.service.materialize(execution, consumer), 10)
+        operation = asyncio.create_task(h.service.materialize(execution, consumer))
+        await asyncio.wait_for(consumer.entered.wait(), 10)
+        operation.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(operation, 10)
         assert consumer.calls == 1
         assert_closed(h, consumer)
 

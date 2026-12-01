@@ -317,6 +317,7 @@ async def test_sql_claim_lease_is_bounded(delivery_harness):
                         claim_owner="bounded",
                         claimed_at=now,
                         claim_expires_at=now + timedelta(seconds=3601),
+                        claim_live_until=now + timedelta(seconds=3601),
                         stage="claimed", claim_decision_event_id=decision,
                     )
                 )

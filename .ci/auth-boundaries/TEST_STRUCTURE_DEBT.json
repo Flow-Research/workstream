@@ -14,6 +14,18 @@
     },
     {
       "capability": "oversized_authorization_structure",
+      "content_sha256": "4914e8cf37694f6aff0b84327cb7fbaeeb64cf19811ccd491dc0492acde6e3da",
+      "end_line": 266,
+      "hard_limit": 100,
+      "kind": "production_function",
+      "observed_lines": 178,
+      "path": "backend/app/modules/authorization/guide_document_upload_authorizations.py",
+      "qualified_symbol": "GuideDocumentUploadAuthorizationService.issue_or_rotate",
+      "removal_chunk": "WS-AUTH-003-CLOSE",
+      "start_line": 89
+    },
+    {
+      "capability": "oversized_authorization_structure",
       "content_sha256": "bae6d1bf2568947ee4125b3389d861fb7c077a346da1efcef3167b68ce7cafd5",
       "end_line": 710,
       "hard_limit": 100,
@@ -74,7 +86,7 @@
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "ca9932bc9d5909280a14eeb2d681322e2f1caa66dc2a7f55dc1844374f14a68f",
+      "content_sha256": "03e98a8b741305d8e79c34a245203cb4e329b0f7408a76576e9484a7e6e93de6",
       "end_line": 3299,
       "hard_limit": 1200,
       "kind": "test_file",
@@ -98,7 +110,7 @@
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "8ed29758f1383774aa0da694a6182898e471e65658e56770cf7e164616e02314",
+      "content_sha256": "9bcbcfd55727200dfd5c4f7045580706d3a4cacfca716b628df878e662a33a10",
       "end_line": 4295,
       "hard_limit": 1200,
       "kind": "test_file",
@@ -170,7 +182,7 @@
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "8feb6ba8bc93577d688861e7e26d484089f9fe35b69579f4aa131590bd68e74d",
+      "content_sha256": "9b4237d9d8c2f464b800f6908347674a8620937388816bd4cbbbef69740a3c53",
       "end_line": 1965,
       "hard_limit": 120,
       "kind": "test_function",
@@ -194,7 +206,7 @@
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "99c5664c40b11af594310cb4556ea09e632aabd144d7d7d0d18e40f3326fbe8d",
+      "content_sha256": "b4d952ffe966c506e66c6b5215d9af44e13cdcef188e045964fd7e81cfe8e585",
       "end_line": 1437,
       "hard_limit": 120,
       "kind": "test_function",

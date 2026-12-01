@@ -9,8 +9,6 @@ from typing import Any, cast
 from jsonschema import Draft202012Validator, FormatChecker  # type: ignore[import-untyped]
 
 from workstream_mcp.limits import (
-    GUIDE_DOCUMENT_MAX_BASE64_CHARS,
-    GUIDE_DOCUMENT_MEDIA_TYPES,
     TASK_IMPORT_SOURCE_MAX_BASE64_CHARS,
 )
 
@@ -1243,7 +1241,7 @@ GUIDE_LIFECYCLE_CONTRACT_NAMES = (
     "guide_post_policy_correct",
     "guide_pre_submission_approve",
     "guide_proposal_get",
-    "guide_document_upload",
+    "guide_document_upload_authorize",
     "guide_document_content_get",
     "guide_effective_submission_artifact_policy_get",
     "guide_pre_submit_checker_policy_get",
@@ -1267,41 +1265,10 @@ GUIDE_DOCUMENT_CONTENT_OUTPUT_SCHEMA: dict[str, Any] = {
     "additionalProperties": False,
 }
 
-_GUIDE_DOCUMENT_UPLOAD_INPUT_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "project_id": _UUID_INPUT,
-        "guide_id": _UUID_INPUT,
-        "document_id": _UUID_INPUT,
-        "media_type": {
-            "type": "string",
-            "enum": list(GUIDE_DOCUMENT_MEDIA_TYPES),
-        },
-        "content_base64": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": GUIDE_DOCUMENT_MAX_BASE64_CHARS,
-        },
-        "idempotency_key": _IDEMPOTENCY_KEY_INPUT,
-    },
-    "required": [
-        "project_id",
-        "guide_id",
-        "document_id",
-        "media_type",
-        "content_base64",
-        "idempotency_key",
-    ],
-    "additionalProperties": False,
-}
-
-
 def guide_lifecycle_input_schema(name: str) -> dict[str, Any]:
     """Build a closed MCP input from one reviewed fixed-route snapshot."""
     if name not in GUIDE_LIFECYCLE_CONTRACT_NAMES:
         raise ContractError("unknown guide lifecycle contract")
-    if name == "guide_document_upload":
-        return _GUIDE_DOCUMENT_UPLOAD_INPUT_SCHEMA
     document = _contract_document(name)
     operation = document.get("operation")
     components = document.get("components")

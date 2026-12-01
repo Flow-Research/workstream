@@ -1571,7 +1571,7 @@ def test_project_setup_queue_syncs_all_setup_task_settings(
 
         for task in tasks:
             assert task.app.conf.broker_url == "memory://explicit"
-            assert task.app.conf.result_backend == "rpc://"
+            assert task.app.conf.result_backend is None
             assert task.app.conf.task_always_eager is False
             assert task.app.conf.task_eager_propagates is True
 
@@ -2216,7 +2216,7 @@ async def test_guide_source_metadata_authority_rejects_removed_fields_and_bad_re
             json=complete_guide_payload() | {retired_field: {}},
         )
         assert rejected.status_code == 422
-        assert retired_field in rejected.text
+        assert rejected.json()["error"]["violations"][0]["code"] == "extra_forbidden"
 
     key = str(uuid4())
     headers = auth_headers() | {"Idempotency-Key": key}
@@ -2834,8 +2834,8 @@ async def test_project_create_rejects_payment_fields(project_client: AsyncClient
     )
 
     assert response.status_code == 422
-    assert "base_amount" in response.text
-    assert "currency" in response.text
+    violations = response.json()["error"]["violations"]
+    assert len(violations) == 2 and all(v["code"] == "extra_forbidden" and v["path"] == ["body"] for v in violations)
 
 
 async def test_draft_guide_can_be_created(project_client: AsyncClient) -> None:
@@ -3249,7 +3249,7 @@ async def test_submission_artifact_policy_replay_postgres_converges_exact_reserv
         values = {
             "actor_profile_id": ids["actor"],
             "identity_link_id": ids["link"],
-            "action_id": ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_CREATE.value,
+            "action_id": ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_APPROVE.value,
             "idempotency_key": key,
             "request_digest": digest,
             "resource_context_digest": digest,
@@ -3782,69 +3782,68 @@ async def test_guide_payload_rejects_manual_post_submit_checker_policy(
     )
 
     assert response.status_code == 422
-    assert "post_submit_checker_policy" in response.text
+    assert response.json()["error"]["violations"][0]["code"] == "extra_forbidden"
+    assert response.json()["error"]["violations"][0]["path"] == ["body"]
 
 
 async def test_review_policy_rejects_invalid_decision_names(project_client: AsyncClient) -> None:
     project = await create_project(project_client)
-    payload = complete_guide_payload()
-    payload["review_policy"] = {
-        "requires_second_review": False,
-        "allowed_decisions": ["accept", "hold"],
-        "minimum_finding_fields": ["issue", "required_fix"],
-        "review_preference_window_seconds": 3600,
-        "review_lease_duration_seconds": 1800,
-    }
+    guide = await create_guide(project_client, project["id"], complete_guide_payload())
 
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides",
-        headers=auth_headers(),
-        json=payload,
+    response = await project_client.put(
+        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/review-policy",
+        headers={**auth_headers(), "If-Match": '"any"'},
+        json={
+            "requires_second_review": False,
+            "allowed_decisions": ["accept", "hold"],
+            "minimum_finding_fields": ["issue", "required_fix"],
+            "review_preference_window_seconds": 3600,
+            "review_lease_duration_seconds": 1800,
+        },
     )
 
     assert response.status_code == 422
     detail = response.json()["error"]["violations"][0]
-    assert "review_policy" in detail["path"]
+    assert "allowed_decisions" in detail["path"]
     assert "hold" not in response.text
 
 
 async def test_activation_requires_complete_revision_policy(project_client: AsyncClient) -> None:
     project = await create_project(project_client)
-    payload = complete_guide_payload()
-    payload["revision_policy"] = {
-        "max_revision_rounds": 7,
-        "revision_deadline_hours": 48,
-        "allowed_resubmission_states": [],
-        "reviewer_reassignment_rule": "same reviewer preferred",
-    }
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides",
-        headers=auth_headers(),
-        json=payload,
-    )
-
-    assert response.status_code == 422
-    assert "revision_policy" in response.text or "allowed_resubmission_states" in response.text
-
-
-async def test_revision_policy_requires_deadline(project_client: AsyncClient) -> None:
-    project = await create_project(project_client)
-    payload = complete_guide_payload()
-    payload["revision_policy"] = {
-        "max_revision_rounds": 7,
-        "allowed_resubmission_states": ["needs_revision"],
-        "reviewer_reassignment_rule": "same reviewer preferred",
-    }
-
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides",
-        headers=auth_headers(),
-        json=payload,
+    guide = await create_guide(project_client, project["id"], complete_guide_payload())
+    response = await project_client.put(
+        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/revision-policy",
+        headers={**auth_headers(), "If-Match": '"any"'},
+        json={
+            "max_revision_rounds": 7,
+            "revision_deadline_hours": 48,
+            "allowed_resubmission_states": [],
+            "reviewer_reassignment_rule": "same reviewer preferred",
+        },
     )
 
     assert response.status_code == 422
     detail = response.json()["error"]["violations"][0]
-    assert "revision_policy" in detail["path"]
+    assert "allowed_resubmission_states" in detail["path"]
+
+
+async def test_revision_policy_requires_deadline(project_client: AsyncClient) -> None:
+    project = await create_project(project_client)
+    guide = await create_guide(project_client, project["id"], complete_guide_payload())
+
+    response = await project_client.put(
+        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/revision-policy",
+        headers={**auth_headers(), "If-Match": '"any"'},
+        json={
+            "max_revision_rounds": 7,
+            "allowed_resubmission_states": ["needs_revision"],
+            "reviewer_reassignment_rule": "same reviewer preferred",
+        },
+    )
+
+    assert response.status_code == 422
+    detail = response.json()["error"]["violations"][0]
+    assert "revision_deadline_hours" in detail["path"]
 
 
 async def test_guide_update_rejects_manual_post_submit_checker_policy(
@@ -3865,28 +3864,29 @@ async def test_guide_update_rejects_manual_post_submit_checker_policy(
     )
 
     assert response.status_code == 422
-    assert "post_submit_checker_policy" in response.text
+    assert response.json()["error"]["violations"][0]["code"] == "extra_forbidden"
+    assert response.json()["error"]["violations"][0]["path"] == ["body"]
 
 
 async def test_activation_rejects_unsupported_revision_resubmission_states(
     project_client: AsyncClient,
 ) -> None:
     project = await create_project(project_client)
-    payload = complete_guide_payload()
-    payload["revision_policy"] = {
-        "max_revision_rounds": 7,
-        "revision_deadline_hours": 48,
-        "allowed_resubmission_states": ["random_state"],
-        "reviewer_reassignment_rule": "same reviewer preferred",
-    }
-    response = await project_client.post(
-        f"/api/v1/projects/{project['id']}/guides",
-        headers=auth_headers(),
-        json=payload,
+    guide = await create_guide(project_client, project["id"], complete_guide_payload())
+    response = await project_client.put(
+        f"/api/v1/projects/{project['id']}/guides/{guide['id']}/revision-policy",
+        headers={**auth_headers(), "If-Match": '"any"'},
+        json={
+            "max_revision_rounds": 7,
+            "revision_deadline_hours": 48,
+            "allowed_resubmission_states": ["random_state"],
+            "reviewer_reassignment_rule": "same reviewer preferred",
+        },
     )
 
     assert response.status_code == 422
-    assert "revision_policy" in response.text
+    detail = response.json()["error"]["violations"][0]
+    assert "allowed_resubmission_states" in detail["path"]
 
 
 async def test_database_enforces_compiled_pre_submit_checker_bundle_hash(

@@ -17,15 +17,7 @@ from app.modules.artifacts.api import SubmissionAdmissionConsumptionError
 from app.modules.artifacts.models import (
     SubmissionBundleAdmission,
     ArtifactBinding,
-    ArtifactReplica,
-    ArtifactVerificationJob,
-    ArtifactVerificationReceipt,
 )
-from app.modules.artifacts.authorization import PreparedArtifactInternalAuthority
-from app.modules.artifacts.service import ArtifactStorageOrchestrator
-from app.modules.artifacts.repository import ArtifactRepository
-from app.modules.artifacts.submission_admission import SubmissionBundleAdmissionPublisher
-from app.modules.actors.api.service_identities import ServiceIdentity
 from app.modules.tasks.api import (
     TaskRetainedSubmissionParentsRequest,
     TaskSubmissionContextUnavailable,
@@ -48,7 +40,6 @@ from tests.archive_fixtures import submission_archive as _archive
 
 from tests.tasks.submission_lineage_support import (
     _seed_services,
-    _verify_put_attempt,
 )
 
 

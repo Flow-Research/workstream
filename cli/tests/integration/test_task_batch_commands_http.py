@@ -151,9 +151,9 @@ def test_explicit_commands_preserve_original_and_current_facts_and_exact_request
         response.update(body=json.dumps(transition("publish")).encode())
         for _ in range(2):
             result = invoke(cli, origin, "publish")
-            assert result.returncode == 0 and json.loads(
-                result.stdout
-            ) == transition("publish"), result.stderr
+            assert result.returncode == 0 and json.loads(result.stdout) == transition(
+                "publish"
+            ), result.stderr
         prefix = f"/api/v1/projects/{PROJECT}/task-import-batches"
         assert requests == [
             ("POST", prefix, "Bearer " + TOKEN),

@@ -9,7 +9,17 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 from pydantic_core import PydanticCustomError
 
 
@@ -110,6 +120,39 @@ class GuideArtifactIngestResponse(BaseModel):
     byte_count: int
     status: str
     replayed: bool
+
+
+GuideDocumentSha256 = Annotated[str, StringConstraints(pattern=r"^sha256:[0-9a-f]{64}$")]
+
+
+class GuideDocumentUploadAuthorizationRequest(BaseModel):
+    """Metadata-only request to authorize one exact streamed guide document upload."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    media_type: GuideDocumentMediaType
+    byte_count: StrictInt = Field(ge=1)
+    sha256: GuideDocumentSha256
+
+
+class GuideDocumentUploadAuthorizationResponse(BaseModel):
+    """Committed single-use guide document upload authorization descriptor."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    authorization_id: UUID
+    generation: StrictInt = Field(ge=1)
+    project_id: UUID
+    guide_id: UUID
+    document_id: UUID
+    idempotency_key: UUID
+    media_type: GuideDocumentMediaType
+    byte_count: StrictInt = Field(ge=1)
+    sha256: GuideDocumentSha256
+    expires_at: AwareDatetime
+    token_type: Literal["GuideDocumentUpload"] = "GuideDocumentUpload"
+    upload_token: str = Field(repr=False)
+    upload_path: str
 
 
 class ProjectSetupRunResponse(BaseModel):

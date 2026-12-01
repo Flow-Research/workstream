@@ -220,37 +220,60 @@ def test_saved_correction_dispatch_uses_only_fixed_selectors(adapter: Adapter, c
     assert "idempotency-key" not in request.headers
 
 
-def test_document_upload_decodes_once_and_binds_receipt(adapter: Adapter, call: Call) -> None:
+def test_document_upload_authorize_forwards_metadata_and_binds_descriptor(
+    adapter: Adapter, call: Call
+) -> None:
     client, received, upstream = adapter
     content = b"# reviewed guide\n"
     digest = f"sha256:{hashlib.sha256(content).hexdigest()}"
-    upstream["status"] = 202
+    upload_path = (
+        f"/api/v1/projects/{PROJECT_ID}/guides/{GUIDE_ID}/documents/{DOCUMENT_ID}/content"
+    )
+    upload_token = f"wsg1.{DOCUMENT_ID}.{'A' * 43}"
+    upstream["status"] = 200
     upstream["json"] = {
+        "authorization_id": DOCUMENT_ID,
+        "generation": 1,
+        "project_id": PROJECT_ID,
+        "guide_id": GUIDE_ID,
         "document_id": DOCUMENT_ID,
-        "sha256": digest,
+        "idempotency_key": IDEMPOTENCY_KEY,
+        "media_type": "text/markdown",
         "byte_count": len(content),
-        "status": "document_stored",
-        "replayed": False,
+        "sha256": digest,
+        "expires_at": "2026-12-01T12:10:00Z",
+        "token_type": "GuideDocumentUpload",
+        "upload_token": upload_token,
+        "upload_path": upload_path,
     }
     result = call(
         client,
-        name="workstream_guide_document_upload",
+        name="workstream_guide_document_upload_authorize",
         arguments={
             "project_id": PROJECT_ID,
             "guide_id": GUIDE_ID,
             "document_id": DOCUMENT_ID,
-            "media_type": "text/markdown",
-            "content_base64": base64.b64encode(content).decode("ascii"),
             "idempotency_key": IDEMPOTENCY_KEY,
+            "body": {
+                "media_type": "text/markdown",
+                "byte_count": len(content),
+                "sha256": digest,
+            },
         },
     ).json()["result"]
     assert result["isError"] is False
     request = received[0]
-    assert request.content == content
-    assert request.headers["content-type"] == "text/markdown"
+    assert request.url.path.endswith(f"/{DOCUMENT_ID}/upload-authorizations")
     assert request.headers["idempotency-key"] == IDEMPOTENCY_KEY
-    assert request.extensions["timeout"]["read"] == 120.0
-    assert result["structuredContent"]["sha256"] == digest
+    assert json.loads(request.content) == {
+        "media_type": "text/markdown",
+        "byte_count": len(content),
+        "sha256": digest,
+    }
+    assert result["structuredContent"]["token_type"] == "GuideDocumentUpload"  # noqa: S105
+    assert result["structuredContent"]["upload_token"] == upload_token
+    assert result["structuredContent"]["upload_path"] == upload_path
+    assert upload_token not in result["content"][0]["text"]
 
 
 def test_document_read_returns_bounded_base64_and_digest(adapter: Adapter, call: Call) -> None:
@@ -279,9 +302,11 @@ def test_document_read_returns_bounded_base64_and_digest(adapter: Adapter, call:
 
 
 def test_document_contract_matches_supported_media_and_transport_bounds() -> None:
-    schema = guide_lifecycle_input_schema("guide_document_upload")
-    assert schema["properties"]["media_type"]["enum"] == list(GUIDE_DOCUMENT_MEDIA_TYPES)
-    assert schema["properties"]["content_base64"]["maxLength"] == (GUIDE_DOCUMENT_MAX_BASE64_CHARS)
+    schema = guide_lifecycle_input_schema("guide_document_upload_authorize")
+    body_props = schema["properties"]["body"]["properties"]
+    assert set(body_props["media_type"]["enum"]) == set(GUIDE_DOCUMENT_MEDIA_TYPES)
+    assert "content_base64" not in schema["properties"]
+    assert "content_base64" not in body_props
     settings = Settings(api_url="http://127.0.0.1:8000")
     assert settings.max_request_bytes > GUIDE_DOCUMENT_MAX_BASE64_CHARS
     assert settings.max_response_bytes == 524_288
@@ -373,28 +398,42 @@ def test_upload_binding_failure_preserves_upstream_correlation(
     client, _, upstream = adapter
     content = b"reviewed guide"
     response_id = "123e4567-e89b-42d3-a456-426614174000"
-    upstream["status"] = 202
+    upstream["status"] = 200
     upstream["headers"] = {
         "content-type": "application/json",
         "x-request-id": response_id,
     }
+    digest = f"sha256:{hashlib.sha256(content).hexdigest()}"
     upstream["json"] = {
+        "authorization_id": DOCUMENT_ID,
+        "generation": 1,
+        "project_id": PROJECT_ID,
+        "guide_id": GUIDE_ID,
         "document_id": "019a2a00-0000-7000-8000-000000000599",
-        "sha256": f"sha256:{hashlib.sha256(content).hexdigest()}",
+        "idempotency_key": IDEMPOTENCY_KEY,
+        "media_type": "text/markdown",
         "byte_count": len(content),
-        "status": "document_stored",
-        "replayed": False,
+        "sha256": digest,
+        "expires_at": "2026-12-01T12:10:00Z",
+        "token_type": "GuideDocumentUpload",
+        "upload_token": f"wsg1.{DOCUMENT_ID}.{'A' * 43}",
+        "upload_path": (
+            f"/api/v1/projects/{PROJECT_ID}/guides/{GUIDE_ID}/documents/{DOCUMENT_ID}/content"
+        ),
     }
     result = call(
         client,
-        name="workstream_guide_document_upload",
+        name="workstream_guide_document_upload_authorize",
         arguments={
             "project_id": PROJECT_ID,
             "guide_id": GUIDE_ID,
             "document_id": DOCUMENT_ID,
-            "media_type": "text/markdown",
-            "content_base64": base64.b64encode(content).decode("ascii"),
             "idempotency_key": IDEMPOTENCY_KEY,
+            "body": {
+                "media_type": "text/markdown",
+                "byte_count": len(content),
+                "sha256": digest,
+            },
         },
     ).json()["result"]
 
@@ -543,14 +582,17 @@ def test_guide_response_binding_rejects_route_substitution() -> None:
     [
         ("workstream_project_guide_get", {"project_id": "not-a-uuid"}),
         (
-            "workstream_guide_document_upload",
+            "workstream_guide_document_upload_authorize",
             {
                 "project_id": PROJECT_ID,
                 "guide_id": GUIDE_ID,
                 "document_id": DOCUMENT_ID,
-                "media_type": "text/markdown",
-                "content_base64": "not base64!",
                 "idempotency_key": IDEMPOTENCY_KEY,
+                "body": {
+                    "media_type": "text/markdown",
+                    "byte_count": 0,
+                    "sha256": "not-a-sha256",
+                },
             },
         ),
     ],

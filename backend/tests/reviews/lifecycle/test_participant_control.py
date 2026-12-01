@@ -1,28 +1,20 @@
 """Actual acceptance effects against authorized controller changes and shutdown."""
 
 import asyncio
-import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from alembic import command as alembic_command
 from alembic.config import Config
-from pydantic import ValidationError
 from sqlalchemy import event, select, text
-from sqlalchemy.exc import DBAPIError
 
-from app.db import session as db_session
 from app.db.session import get_session_factory
 from app.modules.reviews.acceptance.repository import FinalAcceptanceRepository
 from app.modules.reviews.api.acceptance import FinalAcceptanceConflict
 from app.modules.reviews.api.lifecycle import (
-    JointLifecycleControlFacts,
-    JointLifecyclePhase,
     JointLifecycleUnavailable,
 )
 from app.modules.reviews.lifecycle.fence import (
-    JOINT_LIFECYCLE_LOCK_KEY,
     PostgresJointLifecycleMutationFence,
 )
 from app.modules.reviews.lifecycle.models import JointLifecycleReleaseControl
@@ -36,7 +28,6 @@ from tests.reviews.lifecycle.test_fence import observe_advisory_wait
 from tests.reviews.lifecycle.transition_support import (
     command_for,
     controller,
-    snapshot,
     transition,
 )
 
@@ -362,7 +353,6 @@ async def test_each_owner_independently_rejects_new_effects(
 
     from app.modules.contributions.api import ContributionParticipationUnavailable
     from app.modules.reviews.acceptance.participant import FinalAcceptanceParticipant
-    from app.modules.reviews.lifecycle.fence import PostgresJointLifecycleMutationFence
     from app.modules.tasks.accepted_effects import TaskAcceptedEffectsParticipant
     from app.modules.tasks.api.accepted_effects import TaskAcceptedEffectsUnavailable, TaskAcceptedPreparation
     from tests.contributions.participation.support import participant as contribution_participant

@@ -56,10 +56,10 @@ def _model_usage_baseline_statements() -> tuple[str, ...]:
             for prefix in (
                 f"CREATE TABLE public.{table} ",
                 f"ALTER TABLE ONLY public.{table}",
-                f"CREATE INDEX ",
-                f"CREATE UNIQUE INDEX ",
-                f"CREATE TRIGGER ",
-                f"CREATE CONSTRAINT TRIGGER ",
+                "CREATE INDEX ",
+                "CREATE UNIQUE INDEX ",
+                "CREATE TRIGGER ",
+                "CREATE CONSTRAINT TRIGGER ",
             )
             if (
                 header.startswith((f"CREATE TABLE public.{table} ", f"ALTER TABLE ONLY public.{table}"))

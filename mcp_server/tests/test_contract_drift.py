@@ -160,8 +160,8 @@ OPERATIONS = {
         "{compilation_id}/proposal",
         "get",
     ),
-    "guide_document_upload": (
-        "/api/v1/projects/{project_id}/guides/{guide_id}/documents/{document_id}/content",
+    "guide_document_upload_authorize": (
+        "/api/v1/projects/{project_id}/guides/{guide_id}/documents/{document_id}/upload-authorizations",
         "post",
     ),
     "guide_document_content_get": (

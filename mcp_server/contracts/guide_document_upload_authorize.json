@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "849bacc5a541e90d52d9fe076cdfd3016d7928ea024dabf2e9c519616cf8a29b",
+  "canonical_sha256": "be5b5c7dc972feb034894ba5839483205a3f2b43f7b6f460df5670b176c2e9c6",
   "components": {
     "schemas": {
       "ApiError": {
@@ -109,11 +109,50 @@
         "title": "ApiViolation",
         "type": "object"
       },
-      "GuideArtifactIngestResponse": {
+      "GuideDocumentUploadAuthorizationRequest": {
         "additionalProperties": false,
-        "description": "Public server commitment for one declared guide document upload.",
+        "description": "Metadata-only request to authorize one exact streamed guide document upload.",
         "properties": {
           "byte_count": {
+            "minimum": 1.0,
+            "title": "Byte Count",
+            "type": "integer"
+          },
+          "media_type": {
+            "enum": [
+              "application/pdf",
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+              "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+              "text/markdown"
+            ],
+            "title": "Media Type",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "media_type",
+          "byte_count",
+          "sha256"
+        ],
+        "title": "GuideDocumentUploadAuthorizationRequest",
+        "type": "object"
+      },
+      "GuideDocumentUploadAuthorizationResponse": {
+        "additionalProperties": false,
+        "description": "Committed single-use guide document upload authorization descriptor.",
+        "properties": {
+          "authorization_id": {
+            "format": "uuid",
+            "title": "Authorization Id",
+            "type": "string"
+          },
+          "byte_count": {
+            "minimum": 1.0,
             "title": "Byte Count",
             "type": "integer"
           },
@@ -122,34 +161,83 @@
             "title": "Document Id",
             "type": "string"
           },
-          "replayed": {
-            "title": "Replayed",
-            "type": "boolean"
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "generation": {
+            "minimum": 1.0,
+            "title": "Generation",
+            "type": "integer"
+          },
+          "guide_id": {
+            "format": "uuid",
+            "title": "Guide Id",
+            "type": "string"
+          },
+          "idempotency_key": {
+            "format": "uuid",
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "media_type": {
+            "enum": [
+              "application/pdf",
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+              "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+              "text/markdown"
+            ],
+            "title": "Media Type",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
           },
           "sha256": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
             "title": "Sha256",
             "type": "string"
           },
-          "status": {
-            "title": "Status",
+          "token_type": {
+            "const": "GuideDocumentUpload",
+            "default": "GuideDocumentUpload",
+            "title": "Token Type",
+            "type": "string"
+          },
+          "upload_path": {
+            "title": "Upload Path",
+            "type": "string"
+          },
+          "upload_token": {
+            "title": "Upload Token",
             "type": "string"
           }
         },
         "required": [
+          "authorization_id",
+          "generation",
+          "project_id",
+          "guide_id",
           "document_id",
-          "sha256",
+          "idempotency_key",
+          "media_type",
           "byte_count",
-          "status",
-          "replayed"
+          "sha256",
+          "expires_at",
+          "upload_token",
+          "upload_path"
         ],
-        "title": "GuideArtifactIngestResponse",
+        "title": "GuideDocumentUploadAuthorizationResponse",
         "type": "object"
       }
     }
   },
   "operation": {
-    "description": "Store one declared original without requesting guide compilation.",
-    "operationId": "upload_guide_document_api_v1_projects__project_id__guides__guide_id__documents__document_id__content_post",
+    "description": "Issue or rotate a single-use upload credential for direct streamed guide document upload.",
+    "operationId": "authorize_guide_document_upload_api_v1_projects__project_id__guides__guide_id__documents__document_id__upload_authorizations_post",
     "parameters": [
       {
         "in": "path",
@@ -179,33 +267,6 @@
           "format": "uuid",
           "title": "Document Id",
           "type": "string"
-        }
-      },
-      {
-        "in": "header",
-        "name": "Content-Type",
-        "required": true,
-        "schema": {
-          "minLength": 1,
-          "title": "Content-Type",
-          "type": "string"
-        }
-      },
-      {
-        "in": "header",
-        "name": "Content-Length",
-        "required": false,
-        "schema": {
-          "anyOf": [
-            {
-              "minimum": 0,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Content-Length"
         }
       },
       {
@@ -243,39 +304,20 @@
     ],
     "requestBody": {
       "content": {
-        "application/pdf": {
+        "application/json": {
           "schema": {
-            "format": "binary",
-            "type": "string"
-          }
-        },
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation": {
-          "schema": {
-            "format": "binary",
-            "type": "string"
-          }
-        },
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
-          "schema": {
-            "format": "binary",
-            "type": "string"
-          }
-        },
-        "text/markdown": {
-          "schema": {
-            "format": "binary",
-            "type": "string"
+            "$ref": "#/components/schemas/GuideDocumentUploadAuthorizationRequest"
           }
         }
       },
       "required": true
     },
     "responses": {
-      "202": {
+      "200": {
         "content": {
           "application/json": {
             "schema": {
-              "$ref": "#/components/schemas/GuideArtifactIngestResponse"
+              "$ref": "#/components/schemas/GuideDocumentUploadAuthorizationResponse"
             }
           }
         },
@@ -331,13 +373,8 @@
             }
           }
         },
-        "description": "Authentication failed.",
+        "description": "Flow authentication required",
         "headers": {
-          "WWW-Authenticate": {
-            "schema": {
-              "type": "string"
-            }
-          },
           "X-Correlation-ID": {
             "required": true,
             "schema": {
@@ -388,7 +425,7 @@
             }
           }
         },
-        "description": "Document unavailable",
+        "description": "Document or guide ingest authority unavailable",
         "headers": {
           "X-Correlation-ID": {
             "required": true,
@@ -414,7 +451,7 @@
             }
           }
         },
-        "description": "Upload conflicts with committed document",
+        "description": "Upload authorization conflict or already consumed",
         "headers": {
           "X-Correlation-ID": {
             "required": true,
@@ -440,7 +477,7 @@
             }
           }
         },
-        "description": "Document exceeds configured byte limit",
+        "description": "Declared document size exceeds configured byte limit",
         "headers": {
           "X-Correlation-ID": {
             "required": true,
@@ -466,7 +503,7 @@
             }
           }
         },
-        "description": "Invalid upload metadata or bytes",
+        "description": "Invalid upload authorization metadata or Idempotency-Key",
         "headers": {
           "X-Correlation-ID": {
             "required": true,
@@ -492,7 +529,7 @@
             }
           }
         },
-        "description": "Request rate limit reached.",
+        "description": "Document upload authorization budget exhausted",
         "headers": {
           "Retry-After": {
             "description": "When supplied, wait this many seconds before retrying.",
@@ -551,7 +588,7 @@
             }
           }
         },
-        "description": "Artifact storage unavailable",
+        "description": "Authorization or storage infrastructure unavailable",
         "headers": {
           "X-Correlation-ID": {
             "required": true,
@@ -575,17 +612,15 @@
         "HTTPBearer": []
       }
     ],
-    "summary": "Upload Guide Document",
+    "summary": "Authorize Guide Document Upload",
     "tags": [
       "projects"
     ],
     "x-workstream-action-id": "artifact.guide_source.ingest"
   },
-  "schema_version": 1,
   "source": {
-    "method": "POST",
+    "method": "post",
     "openapi_version": "3.1.0",
-    "path": "/api/v1/projects/{project_id}/guides/{guide_id}/documents/{document_id}/content",
-    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
+    "path": "/api/v1/projects/{project_id}/guides/{guide_id}/documents/{document_id}/upload-authorizations"
   }
 }

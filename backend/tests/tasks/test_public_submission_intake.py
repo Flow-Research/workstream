@@ -416,7 +416,7 @@ async def test_public_source_submission_retains_nonblocking_feedback_on_replay(
     async with f.factory() as session:
         stored = await session.get(Submission, submission_id)
         assert (stored.attempt_status, stored.decided_at) == ("evaluation_pending", None)
-        pre_run = (await session.scalars(select(SelectedPreSubmitRun.id).where(
+        assert (await session.scalars(select(SelectedPreSubmitRun.id).where(
             SelectedPreSubmitRun.task_id == str(f.task),
         ))).one()
     assert len(calls) == 1 and not errors, errors

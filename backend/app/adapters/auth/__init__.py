@@ -520,6 +520,15 @@ def submission_upload_authorization_service(session, context=None):
     return SubmissionUploadAuthorizationService(session, context)
 
 
+def guide_document_upload_authorization_service(session, context=None):
+    """Compose AUTH's single-use guide document upload credential lifecycle service."""
+    from app.modules.authorization.guide_document_upload_authorizations import (
+        GuideDocumentUploadAuthorizationService,
+    )
+
+    return GuideDocumentUploadAuthorizationService(session, context)
+
+
 def upload_credential_auth_context(*, actor_profile_id, identity_link_id, request_id, correlation_id):
     """Compose the narrow internal auth context after AUTH verifies an upload credential."""
     from app.modules.authorization.submission_upload_authorizations import (

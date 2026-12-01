@@ -11,8 +11,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
 
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError

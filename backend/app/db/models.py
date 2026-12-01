@@ -28,6 +28,7 @@ from app.modules.authorization.models import (  # noqa: F401
     AdminRoleGrant,
     AuthorityControl,
     AuthorityIdempotencyRecord,
+    GuideDocumentUploadAuthorization,
     ProjectRoleGrant,
     ProjectRoleQualificationSnapshot,
     SubmissionUploadAuthorization,

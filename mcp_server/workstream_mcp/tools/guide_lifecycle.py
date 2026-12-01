@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import base64
-import binascii
 import json
 from typing import Any
 
@@ -34,7 +32,9 @@ _DESCRIPTIONS = {
     "guide_post_policy_correct": "Save a correction to one post-submission policy.",
     "guide_pre_submission_approve": "Approve one compiled pre-submission proposal.",
     "guide_proposal_get": "Read one compiled guide proposal.",
-    "guide_document_upload": "Upload one declared guide document from bounded Base64 bytes.",
+    "guide_document_upload_authorize": (
+        "Authorize one single-use direct HTTPS streamed upload for a declared guide document."
+    ),
     "guide_document_content_get": "Read one verified guide document as bounded Base64 bytes.",
     "guide_effective_submission_artifact_policy_get": (
         "Read the effective submission artifact policy for one guide."
@@ -62,7 +62,7 @@ _MUTATIONS = frozenset(
         "guide_post_policy_approve",
         "guide_post_policy_correct",
         "guide_pre_submission_approve",
-        "guide_document_upload",
+        "guide_document_upload_authorize",
     }
 )
 _INPUT_SCHEMAS = {name: guide_lifecycle_input_schema(name) for name in _DESCRIPTIONS}
@@ -93,17 +93,6 @@ def definitions() -> list[Tool]:
     ]
 
 
-def _decode_upload(arguments: dict[str, Any]) -> bytes | None:
-    encoded = arguments.get("content_base64")
-    if not isinstance(encoded, str):
-        return None
-    try:
-        content = base64.b64decode(encoded, validate=True)
-    except (ValueError, binascii.Error):
-        return None
-    return content or None
-
-
 async def invoke(
     gateway: WorkstreamGateway,
     tool_name: str,
@@ -118,21 +107,30 @@ async def invoke(
         _INPUT_VALIDATORS[name].validate(arguments)
     except ValidationError as exc:
         return validation_failure(exc)
-    upload: bytes | None = None
-    if name == "guide_document_upload":
-        upload = _decode_upload(arguments)
-        if upload is None:
-            return adapter_failure("invalid_tool_input", status=400)
     outcome = await gateway.guide_lifecycle(
         name,
         bearer,
         arguments,
         correlation_id,
-        upload=upload,
     )
     if outcome.failure is not None:
         return outcome.failure.result()
     data = outcome.data or {}
+    if name == "guide_document_upload_authorize":
+        return CallToolResult(
+            content=[
+                TextContent(
+                    type="text",
+                    text=(
+                        "Single-use guide document upload authorization issued. "
+                        "Use structured_content.upload_token with Authorization: "
+                        "GuideDocumentUpload <upload_token> to stream raw bytes directly "
+                        "to structured_content.upload_path."
+                    ),
+                )
+            ],
+            structured_content=data,
+        )
     content: list[ContentBlock] = [
         TextContent(type="text", text=json.dumps(data, separators=(",", ":")))
     ]

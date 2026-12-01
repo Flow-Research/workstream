@@ -314,10 +314,10 @@ GUIDE_LIFECYCLE_OPERATIONS = {
         "/api/v1/projects/{project_id}/guides/{guide_id}/compilations/{compilation_id}/proposal",
         200,
     ),
-    "guide_document_upload": (
+    "guide_document_upload_authorize": (
         "POST",
-        "/api/v1/projects/{project_id}/guides/{guide_id}/documents/{document_id}/content",
-        202,
+        "/api/v1/projects/{project_id}/guides/{guide_id}/documents/{document_id}/upload-authorizations",
+        200,
     ),
     "guide_document_content_get": (
         "GET",
@@ -1334,13 +1334,7 @@ class WorkstreamGateway:
             for key, value in arguments.items()
             if value is not None
             and key not in selectors
-            and key
-            not in {
-                "body",
-                "content_base64",
-                "media_type",
-                "idempotency_key",
-            }
+            and key not in {"body", "idempotency_key"}
         }
         mutation = method != "GET"
         outcome = await self._request(
@@ -1361,23 +1355,26 @@ class WorkstreamGateway:
                 "guide_submission_artifact_policies_list",
                 "guide_sufficiency_reports_list",
             },
-            operation_timeout_seconds=(
-                self._settings.document_timeout_seconds
-                if name == "guide_document_upload"
-                else None
-            ),
         )
         if outcome.failure is not None:
             return outcome
         data = outcome.data or {}
-        if name == "guide_document_upload":
-            digest = f"sha256:{hashlib.sha256(upload or b'').hexdigest()}"
+        if name == "guide_document_upload_authorize":
+            body = arguments.get("body") or {}
+            expected_upload_path = (
+                f"/api/v1/projects/{arguments['project_id']}/guides/{arguments['guide_id']}"
+                f"/documents/{arguments['document_id']}/content"
+            )
             matches = (
-                upload is not None
+                self._same_uuid(data.get("project_id"), arguments["project_id"])
+                and self._same_uuid(data.get("guide_id"), arguments["guide_id"])
                 and self._same_uuid(data.get("document_id"), arguments["document_id"])
-                and data.get("sha256") == digest
-                and data.get("byte_count") == len(upload)
-                and data.get("status") in {"document_stored", "object_confirmed"}
+                and self._same_uuid(data.get("idempotency_key"), arguments["idempotency_key"])
+                and data.get("media_type") == body.get("media_type")
+                and data.get("byte_count") == body.get("byte_count")
+                and data.get("sha256") == body.get("sha256")
+                and data.get("token_type") == "GuideDocumentUpload"
+                and data.get("upload_path") == expected_upload_path
             )
         else:
             matches = self._guide_lifecycle_response_matches(name, data, arguments)

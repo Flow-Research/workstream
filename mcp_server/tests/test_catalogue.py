@@ -136,7 +136,7 @@ def test_mcp_tool_listing_exposes_exactly_the_chunk_catalogue(
         "workstream_guide_post_policy_correct",
         "workstream_guide_pre_submission_approve",
         "workstream_guide_proposal_get",
-        "workstream_guide_document_upload",
+        "workstream_guide_document_upload_authorize",
         "workstream_guide_document_content_get",
         "workstream_guide_effective_submission_artifact_policy_get",
         "workstream_guide_pre_submit_checker_policy_get",
