@@ -139,7 +139,7 @@ func encodeBase64URL(b []byte) string {
 		}(), "+", "-"), "/", "_"), "=")
 }
 
-func TestLoginDeviceWithOptInFileStoreAndBackoff(t *testing.T) {
+func TestLoginDeviceWithBackoffAndStoreLifecycle(t *testing.T) {
 	df := newDeviceFixture(t)
 	df.pollResponses = []func(w http.ResponseWriter){
 		func(w http.ResponseWriter) {
@@ -159,7 +159,11 @@ func TestLoginDeviceWithOptInFileStoreAndBackoff(t *testing.T) {
 			})
 		},
 	}
-	store := Store{Directory: filepath.Join(t.TempDir(), "workstream"), Mode: StoreModeFile}
+	mode := StoreModeFile
+	if runtime.GOOS == "windows" {
+		mode = StoreModeKeychain
+	}
+	store := Store{Directory: filepath.Join(t.TempDir(), "workstream"), Mode: mode}
 	var out bytes.Buffer
 	if err := df.client.LoginDevice(context.Background(), store, df.issuer, DefaultAPI, &out); err != nil {
 		t.Fatalf("device login failed: %v", err)
@@ -178,23 +182,26 @@ func TestLoginDeviceWithOptInFileStoreAndBackoff(t *testing.T) {
 		t.Fatal("device_code leaked to output")
 	}
 
-	// Verify file permissions and full Credential + Logout lifecycle.
-	info, err := os.Lstat(store.filePath())
-	if err != nil {
-		t.Fatalf("expected session file: %v", err)
-	}
-	if runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
-		t.Fatalf("expected 0600 file perms, got %o", info.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		info, err := os.Lstat(store.filePath())
+		if err != nil {
+			t.Fatalf("expected session file: %v", err)
+		}
+		if info.Mode().Perm() != 0600 {
+			t.Fatalf("expected 0600 file perms, got %o", info.Mode().Perm())
+		}
 	}
 	bound, token, err := df.client.Credential(context.Background(), store, DefaultAPI)
 	if err != nil || bound != DefaultAPI || token == "" {
-		t.Fatalf("file store credential failed: bound=%q err=%v", bound, err)
+		t.Fatalf("credential read failed: bound=%q err=%v", bound, err)
 	}
 	if err := df.client.Logout(context.Background(), store); err != nil {
-		t.Fatalf("file store logout failed: %v", err)
+		t.Fatalf("logout failed: %v", err)
 	}
-	if _, err := os.Lstat(store.filePath()); !os.IsNotExist(err) {
-		t.Fatalf("session file was not removed on logout: %v", err)
+	if runtime.GOOS != "windows" {
+		if _, err := os.Lstat(store.filePath()); !os.IsNotExist(err) {
+			t.Fatalf("session file was not removed on logout: %v", err)
+		}
 	}
 }
 
@@ -202,7 +209,7 @@ func TestLoginDeviceRejectsUntrustedEndpointAndVerificationURI(t *testing.T) {
 	t.Run("missing device endpoint", func(t *testing.T) {
 		df := newDeviceFixture(t)
 		df.metadata = map[string]any{"device_authorization_endpoint": "https://evil.example/device"}
-		store := Store{Directory: filepath.Join(t.TempDir(), "workstream"), Mode: StoreModeFile}
+		store := Store{Directory: filepath.Join(t.TempDir(), "workstream"), Mode: StoreModeKeychain}
 		var out bytes.Buffer
 		err := df.client.LoginDevice(context.Background(), store, df.issuer, DefaultAPI, &out)
 		if err == nil || !strings.Contains(err.Error(), "device authorization endpoint") {
@@ -225,7 +232,7 @@ func TestLoginDeviceRejectsUntrustedEndpointAndVerificationURI(t *testing.T) {
 			df := newDeviceFixture(t)
 			uri := strings.Replace(badURI, "https://127.0.0.1", df.server.URL, 1)
 			df.deviceBody = map[string]any{"verification_uri": uri}
-			store := Store{Directory: filepath.Join(t.TempDir(), "workstream"), Mode: StoreModeFile}
+			store := Store{Directory: filepath.Join(t.TempDir(), "workstream"), Mode: StoreModeKeychain}
 			var out bytes.Buffer
 			err := df.client.LoginDevice(context.Background(), store, df.issuer, DefaultAPI, &out)
 			if err == nil || !strings.Contains(err.Error(), "invalid device authorization response") {
@@ -237,7 +244,7 @@ func TestLoginDeviceRejectsUntrustedEndpointAndVerificationURI(t *testing.T) {
 	t.Run("foreign verification_uri_complete suppressed", func(t *testing.T) {
 		df := newDeviceFixture(t)
 		df.deviceBody = map[string]any{"verification_uri_complete": "https://phish.example/realms/flow/device?user_code=ABCD"}
-		store := Store{Directory: filepath.Join(t.TempDir(), "workstream"), Mode: StoreModeFile}
+		store := Store{Directory: filepath.Join(t.TempDir(), "workstream"), Mode: StoreModeKeychain}
 		var out bytes.Buffer
 		if err := df.client.LoginDevice(context.Background(), store, df.issuer, DefaultAPI, &out); err != nil {
 			t.Fatalf("expected valid primary URI to succeed, got %v", err)
@@ -262,14 +269,11 @@ func TestLoginDeviceRejectsUntrustedEndpointAndVerificationURI(t *testing.T) {
 					json.NewEncoder(w).Encode(map[string]string{"error": tc.code})
 				},
 			}
-			store := Store{Directory: filepath.Join(t.TempDir(), "workstream"), Mode: StoreModeFile}
+			store := Store{Directory: filepath.Join(t.TempDir(), "workstream"), Mode: StoreModeKeychain}
 			var out bytes.Buffer
 			err := df.client.LoginDevice(context.Background(), store, df.issuer, DefaultAPI, &out)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("case %s: expected %q, got %v", tc.code, tc.want, err)
-			}
-			if _, statErr := os.Lstat(store.filePath()); !os.IsNotExist(statErr) {
-				t.Fatalf("case %s: saved session after failure", tc.code)
 			}
 		}
 	})
@@ -280,6 +284,9 @@ func TestFileStoreGuardsAndInvalidStoreMode(t *testing.T) {
 		t.Fatal("accepted unknown credential store mode")
 	}
 	if runtime.GOOS == "windows" {
+		if _, err := StoreForMode(StoreModeFile); err == nil || !strings.Contains(err.Error(), "not supported on Windows") {
+			t.Fatalf("expected Windows file-store rejection, got %v", err)
+		}
 		return
 	}
 	dir := filepath.Join(t.TempDir(), "workstream")

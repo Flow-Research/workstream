@@ -18,7 +18,7 @@ Enable headless environments and AI agents running in containers without a brows
 
 ### Allowed
 
-- `deploy/identity/realm_config.py` and `scripts/test_keycloak_configuration.py` (enable `oauth2.device.authorization.grant.enabled` exclusively on `workstream-cli-login` and assert all other clients remain disabled).
+- `deploy/identity/realm_config.py`, `deploy/identity/README.md`, and `scripts/test_keycloak_configuration.py` (enable `oauth2.device.authorization.grant.enabled` exclusively on `workstream-cli-login`, document existing-realm update, and assert all other clients remain disabled).
 - `cli/internal/login/` (add RFC 8628 device authorization login, explicit `Store` mode selection between OS keychain default and opt-in `0600` file store, and unit tests).
 - `cli/internal/command/login.go`, `cli/internal/command/command.go`, and `cli/internal/command/login_test.go` (wire `--device`, `--store`, and `WORKSTREAM_CREDENTIAL_STORE` across `login`, `logout`, `auth token`, and API client resolution).
 - `cli/README.md` (document headless device login and `--store file` / `WORKSTREAM_CREDENTIAL_STORE=file`).

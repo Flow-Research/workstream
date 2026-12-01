@@ -282,6 +282,15 @@ func (s Store) saveFile(data string) error {
 		cleanup()
 		return errors.New("cannot replace saved login file")
 	}
+	dir, err := os.Open(s.Directory)
+	if err != nil {
+		return errors.New("cannot open login directory for sync")
+	}
+	syncErr := dir.Sync()
+	closeErr := dir.Close()
+	if syncErr != nil || closeErr != nil {
+		return errors.New("cannot synchronize login directory")
+	}
 	return nil
 }
 

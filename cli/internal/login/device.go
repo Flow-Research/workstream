@@ -118,8 +118,6 @@ func (c *Client) LoginDevice(ctx context.Context, store Store, issuerURL, apiURL
 		interval := time.Duration(deviceResp.Interval) * time.Second
 		if interval <= 0 {
 			interval = 5 * time.Second
-		} else if interval > 30*time.Second {
-			interval = 30 * time.Second
 		}
 		maxWait := time.Duration(deviceResp.ExpiresIn) * time.Second
 		if maxWait > 10*time.Minute {
@@ -128,7 +126,7 @@ func (c *Client) LoginDevice(ctx context.Context, store Store, issuerURL, apiURL
 		deadline := time.Now().Add(maxWait)
 
 		for {
-			if time.Now().After(deadline) {
+			if time.Now().Add(interval).After(deadline) {
 				return errors.New("login timed out; run workstream login --device again")
 			}
 			if err := c.waitPoll(ctx, interval); err != nil {
@@ -143,9 +141,6 @@ func (c *Client) LoginDevice(ctx context.Context, store Store, issuerURL, apiURL
 				continue
 			case "slow_down":
 				interval += 5 * time.Second
-				if interval > 60*time.Second {
-					interval = 60 * time.Second
-				}
 				continue
 			case "approved":
 				subject, err := c.verify(ctx, p, token, "")
