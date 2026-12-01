@@ -275,6 +275,7 @@ async def submit_source(
             metadata = headers.metadata
             declared_raw_bytes = headers.declared_raw_bytes
             chunks = submission_intake_body(request)
+            multipart_form = None
             if headers.is_multipart:
                 import json as _json
                 from starlette.datastructures import UploadFile as _UploadFile
@@ -285,6 +286,7 @@ async def submit_source(
                 )
 
                 form = await request.form()
+                multipart_form = form
                 try:
                     bundle = form.get("bundle")
                     if not isinstance(bundle, _UploadFile):
@@ -347,27 +349,29 @@ async def submit_source(
                     declared_raw_bytes = bundle.size
 
                     async def _multipart_chunks():
-                        try:
-                            while True:
-                                chunk = await bundle.read(MAXIMUM_INGRESS_CHUNK_BYTES)
-                                if not chunk:
-                                    break
-                                yield chunk
-                        finally:
-                            await form.close()
+                        while True:
+                            chunk = await bundle.read(MAXIMUM_INGRESS_CHUNK_BYTES)
+                            if not chunk:
+                                break
+                            yield chunk
 
                     chunks = _multipart_chunks()
                 except Exception:
                     await form.close()
+                    multipart_form = None
                     raise
-            receipt = await dispatch.command.submit(
-                metadata,
-                chunks,
-                actor_id=dispatch.actor_profile_id,
-                identity_link_id=dispatch.identity_link_id,
-                idempotency_key=headers.idempotency_key,
-                declared_raw_bytes=declared_raw_bytes,
-            )
+            try:
+                receipt = await dispatch.command.submit(
+                    metadata,
+                    chunks,
+                    actor_id=dispatch.actor_profile_id,
+                    identity_link_id=dispatch.identity_link_id,
+                    idempotency_key=headers.idempotency_key,
+                    declared_raw_bytes=declared_raw_bytes,
+                )
+            finally:
+                if multipart_form is not None:
+                    await multipart_form.close()
     except SubmissionIntakeFailure as exc:
         details = None
         if exc.code == "pre_submission_checker_failed":

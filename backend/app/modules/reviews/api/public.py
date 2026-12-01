@@ -109,7 +109,7 @@ class LeaseReleaseReceipt(BaseModel):
     model_config = _STRICT
 
     lease_id: UUID
-    status: Literal["released"] = "released"
+    status: Literal["released", "revoked"] = "released"
     close_reason: Literal["manual_release", "admin_override"]
     closed_at: AwareDatetime
 

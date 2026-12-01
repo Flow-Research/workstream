@@ -727,7 +727,7 @@ class HumanReviewService:
             return (
                 LeaseReleaseReceipt(
                     lease_id=lease_meta.id,
-                    status="released",
+                    status="revoked" if force else "released",
                     close_reason=close_reason,
                     closed_at=lease_meta.closed_at or existing_cmd.completed_at,
                 ),
@@ -756,7 +756,7 @@ class HumanReviewService:
             )
 
         now = await self._db_now()
-        lease.status = "released"
+        lease.status = "revoked" if force else "released"
         lease.close_reason = close_reason
         lease.closed_at = now
         if queue.queue_state == "leased" and queue.active_lease_id == lease.id:
@@ -784,7 +784,7 @@ class HumanReviewService:
         return (
             LeaseReleaseReceipt(
                 lease_id=lease.id,
-                status="released",
+                status=lease.status,
                 close_reason=close_reason,
                 closed_at=now,
             ),

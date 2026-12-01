@@ -47,30 +47,78 @@ async def apply_human_needs_revision(
         sub_meta = (
             await session.execute(
                 text(
-                    "SELECT contributor_id, locked_revision_policy_id, "
-                    "locked_revision_policy_generation, locked_revision_policy_hash "
-                    "FROM public.submissions WHERE id = :id"
+                    "SELECT s.contributor_id, s.locked_revision_policy_id, "
+                    "s.locked_revision_policy_generation, s.locked_revision_policy_hash, "
+                    "req.authorization_decision_event_id "
+                    "FROM public.submissions s "
+                    "JOIN public.review_decision_requests req ON req.review_id = :review_id "
+                    "WHERE s.id = :id"
                 ),
-                {"id": submission_id},
+                {"id": submission_id, "review_id": review_id},
             )
         ).mappings().one()
         exhaustion_id = new_record_id()
+        outcome_event_id = new_record_id()
+        auth_event_id = str(sub_meta["authorization_decision_event_id"])
+        event_payload = {
+            "project_id": project_id,
+            "task_id": task_id,
+            "assignment_id": assignment_id,
+            "contributor_id": str(sub_meta["contributor_id"]),
+            "source_submission_id": submission_id,
+            "source_kind": "human_review",
+            "source_review_id": str(review_id),
+            "exhaustion_receipt_id": str(exhaustion_id),
+            "authorization_decision_id": auth_event_id,
+            "audit_event_id": auth_event_id,
+            "exhausted_at": now.isoformat(),
+        }
+        event_digest = canonical_json_hash(event_payload)
+        await session.execute(
+            text(
+                """
+                INSERT INTO public.outbox_events (
+                    event_id, event_type, event_version, aggregate_type,
+                    aggregate_id, project_id, correlation_id,
+                    idempotency_key, payload, payload_digest
+                ) VALUES (
+                    :event_id, 'TaskRevisionExhausted', 1, 'task',
+                    :task_id, :project_id, :correlation_id,
+                    :idempotency_key, CAST(:payload AS jsonb), :payload_digest
+                )
+                """
+            ),
+            {
+                "event_id": outcome_event_id,
+                "task_id": task_id,
+                "project_id": project_id,
+                "correlation_id": str(review_id),
+                "idempotency_key": f"task.revision.exhausted:human_review:{review_id}",
+                "payload": json.dumps(event_payload, separators=(",", ":"), sort_keys=True),
+                "payload_digest": event_digest,
+            },
+        )
         await session.execute(
             text(
                 """
                 INSERT INTO public.task_revision_exhaustions (
                     id, project_id, task_id, assignment_id, contributor_id,
-                    source_submission_id, source_submission_version,
-                    routing_manifest_id, source_kind, source_review_id,
-                    locked_revision_policy_id, locked_revision_policy_generation,
-                    locked_revision_policy_hash, max_revision_rounds,
-                    exhausted_revision_round, exhausted_at, creation_xid
+                    source_submission_id, routing_manifest_id,
+                    source_kind, source_review_id,
+                    revision_round, max_revision_rounds,
+                    revision_policy_id, revision_policy_generation,
+                    revision_policy_hash, exhausted_at,
+                    authorization_decision_id, audit_event_id, outcome_event_id,
+                    creation_xid
                 ) VALUES (
                     :id, :project_id, :task_id, :assignment_id, :contributor_id,
-                    :submission_id, :submission_version,
-                    NULL, 'human_review', :review_id,
-                    :rev_policy_id, :rev_policy_gen, :rev_policy_hash,
-                    :max_rounds, :source_round, :exhausted_at, pg_current_xact_id()::text
+                    :submission_id, NULL,
+                    'human_review', :review_id,
+                    :source_round, :max_rounds,
+                    :rev_policy_id, :rev_policy_gen,
+                    :rev_policy_hash, :exhausted_at,
+                    :auth_id, :audit_id, :outcome_event_id,
+                    pg_current_xact_id()::text
                 )
                 """
             ),
@@ -81,14 +129,16 @@ async def apply_human_needs_revision(
                 "assignment_id": assignment_id,
                 "contributor_id": str(sub_meta["contributor_id"]),
                 "submission_id": submission_id,
-                "submission_version": submission_version,
                 "review_id": review_id,
+                "source_round": source_round,
+                "max_rounds": max_rounds,
                 "rev_policy_id": str(sub_meta["locked_revision_policy_id"]),
                 "rev_policy_gen": int(sub_meta["locked_revision_policy_generation"]),
                 "rev_policy_hash": str(sub_meta["locked_revision_policy_hash"]),
-                "max_rounds": max_rounds,
-                "source_round": source_round,
                 "exhausted_at": now,
+                "auth_id": auth_event_id,
+                "audit_id": auth_event_id,
+                "outcome_event_id": outcome_event_id,
             },
         )
         await session.execute(

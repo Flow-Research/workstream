@@ -154,8 +154,8 @@ def upgrade() -> None:
             SELECT * INTO r FROM public.reviews WHERE id = NEW.source_review_id;
             IF s.id IS NULL OR r.id IS NULL
                OR r.decision <> 'needs_revision'
-               OR ROW(NEW.project_id, NEW.task_id, NEW.assignment_id, NEW.source_submission_id, NEW.source_submission_version)
-                  IS DISTINCT FROM ROW(r.project_id, r.task_id, r.task_assignment_id, r.submission_id, r.submission_version)
+               OR ROW(NEW.project_id, NEW.task_id, NEW.assignment_id, NEW.source_submission_id)
+                  IS DISTINCT FROM ROW(r.project_id, r.task_id, r.task_assignment_id, r.submission_id)
                OR NEW.contributor_id IS DISTINCT FROM s.contributor_id
                OR NEW.creation_xid IS DISTINCT FROM pg_current_xact_id()::text THEN
                 RAISE EXCEPTION 'human revision exhaustion lineage mismatch' USING ERRCODE = '23514';

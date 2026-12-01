@@ -23,7 +23,7 @@ from scripts.run_isolated_tests import LOOPBACK, NAME_RE, ROLE_RE
 DDL_LOCK_DIRECTORY = Path("/tmp")
 # Match the PostgreSQL 16 engine used by Backend CI. Catalog identity rendering
 # differs across major versions; regenerate only after comparing actual objects.
-EXPECTED_PUBLIC_SCHEMA_SHA256 = "6a4edca28f927c91842c60f471d5a448be9640c76d01760c9174660994531328"
+EXPECTED_PUBLIC_SCHEMA_SHA256 = "bb48905958bcf02bdb37c9f40935fa0a867572673d5adc233759122b06829a1e"
 PROTECTED_TEST_TABLES = (
     "alembic_version",
     "iso_4217_currency_codes",
