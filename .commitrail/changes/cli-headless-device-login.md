@@ -67,4 +67,9 @@ Enable headless environments and AI agents running in containers without a brows
 
 ## Review findings
 
-Pending internal security review. No roadmap impact (`docs/roadmap_status.md` unchanged) because this extends the existing standalone CLI login surface with a headless OAuth device flow and opt-in file store without adding a new product capability or backend route.
+Internal security review identified 3 findings (1 Medium, 2 Low), all fixed before PR publication:
+- `SEC-001` (Medium): Disallowed `StoreModeFile` on Windows (`fileStoreSupported = false` in `custody_windows.go`) so Windows credentials remain exclusively in Credential Manager rather than inheriting unchecked NTFS ACLs.
+- `SEC-002` (Low): Pinned `validVerificationURI` to exact `/realms/flow/device`, rejected whitespace in URIs, and extended `hasControlChar` to reject non-printable runes and Unicode format/BiDi characters (`unicode.Cf`).
+- `SEC-003` (Low): Removed the trailing newline in `saveFile` so `saveFile` and `readFile` agree at the 65536-byte cap.
+
+No roadmap impact (`docs/roadmap_status.md` unchanged) because this extends the existing standalone CLI login surface with a headless OAuth device flow and opt-in file store without adding a new product capability or backend route.

@@ -54,6 +54,9 @@ func StoreForMode(mode string) (Store, error) {
 	if normalized != StoreModeKeychain && normalized != StoreModeFile {
 		return Store{}, errors.New("credential store must be keychain or file")
 	}
+	if normalized == StoreModeFile && !fileStoreSupported {
+		return Store{}, errors.New("file credential store is not supported on Windows; use the default Windows Credential Manager")
+	}
 	root, err := os.UserConfigDir()
 	if err != nil {
 		return Store{}, errors.New("cannot locate the user configuration directory")
@@ -66,6 +69,9 @@ func (s Store) isFileMode() (bool, error) {
 	case "", StoreModeKeychain:
 		return false, nil
 	case StoreModeFile:
+		if !fileStoreSupported {
+			return false, errors.New("file credential store is not supported on Windows; use the default Windows Credential Manager")
+		}
 		return true, nil
 	default:
 		return false, errors.New("credential store must be keychain or file")
@@ -258,7 +264,7 @@ func (s Store) saveFile(data string) error {
 		return errors.New("cannot create private login file")
 	}
 	cleanup := func() { _ = os.Remove(tmpPath) }
-	if _, err = io.WriteString(file, data+"\n"); err != nil {
+	if _, err = io.WriteString(file, data); err != nil {
 		_ = file.Close()
 		cleanup()
 		return errors.New("cannot write private login file")

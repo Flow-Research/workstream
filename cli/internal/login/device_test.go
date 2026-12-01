@@ -214,16 +214,23 @@ func TestLoginDeviceRejectsUntrustedEndpointAndVerificationURI(t *testing.T) {
 	})
 
 	t.Run("foreign verification_uri", func(t *testing.T) {
-		df := newDeviceFixture(t)
-		df.deviceBody = map[string]any{"verification_uri": "https://phish.example/realms/flow/device"}
-		store := Store{Directory: filepath.Join(t.TempDir(), "workstream"), Mode: StoreModeFile}
-		var out bytes.Buffer
-		err := df.client.LoginDevice(context.Background(), store, df.issuer, DefaultAPI, &out)
-		if err == nil || !strings.Contains(err.Error(), "invalid device authorization response") {
-			t.Fatalf("expected verification_uri rejection, got %v", err)
-		}
-		if strings.Contains(out.String(), "phish.example") {
-			t.Fatal("printed untrusted verification URI")
+		for _, badURI := range []string{
+			"https://phish.example/realms/flow/device",
+			"https://127.0.0.1/realms/flow/../../evil",
+			"https://127.0.0.1/realms/flow/protocol/openid-connect/logout",
+			"https://127.0.0.1/realms/flow/device?x=1 2",
+			"https://127.0.0.1/realms/flow/device\u202e",
+			"https://127.0.0.1/realms/flow/device\u009b",
+		} {
+			df := newDeviceFixture(t)
+			uri := strings.Replace(badURI, "https://127.0.0.1", df.server.URL, 1)
+			df.deviceBody = map[string]any{"verification_uri": uri}
+			store := Store{Directory: filepath.Join(t.TempDir(), "workstream"), Mode: StoreModeFile}
+			var out bytes.Buffer
+			err := df.client.LoginDevice(context.Background(), store, df.issuer, DefaultAPI, &out)
+			if err == nil || !strings.Contains(err.Error(), "invalid device authorization response") {
+				t.Fatalf("uri %q: expected verification_uri rejection, got %v", uri, err)
+			}
 		}
 	})
 

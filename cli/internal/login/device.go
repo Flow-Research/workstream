@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
 
 	"golang.org/x/oauth2"
 )
@@ -26,11 +27,13 @@ type deviceAuthResponse struct {
 }
 
 func hasControlChar(value string) bool {
-	return strings.ContainsFunc(value, func(r rune) bool { return r < 32 || r == 127 })
+	return strings.ContainsFunc(value, func(r rune) bool {
+		return !unicode.IsPrint(r) || unicode.Is(unicode.Cf, r)
+	})
 }
 
 func validVerificationURI(raw, issuerURL string) bool {
-	if raw == "" || len(raw) > 2048 || hasControlChar(raw) {
+	if raw == "" || len(raw) > 2048 || hasControlChar(raw) || strings.ContainsFunc(raw, unicode.IsSpace) {
 		return false
 	}
 	u, err := url.Parse(raw)
@@ -41,7 +44,7 @@ func validVerificationURI(raw, issuerURL string) bool {
 	if err != nil || u.Host != iss.Host {
 		return false
 	}
-	return strings.HasPrefix(u.Path, "/realms/flow/")
+	return u.Path == "/realms/flow/device"
 }
 
 func (c *Client) waitPoll(ctx context.Context, d time.Duration) error {

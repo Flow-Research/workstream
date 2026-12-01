@@ -21,9 +21,10 @@ The CLI stores credentials in the operating system credential store and refreshe
 them when needed. Linux requires an unlocked Secret Service; macOS uses Keychain
 and Windows uses Credential Manager. No silent plaintext fallback is provided.
 
-For headless environments (containers, remote SSH, or sandboxed AI agents without
-a browser or OS keychain), run OAuth 2.0 Device Authorization Grant with the
-explicit opt-in `0600` file store:
+For headless Unix environments (Linux containers, remote SSH, or sandboxed AI
+agents without a browser or OS keychain), run OAuth 2.0 Device Authorization
+Grant with the explicit opt-in `0600` file store (Windows always uses Credential
+Manager):
 
 ```bash
 export WORKSTREAM_CREDENTIAL_STORE=file
