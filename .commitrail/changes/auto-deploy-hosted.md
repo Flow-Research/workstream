@@ -25,6 +25,7 @@ Eliminate duplicate backend image builds, reduce hosted worker container sprawl 
 - `backend/scripts/test_lane_catalogue.py`
 - `backend/tests/test_ci_lane_catalogue.py`
 - `backend/tests/test_config.py`
+- `backend/tests/test_omnicore_agent_sdk.py`
 - `backend/tests/test_project_agent_sdk_installation.py`
 - `backend/tests/test_worker_supervisor.py`
 - `docker/backend/Dockerfile.release`
