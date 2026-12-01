@@ -251,9 +251,15 @@ queues/leases are not its prerequisites. REV-12A4A supplies the existing
 controller’s internal Operator-authorized phase transitions and current-generation
 participant gates. The controller refuses retained pre-authority acceptance
 facts before entering live. ARCH-04E3-B's reviewed manifest describes selected
-production routing; payment delivery remains unavailable, and
-conditional award facts remain atomic, while obligation/root/cutoff machinery
-belongs to later fulfillment activation.
+production routing; conditional award facts remain atomic, and PR #709 delivers
+sized reward policies (`small`/`medium`/`large`), immutable `task_size` and
+award-selection lineage, Compensation fulfillment roots and immutable evidence
+receipts, Finance-owned storage/services/Paystack adapter (`0004`–`0011`),
+global contributor NGN bank accounts with single-default enforcement and
+arrangement auto-materialization, 32 mounted `/api/v1/finance/*` routes,
+`/api/v1/ready`, and the dedicated isolated `finance-worker` hosted Compose
+overlay (`deploy/hosted/compose.finance.yml`). Live Paystack credentials and
+hosted server activation remain separate deployment steps.
 
 The setting is configurable through the existing authorized policy writer;
 creation defaults true and omitted replacements inherit the predecessor.

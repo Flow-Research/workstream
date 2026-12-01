@@ -19,6 +19,7 @@ from app.interfaces.fulfillment_currentness import (
     FulfillmentSourceCurrentnessError,
     FulfillmentSourceCurrentnessPort,
 )
+from app.modules.finance.contributor_bank_service import materialize_default_bank_destination
 from app.modules.finance.conversion import FinanceConversionError, validate_ngn_per_point
 from app.modules.finance.crypto import (
     DestinationCryptoError,
@@ -788,7 +789,7 @@ class FinanceConfigService:
         if mode == "money_ngn":
             if instrument_type != "money" or unit_code != "NGN":
                 raise FinanceValidationError("MODE_INSTRUMENT_MISMATCH")
-            if destination_id is None or agreement_reference is None or agreement_sha256 is None:
+            if agreement_reference is None or agreement_sha256 is None:
                 raise FinanceValidationError("BANK_TRANSFER_REQUIRES_DESTINATION_AND_AGREEMENT")
         elif mode == "points_credit":
             if instrument_type != "project_points":
@@ -798,7 +799,7 @@ class FinanceConfigService:
         elif mode == "points_to_ngn":
             if instrument_type != "project_points":
                 raise FinanceValidationError("MODE_INSTRUMENT_MISMATCH")
-            if destination_id is None or agreement_reference is None or agreement_sha256 is None:
+            if agreement_reference is None or agreement_sha256 is None:
                 raise FinanceValidationError("BANK_TRANSFER_REQUIRES_DESTINATION_AND_AGREEMENT")
             active_rule = await self._session.scalar(
                 select(FinanceRuleVersion).where(
@@ -813,6 +814,26 @@ class FinanceConfigService:
                 raise FinancePreconditionError("PUBLISHED_CONVERSION_RATE_REQUIRED")
         else:
             raise FinanceValidationError("INVALID_ARRANGEMENT_MODE")
+
+        if mode in ("money_ngn", "points_to_ngn") and destination_id is None:
+            if self._encryption_key is None:
+                raise FinanceValidationError("BANK_TRANSFER_REQUIRES_DESTINATION_AND_AGREEMENT")
+            payee = await self._session.get(FinancePayee, payee_id)
+            if payee is None:
+                raise FinanceNotFoundError("PAYEE_NOT_FOUND")
+            materialized = await materialize_default_bank_destination(
+                self._session,
+                source_instance_id=source_instance_id,
+                project_id=project_id,
+                payee_id=payee.id,
+                payee_profile_id=profile.id,
+                contributor_id=payee.contributor_id,
+                encryption_key=self._encryption_key,
+                encryption_key_id=self._encryption_key_id,
+            )
+            if materialized is None:
+                raise FinanceValidationError("BANK_TRANSFER_REQUIRES_DESTINATION_AND_AGREEMENT")
+            destination_id = materialized.id
 
         if destination_id is not None:
             dest = await self._session.scalar(

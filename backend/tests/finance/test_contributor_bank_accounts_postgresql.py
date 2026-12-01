@@ -197,3 +197,130 @@ async def test_contributor_bank_accounts_lifecycle_and_single_default_postgresql
                 assert len(active_after) == 2
     finally:
         await engine.dispose()
+
+
+async def test_default_contributor_bank_auto_materializes_for_arrangement_postgresql(
+    clean_postgres_database: str,
+) -> None:
+    """create_arrangement(destination_id=None) auto-materializes contributor's active default NGN bank."""
+    from app.modules.finance.config_service import FinanceConfigService
+    from app.modules.finance.crypto import decrypt_destination_recipient
+    from app.modules.finance.models import FinancePayeeDestinationVersion
+
+    engine = create_async_engine(clean_postgres_database, pool_pre_ping=True)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    enc_key = os.urandom(32)
+    src_id = new_record_id()
+    project_id = new_record_id()
+    contributor_id = new_record_id()
+
+    def paystack_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/bank/resolve":
+            return httpx.Response(
+                200,
+                json={"status": True, "data": {"account_number": "0123456789", "account_name": "ADA"}},
+            )
+        if request.url.path == "/transferrecipient":
+            return httpx.Response(
+                201,
+                json={
+                    "status": True,
+                    "data": {
+                        "id": 9101,
+                        "recipient_code": "RCP_default_bridge_01",
+                        "name": "ADA",
+                        "currency": "NGN",
+                        "domain": "test",
+                        "integration": 4242,
+                        "details": {"bank_code": "058", "bank_name": "Guaranty Trust Bank"},
+                    },
+                },
+            )
+        return httpx.Response(404, json={"status": False})
+
+    adapter = PaystackPayoutAdapter(
+        PaystackAdapterConfig(
+            api_base_url="http://paystack.local",
+            expected_domain="test",
+            expected_integration_id="4242",
+        ),
+        "sk_test_bridge",
+        transport=httpx.MockTransport(paystack_handler),
+    )
+
+    try:
+        bank = await add_contributor_bank_account(
+            session_factory,
+            source_instance_id=src_id,
+            contributor_id=contributor_id,
+            bank_code="058",
+            account_number="0123456789",
+            set_as_default=True,
+            encryption_key=enc_key,
+            encryption_key_id="k1",
+            payout_adapter=adapter,
+        )
+        assert bank.is_default is True
+
+        async with session_factory() as session:
+            async with session.begin():
+                cfg = FinanceConfigService(session, encryption_key=enc_key, encryption_key_id="k1")
+                await cfg.configure_source_instance(
+                    source_instance_id=src_id,
+                    workstream_origin="https://api.workstream.example",
+                    sender_actor_id=new_record_id(),
+                    reporter_actor_id=new_record_id(),
+                    enabled=False,
+                    expected_revision=None,
+                )
+                from app.modules.finance.models import FinanceSourceBinding
+
+                session.add(
+                    FinanceSourceBinding(
+                        id=new_record_id(),
+                        source_instance_id=src_id,
+                        canonical_binding_id=new_record_id(),
+                        project_id=project_id,
+                        instrument="money",
+                        unit_code="NGN",
+                        route_key="paystack_ngn_bank",
+                        adapter_actor_id=new_record_id(),
+                        enabled=True,
+                        revision=1,
+                    )
+                )
+                await session.flush()
+                payee, _profile = await cfg.create_payee(
+                    source_instance_id=src_id,
+                    project_id=project_id,
+                    contributor_id=contributor_id,
+                    verification_reference="kyc-ref-bridge-01",
+                )
+                arr = await cfg.create_arrangement(
+                    source_instance_id=src_id,
+                    project_id=project_id,
+                    payee_id=payee.id,
+                    instrument_type="money",
+                    unit_code="NGN",
+                    mode="money_ngn",
+                    destination_id=None,
+                    agreement_reference="agr-default-bank-01",
+                    agreement_sha256="sha256:" + "a" * 64,
+                    expected_active_arrangement_id=None,
+                )
+                assert arr.destination_version_id is not None
+                dest = await session.get(FinancePayeeDestinationVersion, arr.destination_version_id)
+                assert dest is not None and dest.status == "active"
+                assert dest.masked_label == "Guaranty Trust Bank ****6789"
+                assert (
+                    decrypt_destination_recipient(
+                        ciphertext=dest.encrypted_recipient_payload,
+                        source_instance_id=src_id,
+                        project_id=project_id,
+                        payee_id=payee.id,
+                        key=enc_key,
+                    )
+                    == "RCP_default_bridge_01"
+                )
+    finally:
+        await engine.dispose()

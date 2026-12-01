@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.identifiers import new_record_id
@@ -32,7 +32,10 @@ from app.modules.finance.errors import (
     FinanceUnavailableError,
     FinanceValidationError,
 )
-from app.modules.finance.models import FinanceContributorBankAccount
+from app.modules.finance.models import (
+    FinanceContributorBankAccount,
+    FinancePayeeDestinationVersion,
+)
 
 
 def _now() -> datetime:
@@ -317,3 +320,79 @@ def decrypt_contributor_bank_recipient(
         payee_id=account.contributor_id,
         key=encryption_key,
     )
+
+
+async def materialize_default_bank_destination(
+    session: AsyncSession,
+    *,
+    source_instance_id: UUID,
+    project_id: UUID,
+    payee_id: UUID,
+    payee_profile_id: UUID,
+    contributor_id: UUID,
+    encryption_key: bytes,
+    encryption_key_id: str = "k1",
+) -> FinancePayeeDestinationVersion | None:
+    """Materialize or reuse an active project destination from the contributor's default bank."""
+    default_bank = await get_default_contributor_bank_account(
+        session,
+        source_instance_id=source_instance_id,
+        contributor_id=contributor_id,
+    )
+    if default_bank is None:
+        return None
+
+    recipient_code = decrypt_contributor_bank_recipient(default_bank, encryption_key=encryption_key)
+    project_fingerprint = compute_destination_digest(
+        source_instance_id=source_instance_id,
+        project_id=project_id,
+        payee_id=payee_id,
+        currency=default_bank.currency,
+        recipient_code=recipient_code,
+        provider_recipient_id=default_bank.provider_recipient_id or "",
+        provider_integration_id=None,
+    )
+    existing = await session.scalar(
+        select(FinancePayeeDestinationVersion).where(
+            FinancePayeeDestinationVersion.payee_profile_id == payee_profile_id,
+            FinancePayeeDestinationVersion.recipient_fingerprint == project_fingerprint,
+            FinancePayeeDestinationVersion.status == "active",
+        )
+    )
+    if existing is not None:
+        return existing
+
+    encrypted = encrypt_destination_recipient(
+        recipient_code=recipient_code,
+        source_instance_id=source_instance_id,
+        project_id=project_id,
+        payee_id=payee_id,
+        currency=default_bank.currency,
+        key=encryption_key,
+        key_id=encryption_key_id,
+    )
+    max_ver = await session.scalar(
+        select(func.coalesce(func.max(FinancePayeeDestinationVersion.version), 0)).where(
+            FinancePayeeDestinationVersion.payee_profile_id == payee_profile_id,
+        )
+    )
+    now = _now()
+    row = FinancePayeeDestinationVersion(
+        id=new_record_id(),
+        source_instance_id=source_instance_id,
+        project_id=project_id,
+        payee_profile_id=payee_profile_id,
+        version=int(max_ver or 0) + 1,
+        currency=default_bank.currency,
+        provider_key=default_bank.provider_key,
+        encrypted_recipient_payload=encrypted.ciphertext,
+        masked_label=default_bank.masked_label[:120],
+        recipient_fingerprint=project_fingerprint,
+        provider_recipient_code=default_bank.provider_recipient_id,
+        status="active",
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(row)
+    await session.flush()
+    return row

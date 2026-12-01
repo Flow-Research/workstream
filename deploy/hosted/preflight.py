@@ -22,6 +22,35 @@ from urllib.parse import urlsplit
 
 COMPOSE_PATH = Path(__file__).with_name("compose.yml")
 FEEDBACK_EMAIL_COMPOSE_PATH = Path(__file__).with_name("compose.submission-feedback-email.yml")
+FINANCE_COMPOSE_PATH = Path(__file__).with_name("compose.finance.yml")
+FINANCE_ENABLED_KEY = "WORKSTREAM_FINANCE_ENABLED"
+FINANCE_WORKER = "finance-worker"
+FINANCE_SECRET_FILE_KEYS = (
+    "WORKSTREAM_FINANCE_ENCRYPTION_KEY_FILE",
+    "WORKSTREAM_FINANCE_PAYSTACK_SECRET_KEY_FILE",
+    "WORKSTREAM_FINANCE_PAYSTACK_SIGNING_KEYS_FILE",
+    "WORKSTREAM_FINANCE_SENDER_CLIENT_SECRET_FILE",
+    "WORKSTREAM_FINANCE_REPORTER_CLIENT_SECRET_FILE",
+)
+FINANCE_WORKER_SECRET_FILE_KEYS = (
+    "WORKSTREAM_FINANCE_ENCRYPTION_KEY_FILE",
+    "WORKSTREAM_FINANCE_PAYSTACK_SECRET_KEY_FILE",
+    "WORKSTREAM_FINANCE_REPORTER_CLIENT_SECRET_FILE",
+)
+FINANCE_ENV_KEYS = (
+    FINANCE_ENABLED_KEY,
+    "WORKSTREAM_FINANCE_CONCURRENCY",
+    "WORKSTREAM_SOURCE_INSTANCE_ID",
+    "WORKSTREAM_FINANCE_PAYSTACK_WEBHOOK_AUTH_MODE",
+    "WORKSTREAM_FINANCE_PAYSTACK_EXPECTED_DOMAIN",
+    "WORKSTREAM_FINANCE_PAYSTACK_INTEGRATION_ID",
+    "WORKSTREAM_FINANCE_PAYSTACK_API_BASE_URL",
+    "WORKSTREAM_FINANCE_OIDC_TOKEN_URL",
+    "WORKSTREAM_FINANCE_SENDER_CLIENT_ID",
+    "WORKSTREAM_FINANCE_REPORTER_CLIENT_ID",
+    "WORKSTREAM_FINANCE_WORKSTREAM_BASE_URL",
+    "WORKSTREAM_FINANCE_BASE_URL",
+)
 FEEDBACK_EMAIL_WORKER = "platform-ops-worker"
 FEEDBACK_EMAIL_ENABLED_KEY = "WORKSTREAM_SUBMISSION_FEEDBACK_EMAIL_ENABLED"
 SUPERVISED_WORKERS = (
@@ -188,6 +217,26 @@ SECRET_FILE_KEYS = (
 )
 SECRET_FILE_TARGETS = {
     RESEND_KEY_FILE: ("resend_api_key", "/run/secrets/resend_api_key"),
+    "WORKSTREAM_FINANCE_ENCRYPTION_KEY_FILE": (
+        "finance_encryption_key",
+        "/run/secrets/finance_encryption_key",
+    ),
+    "WORKSTREAM_FINANCE_PAYSTACK_SECRET_KEY_FILE": (
+        "finance_paystack_secret_key",
+        "/run/secrets/finance_paystack_secret_key",
+    ),
+    "WORKSTREAM_FINANCE_PAYSTACK_SIGNING_KEYS_FILE": (
+        "finance_paystack_signing_keys",
+        "/run/secrets/finance_paystack_signing_keys",
+    ),
+    "WORKSTREAM_FINANCE_SENDER_CLIENT_SECRET_FILE": (
+        "finance_sender_client_secret",
+        "/run/secrets/finance_sender_client_secret",
+    ),
+    "WORKSTREAM_FINANCE_REPORTER_CLIENT_SECRET_FILE": (
+        "finance_reporter_client_secret",
+        "/run/secrets/finance_reporter_client_secret",
+    ),
     "WORKSTREAM_GITHUB_APP_PRIVATE_KEY_FILE": (
         "github_app_private_key",
         "/run/secrets/github_app_private_key",
@@ -374,6 +423,8 @@ OPTIONAL_RELEASE_KEYS = (
     "WORKSTREAM_OBSERVABILITY_OTLP_ENDPOINT",
     "WORKSTREAM_OBSERVABILITY_TRACE_SAMPLE_RATIO",
     *MODEL_PROXY_SECRET_FILE_KEYS,
+    *FINANCE_SECRET_FILE_KEYS,
+    *FINANCE_ENV_KEYS,
     RESEND_KEY_FILE,
 )
 RELEASE_KEYS = frozenset((*REQUIRED_RELEASE_KEYS, *OPTIONAL_RELEASE_KEYS))
@@ -902,6 +953,7 @@ def _secret_file_keys(values: dict[str, str]) -> tuple[str, ...]:
         ),
         *((GITHUB_APP_KEYS[1],) if values.get(GITHUB_APP_KEYS[0]) else ()),
         *((RESEND_KEY_FILE,) if values.get(RESEND_KEY_FILE) else ()),
+        *(FINANCE_SECRET_FILE_KEYS if values.get(FINANCE_ENABLED_KEY) == "true" else ()),
     )
 
 
@@ -1049,6 +1101,8 @@ def _compose_file_arguments(values: dict[str, str]) -> list[str]:
         arguments.extend(("--file", str(GITHUB_COMPOSE_PATH)))
     if values.get(RESEND_KEY_FILE):
         arguments.extend(("--file", str(FEEDBACK_EMAIL_COMPOSE_PATH)))
+    if values.get(FINANCE_ENABLED_KEY) == "true":
+        arguments.extend(("--file", str(FINANCE_COMPOSE_PATH)))
     if values["WORKSTREAM_MODEL_PROXY_ENABLED"] == "true":
         arguments.extend(("--file", str(INFERENCE_COMPOSE_PATH)))
         for provider, key in MODEL_PROVIDER_SECRET_FILE_KEYS.items():
@@ -1623,6 +1677,9 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
         expected_services.add("mcp")
     if values.get("WORKSTREAM_POSTGRES_IMAGE"):
         expected_services.update(("postgres", "redis"))
+    finance_enabled = values.get(FINANCE_ENABLED_KEY) == "true"
+    if finance_enabled:
+        expected_services.add(FINANCE_WORKER)
     if not isinstance(services, dict) or set(services) != expected_services:
         raise PreflightError(
             "release Compose services differ from the bounded topology"
@@ -1630,6 +1687,27 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
     validate_mcp_compose(rendered, values)
     validate_identity_compose(rendered, values)
     validate_local_data_compose(rendered, values)
+    if finance_enabled:
+        fw = services[FINANCE_WORKER]
+        fw_env = fw.get("environment") or {}
+        if (
+            fw_env.get("WORKSTREAM_RELEASE_ROLE") != "finance-worker"
+            or fw_env.get("WORKSTREAM_WORKER_PROFILE") != "finance"
+            or fw_env.get("WORKSTREAM_ARTIFACT_STORE_BACKEND") != "disabled"
+            or "--queues=workstream.finance" not in (fw.get("command") or [])
+            or "--pool=prefork" not in (fw.get("command") or [])
+        ):
+            raise PreflightError("finance-worker isolation or queue topology is invalid")
+        fw_secrets = {s["source"] for s in (fw.get("secrets") or []) if isinstance(s, dict)}
+        if fw_secrets != {
+            "database_url",
+            "celery_broker_url",
+            "finance_encryption_key",
+            "finance_paystack_secret_key",
+            "finance_reporter_client_secret",
+        }:
+            raise PreflightError("finance-worker mounted secrets differ from its isolated role")
+        _validate_exact_bind_mounts(FINANCE_WORKER, fw, {})
     for name, service in services.items():
         if not isinstance(service, dict) or service.get("build") is not None:
             raise PreflightError(f"release service cannot build at runtime: {name}")
@@ -1983,6 +2061,8 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
         )
         if feedback_enabled and role == FEEDBACK_EMAIL_WORKER:
             required_file_keys.add(RESEND_KEY_FILE)
+        if finance_enabled and role == "api":
+            required_file_keys.update(FINANCE_SECRET_FILE_KEYS)
         for key, (_, target) in SECRET_FILE_TARGETS.items():
             if key in REMOTE_RUNNER_SECRET_FILE_KEYS:
                 if key in environment:
@@ -2034,6 +2114,8 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
                     "WORKSTREAM_CHECKER_MODEL_PROXY_SOCKET",
                     FEEDBACK_EMAIL_ENABLED_KEY,
                     DIRECT_USER_CREDENTIAL_FILE_KEY,
+                    *FINANCE_ENV_KEYS,
+                    *FINANCE_SECRET_FILE_KEYS,
                     *REMOTE_RUNNER_ENVIRONMENT_KEYS,
                     *TRIAL_KEYS,
                     *GITHUB_APP_KEYS,
