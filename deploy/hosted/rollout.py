@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import http.client
 import os
 from pathlib import Path
 import re
@@ -131,7 +132,7 @@ def _check_health(port: str) -> None:
         with urllib.request.urlopen(url, timeout=10) as response:  # noqa: S310
             if response.status != 200:
                 raise RolloutError(f"healthcheck returned HTTP {response.status}")
-    except urllib.error.URLError as exc:
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
         raise RolloutError(f"healthcheck failed for {url}: {exc}") from exc
 
 
@@ -231,13 +232,15 @@ def rollout(
             cwd=source_dir,
         )
         health_checker(api_port)
-    except BaseException:
+    except BaseException as rollout_exc:
         if not migrated or allow_post_migration_rollback:
-            shutil.copy2(backup_path, env_file)
+            atomic_write_preserving_mode(env_file, original_text)
             try:
                 runner([*compose_base, "resume"], cwd=source_dir)
-            except BaseException as rollback_exc:  # pragma: no cover - best-effort recovery
-                print(f"rollback resume failed: {rollback_exc}", file=sys.stderr)
+            except BaseException as rollback_exc:
+                raise RolloutError(
+                    f"rollout failed ({rollout_exc}) and rollback resume also failed ({rollback_exc})"
+                ) from rollback_exc
         else:
             print(
                 f"rollout failed after forward-only migration; keeping {env_file} and backup "

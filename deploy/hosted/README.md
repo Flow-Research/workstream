@@ -343,9 +343,11 @@ key scoped to that domain. Set `WORKSTREAM_RESEND_API_KEY_FILE` to its private
 absolute host path outside the deployment runtime tree. Give the regular file
 the release runtime UID/GID and mode `0400`. Store only the key on one line.
 Set `WORKSTREAM_SUBMISSION_FEEDBACK_EMAIL_ENABLED=true`. Release preflight
-selects the email overlay and checks that only the dedicated
-`workstream.submission_feedback_email` worker mounts the key. This worker uses
-SQL, Redis and the fixed Resend HTTPS endpoint.
+selects the email overlay and checks that only `platform-ops-worker` mounts
+`resend_api_key` (running `workstream.submission_feedback_email` in its own
+dedicated Celery process alongside `workstream.artifacts` and
+`workstream.outbox_scan`). This process uses SQL, Redis and the fixed Resend
+HTTPS endpoint.
 
 Before activation, apply the mailbox claim and verify a fresh signed contributor
 self-profile observation with a designated test account. The worker uses the

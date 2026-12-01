@@ -145,6 +145,20 @@ def _wait_children(children: Mapping[str, subprocess.Popen[bytes]]) -> None:
             proc.wait()
 
 
+def validate_unique_specs(specs: Sequence[QueueWorkerSpec], *, pid_dir: Path) -> None:
+    """Reject duplicate queue names or colliding pidfile paths before spawning."""
+    seen_queues: set[str] = set()
+    seen_pidfiles: set[Path] = set()
+    for spec in specs:
+        if spec.queue in seen_queues:
+            raise ValueError(f"duplicate queue spec: {spec.queue!r}")
+        seen_queues.add(spec.queue)
+        pidfile = spec.pidfile(pid_dir)
+        if pidfile in seen_pidfiles:
+            raise ValueError(f"duplicate worker pidfile: {pidfile}")
+        seen_pidfiles.add(pidfile)
+
+
 def run_supervisor(
     specs: Sequence[QueueWorkerSpec],
     *,
@@ -157,6 +171,7 @@ def run_supervisor(
     if not active:
         print("worker supervisor has no enabled queues", file=sys.stderr)
         return 1
+    validate_unique_specs(active, pid_dir=pid_dir)
 
     pid_dir.mkdir(parents=True, exist_ok=True)
     children: dict[str, subprocess.Popen[bytes]] = {}

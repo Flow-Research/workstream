@@ -28,6 +28,7 @@ Eliminate duplicate backend image builds, reduce hosted worker container sprawl 
 - `backend/tests/test_project_agent_sdk_installation.py`
 - `backend/tests/test_worker_supervisor.py`
 - `docker/backend/Dockerfile.release`
+- `docker-compose.yml`
 - `docker/backend/Dockerfile.dev`
 - `docker/backend/release-entrypoint.sh`
 - `deploy/hosted/compose.yml`

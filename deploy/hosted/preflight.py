@@ -362,7 +362,6 @@ OPTIONAL_RELEASE_KEYS = (
     "WORKSTREAM_DEPLOYMENT_ROOT",
     *TRIAL_KEYS,
     "WORKSTREAM_API_HOST_PORT",
-    "WORKSTREAM_CELERY_WORKER_CONCURRENCY",
     "WORKSTREAM_GUIDE_SETUP_CONCURRENCY",
     "WORKSTREAM_PROJECT_CONTROL_CONCURRENCY",
     "WORKSTREAM_POST_CHECK_CONCURRENCY",
@@ -1866,33 +1865,49 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
         raise PreflightError(
             "submission-evaluation-worker must wait for a healthy model proxy"
         )
-    supervised_worker_specs = {
-        "guide-setup-worker": (
+    supervised_worker_args = {
+        "guide-setup-worker": [
+            "--pid-dir",
+            "/tmp/workstream-workers",
+            "--queue",
             "workstream.project_setup:project-setup:WORKSTREAM_GUIDE_SETUP_CONCURRENCY:1",
+            "--queue",
             "workstream.project_control:project-control:WORKSTREAM_PROJECT_CONTROL_CONCURRENCY:1",
-        ),
-        "submission-evaluation-worker": (
+        ],
+        "submission-evaluation-worker": [
+            "--pid-dir",
+            "/tmp/workstream-workers",
+            "--queue",
             "workstream.outbox:outbox:WORKSTREAM_POST_CHECK_CONCURRENCY:2",
+            "--queue",
             "workstream.submission_finalization:submission-finalization:WORKSTREAM_FINALIZATION_CONCURRENCY:1",
-        ),
-        "platform-ops-worker": (
+        ],
+        "platform-ops-worker": [
+            "--pid-dir",
+            "/tmp/workstream-workers",
+            "--queue",
             "workstream.artifacts:artifacts:WORKSTREAM_ARTIFACTS_CONCURRENCY:1",
+            "--queue",
             "workstream.outbox_scan:outbox-scan:WORKSTREAM_OUTBOX_SCAN_CONCURRENCY:1",
+            "--optional-queue",
             "WORKSTREAM_SUBMISSION_FEEDBACK_EMAIL_ENABLED:workstream.submission_feedback_email:submission-feedback-email:WORKSTREAM_FEEDBACK_EMAIL_CONCURRENCY:1",
-        ),
+        ],
     }
-    for name, expected_specs in supervised_worker_specs.items():
+    for name, expected_args in supervised_worker_args.items():
         supervised = services[name]
-        command = supervised.get("command")
-        health = supervised.get("healthcheck", {}).get("test")
+        expected_command = ["python", "-m", "app.workers.supervisor", *expected_args]
+        expected_health = [
+            "CMD",
+            "python",
+            "-m",
+            "app.workers.supervisor",
+            "--healthcheck",
+            *expected_args,
+        ]
         if (
             supervised.get("stop_grace_period") not in {"7320s", "2h2m0s"}
-            or not isinstance(command, list)
-            or command[:3] != ["python", "-m", "app.workers.supervisor"]
-            or any(spec not in command for spec in expected_specs)
-            or not isinstance(health, list)
-            or health[:5] != ["CMD", "python", "-m", "app.workers.supervisor", "--healthcheck"]
-            or any(spec not in health for spec in expected_specs)
+            or supervised.get("command") != expected_command
+            or supervised.get("healthcheck", {}).get("test") != expected_health
         ):
             raise PreflightError(f"supervised worker delivery profile is invalid: {name}")
     cleanup_worker = services["submission-source-cleanup-worker"]

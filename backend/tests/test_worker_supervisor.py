@@ -99,3 +99,19 @@ def test_run_supervisor_terminates_siblings_when_one_worker_exits(tmp_path: Path
 
     assert exit_code == 137
     proc_b.terminate.assert_called()
+
+
+def test_run_supervisor_rejects_duplicate_queues_or_pidfiles(tmp_path: Path) -> None:
+    dup_queue = [
+        parse_queue_spec("workstream.a:host1:C1:1"),
+        parse_queue_spec("workstream.a:host2:C2:1"),
+    ]
+    with pytest.raises(ValueError, match="duplicate queue"):
+        run_supervisor(dup_queue, pid_dir=tmp_path, env={}, max_tasks_per_child=100)
+
+    dup_pid = [
+        parse_queue_spec("workstream.a:same:C1:1"),
+        parse_queue_spec("workstream.b:same:C2:1"),
+    ]
+    with pytest.raises(ValueError, match="duplicate worker pidfile"):
+        run_supervisor(dup_pid, pid_dir=tmp_path, env={}, max_tasks_per_child=100)
