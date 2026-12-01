@@ -24,8 +24,9 @@ _BASELINE_REVISION = "0001_v01_baseline"
 _SUPPORTED_PRIOR_REVISIONS = (
     "0002_submission_upload_auth",
     "0003_guide_doc_upload_auth",
+    "0004_human_review_foundation",
 )
-_CURRENT_HEAD_REVISION = "0004_human_review_foundation"
+_CURRENT_HEAD_REVISION = "0005_coverage_hold_and_retry"
 _RECREATE_GUIDANCE = (
     "Workstream v0.1 requires a fresh database; recreate this database before "
     "running the 0001_v01_baseline migration"

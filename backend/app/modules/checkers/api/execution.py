@@ -91,8 +91,11 @@ class CheckerRetryRequest(CheckerValue):
     reason: CheckerRetryReason
 
 
+CheckerRetrySourceKind = Literal["infrastructure_failure", "coverage_incomplete"]
+
+
 class CheckerRetrySource(CheckerValue):
-    """Stored immutable failed-run tuple presented to AUTH before supersession."""
+    """Stored immutable terminal retry source tuple presented to AUTH before supersession."""
 
     project_id: ResourceId
     task_id: ResourceId
@@ -106,7 +109,14 @@ class CheckerRetrySource(CheckerValue):
     source_result_digest: Sha256
     source_finalize_evidence_id: ResourceId
     source_generation: VersionNumber
-    failure_code: str = Field(min_length=1, max_length=100)
+    retry_source_kind: CheckerRetrySourceKind = "infrastructure_failure"
+    failure_code: str | None = Field(default=None, min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_source_kind(self):
+        if (self.retry_source_kind == "infrastructure_failure") != (self.failure_code is not None):
+            raise ValueError("failure_code is required iff retry_source_kind is infrastructure_failure")
+        return self
 
 
 class CheckerRetryPreparation(CheckerValue):
@@ -168,7 +178,14 @@ class CheckerRetryDiscoverySource(CheckerValue):
     source_result_digest: Sha256
     source_finalize_evidence_id: ResourceId
     source_generation: VersionNumber
-    failure_code: str = Field(min_length=1, max_length=100)
+    retry_source_kind: CheckerRetrySourceKind = "infrastructure_failure"
+    failure_code: str | None = Field(default=None, min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_source_kind(self):
+        if (self.retry_source_kind == "infrastructure_failure") != (self.failure_code is not None):
+            raise ValueError("failure_code is required iff retry_source_kind is infrastructure_failure")
+        return self
 
 
 class CheckerRetrySourceItem(CheckerValue):
@@ -551,7 +568,7 @@ class CompletedEvaluation(CheckerValue):
     """Fresh owner projection; the consumer must keep the caller transaction open."""
 
     reference: SelectedPostSubmitCurrentResultReference
-    routing_recommendation: Literal["allow_review", "needs_revision", "task_setup_blocked"]
+    routing_recommendation: Literal["allow_review", "needs_revision", "not_evaluated", "task_setup_blocked"]
     result: PostSubmissionExecutionResult
 
 
@@ -647,7 +664,7 @@ class EvaluationCompletion(CheckerValue):
     task_id: ResourceId
     submission_id: ResourceId
     reference: SelectedPostSubmitCurrentResultReference
-    routing_recommendation: Literal["allow_review", "needs_revision", "task_setup_blocked"]
+    routing_recommendation: Literal["allow_review", "needs_revision", "not_evaluated", "task_setup_blocked"]
     output_binding_ids: tuple[ResourceId, ...] = Field(max_length=0)
     execute_evidence_id: ResourceId
     finalize_evidence_id: ResourceId
