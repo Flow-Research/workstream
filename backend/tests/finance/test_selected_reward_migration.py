@@ -68,7 +68,7 @@ async def _screened_predecessor(url, tmp_path):
             assignments = [f"{name}=" + (f"CAST(:{name} AS json)" if name.endswith("_body") else f":{name}")
                            for name in stamps]
             values = {name: json.dumps(value) if isinstance(value, dict) else value for name,value in stamps.items()}
-            await session.execute(text("UPDATE public.workstream_tasks SET status='screening'," +
+            await session.execute(text("UPDATE public.workstream_tasks SET status='ready'," +
                                        ",".join(assignments) + " WHERE id=:task"), values | {"task": task_id})
         return task_id
     finally:
@@ -88,7 +88,7 @@ def test_fresh_install_and_empty_current_upgrade(isolated_database_env, migratio
         command.upgrade(config, "head")
         asyncio.run(_verify_test_database_schema(isolated_database_env))
         current = asyncio.run(_snapshot(isolated_database_env))
-        assert current[0]["alembic_version"] == ['{"version_num":"0010_finance_authority"}']
+        assert current[0]["alembic_version"] == ['{"version_num":"0011_contributor_bank_accounts"}']
         for table, rows in before[0].items():
             if table == "joint_lifecycle_release_control":
                 assert len(rows) == len(current[0][table]) == 1

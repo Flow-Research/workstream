@@ -78,7 +78,7 @@ async def _upgrade_and_preserve(url):
             assert after[0][name] == rows, name
     assert after[0]["compensation_fulfillment_receipts"] == []
     assert after[0]["compensation_fulfillment_exceptions"] == []
-    assert after[0]["alembic_version"] == ['{"version_num":"0010_finance_authority"}']
+    assert after[0]["alembic_version"] == ['{"version_num":"0011_contributor_bank_accounts"}']
     assert await _physical_earning_rows(url) == physical
     await asyncio.to_thread(command.upgrade, _alembic_config(), "head")
     assert await _snapshot(url) == after

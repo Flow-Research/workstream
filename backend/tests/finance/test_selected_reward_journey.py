@@ -38,9 +38,12 @@ async def selected_public_work(tmp_path, database_url, monkeypatch, *, human_rev
     )
     context = _context()
     try:
+        fixture_kwargs = {}
+        if post_submit_registry_spec is not None:
+            fixture_kwargs["post_submit_registry_spec"] = post_submit_registry_spec
         plan, policy = await approved_selected_policy_fixture(
             factory, namespace, guide_version="initial", contribution_awards=(instrument,),
-            human_review_required=human_review_required, post_submit_registry_spec=post_submit_registry_spec,
+            human_review_required=human_review_required, **fixture_kwargs,
         )
         project = plan.lineage.project_id
         await provision_material_services(factory, artifacts=True, checker=True)
@@ -69,8 +72,8 @@ async def selected_public_work(tmp_path, database_url, monkeypatch, *, human_rev
             task = created.json()
             h.manager_commands = [(create_path, create_headers, create_body, 201, task)]
             h.task_id = UUID(task["id"])
-            for operation, body in (("screen", {}), ("release", {"reason": "Approved exact reward selection"})):
-                path, headers = f"/api/v1/tasks/{h.task_id}/{operation}", {"Idempotency-Key": str(new_record_id())}
+            for operation, body in (("publish", {"reason": "Approved exact reward selection"}),):
+                path, headers = f"/api/v1/projects/{project}/tasks/{h.task_id}/{operation}", {"Idempotency-Key": str(new_record_id())}
                 response = await client.post(path, headers=headers, json=body)
                 assert response.status_code == 200, response.text
                 h.manager_commands.append((path, headers, body, 200, response.json()))
@@ -79,8 +82,8 @@ async def selected_public_work(tmp_path, database_url, monkeypatch, *, human_rev
                 headers={"Idempotency-Key": str(new_record_id())},
                 json={"title": "Small sibling", "description": "Same policy, different size.", "task_size": "small"})
             assert small.status_code == 201, small.text
-            for operation in ("screen", "release"):
-                response = await client.post(f"/api/v1/tasks/{small.json()['id']}/{operation}",
+            for operation in ("publish",):
+                response = await client.post(f"/api/v1/projects/{project}/tasks/{small.json()['id']}/{operation}",
                     headers={"Idempotency-Key": str(new_record_id())}, json={"reason": "Publish sibling selection"})
                 assert response.status_code == 200, response.text
             ready = await client.get(f"/api/v1/projects/{project}/tasks/ready")

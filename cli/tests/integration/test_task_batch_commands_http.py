@@ -307,7 +307,9 @@ def test_uncertain_batch_writes_are_once_only_and_preserve_manual_recovery(
         assert connections == ["h2"] and len(bodies) == 1
 
 
-def test_current_import_receipts_reject_size_omissions_and_partial_rows(cli):
+def test_current_import_receipts_reject_size_omissions_and_partial_rows(cli, tmp_path):
+    payload_file = tmp_path / "briefs.json"
+    payload_file.write_bytes(RAW)
     with http_fixture() as (origin, response, requests):
         for operation in ("import", "status"):
             for change in ("valid", "null", "missing_size", "unknown", "partial"):
@@ -328,7 +330,12 @@ def test_current_import_receipts_reject_size_omissions_and_partial_rows(cli):
                     status=201 if operation == "import" else 200,
                     body=json.dumps(value).encode(),
                 )
-                result = invoke(cli, origin, operation)
+                result = invoke(
+                    cli,
+                    origin,
+                    operation,
+                    input_file=payload_file if operation == "import" else None,
+                )
                 if change == "valid":
                     assert result.returncode == 0, result.stderr
                     assert json.loads(result.stdout) == value

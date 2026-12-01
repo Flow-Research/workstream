@@ -39,7 +39,12 @@ from app.modules.tasks.api.transition_audit import (
     TaskPolicyLineage, TaskRevisionRepairAuditFacts, TaskTransitionAuditPort, TaskTransitionFacts,
 )
 from app.modules.tasks.api.audit_evidence import AuditTaskEvidenceRequest, AuditTaskEvidencePage, TaskEvidenceInvalid
-from app.modules.tasks.models import TaskAssignment, TaskCommandReceipt, WorkstreamTask
+from app.modules.tasks.models import (
+    LOCKED_CONTEXT_REQUIRED_FIELDS,
+    TaskAssignment,
+    TaskCommandReceipt,
+    WorkstreamTask,
+)
 from app.modules.tasks.api.submission_context import TaskSubmissionContextUnavailable
 from app.modules.tasks.command_replay import TaskCommandReplay, TaskReplayConflict
 from app.modules.tasks.repository import TaskRepository

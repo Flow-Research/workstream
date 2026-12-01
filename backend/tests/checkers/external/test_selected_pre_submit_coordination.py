@@ -623,6 +623,9 @@ def _source_reservation() -> SelectedPreSubmitReservationFacts:
         predecessor_submission_id=None, predecessor_submission_version=None,
         checker_remediation_manifest_id=None, effective_plan_sha256=policy.policy_sha256,
         packet_sha256=packet.sha256,
+        task_size="medium",
+        contribution_policy_version_id=str(new_record_id()),
+        contribution_award_definition_id=str(new_record_id()),
     )
     lineage = SelectedPreSubmitAdmissionLineage.from_canonical_body(lineage_body)
     return SelectedPreSubmitReservationFacts(

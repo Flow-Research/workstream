@@ -6,27 +6,20 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.hashing import canonical_json_hash
-from app.modules.tasks.api.task_import import TaskImportRow, parse_task_import
+from app.modules.tasks.api.task_import import parse_task_import
 from app.modules.tasks.schemas import TaskCreate
 
 
 @pytest.mark.parametrize("size", ["small", "medium", "large"])
 def test_create_and_import_size_are_exact_choices(size):
     assert TaskCreate(title="T", description="D", task_size=size).task_size == size
-    assert (
-        TaskImportRow(external_task_id="a", title="T", description="D", task_size=size).task_size
-        == size
-    )
 
 
-@pytest.mark.parametrize("model", [TaskCreate, TaskImportRow])
 @pytest.mark.parametrize("size", [None, "Small", "", 0, True, [], "extra_large"])
-def test_explicit_invalid_size_never_becomes_default(model, size):
+def test_explicit_invalid_size_never_becomes_default(size):
     values = {"title": "T", "description": "D", "task_size": size}
-    if model is TaskImportRow:
-        values["external_task_id"] = "a"
     with pytest.raises(ValidationError):
-        model.model_validate(values)
+        TaskCreate.model_validate(values)
 
 
 @pytest.mark.parametrize(
@@ -39,7 +32,6 @@ def test_task_author_cannot_override_financial_facts(field):
 
 def test_omitted_size_is_small_without_changing_received_import_bytes():
     value = {
-        "schema_version": "workstream.task_import.v1",
         "tasks": [{"external_task_id": "a", "title": "T", "description": "D"}],
     }
     raw = json.dumps(value).encode()

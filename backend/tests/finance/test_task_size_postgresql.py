@@ -14,8 +14,6 @@ from app.modules.tasks.models import WorkstreamTask, TaskCommandReceipt
 from tests.test_task_import_sources import (
     import_source_client as import_source_client,
     _project,
-    _declare,
-    _path,
 )
 from tests.test_tasks import auth_headers, task_database_env as task_database_env
 
@@ -123,28 +121,22 @@ async def test_verified_json_import_keeps_sizes_and_replays_without_provider_or_
         {"external_task_id": "b", "title": "Medium", "description": "D", "task_size": "medium"},
         {"external_task_id": "c", "title": "Large", "description": "D", "task_size": "large"},
     ]
-    raw = json.dumps({"schema_version": "workstream.task_import.v1", "tasks": rows}).encode()
-    source = await _declare(client, project, raw)
-    upload = await client.put(
-        _path(project, source) + "/content",
-        headers=auth_headers() | {"Content-Type": "application/json"},
-        content=raw,
-    )
-    assert upload.status_code == 200, upload.text
-    headers = auth_headers() | {"Idempotency-Key": str(uuid4())}
+    raw = json.dumps({"tasks": rows}).encode()
+    headers = auth_headers() | {
+        "Idempotency-Key": str(uuid4()),
+        "Content-Type": "application/json",
+    }
     path = f"/api/v1/projects/{project}/task-import-batches"
-    body = {"source_id": source["source_id"]}
-    response = await client.post(path, headers=headers, json=body)
+    response = await client.post(path, headers=headers, content=raw)
     assert response.status_code == 201, response.text
     original = response.json()
     assert [task["task_size"] for task in original["tasks"]] == ["small", "medium", "large"]
 
     def forbidden(*args, **kwargs):
-        raise AssertionError("saved import must not reopen or reparse source bytes")
+        raise AssertionError("saved import must not reopen source bytes")
 
     monkeypatch.setattr(ArtifactTaskImportSourceCommands, "open", forbidden)
-    monkeypatch.setattr("app.modules.tasks.task_import_batches.parse_task_import", forbidden)
-    replay = await client.post(path, headers=headers, json=body)
+    replay = await client.post(path, headers=headers, content=raw)
     assert replay.status_code == 201 and replay.json() == original, replay.text
     status = await client.get(path + "/" + original["batch_id"], headers=auth_headers())
     assert status.status_code == 200 and status.json()["creation"] == original, status.text

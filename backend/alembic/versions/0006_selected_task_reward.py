@@ -135,7 +135,7 @@ BEGIN
    RAISE EXCEPTION 'task reward selection differs' USING ERRCODE='23514';
  END IF;
  IF TG_OP='UPDATE' AND NEW.locked_submission_award_definition_id IS DISTINCT FROM OLD.locked_submission_award_definition_id
-   AND NOT (OLD.status='draft' AND NEW.status='screening')
+   AND NOT (OLD.status='draft' AND NEW.status='ready')
    AND NOT public.revision_task_update_authorized(OLD,NEW) THEN
    RAISE EXCEPTION 'task reward rebase lacks preparation' USING ERRCODE='23514';
  END IF;
@@ -215,7 +215,11 @@ DECLARE a public.task_assignments%ROWTYPE; t public.workstream_tasks%ROWTYPE; re
 BEGIN
  SELECT * INTO t FROM public.workstream_tasks WHERE id=NEW.task_id FOR SHARE;
  SELECT * INTO a FROM public.task_assignments WHERE id=NEW.assignment_id FOR SHARE;
- SELECT selected_request_json INTO request FROM public.submission_bundle_durable_intents WHERE id=NEW.durable_intent_id;
+ IF NEW.durable_intent_id IS NOT NULL THEN
+   SELECT selected_request_json INTO request FROM public.submission_bundle_durable_intents WHERE id=NEW.durable_intent_id;
+ ELSIF NEW.selected_pre_submit_run_id IS NOT NULL THEN
+   SELECT request_json INTO request FROM public.selected_pre_submit_runs WHERE id=NEW.selected_pre_submit_run_id;
+ END IF;
  IF ROW(NEW.task_size,NEW.contribution_policy_version_id,NEW.contribution_award_definition_id)
       IS DISTINCT FROM ROW(a.submitter_task_size,a.submitter_contribution_policy_version_id,a.submitter_award_definition_id)
     OR ROW(NEW.task_size,NEW.contribution_policy_version_id,NEW.contribution_award_definition_id)
