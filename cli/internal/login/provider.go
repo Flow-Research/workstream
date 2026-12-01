@@ -43,7 +43,10 @@ func issuer(value string) error {
 }
 
 // Client performs one bounded request per credential operation, without redirects.
-type Client struct{ HTTP *http.Client }
+type Client struct {
+	HTTP  *http.Client
+	sleep func(context.Context, time.Duration) error
+}
 
 func NewClient() *Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()

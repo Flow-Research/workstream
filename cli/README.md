@@ -19,8 +19,22 @@ invited email and password and change a temporary password if required. Then run
 
 The CLI stores credentials in the operating system credential store and refreshes
 them when needed. Linux requires an unlocked Secret Service; macOS uses Keychain
-and Windows uses Credential Manager. No plaintext fallback is provided. Run
-`workstream logout` to remove the login and close its refresh session.
+and Windows uses Credential Manager. No silent plaintext fallback is provided.
+
+For headless environments (containers, remote SSH, or sandboxed AI agents without
+a browser or OS keychain), run OAuth 2.0 Device Authorization Grant with the
+explicit opt-in `0600` file store:
+
+```bash
+export WORKSTREAM_CREDENTIAL_STORE=file
+workstream login --device --store file
+```
+
+Open the displayed Flow Identity URL on any browser, enter the one-time code,
+and approve the session. Subsequent commands read and refresh the `0600` session
+file when `WORKSTREAM_CREDENTIAL_STORE=file` is set (or pass `--store file` to
+`logout` / `auth token`). Run `workstream logout` to remove the login and close
+its refresh session.
 
 `workstream auth token` explicitly prints a current API bearer token for your own
 API client. Treat that output as a secret. API-only users can instead use the
