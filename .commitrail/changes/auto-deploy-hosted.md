@@ -38,6 +38,7 @@ Eliminate duplicate backend image builds, reduce hosted worker container sprawl 
 - `deploy/hosted/compose.py`
 - `deploy/hosted/preflight.py`
 - `deploy/hosted/rollout.py`
+- `deploy/hosted/OPERATIONS_RUNBOOK.md`
 - `deploy/hosted/README.md`
 - `deploy/hosted/release.env.example`
 - `docs/operations_backend_testing.md`
