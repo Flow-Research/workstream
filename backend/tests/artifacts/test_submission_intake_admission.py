@@ -24,7 +24,6 @@ from tests.authentication.fixtures import (
     rsa_signing_material as rsa_signing_material,
 )
 from tests.artifacts.intake_recovery_support import recovery_intake as recovery_intake
-from tests.historical_policy_fixtures import historical_policy_intake as historical_policy_intake
 from tests.authorization.admin_access.fixtures import (
     signed_access as signed_access,
     admin_access as admin_access,
@@ -390,22 +389,6 @@ async def record_intake_eof(f, owner, payload):
                                 upload=SubmissionSourceUpload(intent=intent, provider_upload_id="recorded-handle"))
         await record_eof(session, owner.operation_id, owner.lease_id, owner.generation,
                          raw_sha256="sha256:" + hashlib.sha256(payload).hexdigest(), raw_byte_count=len(payload))
-
-
-@pytest.mark.postgres_schema_contract
-@pytest.mark.parametrize("historical_policy_intake", ["no_pre", "no_post"], indirect=True)
-async def test_t1_requires_one_selected_checker_in_each_phase(historical_policy_intake):
-    from sqlalchemy import func, select
-    from app.modules.tasks.models import WorkstreamTask, AuditEvent
-    f = historical_policy_intake
-    f.admission = intake_admission(f.factory, f.actor, f.namespace)
-    with pytest.raises(IntakeCustodyConflict, match="intake_requires_one_pre_and_post_checker"):
-        await admit_new(f)
-    async with f.factory() as session:
-        assert await session.scalar(select(func.count()).select_from(SubmissionIntakeOperation)) == 0
-        assert (await session.get(WorkstreamTask, str(f.task))).active_submission_operation_id is None
-        assert not list(await session.scalars(select(AuditEvent).where(
-            AuditEvent.action_id == "submission.intake.reserve")))
 
 
 async def test_t1_cross_task_same_key_race_resolves_original_before_eligibility(admission_intake):

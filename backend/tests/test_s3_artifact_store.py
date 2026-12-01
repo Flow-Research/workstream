@@ -1501,8 +1501,18 @@ async def test_source_cleanup_uses_separate_restricted_principal(source_store):
         namespace_identity=bootstrap.namespace_identity)
     claim = ArtifactStoreNamespaceClaim(bootstrap.identity, bootstrap.namespace_identity, fingerprint)
     upload_store = bootstrap.initialize_after_namespace_claim(claim)
+    upload_session = AioSession()
+    upload_session.set_credentials(
+        uploader["AccessKeyId"], uploader["SecretAccessKey"], uploader["SessionToken"]
+    )
+    upload_store._session = upload_session
     cleanup = create_submission_source_cleanup_provider(
         settings=cleanup_settings, namespace_claim=claim, upload_principal=uploader["AccessKeyId"])
+    cleanup_session = AioSession()
+    cleanup_session.set_credentials(
+        cleaner["AccessKeyId"], cleaner["SecretAccessKey"], cleaner["SessionToken"]
+    )
+    cleanup._store._session = cleanup_session
     try:
         completion = await source_completion(upload_store, b"restricted-source")
         source = await upload_store.complete_source_upload(completion)

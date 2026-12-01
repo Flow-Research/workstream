@@ -27,10 +27,13 @@ async def test_import_batch_filter_selects_native_membership_only(import_source_
     batch = imported.json()
     spoofed = await client.post(f"/api/v1/projects/{project}/tasks", headers=auth_headers(),
                                 json=complete_task_payload() | {"import_batch_id": batch["batch_id"]})
-    assert spoofed.status_code == 201, spoofed.text
+    assert spoofed.status_code == 422, spoofed.text
+    manual = await client.post(f"/api/v1/projects/{project}/tasks", headers=auth_headers(),
+                               json=complete_task_payload())
+    assert manual.status_code == 201, manual.text
     selected = await _ids(client, project, import_batch_id=batch["batch_id"])
     assert selected == sorted(task["id"] for task in batch["tasks"])
-    assert spoofed.json()["id"] not in selected
+    assert manual.json()["id"] not in selected
 
 
 async def test_status_assignee_and_updated_since_filters_are_exact(task_client, monkeypatch):

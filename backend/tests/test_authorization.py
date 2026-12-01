@@ -1466,7 +1466,7 @@ async def test_project_role_mutation_routes_enforce_project_lifecycle_without_di
             assert selected_project_id == project_id
             if not project_exists:
                 return None
-            return SimpleNamespace(id=str(project_id), status=project_state)
+            return SimpleNamespace(id=str(project_id), status=project_state, name="Lifecycle Project")
 
         async def take_project_role_issue_lock(self, _key):
             return None
@@ -1547,39 +1547,21 @@ async def test_project_role_mutation_routes_enforce_project_lifecycle_without_di
                         AuthorizationDenialCode.RESOURCE_GUARD_DENIED,
                     )
                 )
-            return SimpleNamespace(allowed=True)
+            return SimpleNamespace(allowed=True, correlation_id=new_record_id(), decision_id=new_record_id())
 
-    session = Session()
-    prepared = Prepared()
+    session, prepared = Session(), Prepared()
     resolved = SimpleNamespace(profile=SimpleNamespace(id=str(caller_id)))
     monkeypatch.setattr(authorization_router, "project_role_mutation_service", MutationService)
-    issue_payload = ProjectRoleGrantIssueBody(
-        target_actor_profile_id=target_id,
-        role=ProjectRole.SUBMITTER,
-        qualification=_project_role_qualification(),
-        reason="Lifecycle assignment",
-    )
+    import app.modules.authorization.welcome_email as welcome_email_module
+    from unittest.mock import AsyncMock
+    monkeypatch.setattr(welcome_email_module, "enqueue_project_grant_welcome_email", AsyncMock(return_value=None))
+    issue_payload = ProjectRoleGrantIssueBody(target_actor_profile_id=target_id, role=ProjectRole.SUBMITTER, qualification=_project_role_qualification(), reason="Lifecycle assignment")
     revoke_payload = ProjectRoleGrantRevokeBody(reason="Lifecycle removal")
 
     async def invoke_direct():
         if operation == "issue":
-            return await authorization_router.issue_project_role_grant(
-                project_id=project_id,
-                payload=issue_payload,
-                idempotency_key=new_record_id(),
-                resolved=resolved,  # type: ignore[arg-type]
-                prepared=prepared,  # type: ignore[arg-type]
-                session=session,  # type: ignore[arg-type]
-            )
-        return await authorization_router.revoke_project_role_grant(
-            project_id=project_id,
-            grant_id=grant_id,
-            payload=revoke_payload,
-            idempotency_key=new_record_id(),
-            resolved=resolved,  # type: ignore[arg-type]
-            prepared=prepared,  # type: ignore[arg-type]
-            session=session,  # type: ignore[arg-type]
-        )
+            return await authorization_router.issue_project_role_grant(project_id=project_id, payload=issue_payload, idempotency_key=new_record_id(), resolved=resolved, prepared=prepared, session=session)  # type: ignore[arg-type]
+        return await authorization_router.revoke_project_role_grant(project_id=project_id, grant_id=grant_id, payload=revoke_payload, idempotency_key=new_record_id(), resolved=resolved, prepared=prepared, session=session)  # type: ignore[arg-type]
 
     if invocation == "http_route":
         app = _project_role_route_app(session, resolved, prepared, rollback_open_only=True)

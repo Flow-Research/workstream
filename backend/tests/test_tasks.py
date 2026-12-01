@@ -1119,11 +1119,10 @@ def test_task_context_openapi_documents_locked_context_domain_error(path: str) -
     responses = schema["paths"][path]["get"]["responses"]
     response_422 = responses["422"]["content"]["application/json"]["schema"]
 
-    assert {"$ref": "#/components/schemas/HTTPValidationError"} in response_422["oneOf"]
-    domain_schema = next(option for option in response_422["oneOf"] if "properties" in option)
-    assert domain_schema["properties"] == {"error": {"$ref": "#/components/schemas/ApiError"}}
-    assert set(domain_schema["required"]) == {"error"}
-    assert domain_schema["additionalProperties"] is False
+    assert response_422 == {"$ref": "#/components/schemas/ApiErrorResponse"}
+    api_error_response = schema["components"]["schemas"]["ApiErrorResponse"]
+    assert api_error_response["properties"] == {"error": {"$ref": "#/components/schemas/ApiError"}}
+    assert set(api_error_response["required"]) == {"error"}
 
 
 def test_task_locked_context_constraints_bind_task_submission_and_hashes() -> None:
@@ -1849,7 +1848,7 @@ async def test_publish_accepts_an_omitted_reason(task_client: AsyncClient) -> No
     assert response.json()["status"] == "ready"
     events = await stored_task_audit_events(task["id"])
     assert [(row["event_type"], row["reason"]) for row in events] == [
-        ("TaskCreated", None), ("TaskPublished", None),
+        ("TaskCreated", None), ("TaskPublished", "lifecycle_state_changed"),
     ]
 
 
@@ -2080,7 +2079,8 @@ async def test_registered_claim_route_rejects_identity_spoof_fields(
             json={"reason": "claim", field_name: field_value},
         )
         assert response.status_code == 422
-        assert field_name in response.text
+        assert response.json()["error"]["code"] == "invalid_request"
+        assert any(v["code"] == "extra_forbidden" for v in response.json()["error"]["violations"])
 
     async with db_session.get_session_factory()() as session:
         profile = await session.get(ActorProfile, grant["actor_profile_id"])

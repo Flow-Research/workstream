@@ -87,7 +87,7 @@ async def read_once(session, method, request):
 
 
 def test_task_detail_contracts():
-    assert STATES == {"draft", "screening", "ready", "in_progress", "submitted",
+    assert STATES == {"draft", "ready", "in_progress", "submitted",
                       "evaluation_pending", "review_pending", "needs_revision"}
     now, project, task, contributor = datetime.now(UTC), new_record_id(), new_record_id(), new_record_id()
     for request in (ManagementTaskDetailRequest(project, task), ContributorTaskDetailRequest(project, task, contributor)):
@@ -225,7 +225,7 @@ async def test_task_detail_management_states(task_client):
                 row.status = state  # Read fixture only, not execution of later lifecycle operations.
     async with factory() as session:
         stored = (await session.scalars(select(WorkstreamTask).where(WorkstreamTask.project_id == project["id"]))).all()
-        assert {row.status for row in stored} == states and len(stored) == 8
+        assert {row.status for row in stored} == states and len(stored) == 7
         for row in stored:
             result = await read_once(session, READS[1], request_for(READS[1], project["id"], row.id))
             assert (result.task_id, result.status) == (UUID(row.id), row.status)
@@ -256,7 +256,7 @@ async def test_task_detail_owned_states(task_client, monkeypatch):
             result = await read_once(session, READS[0], request_for(READS[0], project["id"], row.id, UUID(row.assigned_to)))
             assert result is not None and (result.task_id, result.status) == (UUID(row.id), state)
             seen.add(result.status)
-    assert seen == STATES and len(seen) == len(seen_tasks) == 8
+    assert seen == STATES and len(seen) == len(seen_tasks) == 7
 
 
 @pytest.mark.parametrize("method", READS)

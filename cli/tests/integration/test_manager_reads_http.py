@@ -80,7 +80,7 @@ def test_project_pages_preserve_bodies_and_wire(cli):
             assert "Next cursor: next\n" in text.stdout
         response["body"] = _page(PROJECT_ASSIGNMENT)
         text = cli(origin, TOKEN, "project", "assignments", PROJECT).stdout
-        assert f"Contributor: {ACTOR}\n" in text and "Next action: revise\n" in text
+        assert f"Contributor: {ACTOR}\n" in text
         response["body"] = _page(BATCH_ROW)
         text = cli(origin, TOKEN, "project", "import-batches", PROJECT).stdout
         assert "State: committed\n" in text and "2 draft, 0 screening, 1 ready" in text

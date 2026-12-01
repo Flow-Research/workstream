@@ -61,13 +61,14 @@ def test_candidates_use_one_exact_public_get_and_preserve_nullable_projection(cl
             result = invoke(cli, origin, output="text")
             assert result.returncode == 0 and result.stderr == "", result.stderr
             fields = dict(line.split(": ", 1) for line in result.stdout.splitlines())
-            assert {name: json.loads(data) for name, data in fields.items()} == {
-                "Project": PROJECT,
-                "Contributor candidates (not qualification or authority)": value[
-                    "items"
-                ],
-                "Next cursor": None,
-            }
+            assert json.loads(fields["Project"]) == PROJECT
+            assert (
+                json.loads(
+                    fields["Contributor candidates (not qualification or authority)"]
+                )
+                == value["items"]
+            )
+            assert fields["Next cursor"] == "—"
             assert "\x1b" not in result.stdout and "\n\x1b" not in result.stdout
 
 

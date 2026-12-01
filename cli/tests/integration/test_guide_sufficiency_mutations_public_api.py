@@ -73,7 +73,7 @@ async def test_manual_sufficiency_cli_uses_current_public_authority_and_exact_re
 ):
     env = api_environment()
     env["WORKSTREAM_E2E_FLOW_ISSUER"] = "https://identity.flowresearch.tech"
-    env["WORKSTREAM_FLOW_AUTH_ISSUER"] = env["WORKSTREAM_E2E_FLOW_ISSUER"]
+    env["WORKSTREAM_TOKEN_ISSUER"] = env["WORKSTREAM_E2E_FLOW_ISSUER"]
     assert_isolated_database_url(env["WORKSTREAM_DATABASE_URL"])
     issuer, audience, secret = flow_settings(env)
     engine = create_async_engine(clean_postgres_database)
@@ -326,7 +326,7 @@ async def test_manual_policy_cli_after_owner_finalization_and_fresh_authority(
     """Use the built CLI after genuine setup; manual drafts do not activate it."""
     env = api_environment()
     env["WORKSTREAM_E2E_FLOW_ISSUER"] = "https://identity.flowresearch.tech"
-    env["WORKSTREAM_FLOW_AUTH_ISSUER"] = env["WORKSTREAM_E2E_FLOW_ISSUER"]
+    env["WORKSTREAM_TOKEN_ISSUER"] = env["WORKSTREAM_E2E_FLOW_ISSUER"]
     assert_isolated_database_url(env["WORKSTREAM_DATABASE_URL"])
     issuer, audience, secret = flow_settings(env)
     async with source_case(clean_postgres_database) as (

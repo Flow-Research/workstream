@@ -20,7 +20,6 @@ PROFILE = {
     "status": "active",
     "domains": ["contributor"],
     "admin_roles": [],
-    "project_role_grants": [],
     "display_name": "Ada",
     "contact_email": None,
     "created_at": "2026-10-01T00:00:00Z",
@@ -458,7 +457,7 @@ def test_public_commands_and_noninteractive_output(cli):
         defaulted = {
             key: value
             for key, value in PROFILE.items()
-            if key not in {"domains", "admin_roles", "project_role_grants"}
+            if key not in {"domains", "admin_roles"}
         }
         response["body"] = json.dumps(defaulted).encode()
         omitted_defaults = cli(origin, TOKEN, "whoami", "-o", "json")
@@ -683,7 +682,7 @@ def test_non_null_string_array_members_are_required(cli):
                 assert result.returncode == 1 and result.stdout == ""
                 assert "invalid_api_response" in result.stderr
 
-        for field in ("domains", "admin_roles", "project_role_grants"):
+        for field in ("domains", "admin_roles"):
             response["body"] = json.dumps({**PROFILE, field: [None]}).encode()
             assert_failure(
                 cli(origin, TOKEN, "whoami", "-o", "json"), "invalid_api_response"

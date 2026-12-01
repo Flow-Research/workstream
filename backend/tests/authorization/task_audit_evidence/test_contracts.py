@@ -44,7 +44,7 @@ def test_cursor_validation(monkeypatch):
     for cursor in invalid:
         with pytest.raises(HTTPException) as error:
             owner.task_evidence_request(project, task, 1, cursor)
-        assert error.value.status_code == 422 and error.value.detail == "task evidence request is invalid"
+        assert error.value.status_code == 422 and error.value.detail == "task_evidence_cursor_invalid"
     for limit in (0, 101, True, "1"):
         with pytest.raises(HTTPException):
             owner.task_evidence_request(project, task, limit)

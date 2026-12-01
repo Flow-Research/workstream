@@ -737,6 +737,7 @@ def test_operation_progress_wire_contract_keeps_nulls_and_rejects_extra_fields()
         idempotency_key=REVISION, operation_state="receiving", processing_stage="receiving",
         accepted_at=None, task_status_at_acceptance=None, current_task_status=None,
         submission_id=None, submission_version=None, evaluation_request_id=None,
+        post_submission_progress=None,
         pre_submission_results=[], failure_code=None, operationally_stalled=False,
         next_action="wait")
     response = SubmissionOperationResponse.model_validate(values)

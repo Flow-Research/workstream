@@ -298,6 +298,7 @@ new_permissions = frozenset(
 )
 
 expected = {
+    "submission.upload_authorize": ("submission.create", "WS-SUBMIT-001"),
     "submission.intake.reserve": ("submission.create", "WS-SUBMIT-001"),
     "task.submission_operation.read": ("submission.read_own", "WS-SUBMIT-001"),
     "project.task.submission_operation.read": ("project.task.manage", "WS-SUBMIT-001"),
@@ -565,7 +566,7 @@ expected = {
 
 
 AUDIT_ALLOWED_ACTION_VALUES = {
-    "submission.intake.reserve", "task.submission_operation.read",
+    "submission.intake.reserve", "submission.upload_authorize", "task.submission_operation.read",
     "project.task.submission_operation.read",
     "project.catalogue.list",
     "checker.model_call.prepare",

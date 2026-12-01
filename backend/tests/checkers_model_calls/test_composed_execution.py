@@ -498,13 +498,20 @@ async def test_public_profile_to_private_model_call_and_completed_checker(
                 sessions=h.factory,
             ),
         )
-        current_request = h.request
-        result = await executor.evaluate_post_submission(current_request)
         needs_retry = (
             lose_first_image_reply
             or terminal_mode is not None
             or provider_case == "openrouter_ambiguous"
         )
+        if needs_retry:
+            from app.modules.checkers import execution_coordination as _ec
+            monkeypatch.setattr(
+                _ec,
+                "POST_SUBMISSION_RETRY_OPTIONS",
+                _ec.POST_SUBMISSION_RETRY_OPTIONS.model_copy(update={"max_attempts": 1}),
+            )
+        current_request = h.request
+        result = await executor.evaluate_post_submission(current_request)
         if needs_retry:
             assert result.outcome == "infrastructure_failed"
             if lose_first_image_reply:

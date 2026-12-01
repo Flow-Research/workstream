@@ -339,7 +339,7 @@ async def test_attempted_cancellation_rejects_without_changing_custody(delivery_
                 await session.execute(
                     text(
                         "update outbox_events set delivery_state='cancelled',claim_owner=null,"
-                        "claimed_at=null,claim_expires_at=null,finalized_at=clock_timestamp() "
+                        "claimed_at=null,claim_expires_at=null,claim_live_until=null,finalized_at=clock_timestamp() "
                         "where event_id=:id"
                     ),
                     {"id": claim.event_id},

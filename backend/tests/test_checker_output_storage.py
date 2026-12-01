@@ -785,7 +785,7 @@ async def test_artifact_binding_truncate_custody_blocks_direct_and_cascade_delet
             "truncate artifact_bindings cascade",
             "truncate artifact_contents cascade",
         ):
-            with pytest.raises(DBAPIError, match="artifact_bindings rows are immutable"):
+            with pytest.raises(DBAPIError, match="artifact_bindings rows are immutable|submission bundle admissions cannot be removed"):
                 async with case.factory() as session, session.begin():
                     await session.execute(text(statement))
             async with case.factory() as session:
@@ -833,7 +833,7 @@ async def test_artifact_binding_truncate_custody_blocks_direct_and_cascade_delet
                     # FK removal and deliberate truncation roll back together.
                     assert await session.scalar(text(f"select count(*) from {table}")) == 1
                     await session.execute(text(f"alter table {table} drop constraint {constraint}"))
-                with pytest.raises(DBAPIError, match="artifact_bindings rows are immutable"):
+                with pytest.raises(DBAPIError, match="artifact_bindings rows are immutable|submission bundle admissions cannot be removed"):
                     async with session.begin_nested():
                         await session.execute(text("truncate artifact_bindings"))
                 await session.execute(

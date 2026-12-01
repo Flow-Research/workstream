@@ -668,19 +668,14 @@ async def test_policy_router_dependencies_errors_and_transaction_outcomes(monkey
             self.rolled_back += 1
 
     session = Session()
-    response = object()
-    assert (
-        await router_module._finish(session, SimpleNamespace(response=response, replayed=False))
-        is response
-    )
-    assert (
-        await router_module._finish(session, SimpleNamespace(response=response, replayed=True))
-        is response
-    )
+    response = SimpleNamespace(policy_hash=None)
+    http_resp = SimpleNamespace(headers={})
+    assert await router_module._finish(session, http_resp, SimpleNamespace(response=response, replayed=False)) is response
+    assert await router_module._finish(session, http_resp, SimpleNamespace(response=response, replayed=True)) is response
     assert (session.committed, session.rolled_back) == (1, 1)
 
-    review_response = object()
-    revision_response = object()
+    review_response = SimpleNamespace(policy_hash=None)
+    revision_response = SimpleNamespace(policy_hash=None)
 
     class Service:
         def __init__(self, selected_session):
@@ -699,6 +694,7 @@ async def test_policy_router_dependencies_errors_and_transaction_outcomes(monkey
             uuid4(),
             uuid4(),
             _review_payload(),
+            SimpleNamespace(headers={}),
             NO_CURRENT_POLICY_ETAG,
             authorization,
             session,
@@ -710,6 +706,7 @@ async def test_policy_router_dependencies_errors_and_transaction_outcomes(monkey
             uuid4(),
             uuid4(),
             _revision_payload(),
+            SimpleNamespace(headers={}),
             NO_CURRENT_POLICY_ETAG,
             authorization,
             session,
@@ -730,6 +727,7 @@ async def test_policy_router_dependencies_errors_and_transaction_outcomes(monkey
             uuid4(),
             uuid4(),
             _review_payload(),
+            SimpleNamespace(headers={}),
             NO_CURRENT_POLICY_ETAG,
             authorization,
             session,
@@ -739,6 +737,7 @@ async def test_policy_router_dependencies_errors_and_transaction_outcomes(monkey
             uuid4(),
             uuid4(),
             _revision_payload(),
+            SimpleNamespace(headers={}),
             NO_CURRENT_POLICY_ETAG,
             authorization,
             session,

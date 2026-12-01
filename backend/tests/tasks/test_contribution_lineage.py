@@ -87,7 +87,7 @@ async def test_non_draft_insert_cannot_invent_initial_stamp(task_client):
     project = await create_active_project(task_client)
     task = await create_ready_task(task_client, project["id"])
     async with db_session.get_session_factory()() as session:
-        with pytest.raises(DBAPIError, match="task contribution stamp requires initial screening"):
+        with pytest.raises(DBAPIError, match="task contribution stamp requires publication"):
             async with session.begin_nested():
                 await session.execute(
                     text(

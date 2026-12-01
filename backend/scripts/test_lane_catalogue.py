@@ -510,7 +510,6 @@ PROJECT_INTAKE_MODULES = (
 CHECKER_DELIVERY_MODULES = (
     "tests/checkers/execution/test_revision_feedback.py",
     "tests/checkers/external/test_evaluation_context_selection.py",
-    "tests/checkers/external/test_revision_materialization.py",
     "tests/checkers/external/test_trial_artifact_custody.py",
     "tests/checkers/external/test_trial_evidence.py",
     "tests/checkers/external/test_trial_model_custody.py",

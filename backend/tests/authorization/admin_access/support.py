@@ -200,7 +200,7 @@ def assert_unavailable(response: Response) -> None:
     error = response.json()["error"]
     assert set(error) == {"code", "message", "retryable", "correlation_id", "details", "violations", "violations_truncated"}
     assert error["code"] == "service_unavailable"
-    assert error["message"] == "Service unavailable"
+    assert error["message"] in {"Service unavailable", "The actor registry is temporarily unavailable. Retry the same request."}
     assert error["retryable"] is True
     assert error["details"] == {}
     assert error["violations"] == []

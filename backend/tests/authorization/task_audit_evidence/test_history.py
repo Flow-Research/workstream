@@ -22,7 +22,7 @@ async def test_all_task_states(admin_access, monkeypatch):
         raise AssertionError("history tried to validate a policy body")
     monkeypatch.setattr(TaskService, "_load_locked_task_context", no_policy_read)
     states = {state for transition in ALLOWED_TASK_TRANSITIONS for state in transition}
-    assert len(states) == 8
+    assert len(states) == 7
     # Arrange retained states without pretending that a needs-revision window
     # can be closed by an unaudited fixture UPDATE back to ready.
     for state in sorted(states - {"needs_revision"}) + ["needs_revision"]:

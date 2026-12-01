@@ -224,3 +224,24 @@ def execution_material(identity):
         namespace_fingerprint=SHA,
         semantic_manifest_sha256=SHA,
     )
+
+
+class DiagnosticMaterialization:
+    """Retain the internal denial cause when this positive journey unexpectedly fails."""
+
+    def __init__(self, service):
+        self.service = service
+
+    async def materialize(self, facts, consumer):
+        try:
+            return await self.service.materialize(facts, consumer)
+        except Exception as error:
+            cause = error
+            seen = {id(cause)}
+            while cause.__cause__ is not None or cause.__context__ is not None:
+                following = cause.__cause__ or cause.__context__
+                if id(following) in seen:
+                    break
+                seen.add(id(following))
+                cause = following
+            raise AssertionError("expected successful revision materialization") from cause

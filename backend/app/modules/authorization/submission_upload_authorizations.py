@@ -124,7 +124,7 @@ class SubmissionUploadAuthorizationService:
             actor_profile_id=UUID(row.actor_profile_id),
             identity_link_id=UUID(row.identity_link_id),
             idempotency_key=UUID(row.idempotency_key),
-            issuing_grant_id=UUID(row.issuing_grant_id),
+            issuing_grant_id=row.issuing_grant_id,
             byte_count=row.byte_count,
             sha256=row.sha256,
             feedback=row.feedback,
@@ -274,7 +274,7 @@ class SubmissionUploadAuthorizationService:
         raw_token, token_hash = _generate_upload_token(authorization_id)
         if existing is not None:
             existing.generation, existing.token_hash = next_generation, token_hash
-            existing.issuing_grant_id, existing.issuance_decision_id = str(grant_id), str(decision_id)
+            existing.issuing_grant_id, existing.issuance_decision_id = grant_id, str(decision_id)
             existing.issued_at, existing.expires_at, existing.revoked_at = now, expires_at, None
         else:
             self._session.add(SubmissionUploadAuthorization(
@@ -282,7 +282,7 @@ class SubmissionUploadAuthorizationService:
                 assignment_id=str(assignment_id), actor_profile_id=str(actor_id),
                 identity_link_id=str(identity_link_id), idempotency_key=str(idempotency_key),
                 byte_count=byte_count, sha256=sha256, feedback=feedback, metadata_sha256=metadata_sha256,
-                token_hash=token_hash, generation=next_generation, issuing_grant_id=str(grant_id),
+                token_hash=token_hash, generation=next_generation, issuing_grant_id=grant_id,
                 issuance_decision_id=str(decision_id), issued_at=now, expires_at=expires_at,
             ))
         await self._session.flush()
@@ -335,7 +335,7 @@ class SubmissionUploadAuthorizationService:
             project_id=UUID(row.project_id),
             actor_profile_id=UUID(row.actor_profile_id),
             identity_link_id=UUID(row.identity_link_id),
-            issuing_grant_id=UUID(row.issuing_grant_id),
+            issuing_grant_id=row.issuing_grant_id,
             byte_count=row.byte_count,
             sha256=row.sha256,
         )
@@ -365,7 +365,7 @@ class SubmissionUploadAuthorizationService:
         return ConsumedUploadAuthorization(
             authorization_id=UUID(row.id),
             generation=row.generation,
-            issuing_grant_id=UUID(row.issuing_grant_id),
+            issuing_grant_id=row.issuing_grant_id,
             byte_count=row.byte_count,
             sha256=row.sha256,
         )

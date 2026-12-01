@@ -162,6 +162,8 @@ async def test_recovery_internal_unavailability_rolls_back_and_returns_retryable
         "details": {},
         "correlation_id": "redacted",
         "retryable": True,
+        "violations": [],
+        "violations_truncated": False,
     }
     assert session.rollbacks == 2
     assert session.commits == 0

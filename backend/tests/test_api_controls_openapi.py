@@ -9,9 +9,6 @@ from app.main import create_app
 
 def _check_openapi_errors_and_setup(ns: dict) -> None:
     app, schema = ns['app'], ns['schema']
-
-    app = create_app()
-    schema = app.openapi()
     def uses_limiter(dependency):
         return dependency.call is get_rate_control_service or any(uses_limiter(child) for child in dependency.dependencies)
 
@@ -26,25 +23,12 @@ def _check_openapi_errors_and_setup(ns: dict) -> None:
                     assert responses["429"]["headers"]["Retry-After"]["schema"]["minimum"] == 1
     for path in ("/api/v1/actors/me/contributions", "/api/v1/projects/{project_id}/contributions/export"):
         cursor = next(p for p in schema["paths"][path]["get"]["parameters"] if p["name"] == "cursor")
-        assert cursor["required"] is False
-        assert cursor["schema"]["minLength"] == 1 and cursor["schema"]["maxLength"] == 512
+        assert cursor["required"] is False and cursor["schema"]["minLength"] == 1 and cursor["schema"]["maxLength"] == 512
     error_schema = schema["components"]["schemas"]["ApiError"]
-    assert "HTTPValidationError" not in schema["components"]["schemas"]
-    assert "ValidationError" not in schema["components"]["schemas"]
-
-    assert set(error_schema["required"]) == {
-        "code",
-        "message",
-        "details",
-        "correlation_id",
-        "retryable",
-        "violations",
-        "violations_truncated",
-    }
+    assert "HTTPValidationError" not in schema["components"]["schemas"] and "ValidationError" not in schema["components"]["schemas"]
+    assert set(error_schema["required"]) == {"code", "message", "details", "correlation_id", "retryable", "violations", "violations_truncated"}
     response_schema = schema["components"]["schemas"]["ApiErrorResponse"]
-    assert response_schema["required"] == ["error"]
-    assert set(response_schema["properties"]) == {"error"}
-    assert response_schema["additionalProperties"] is False
+    assert response_schema["required"] == ["error"] and set(response_schema["properties"]) == {"error"} and response_schema["additionalProperties"] is False
     methods = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
     route_inventory = sorted(
         f"{method.upper()} {path}"
@@ -365,42 +349,18 @@ def _check_openapi_batches_and_models(ns: dict) -> None:
     upload_auth_op = schema["paths"]["/api/v1/tasks/{task_id}/submission-upload-authorizations"]["post"]
     assert upload_auth_op["x-workstream-action-id"] == "submission.upload_authorize"
     assert upload_auth_op["security"]
-    retained_routes = sorted(
-        set(route_inventory)
-        - proposal_routes
-        - post_policy_routes
-        - queue_routes
-        - new_manager_reads
-        - guide_read
-        - contribution_reads.keys()
-        - public_entry_actions.keys()
-        - registry_actions.keys()
-        - recovery_actions.keys()
-        - model_actions.keys()
-        - contributor_journey_routes
+    excluded = (
+        proposal_routes | post_policy_routes | queue_routes | new_manager_reads | guide_read
+        | set(contribution_reads) | set(public_entry_actions) | set(registry_actions)
+        | set(recovery_actions) | set(model_actions) | contributor_journey_routes
     )
-    retained_protected = sorted(
-        set(protected_inventory)
-        - proposal_routes
-        - post_policy_routes
-        - queue_routes
-        - new_manager_reads
-        - guide_read
-        - contribution_reads.keys()
-        - public_entry_actions.keys()
-        - registry_actions.keys()
-        - recovery_actions.keys()
-        - model_actions.keys()
-        - contributor_journey_routes
-    )
+    retained_routes = sorted(set(route_inventory) - excluded)
+    retained_protected = sorted(set(protected_inventory) - excluded)
     assert sha256("\n".join(retained_routes).encode()).hexdigest() == (
         "4f9130c2c9ef58c4af8d48031e979cada99c338331081dc27996d91fc8830382"
     )
     assert len(protected_inventory) == 124
-    ns['batch_actions'] = batch_actions
-    ns['model_actions'] = model_actions
-    ns['revision_repair'] = revision_repair
-    ns['retained_protected'] = retained_protected
+    ns.update(batch_actions=batch_actions, model_actions=model_actions, revision_repair=revision_repair, retained_protected=retained_protected)
 
 
 def _check_openapi_hardening(ns: dict) -> None:

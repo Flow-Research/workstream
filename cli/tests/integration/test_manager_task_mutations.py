@@ -14,7 +14,6 @@ INPUT = {
     "description": TASK_RESPONSE["description"],
     "skill_tags": TASK_RESPONSE["skill_tags"],
     "acceptance_criteria": "Complete evidence",
-    "source_ref": "private-manager-source",
     "estimated_time_minutes": 17,
     "deadline_at": "2030-01-01T00:00:00Z",
 }
@@ -40,7 +39,7 @@ def receipt(action, payload=None):
     value.setdefault("source_type", "manual")
     value.update(
         created_by=ACTOR,
-        status={"create": "draft", "screen": "screening", "release": "ready"}[action],
+        status={"create": "draft", "publish": "ready"}[action],
     )
     if action != "create":
         value.update(LOCKS)
@@ -83,7 +82,7 @@ def invoke(
 def test_manager_task_exact_wire_defaults_nulls_large_body_and_text(cli, tmp_path):
     file = tmp_path / "task.json"
     with http_fixture() as (origin, response, requests):
-        for action in ("create", "screen", "release"):
+        for action in ("create", "publish"):
             response["status"] = 201 if action == "create" else 200
             response["body"] = json.dumps(receipt(action)).encode()
             wire = json.dumps(INPUT, indent=2).encode() + b"\n"
@@ -95,7 +94,7 @@ def test_manager_task_exact_wire_defaults_nulls_large_body_and_text(cli, tmp_pat
             expected_path = (
                 f"/api/v1/projects/{PROJECT}/tasks"
                 if action == "create"
-                else f"/api/v1/tasks/{TASK}/{action}"
+                else f"/api/v1/projects/{PROJECT}/tasks/{TASK}/{action}"
             )
             assert requests[-1] == ("POST", expected_path, "Bearer " + TOKEN)
             assert response["commands"][-1] == (
@@ -129,7 +128,7 @@ def test_manager_task_exact_wire_defaults_nulls_large_body_and_text(cli, tmp_pat
                     assert result.returncode == 0, result.stderr
                     assert (
                         requests[-1][1]
-                        == f"/api/v1/tasks/{quote(selector, safe=':')}/{action}"
+                        == f"/api/v1/projects/{PROJECT.replace('-', '')}/tasks/{quote(selector, safe=':')}/{action}"
                     )
                     assert response["commands"][-1][1:] == ([KEY.replace("-", "")], {})
                 invoke(cli, origin, action, file, flags=("--reason", ""))
@@ -137,8 +136,6 @@ def test_manager_task_exact_wire_defaults_nulls_large_body_and_text(cli, tmp_pat
         for payload in (
             {"title": "Draft", "description": "Minimal"},
             INPUT | {"task_type": None, "rejection_criteria": None},
-            INPUT
-            | {"source_type": "csv_import", "import_batch_id": "client-chosen-id"},
             INPUT | {"description": "x" * 70000},
         ):
             file.write_text(json.dumps(payload))
@@ -148,10 +145,10 @@ def test_manager_task_exact_wire_defaults_nulls_large_body_and_text(cli, tmp_pat
             result = invoke(cli, origin, "create", file)
             assert result.returncode == 0, result.stderr
         response.update(
-            status=200, body=json.dumps(receipt("screen", payload)).encode()
+            status=200, body=json.dumps(receipt("publish", payload)).encode()
         )
-        assert invoke(cli, origin, "screen", file).returncode == 0
-        for action in ("screen", "release"):
+        assert invoke(cli, origin, "publish", file).returncode == 0
+        for action in ("publish",):
             response.update(
                 status=200,
                 body=json.dumps(
@@ -195,7 +192,7 @@ def test_manager_task_invalid_input_sends_nothing(cli, tmp_path):
             result = invoke(cli, origin, "create", file)
             assert result.returncode == 2 and result.stdout == "", result.stderr
         file.write_text(json.dumps(INPUT))
-        for action in ("create", "screen", "release"):
+        for action in ("create", "publish"):
             for overrides in (
                 {"project": "../foreign"},
                 {"key": "bad"},
@@ -204,7 +201,7 @@ def test_manager_task_invalid_input_sends_nothing(cli, tmp_path):
                 else {"project": PROJECT.replace("-", "")},
             ):
                 assert invoke(cli, origin, action, file, **overrides).returncode == 2
-        for action in ("screen", "release"):
+        for action in ("publish",):
             assert (
                 invoke(
                     cli, origin, action, file, flags=("--reason", "é" * 1001)
@@ -218,7 +215,7 @@ def test_manager_task_full_response_binding_and_required_lineage(cli, tmp_path):
     file = tmp_path / "task.json"
     file.write_text(json.dumps(INPUT))
     with http_fixture() as (origin, response, requests):
-        for action in ("create", "screen", "release"):
+        for action in ("create", "publish"):
             good = receipt(action)
             response.update(
                 status=201 if action == "create" else 200,
@@ -300,7 +297,7 @@ def test_manager_task_credential_denial_uncertainty_and_one_http2_post(cli, tmp_
     file = tmp_path / "task.json"
     file.write_text(json.dumps(INPUT))
     with http_fixture() as (origin, response, requests):
-        for action in ("create", "screen", "release"):
+        for action in ("create", "publish"):
             success = 201 if action == "create" else 200
             response.update(status=success, body=json.dumps(receipt(action)).encode())
             assert invoke(cli, origin, action, file).returncode == 0
@@ -329,7 +326,7 @@ def test_manager_task_credential_denial_uncertainty_and_one_http2_post(cli, tmp_
                 assert len(requests) == before + 1
             text = invoke(cli, origin, action, file, output="text")
             assert text.returncode == 1 and "unchanged" in text.stderr
-    for action in ("create", "screen", "release"):
+    for action in ("create", "publish"):
         with goaway_fixture(tmp_path) as (origin, env, requests, _):
             result = invoke(cli, origin, action, file, extra_env=env)
             assert result.returncode == 1 and result.stdout == ""

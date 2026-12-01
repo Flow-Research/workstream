@@ -29,7 +29,7 @@ async def test_locked_context_exact_fields_all_states_and_corrupt_custody(admin_
                        execution_checkers=required, blocking_severities=["critical", "high"])
         expected |= {SUMMARY: summary} if kind == "management" else {}
     states = {state for transition in ALLOWED_TASK_TRANSITIONS for state in transition}
-    assert len(states) == 8
+    assert len(states) == 7
     for state in sorted(states):
         # Independent historical rows exercise read visibility without making
         # an invented needs_revision -> ready transition lacking its receipt.

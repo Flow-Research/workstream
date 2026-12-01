@@ -68,7 +68,7 @@ def test_reservation_uses_worst_input_rate_and_single_output_rate() -> None:
 
 
 def test_profile_requires_room_for_canonical_response_evidence() -> None:
-    with pytest.raises(ValidationError, match="cannot preserve"):
+    with pytest.raises(ValidationError, match="maximum_response_bytes"):
         ProjectModelProfileSpec.model_validate(
             profile_spec().model_dump()
             | {"maximum_output_bytes": 15_000, "maximum_response_bytes": 20_000}
@@ -94,14 +94,14 @@ def test_profile_requires_finite_canonical_run_and_tool_envelopes() -> None:
         ProjectModelProfileSpec.model_validate(
             multi.model_dump() | {"allowed_tools": ("read_material", "execution_receipt")}
         )
-    with pytest.raises(ValidationError, match="run totals"):
+    with pytest.raises(ValidationError, match="maximum_total_input_tokens"):
         ProjectModelProfileSpec.model_validate(
             multi.model_dump() | {"maximum_total_input_tokens": 301}
         )
 
 
 def test_budget_requires_explicit_reconciled_remaining_allowance() -> None:
-    with pytest.raises(ValidationError, match="reconciled authorization"):
+    with pytest.raises(ValidationError, match="authorized_total_nanodollars"):
         ProjectModelBudgetConfigurationSpec(
             project_id=new_record_id(),
             configuration_version=1,

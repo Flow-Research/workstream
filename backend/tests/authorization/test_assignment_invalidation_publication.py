@@ -108,7 +108,7 @@ async def _seed_additional_assignments(s, count):
             draft.update(dict.fromkeys(locked))
             await session.execute(insert(WorkstreamTask).values(**draft))
             await session.execute(update(WorkstreamTask).where(WorkstreamTask.id == task_id).values(
-                **locked, status="screening",
+                **locked, status="ready",
             ))
             await session.execute(update(WorkstreamTask).where(WorkstreamTask.id == task_id).values(
                 status="in_progress", assigned_to=assignment["contributor_id"],

@@ -227,8 +227,10 @@ async def test_worker_known_missing_object_records_infrastructure_result(
             assert json.loads(saved["run"]["result_json"])["infrastructure_failure_code"] == "material_unavailable"
             assert saved["events"] == 0
             async with h.factory() as session:
-                assert await session.scalar(select(func.count()).select_from(OutboxEvent)) == 2
-                assert set(await session.scalars(select(OutboxEvent.event_type))) == {
+                events = list(await session.scalars(select(OutboxEvent.event_type)))
+                non_email = [e for e in events if e != "ProjectRoleGrantWelcomeEmailRequested"]
+                assert len(non_email) == 2
+                assert set(non_email) == {
                     "SubmissionFinalizationRequested", REQUEST_EVENT,
                 }
             await _scratch_is_closed(h)

@@ -56,7 +56,7 @@ async def test_manager_scope_and_revocation_govern_new_and_replayed_commands(
         grant.revoked_at = datetime.now(UTC)
     for retry_headers in (headers, auth_headers()):
         denied = await task_client.post(paths[0], headers=retry_headers, json=payload)
-        assert denied.status_code == 403, denied.text
+        assert denied.status_code == (403 if operation == "create" else 404), denied.text
     async with db_session.get_session_factory()() as session:
         receipts = list(
             await session.scalars(

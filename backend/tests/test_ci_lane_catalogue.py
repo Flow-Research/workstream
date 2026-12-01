@@ -67,7 +67,6 @@ def test_checker_delivery_and_routing_preparation_partition_every_node_once() ->
     delivery = {
         "tests/checkers/execution/test_revision_feedback.py",
         "tests/checkers/external/test_evaluation_context_selection.py",
-        "tests/checkers/external/test_revision_materialization.py",
         "tests/checkers/external/test_trial_artifact_custody.py",
         "tests/checkers/external/test_trial_evidence.py",
         "tests/checkers/external/test_trial_model_custody.py",
@@ -321,12 +320,12 @@ def test_semantic_family_membership_has_an_independent_fingerprint() -> None:
     """A catalogue-internal move across semantic families must fail this contract."""
     expected = {
         "shared": (
-            272,
-            "62195590e2dd085e0ee134b0b36e1a0e0b7fc8626b4d3222a9c7f91abf671040",
+            273,
+            "0ac8c98c885ffe4c7a8a711d89662e4034b1974d198439a6e7607f10ae4175cf",
         ),
         "project": (
-            233,
-            "37e3d38324b0d5f02b0b305a26c1d4598537d92923dbbf1a8577b52daf8ab296",
+            232,
+            "84b0c8e755a06b7d4077feca34c450c7fbb5e708d3b68a51c36ac8bbca13214b",
         ),
         "task": (
             90,
@@ -393,9 +392,9 @@ def test_project_lane_ownership_has_an_independent_fingerprint() -> None:
         )
         + "\n"
     )
-    assert len(catalogue.PROJECT_PARTITIONED_MODULES) == 233
+    assert len(catalogue.PROJECT_PARTITIONED_MODULES) == 232
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        "0878a7c9171d6e96fe289b41ca10315c0c3e4c951706b26e642607fb9880c097"
+        "9a1298dd2e57bcd7edba1d25600ab3ef82d1b0064f8de765139aecf652edc705"
     )
 
 

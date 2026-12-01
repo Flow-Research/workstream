@@ -191,6 +191,11 @@ def manager_event(event_type=Event.TASK_PUBLISHED):
     )
     if event_type is Event.TASK_CREATED:
         fields.update(from_status=None, to_status='draft', source_type='manual', locked_lineage=None)
+    elif event_type is Event.TASK_DRAFT_EDITED:
+        from app.modules.audit.schemas import LifecycleAuditReason
+        fields.update(from_status=None, to_status=None, locked_lineage=None, reason=LifecycleAuditReason.FACT_RECORDED)
+    elif event_type is Event.TASK_SCREENED:
+        fields.update(from_status='draft', to_status='screening')
     elif event_type is Event.TASK_RELEASED:
         fields.update(from_status='screening', to_status='ready', task_reason='Manager release')
     fields["references"].pop("assignment_id")

@@ -475,7 +475,7 @@ class SubmissionUploadAuthorization(Base):
     metadata_sha256: Mapped[str] = mapped_column(String(71), nullable=False)
     token_hash: Mapped[str] = mapped_column(String(71), nullable=False)
     generation: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    issuing_grant_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    issuing_grant_id: Mapped[UUID] = mapped_column(Uuid(), nullable=False)
     issuance_decision_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
     issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

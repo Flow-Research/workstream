@@ -32,6 +32,7 @@ from app.modules.api_controls.service import (
     AUTHORIZATION_READ_SCOPE,
     FIRST_ACCESS_SCOPE,
     RATE_SCOPES,
+    SUBMISSION_UPLOAD_AUTHORIZATION_SCOPE,
     RateControlDecision,
     RateControlService,
     RateControlUnavailableError,
@@ -74,6 +75,7 @@ def test_rate_control_orm_model_matches_the_migration_contract() -> None:
         FIRST_ACCESS_SCOPE,
         ADMIN_MUTATION_SCOPE,
         AUTHORIZATION_READ_SCOPE,
+        SUBMISSION_UPLOAD_AUTHORIZATION_SCOPE,
     }
     scope_constraint = next(
         constraint
@@ -81,7 +83,7 @@ def test_rate_control_orm_model_matches_the_migration_contract() -> None:
         if constraint.name == "ck_api_rate_control_counters_scope_token"
     )
     assert str(scope_constraint.sqltext) == (
-        "control_scope in ('first_access', 'admin_mutation', 'authorization_read')"
+        "control_scope in ('first_access', 'admin_mutation', 'authorization_read', 'submission_upload_authorization')"
     )
 
 

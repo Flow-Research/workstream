@@ -38,7 +38,6 @@ ASSIGNMENT_ROW = {
     "compensation": COMPENSATION,
     "latest_submission": LATEST,
     "revision": REVISION_CONTEXT,
-    "next_action": "revise",
     "updated_at": WHEN,
 }
 COUNTS = {"blocking": 1, "warning": 0, "coverage_incomplete": 2}
@@ -95,11 +94,6 @@ READS = (
     (("me", "projects"), "/api/v1/actors/me/projects", PROJECT_ROW),
     (("me", "assignments"), "/api/v1/actors/me/assignments", ASSIGNMENT_ROW),
     (("me", "submissions"), "/api/v1/actors/me/submissions", SUBMISSION_ROW),
-    (
-        ("task", "preparations", TASK),
-        f"/api/v1/tasks/{TASK}/submission-bundle-preparations",
-        PREPARATION_ROW,
-    ),
 )
 
 
@@ -120,7 +114,6 @@ def test_own_work_pages_preserve_bodies_and_wire(cli):
             assert "Next cursor: next\n" in text.stdout
         response["body"] = _page(ASSIGNMENT_ROW)
         text = cli(origin, TOKEN, "me", "assignments").stdout
-        assert "Next action: revise\n" in text
         assert (
             "Revision: round 1 of 2, kept, ready, deadline 2026-10-15T10:00:00Z\n"
             in text
@@ -194,7 +187,6 @@ def test_assignment_revision_is_the_work_context_projection(cli):
         "assignment_status": "revision_exhausted",
         "task_status": None,
         "revision": None,
-        "next_action": "none",
     }
     with http_fixture() as (origin, response, _requests):
         for row in (ASSIGNMENT_ROW | {"revision": paused}, exhausted):
@@ -255,16 +247,6 @@ def test_summary_and_preparation_detail_decode(cli):
         assert result.returncode == 0, result.stderr
         assert "Award total: project_points PTS 7\n" in result.stdout
         assert requests[-1][1] == "/api/v1/actors/me/summary"
-        detail = PREPARATION_ROW | {"findings": INTAKE_FEEDBACK}
-        response["body"] = json.dumps(detail).encode()
-        result = cli(
-            origin, TOKEN, "task", "preparation", TASK, PREPARATION, "-o", "json"
-        )
-        assert result.returncode == 0, result.stderr
-        assert json.loads(result.stdout) == detail
-        assert requests[-1][1] == (
-            f"/api/v1/tasks/{TASK}/submission-bundle-preparations/{PREPARATION}"
-        )
 
 
 def test_own_work_reads_reject_malformed_success(cli):
@@ -295,31 +277,12 @@ def test_own_work_reads_reject_malformed_success(cli):
         ),
         (("me", "submissions"), SUBMISSION_ROW | {"decided_at": None}),
         (("me", "projects"), PROJECT_ROW | {"project_roles": ["owner"]}),
-        (("task", "preparations", TASK), PREPARATION_ROW | {"submission_id": None}),
-        (("task", "preparations", TASK), PREPARATION_ROW | {"extra": 1}),
     )
     with http_fixture() as (origin, response, _requests):
         for args, row in malformed:
             response["body"] = _page(row)
             assert_failure(
                 cli(origin, TOKEN, *args, "-o", "json"), "invalid_api_response"
-            )
-        for findings in ([None], [{"arbitrary": True}]):
-            response["body"] = json.dumps(
-                PREPARATION_ROW | {"findings": findings}
-            ).encode()
-            assert_failure(
-                cli(
-                    origin,
-                    TOKEN,
-                    "task",
-                    "preparation",
-                    TASK,
-                    PREPARATION,
-                    "-o",
-                    "json",
-                ),
-                "invalid_api_response",
             )
         response["body"] = json.dumps(SUMMARY_BODY | {"project_id": PROJECT}).encode()
         assert_failure(
@@ -335,7 +298,6 @@ def test_own_work_reads_refuse_invalid_flags_before_any_request(cli):
             ("me", "submissions", "--updated-since", "yesterday"),
             ("me", "assignments", "--project", "not-a-uuid"),
             ("me", "projects", "--limit", "0"),
-            ("task", "preparation", TASK, "not-a-uuid"),
         ):
             assert_failure(
                 cli(origin, TOKEN, *args, "-o", "json"), "invalid_arguments", 2

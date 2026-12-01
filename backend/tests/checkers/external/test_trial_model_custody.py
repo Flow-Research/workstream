@@ -52,7 +52,7 @@ from tests.checkers.execution.support import (
 )
 from tests.checkers.external.test_trial_evidence import _owner, _subject, _trial_fixture
 from tests.checkers.external.test_trial_profiles import configuration, profile as trial_profile
-from tests.checkers.external.test_revision_materialization import DiagnosticMaterialization
+from tests.checkers.external.support import DiagnosticMaterialization
 from tests.checkers_model_calls.test_public_api import profile_spec
 from tests.post_submit_materialization_helpers import material_fixture
 from tests.test_checker_materialization import _limits

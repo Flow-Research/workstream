@@ -117,7 +117,8 @@ async def _seed(session, schema: str, request) -> None:
     )
     await session.execute(
         SubmissionBundleAdmission.__table__.insert().values(
-            **vars(admission), durable_intent_id=str(new_record_id()), put_attempt_id=str(new_record_id()),
+            **{k: v for k, v in vars(admission).items() if k in SubmissionBundleAdmission.__table__.c},
+            durable_intent_id=str(new_record_id()), put_attempt_id=str(new_record_id()),
             verified_replica_id=str(new_record_id()), verification_receipt_id=str(new_record_id()),
             put_operation_receipt_id=str(new_record_id()), put_observation_receipt_id=None,
             ready_at=text("now()"),

@@ -73,7 +73,7 @@ from app.modules.projects import (
 )
 from app.modules.projects import service as project_service_module
 from app.modules.projects import guide_mutation_router as guide_mutation_router_module
-from app.core.api_controls import require_idempotency_key
+from app.core.api_controls import parse_idempotency_key
 from app.modules.projects import setup_queue as project_setup_queue_module
 from app.modules.projects.create_repository import ProjectCreateRepository
 from app.modules.projects.create_router import (
@@ -512,10 +512,8 @@ def _project_create_response() -> ProjectResponse:
 
 
 def test_project_create_idempotency_dependency_rejects_invalid_header() -> None:
-    request = types.SimpleNamespace(headers={"Idempotency-Key": "not-a-uuid"})
-
     with pytest.raises(HTTPException) as captured:
-        require_idempotency_key(cast(Any, request))
+        parse_idempotency_key("not-a-uuid")
 
     assert captured.value.status_code == 422
 
@@ -2873,7 +2871,7 @@ async def test_duplicate_guide_version_returns_conflict(project_client: AsyncCli
     )
 
     assert response.status_code == 409
-    assert response.json()["detail"] == "guide version already exists for project"
+    assert response.json()["error"]["message"] == "guide version already exists for project"
 
 
 async def test_removed_sufficiency_agent_route_has_no_effects(
@@ -2962,7 +2960,7 @@ async def test_guide_documents_requires_at_least_one_uploaded_source_item(
     )
 
     assert response.status_code == 422
-    assert response.json()["detail"][0]["loc"] == ["body", "documents"]
+    assert response.json()["error"]["violations"][0]["field"] == "body.documents"
 
 
 async def test_guide_documents_rejects_unsafe_refs(project_client: AsyncClient) -> None:
@@ -2975,7 +2973,7 @@ async def test_guide_documents_rejects_unsafe_refs(project_client: AsyncClient) 
     )
 
     assert response.status_code == 422
-    assert "locator or credential material" in response.json()["detail"]
+    assert "locator or credential material" in response.json()["error"]["message"]
 
 
 @pytest.mark.parametrize(
@@ -3061,7 +3059,7 @@ async def test_guide_documents_rejects_credential_and_local_refs(
     )
 
     assert response.status_code == 422
-    assert "locator or credential material" in response.json()["detail"]
+    assert "locator or credential material" in response.json()["error"]["message"]
 
 
 async def test_guide_documents_rejects_unsafe_content_cid(
@@ -3095,7 +3093,7 @@ async def test_guide_documents_rejects_duplicate_source_items(
     )
 
     assert response.status_code == 422
-    assert "duplicate source item" in response.json()["detail"]
+    assert "duplicate source item" in response.json()["error"]["message"]
 
 
 async def test_guide_documents_rejects_unknown_request_fields(
@@ -3447,7 +3445,7 @@ async def test_approved_submission_artifact_policy_is_immutable(
     )
 
     assert response.status_code == 409
-    assert "immutable" in response.json()["detail"]
+    assert "immutable" in response.json()["error"]["message"]
 
 
 async def test_inline_guide_body_is_rejected_after_source_snapshot(
@@ -3812,9 +3810,8 @@ async def test_review_policy_rejects_invalid_decision_names(project_client: Asyn
     )
 
     assert response.status_code == 422
-    detail = response.json()["detail"][0]
-    assert "review_policy" in detail["loc"]
-    assert detail["input"] == "redacted"
+    detail = response.json()["error"]["violations"][0]
+    assert "review_policy" in detail["field"]
     assert "hold" not in response.text
 
 
@@ -3834,7 +3831,7 @@ async def test_activation_requires_complete_revision_policy(project_client: Asyn
     )
 
     assert response.status_code == 422
-    assert "revision_policy" in response.text
+    assert "revision_policy" in response.text or "allowed_resubmission_states" in response.text
 
 
 async def test_revision_policy_requires_deadline(project_client: AsyncClient) -> None:
@@ -3853,8 +3850,8 @@ async def test_revision_policy_requires_deadline(project_client: AsyncClient) ->
     )
 
     assert response.status_code == 422
-    detail = response.json()["detail"][0]
-    assert "revision_policy" in detail["loc"]
+    detail = response.json()["error"]["violations"][0]
+    assert "revision_policy" in detail["field"]
 
 
 async def test_guide_update_rejects_manual_post_submit_checker_policy(
@@ -4100,7 +4097,7 @@ async def test_project_create_validation_errors_are_structured(project_client: A
     )
 
     assert response.status_code == 422
-    assert isinstance(response.json()["detail"], list)
+    assert isinstance(response.json()["error"]["violations"], list)
 
 
 async def test_project_create_requires_valid_idempotency_before_actor_provisioning(

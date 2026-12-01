@@ -10023,6 +10023,7 @@ CREATE FUNCTION public.protect_checker_run_custody() RETURNS trigger
         END IF;
         
         IF OLD.status='running' AND NEW.status='running'
+          AND NEW.worker_lease_generation = OLD.worker_lease_generation
           AND NEW.worker_lease_live_until IS DISTINCT FROM OLD.worker_lease_live_until THEN
           IF (to_jsonb(NEW)-'worker_lease_live_until') IS DISTINCT FROM
              (to_jsonb(OLD)-'worker_lease_live_until')

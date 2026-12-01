@@ -26,7 +26,7 @@ from tests.checkers.execution.support import (
     provision_post_submit_service,
 )
 from tests.checkers.external.test_trial_evidence import _owner, _subject, _trial_fixture
-from tests.checkers.external.test_revision_materialization import DiagnosticMaterialization
+from tests.checkers.external.support import DiagnosticMaterialization
 from tests.post_submit_materialization_helpers import material_fixture
 from tests.test_checker_materialization import _limits
 

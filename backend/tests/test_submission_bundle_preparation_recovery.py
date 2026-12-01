@@ -52,10 +52,24 @@ def _feedback_facts(*, eligible: bool = False) -> SelectedPreSubmitExecutionFact
 
 
 async def _mounted_submission_response(error=None, *, command=None, packet_text=True):
+    from app.adapters.artifacts import ConfiguredSubmissionCommand
+    from app.api.routes.artifact_submissions import _SubmissionDispatch, _get_submission_dispatch
+
     app = create_app()
-    app.dependency_overrides[get_authorization_actor_identity] = _actor
-    command = command or SimpleNamespace(submit=AsyncMock(side_effect=error))
-    app.dependency_overrides[get_submission_intake_command] = lambda: command
+    actor = _actor()
+    if command is None:
+        command = AsyncMock(spec=ConfiguredSubmissionCommand)
+        command.submit = AsyncMock(side_effect=error)
+    else:
+        mocked = AsyncMock(spec=ConfiguredSubmissionCommand)
+        mocked.submit = command.submit
+        command = mocked
+    app.dependency_overrides[_get_submission_dispatch] = lambda: _SubmissionDispatch(
+        credential_mode=False,
+        command=command,
+        actor_profile_id=actor.actor_profile_id,
+        identity_link_id=actor.identity_link_id,
+    )
     task_id, assignment_id, key = (new_record_id() for _ in range(3))
     headers = {
         "Content-Type": "application/zip",
@@ -125,17 +139,25 @@ async def test_mounted_submission_returns_sanitized_archive_rejection() -> None:
 @pytest.mark.asyncio
 async def test_mounted_submission_does_not_reclassify_unexpected_failure() -> None:
     from starlette.requests import Request
-    from app.api.routes.artifact_submissions import submit_source
+    from app.adapters.artifacts import ConfiguredSubmissionCommand
+    from app.api.routes.artifact_submissions import _SubmissionDispatch, submit_source
     from app.api.submission_intake import SubmissionIntakeHeaders
     from app.modules.artifacts.api.submission_intake import SubmissionIntakeMetadata
 
     metadata = SubmissionIntakeMetadata(task_id=new_record_id(), assignment_id=new_record_id())
-    command = SimpleNamespace(submit=AsyncMock(side_effect=RuntimeError("unexpected inspector failure")))
+    actor = _actor()
+    command = AsyncMock(spec=ConfiguredSubmissionCommand)
+    command.submit = AsyncMock(side_effect=RuntimeError("unexpected inspector failure"))
     with pytest.raises(RuntimeError, match="unexpected inspector failure"):
         await submit_source(
             task_id=metadata.task_id, request=Request({"type": "http", "headers": []}),
             headers=SubmissionIntakeHeaders(metadata, new_record_id(), None),
-            actor=_actor(), command=command,
+            dispatch=_SubmissionDispatch(
+                credential_mode=False,
+                command=command,
+                actor_profile_id=actor.actor_profile_id,
+                identity_link_id=actor.identity_link_id,
+            ),
         )
 
 

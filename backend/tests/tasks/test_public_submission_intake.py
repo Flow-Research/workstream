@@ -647,8 +647,8 @@ async def test_confirmed_intake_deadline_persists_terminal_failure_and_replays(
         "X-Submission-Feedback": "Completed work",
     }
     first = await client.post(route, headers=headers, content=payload)
-    assert first.status_code == 503, first.text
-    assert first.json()["error"]["code"] == "submission_infrastructure_unavailable"
+    assert first.status_code == 504, first.text
+    assert first.json()["error"]["code"] == "submission_pre_timeout"
     async with f.factory() as session:
         run = (await session.scalars(select(SelectedPreSubmitRun))).one()
         assert run.status == "infrastructure_failed"
@@ -665,13 +665,13 @@ async def test_confirmed_intake_deadline_persists_terminal_failure_and_replays(
         row = (await session.execute(text(
             "SELECT state, failure_code FROM submission_intake_operations WHERE task_id=:id"
         ), {"id": f.task})).one()
-        assert tuple(row) == ("failed", "submission_infrastructure_unavailable")
+        assert tuple(row) == ("failed", "submission_pre_timeout")
         assert await session.scalar(text("SELECT accounted_bytes FROM submission_source_charges")) == len(payload)
         assert await session.scalar(text("SELECT status FROM workstream_tasks WHERE id=:id"), {"id": f.task}) == "in_progress"
         assert await session.scalar(text("SELECT status FROM task_assignments WHERE id=:id"), {"id": f.assignment}) == "active"
     replay = await client.post(route, headers=headers, content=payload)
-    assert replay.status_code == 503, replay.text
-    assert replay.json()["error"]["code"] == "submission_infrastructure_unavailable"
+    assert replay.status_code == 504, replay.text
+    assert replay.json()["error"]["code"] == "submission_pre_timeout"
     assert len(calls) == 1 and not errors, errors
     async with f.factory() as session:
         run = (await session.scalars(select(SelectedPreSubmitRun))).one()

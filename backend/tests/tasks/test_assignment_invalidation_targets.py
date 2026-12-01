@@ -86,7 +86,7 @@ async def test_target_projection_independent_state_predicates(task_client, monke
         mutations = (
             update(TaskAssignment).where(TaskAssignment.id == s.assignment["id"]).values(status="completed"),
             update(TaskAssignment).where(TaskAssignment.id == s.assignment["id"]).values(released_at=func.clock_timestamp()),
-            update(WorkstreamTask).where(WorkstreamTask.id == s.task["id"]).values(status="screening"),
+            update(WorkstreamTask).where(WorkstreamTask.id == s.task["id"]).values(status="ready"),
             update(WorkstreamTask).where(WorkstreamTask.id == s.task["id"]).values(assigned_to=None),
         )
         for mutation in mutations:

@@ -69,6 +69,7 @@ async def next_lease(h, borrowed=None, *, shadow=False):
             run.worker_lease_id = str(lease.lease_id)
             run.worker_lease_generation = lease.lease_generation
             run.worker_lease_expires_at = lease.expires_at
+            run.worker_lease_live_until = lease.expires_at
             run.execute_evidence_id = str(borrowed if borrowed is not None else receipt.evidence_id)
             await session.flush()
             if shadow:

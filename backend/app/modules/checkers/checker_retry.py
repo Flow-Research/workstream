@@ -38,7 +38,8 @@ from app.modules.checkers.api.execution import (
 )
 from app.modules.checkers.api.evaluation_contract import PostSubmissionExecutionRequest
 from app.modules.checkers.api.selected_post_submit import make_selected_post_submit_request
-from app.modules.checkers.execution_coordination import EvaluationCoordinator, POST_SUBMISSION_RETRY_OPTIONS
+from app.modules.checkers import execution_coordination
+from app.modules.checkers.execution_coordination import EvaluationCoordinator
 from app.modules.checkers.execution_repository import (
     require_transaction,
     stored_request,
@@ -174,14 +175,14 @@ def abandoned_retry_event(prior: CheckerRun, successor: CheckerRun, cause: UUID)
 def automatic_retry_event(prior: CheckerRun, successor: CheckerRun) -> OutboxAppendInput:
     """Use the committed fixed-service finalization as the automatic retry cause."""
     _, source = require_finalized_infrastructure_source(prior)
-    if prior.completed_at is None or source.source_generation >= POST_SUBMISSION_RETRY_OPTIONS.max_attempts:
+    if prior.completed_at is None or source.source_generation >= execution_coordination.POST_SUBMISSION_RETRY_OPTIONS.max_attempts:
         raise CheckerRetrySourceUnavailable("checker_automatic_retry_source_unavailable")
     return OutboxAppendInput(
         event_type=REQUEST_EVENT, event_version=1, aggregate_type="submission",
         aggregate_id=source.submission_id, project_id=source.project_id,
         correlation_id=str(source.source_run_id),
         idempotency_key="checker-auto-retry:" + str(source.source_run_id),
-        not_before_at=prior.completed_at + timedelta(seconds=POST_SUBMISSION_RETRY_OPTIONS.retry_delay_seconds(
+        not_before_at=prior.completed_at + timedelta(seconds=execution_coordination.POST_SUBMISSION_RETRY_OPTIONS.retry_delay_seconds(
             source.source_generation,
         )),
         payload={

@@ -146,13 +146,14 @@ async def test_task_creation_before_guide_and_missing_project_atomicity(task_cli
     assert response.status_code == 201, response.text
     assert response.json()["status"] == "draft"
     before = await _task_audit_counts()
-    for missing in (str(uuid4()), "malformed-project", project["id"].replace("-", "")):
+    for missing in (str(uuid4()), "malformed-project"):
         response = await task_client.post(
             f"/api/v1/projects/{missing}/tasks", headers=auth_headers(),
             json=complete_task_payload(),
         )
         assert response.status_code == 422, response.text
-        assert response.json()["error"]["code"] == "task_project_not_ready"
+        expected_code = "task_project_not_ready" if missing != "malformed-project" else "invalid_request"
+        assert response.json()["error"]["code"] == expected_code
         assert await _task_audit_counts() == before
     set_dev_actor(monkeypatch, roles="worker", subject="draft-denial")
     # Resolve the actor before measuring product/audit writes for the denial.
@@ -285,7 +286,7 @@ async def test_task_display_survives_guide_successor_for_contributor_and_manager
     assert set(manager_body) == set(original) - {"lifecycle", "guide_documents", "revision_context"}
     assert original["revision_context"] is contributor_body["revision_context"] is None
     assert set(contributor_body["task"]) == set(original["task"])
-    assert set(manager_body["task"]) == (set(original["task"]) - {"compensation"}) | set(manager_facts) | {"revision_context"}
+    assert set(manager_body["task"]) == (set(original["task"]) - {"compensation"}) | set(manager_facts) | {"revision_context", "can_edit"}
     assert manager_body["task"]["revision_context"] is None
     assert {key: manager_body["task"][key] for key in manager_facts} == manager_facts
     for response in (manager_body, contributor_body):

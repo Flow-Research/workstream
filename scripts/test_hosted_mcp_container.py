@@ -20,7 +20,7 @@ import uuid
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REVIEWED_TOOL_COUNT = 135
+REVIEWED_TOOL_COUNT = 123
 API_FIXTURE = r'''
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -260,18 +260,20 @@ def main() -> None:
                 "workstream_project_contributor_guide_document_get",
                 "workstream_task_assignment_get",
                 "workstream_submission_operation_get",
+                "workstream_submission_upload_authorize",
             } <= set(names)
-            assert names[-23:] == [
+            assert names[-22:] == [
                 "workstream_projects_list",
                 "workstream_service_actor_create",
                 "workstream_task_import_batch_create",
                 "workstream_management_tasks_list",
                 "workstream_management_task_create",
                 "workstream_operational_tasks_list",
-                "workstream_task_import_batch_screen",
-                "workstream_task_import_batch_release",
+                "workstream_task_import_batch_publish",
                 "workstream_task_import_batch_get",
                 "workstream_management_task_get",
+                "workstream_management_task_edit_draft",
+                "workstream_management_task_publish",
                 "workstream_management_task_locked_context_get",
                 "workstream_operational_task_locked_context_get",
                 "workstream_audit_task_locked_context_get",
@@ -281,8 +283,6 @@ def main() -> None:
                 "workstream_project_model_budget_configure",
                 "workstream_project_model_usage_effect_get",
                 "workstream_project_model_recovery_child_create",
-                "workstream_task_import_source_declare",
-                "workstream_task_import_source_content_upload",
                 "workstream_task_import_source_content_get",
                 "workstream_task_import_source_get",
             ]

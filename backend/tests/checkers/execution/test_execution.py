@@ -33,7 +33,7 @@ async def test_cancel_stops_material_work_before_inspection_rollback(monkeypatch
 
     executor = execution.PostSubmissionExecutor(
         sessions=None, execute_authority=None, finalize_authority=None,
-        materialization=Materialization(), outbox=None, review_modes=None,
+        materialization=Materialization(), outbox=None, review_modes=None, retry_tasks=None,
     )
     monkeypatch.setattr(execution, "ExecuteFacts", lambda **_facts: object())
     monkeypatch.setattr(executor, "_consumer", lambda _request, _lease: object())
@@ -82,7 +82,7 @@ async def test_inspection_timeout_preserves_unknown_after_native_cancellation(mo
 
     executor = execution.PostSubmissionExecutor(
         sessions=None, execute_authority=None, finalize_authority=None,
-        materialization=Materialization(), outbox=None, review_modes=None,
+        materialization=Materialization(), outbox=None, review_modes=None, retry_tasks=None,
     )
     monkeypatch.setattr(execution, "ExecuteFacts", lambda **_facts: object())
     monkeypatch.setattr(executor, "_consumer", lambda _request, _lease: object())
