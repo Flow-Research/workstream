@@ -216,6 +216,28 @@ func writeJSON(w io.Writer, raw json.RawMessage) error {
 	return err
 }
 
+func writeJSONWithETag(w io.Writer, raw json.RawMessage, etag string) error {
+	trimmed := bytes.TrimSpace(raw)
+	if etag == "" || len(trimmed) < 2 || trimmed[0] != '{' || trimmed[len(trimmed)-1] != '}' {
+		return writeJSON(w, raw)
+	}
+	encodedETag, err := json.Marshal(etag)
+	if err != nil {
+		return err
+	}
+	inner := bytes.TrimSpace(trimmed[1 : len(trimmed)-1])
+	var buf bytes.Buffer
+	buf.WriteByte('{')
+	if len(inner) > 0 {
+		buf.Write(inner)
+		buf.WriteByte(',')
+	}
+	buf.WriteString(`"etag":`)
+	buf.Write(encodedETag)
+	buf.WriteByte('}')
+	return writeJSON(w, buf.Bytes())
+}
+
 func writeSafeJSON(w io.Writer, raw json.RawMessage) error {
 	// Preserve JSON values while keeping literal controls, format marks and
 	// Unicode line/paragraph separators out of terminals. JSON already

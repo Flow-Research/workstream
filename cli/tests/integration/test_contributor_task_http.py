@@ -38,6 +38,7 @@ CONTRIBUTOR = {
     for key, value in DETAIL.items()
     if key
     not in {
+        "can_edit",
         "source_type",
         "source_ref",
         "source_payload_hash",

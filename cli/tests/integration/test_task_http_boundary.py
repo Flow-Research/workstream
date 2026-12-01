@@ -28,6 +28,7 @@ SUMMARY = {
     "updated_at": "2026-10-02T00:00:00Z",
 }
 DETAIL = SUMMARY | {
+    "can_edit": True,
     "pending_submission_operation": None,
     "description": "Instructions\n\x1b[32m",
     "acceptance_criteria": "Accurate",
@@ -111,10 +112,12 @@ def test_manager_task_reads_preserve_fields_and_wire(cli):
         text = cli(origin, TOKEN, "project", "task", PROJECT, TASK)
         assert text.returncode == 0 and text.stderr == ""
         assert text.stdout == SUMMARY_TEXT + (
-            "Description: Instructions\\u000A\\u001B[32m\nAcceptance criteria: Accurate\n"
+            "Can edit: true\nETag: —\nDescription: Instructions\\u000A\\u001B[32m\nAcceptance criteria: Accurate\n"
             "Rejection criteria: Missing\nSource type: manual\nSource reference: reference\n"
             f"Source hash: hash\nImport batch: batch\nExternal task: external\nCreated by: {ACTOR}\nAssigned to: {ACTOR}\n"
         )
+        show_text = cli(origin, TOKEN, "project", "task", "show", PROJECT, TASK)
+        assert show_text.returncode == 0 and show_text.stdout == text.stdout
         nullable = {
             key: value
             for key, value in DETAIL.items()
@@ -124,6 +127,7 @@ def test_manager_task_reads_preserve_fields_and_wire(cli):
                 "project_id",
                 "title",
                 "status",
+                "can_edit",
                 "skill_tags",
                 "created_at",
                 "updated_at",
@@ -147,7 +151,7 @@ def test_manager_task_reads_preserve_fields_and_wire(cli):
                 f"Task: {TASK}\nProject: {PROJECT}\nTitle: Work é\\u000A\\u001B[31m\n"
                 "Status: draft\nType: —\nDifficulty: —\nSkills: analysis, tag\\u000A\n"
                 "Estimated minutes: —\nDeadline: —\nCreated: 2026-10-01T00:00:00Z\n"
-                "Updated: 2026-10-02T00:00:00Z\nDescription: Instructions\\u000A\\u001B[32m\n"
+                "Updated: 2026-10-02T00:00:00Z\nCan edit: true\nETag: —\nDescription: Instructions\\u000A\\u001B[32m\n"
                 "Acceptance criteria: —\nRejection criteria: —\nSource type: manual\n"
                 "Source reference: —\nSource hash: —\nImport batch: —\nExternal task: —\n"
                 f"Created by: {ACTOR}\nAssigned to: —\n"
@@ -184,7 +188,7 @@ def test_manager_task_reads_preserve_fields_and_wire(cli):
             result.returncode == 0
             and result.stdout == f"Project: {PROJECT}\nTasks: 0\nNext cursor: —\n"
         )
-        assert len(requests) == 14  # One call each, no preflight or automatic pages.
+        assert len(requests) == 15  # One call each, no preflight or automatic pages.
 
 
 def test_manager_task_reads_reject_malformed_or_substituted_success(cli):

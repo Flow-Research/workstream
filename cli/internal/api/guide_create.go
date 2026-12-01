@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -75,11 +76,11 @@ func (c *Client) CreateGuide(ctx context.Context, project string, body json.RawM
 		return result, errors.New("PROJECT_ID and --idempotency-key must be UUIDs")
 	}
 	if len(body) > MaxGuideInputBytes {
-		return result, errors.New("--input must contain a bounded public guide declaration")
+		return result, errors.New("--input guide declaration exceeds maximum size of 1MiB")
 	}
 	input, examples, err := decodeGuideInput(body)
 	if err != nil {
-		return result, errors.New("--input must contain a bounded public guide declaration")
+		return result, fmt.Errorf("--input guide declaration is invalid: %w", err)
 	}
 	raw, err := c.requestWithResponseLimit(ctx, http.MethodPost,
 		"/api/v1/projects/"+url.PathEscape(project)+"/guides", "", body, key, http.StatusCreated, maxGuideResponseBytes)
@@ -105,12 +106,15 @@ func decodeGuideInput(raw json.RawMessage) (guideCreateInput, []GuideExample, er
 	}
 	var documents []json.RawMessage
 	if jsonv2.Unmarshal(fields["documents"], &documents) != nil || len(documents) == 0 || len(documents) > 100 {
-		return input, nil, errors.New("invalid documents")
+		return input, nil, errors.New("documents must be a nonempty array of 1..100 document declarations")
 	}
-	for _, document := range documents {
+	for i, document := range documents {
 		var value GuideDocumentInput
-		if _, err := contextObject(document, &value, []string{"label", "media_type"}, nil); err != nil || !guideMediaType(value.MediaType) {
-			return input, nil, errors.New("invalid document declaration")
+		if _, err := contextObject(document, &value, []string{"label", "media_type"}, nil); err != nil {
+			return input, nil, fmt.Errorf("documents[%d]: %w (expected fields: label, media_type)", i, err)
+		}
+		if !guideMediaType(value.MediaType) {
+			return input, nil, fmt.Errorf("documents[%d]: unsupported media_type %q", i, value.MediaType)
 		}
 	}
 	return input, examples, nil

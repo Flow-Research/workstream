@@ -58,46 +58,51 @@ func addTaskReads(project *cobra.Command, client func() (*api.Client, error), ou
 	tasks.Flags().StringVar(&importBatch, "import-batch", "", "Only members of this native import batch UUID")
 	tasks.Flags().StringVar(&updatedSince, "updated-since", "", "Only tasks changed at or after this RFC 3339 time")
 	project.AddCommand(tasks)
+	inspectTask := func(cmd *cobra.Command, args []string) error {
+		apiClient, err := client()
+		if err != nil {
+			return err
+		}
+		result, err := apiClient.Task(cmd.Context(), args[0], args[1])
+		if err != nil {
+			return err
+		}
+		if *output == "json" {
+			return writeJSONWithETag(stdout, result.Raw, result.Value.ETag)
+		}
+		t := result.Value
+		if err := writeTaskSummary(stdout, t.TaskSummary); err != nil {
+			return err
+		}
+		if err := writeAssignmentOutcome(stdout, t.LastAssignmentOutcome); err != nil {
+			return err
+		}
+		if err := writePendingSubmission(stdout, t.PendingSubmissionOperation); err != nil {
+			return err
+		}
+		if t.RevisionContext != nil {
+			if err := writeTaskContextFields(stdout, []contextField{{"Revision context", t.RevisionContext}}); err != nil {
+				return err
+			}
+		}
+		etag := "—"
+		if t.ETag != "" {
+			etag = safeText(t.ETag)
+		}
+		_, err = fmt.Fprintf(stdout,
+			"Can edit: %t\nETag: %s\nDescription: %s\nAcceptance criteria: %s\nRejection criteria: %s\nSource type: %s\nSource reference: %s\nSource hash: %s\nImport batch: %s\nExternal task: %s\nCreated by: %s\nAssigned to: %s\n",
+			t.CanEdit, etag, safeText(t.Description), optional(t.AcceptanceCriteria), optional(t.RejectionCriteria), safeText(t.SourceType),
+			optional(t.SourceRef), optional(t.SourcePayloadHash), optional(t.ImportBatchID), optional(t.ExternalTaskID), safeText(t.CreatedBy), optional(t.AssignedTo))
+		return err
+	}
 	task := &cobra.Command{
 		Use: "task PROJECT_ID TASK_ID", Short: "Inspect a task under project-manager authority", Args: cobra.ExactArgs(2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			apiClient, err := client()
-			if err != nil {
-				return err
-			}
-			result, err := apiClient.Task(cmd.Context(), args[0], args[1])
-			if err != nil {
-				return err
-			}
-			if *output == "json" {
-				return writeJSON(stdout, result.Raw)
-			}
-			t := result.Value
-			if err := writeTaskSummary(stdout, t.TaskSummary); err != nil {
-				return err
-			}
-			if err := writeAssignmentOutcome(stdout, t.LastAssignmentOutcome); err != nil {
-				return err
-			}
-			if err := writePendingSubmission(stdout, t.PendingSubmissionOperation); err != nil {
-				return err
-			}
-			if t.RevisionContext != nil {
-				if err := writeTaskContextFields(stdout, []contextField{{"Revision context", t.RevisionContext}}); err != nil {
-					return err
-				}
-			}
-			etag := "—"
-			if t.ETag != "" {
-				etag = safeText(t.ETag)
-			}
-			_, err = fmt.Fprintf(stdout,
-				"Can edit: %t\nETag: %s\nDescription: %s\nAcceptance criteria: %s\nRejection criteria: %s\nSource type: %s\nSource reference: %s\nSource hash: %s\nImport batch: %s\nExternal task: %s\nCreated by: %s\nAssigned to: %s\n",
-				t.CanEdit, etag, safeText(t.Description), optional(t.AcceptanceCriteria), optional(t.RejectionCriteria), safeText(t.SourceType),
-				optional(t.SourceRef), optional(t.SourcePayloadHash), optional(t.ImportBatchID), optional(t.ExternalTaskID), safeText(t.CreatedBy), optional(t.AssignedTo))
-			return err
-		},
+		RunE: inspectTask,
 	}
+	task.AddCommand(&cobra.Command{
+		Use: "show PROJECT_ID TASK_ID", Short: "Inspect a task under project-manager authority", Args: cobra.ExactArgs(2),
+		RunE: inspectTask,
+	})
 	addManagerTaskWrites(task, client, output, stdout)
 	addRevisionRepair(task, client, output, stdout)
 	project.AddCommand(task)

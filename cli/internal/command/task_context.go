@@ -24,18 +24,7 @@ func addTaskContextReads(task *cobra.Command, client func() (*api.Client, error)
 			if *output == "json" {
 				return writeJSON(stdout, result.Raw)
 			}
-			value := result.Value
-			fields := []contextField{
-				{"Task", value.Task}, {"Project", value.Project}, {"Guide", value.Guide},
-				{"Review policy", value.ReviewPolicy}, {"Revision policy", value.RevisionPolicy},
-				{"Contribution policy version", value.ContributionPolicyVersionID},
-				{"Lifecycle (server hints, not authorization)", value.Lifecycle},
-				{"Guide documents", value.GuideDocuments},
-			}
-			if value.RevisionContext != nil {
-				fields = append(fields, contextField{"Revision context", value.RevisionContext})
-			}
-			return writeTaskContextFields(stdout, fields)
+			return writeWorkContext(stdout, result.Value)
 		},
 	})
 	task.AddCommand(&cobra.Command{
@@ -73,6 +62,51 @@ func addTaskContextReads(task *cobra.Command, client func() (*api.Client, error)
 type contextField struct {
 	label string
 	value any
+}
+
+func writeWorkContext(stdout io.Writer, value api.WorkContext) error {
+	if err := writeTaskSummary(stdout, value.Task.TaskSummary); err != nil {
+		return err
+	}
+	if err := writeCompensation(stdout, value.Task.Compensation); err != nil {
+		return err
+	}
+	if err := writeAssignmentOutcome(stdout, value.Task.LastAssignmentOutcome); err != nil {
+		return err
+	}
+	if err := writePendingSubmission(stdout, value.Task.PendingSubmissionOperation); err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(stdout,
+		"Description: %s\nAcceptance criteria: %s\nRejection criteria: %s\n"+
+			"Project name: %s\nProject slug: %s\nProject description: %s\n"+
+			"Guide: %s (version %s; effective %s)\nGuide summary: %s\n"+
+			"Review policy: %s (generation %d; %s)\n"+
+			"Revision policy: %s (generation %d; %s)\n"+
+			"Contribution policy version: %s\n"+
+			"Lifecycle (server hints, not authorization): assigned=%t; next_actions=%s\n"+
+			"Guide documents: %d\n",
+		safeText(value.Task.Description), optional(value.Task.AcceptanceCriteria), optional(value.Task.RejectionCriteria),
+		safeText(value.Project.Name), safeText(value.Project.Slug), optional(value.Project.Description),
+		safeText(value.Guide.ID), safeText(value.Guide.Version), safeText(value.Guide.EffectiveAt), optional(value.Guide.ChangeSummary),
+		safeText(value.ReviewPolicy.PolicyID), value.ReviewPolicy.Generation, safeText(value.ReviewPolicy.PolicyHash),
+		safeText(value.RevisionPolicy.PolicyID), value.RevisionPolicy.Generation, safeText(value.RevisionPolicy.PolicyHash),
+		safeText(value.ContributionPolicyVersionID),
+		value.Lifecycle.AssignedToCurrentActor, list(value.Lifecycle.NextActions),
+		len(value.GuideDocuments),
+	); err != nil {
+		return err
+	}
+	for _, doc := range value.GuideDocuments {
+		if _, err := fmt.Fprintf(stdout, "  - [%d] %s (%s, %d bytes, id=%s, sha256=%s)\n",
+			doc.Order, safeText(doc.Label), safeText(doc.MediaType), doc.ByteCount, safeText(doc.DocumentID), safeText(doc.SHA256)); err != nil {
+			return err
+		}
+	}
+	if value.RevisionContext != nil {
+		return writeTaskContextFields(stdout, []contextField{{"Revision context", value.RevisionContext}})
+	}
+	return nil
 }
 
 // Compact JSON keeps nested requirements complete without interpreting them.

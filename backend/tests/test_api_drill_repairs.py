@@ -54,13 +54,18 @@ def test_project_text_schema_rejects_nul_preserving_valid_values(operation: str,
             schema.model_validate(payload | {field: value})
         assert caught.value.errors()[0]["loc"] == (field,)
         assert caught.value.errors()[0]["type"] == "string_pattern_mismatch"
-    for value in ("", "  Unicode 名 é\nline\ttext  "):
+    valid_values = ("", "  Unicode 名 é\nline\ttext  ") if field in {"description", "change_summary"} else ("  Unicode 名 é\nline\ttext  ",)
+    for value in valid_values:
         assert getattr(schema.model_validate(payload | {field: value}), field) == value
     if field in {"description", "change_summary"}:
         assert getattr(schema.model_validate(payload | {field: None}), field) is None
     else:
-        with pytest.raises(ValidationError):
-            schema.model_validate(payload | {field: None})
+        for invalid in (None, ""):
+            with pytest.raises(ValidationError):
+                schema.model_validate(payload | {field: invalid})
+        if operation == "project":
+            with pytest.raises(ValidationError):
+                schema.model_validate(payload | {field: "   "})
     assert ProjectGuideUpdate().model_dump(exclude_unset=True) == {}
 
 

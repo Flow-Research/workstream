@@ -9,7 +9,8 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
+from pydantic_core import PydanticCustomError
 
 
 class ReviewPolicyInput(BaseModel):
@@ -384,6 +385,20 @@ class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200, pattern=r"^[^\x00]*$")
     slug: str = Field(min_length=1, max_length=120, pattern=r"^[^\x00]*$")
     description: str | None = Field(default=None, max_length=10_000, pattern=r"^[^\x00]*$")
+
+    @field_validator("name")
+    @classmethod
+    def _non_blank_name(cls, value: str) -> str:
+        if not value.strip():
+            raise PydanticCustomError("blank_value", "Project name cannot be blank.")
+        return value
+
+    @field_validator("slug")
+    @classmethod
+    def _non_blank_slug(cls, value: str) -> str:
+        if not value.strip():
+            raise PydanticCustomError("blank_value", "Project slug cannot be blank.")
+        return value
 
 
 class ProjectResponse(BaseModel):

@@ -82,7 +82,7 @@ func addManagerTaskWrites(task *cobra.Command, client func() (*api.Client, error
 
 func writeManagerTask(stdout io.Writer, output string, result api.Result[api.ManagerTask]) error {
 	if output == "json" {
-		return writeJSON(stdout, result.Raw)
+		return writeJSONWithETag(stdout, result.Raw, result.Value.ETag)
 	}
 	if result.Value.ETag != "" {
 		if _, err := fmt.Fprintf(stdout, "ETag: %s\n", safeText(result.Value.ETag)); err != nil {

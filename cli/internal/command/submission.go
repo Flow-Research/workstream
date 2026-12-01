@@ -1,6 +1,7 @@
 package command
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -85,7 +86,7 @@ func addSubmissionCommands(root, task *cobra.Command, client func() (*api.Client
 
 	{
 		var page pageFlags
-		status := &cobra.Command{Use: "status ASSIGNMENT_ID", Short: "Read your assignment status and feedback", Args: cobra.ExactArgs(1)}
+		status := &cobra.Command{Use: "status ASSIGNMENT_ID", Short: "Read your assignment status and feedback (pass ASSIGNMENT_ID from task claim, not TASK_ID)", Args: cobra.ExactArgs(1)}
 		page.bind(status, 25)
 		status.RunE = func(cmd *cobra.Command, args []string) error {
 			if !api.ValidUUID(args[0]) {
@@ -97,8 +98,15 @@ func addSubmissionCommands(root, task *cobra.Command, client func() (*api.Client
 			}
 			query := page.query(cmd)
 			result, err := transport.TaskAssignment(cmd.Context(), args[0], query.Limit, query.Cursor)
-			if err != nil || *output == "json" {
+			if err != nil {
+				var failure *api.Failure
+				if errors.As(err, &failure) && failure.Status == 404 && failure.RecoveryHint == "" {
+					failure.RecoveryHint = "verify you passed an ASSIGNMENT_ID (from 'workstream task claim' or 'workstream me assignments'), not a TASK_ID"
+				}
 				return jsonOrError(stdout, result.Raw, err)
+			}
+			if *output == "json" {
+				return jsonOrError(stdout, result.Raw, nil)
 			}
 			value := result.Value
 			fields := []contextField{

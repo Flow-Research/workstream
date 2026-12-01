@@ -190,16 +190,31 @@ def test_context_reads_preserve_wire_complete_output_and_optional_fields(cli):
                 ]
             result = cli(origin, TOKEN, "task", command, TASK)
             assert result.returncode == 0 and result.stderr == ""
-            assert [
-                line.split(": ", 1)[0] for line in result.stdout.splitlines()
-            ] == list(labels)
             assert "\x1b" not in result.stdout and "\u202e" not in result.stdout
-            # Each complete nested value is displayed, not just a selected headline.
-            for line, expected in zip(
-                result.stdout.splitlines(), original.values(), strict=True
-            ):
-                displayed = json.loads(line.split(": ", 1)[1])
-                assert displayed == expected
+            if command == "context":
+                for expected_prefix in (
+                    f"Task: {TASK}",
+                    f"Project: {PROJECT}",
+                    "Project name: ",
+                    "Guide: ",
+                    "Review policy: ",
+                    "Revision policy: ",
+                    f"Contribution policy version: {ACTOR}",
+                    "Lifecycle (server hints, not authorization): ",
+                    "Guide documents: 0",
+                ):
+                    assert expected_prefix in result.stdout, (
+                        f"Missing {expected_prefix!r} in:\n{result.stdout}"
+                    )
+            else:
+                assert [
+                    line.split(": ", 1)[0] for line in result.stdout.splitlines()
+                ] == list(labels)
+                for line, expected in zip(
+                    result.stdout.splitlines(), original.values(), strict=True
+                ):
+                    displayed = json.loads(line.split(": ", 1)[1])
+                    assert displayed == expected
             assert len(requests) == (5 if command == "context" else 10)
 
         # Exercise the CLI's optional-value decoder; the API emits explicit nulls.
