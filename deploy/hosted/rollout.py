@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Atomically roll out digest-pinned Workstream hosted images with rollback."""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+_DIGEST_IMAGE_RE = re.compile(r"^[a-z0-9][a-z0-9._/:@-]*@sha256:[0-9a-f]{64}$")
+_ENV_LINE_RE = re.compile(r"^([A-Z0-9_]+)=(.*)$")
+
+
+class RolloutError(RuntimeError):
+    """Raised when hosted rollout inputs or execution fail closed."""
+
+
+def validate_digest_image(label: str, image: str) -> str:
+    """Require an immutable repository@sha256:<64-hex> image reference."""
+    value = image.strip()
+    if not _DIGEST_IMAGE_RE.fullmatch(value):
+        raise RolloutError(f"{label} must be a digest-qualified repository@sha256:... reference")
+    return value
+
+
+def parse_env_map(text: str) -> dict[str, str]:
+    """Read active KEY=VALUE entries from a release.env file."""
+    values: dict[str, str] = {}
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        match = _ENV_LINE_RE.match(line)
+        if match:
+            values[match.group(1)] = match.group(2).strip()
+    return values
+
+
+def compute_image_updates(
+    current_env: dict[str, str],
+    *,
+    backend_agents_image: str,
+    backend_omnicore_image: str,
+    mcp_image: str | None = None,
+) -> dict[str, str]:
+    """Select exact image keys to update based on the host's configured profile."""
+    agents = validate_digest_image("backend_agents_image", backend_agents_image)
+    omnicore = validate_digest_image("backend_omnicore_image", backend_omnicore_image)
+    runtime = current_env.get("WORKSTREAM_PROJECT_AGENT_RUNTIME", "openai_agents_sdk")
+    selected_backend = omnicore if runtime == "omnicore_agent" else agents
+
+    updates: dict[str, str] = {"WORKSTREAM_BACKEND_IMAGE": selected_backend}
+    if current_env.get("WORKSTREAM_MODEL_PROXY_IMAGE"):
+        updates["WORKSTREAM_MODEL_PROXY_IMAGE"] = agents
+    if mcp_image and current_env.get("WORKSTREAM_MCP_IMAGE"):
+        updates["WORKSTREAM_MCP_IMAGE"] = validate_digest_image("mcp_image", mcp_image)
+    return updates
+
+
+def render_updated_env(original_text: str, updates: dict[str, str]) -> str:
+    """Surgically replace only active image digest lines while preserving everything else."""
+    replaced: set[str] = set()
+    output_lines: list[str] = []
+    for line in original_text.splitlines():
+        match = _ENV_LINE_RE.match(line)
+        if match and match.group(1) in updates:
+            key = match.group(1)
+            output_lines.append(f"{key}={updates[key]}")
+            replaced.add(key)
+        else:
+            output_lines.append(line)
+    missing = set(updates) - replaced
+    if missing:
+        raise RolloutError(f"release.env is missing required keys: {', '.join(sorted(missing))}")
+    return "\n".join(output_lines) + "\n"
+
+
+def atomic_write_preserving_mode(path: Path, content: str) -> None:
+    """Write updated env file atomically while preserving its existing file mode."""
+    mode = path.stat().st_mode & 0o777
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp_path, mode)
+        os.replace(tmp_path, path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _run(argv: list[str], *, cwd: Path | None = None) -> None:
+    completed = subprocess.run(argv, cwd=cwd, check=False)  # noqa: S603
+    if completed.returncode != 0:
+        raise RolloutError(f"command exited with {completed.returncode}: {' '.join(argv)}")
+
+
+def rollout(
+    *,
+    env_file: Path,
+    source_dir: Path,
+    backend_agents_image: str,
+    backend_omnicore_image: str,
+    mcp_image: str | None = None,
+    dry_run: bool = False,
+    runner=_run,
+) -> dict[str, str]:
+    """Pull images, update release.env, migrate, restart safely, and roll back on failure."""
+    if not env_file.is_file():
+        raise RolloutError(f"env file does not exist: {env_file}")
+    compose_py = source_dir / "deploy" / "hosted" / "compose.py"
+    if not compose_py.is_file():
+        raise RolloutError(f"compose.py not found under source_dir: {compose_py}")
+
+    original_text = env_file.read_text(encoding="utf-8")
+    current_env = parse_env_map(original_text)
+    updates = compute_image_updates(
+        current_env,
+        backend_agents_image=backend_agents_image,
+        backend_omnicore_image=backend_omnicore_image,
+        mcp_image=mcp_image,
+    )
+    rendered = render_updated_env(original_text, updates)
+    if dry_run:
+        return updates
+
+    for image in sorted(set(updates.values())):
+        runner(["docker", "pull", image])
+
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    backup_path = env_file.with_name(f"{env_file.name}.bak.{timestamp}")
+    shutil.copy2(env_file, backup_path)
+    atomic_write_preserving_mode(env_file, rendered)
+
+    compose_base = [sys.executable, str(compose_py), "--env-file", str(env_file)]
+    try:
+        runner([*compose_base, "migrate"], cwd=source_dir)
+        runner([*compose_base, "stop"], cwd=source_dir)
+        runner(
+            [*compose_base, "up", "--detach", "--wait", "--wait-timeout", "120"],
+            cwd=source_dir,
+        )
+    except BaseException:
+        shutil.copy2(backup_path, env_file)
+        try:
+            runner([*compose_base, "resume"], cwd=source_dir)
+        except BaseException as rollback_exc:  # pragma: no cover - best-effort recovery
+            print(f"rollback resume failed: {rollback_exc}", file=sys.stderr)
+        raise
+    return updates
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--env-file", required=True, type=Path)
+    parser.add_argument("--source-dir", required=True, type=Path)
+    parser.add_argument("--backend-agents-image", required=True)
+    parser.add_argument("--backend-omnicore-image", required=True)
+    parser.add_argument("--mcp-image", default=None)
+    parser.add_argument("--dry-run", action="store_true")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    try:
+        updates = rollout(
+            env_file=args.env_file,
+            source_dir=args.source_dir,
+            backend_agents_image=args.backend_agents_image,
+            backend_omnicore_image=args.backend_omnicore_image,
+            mcp_image=args.mcp_image,
+            dry_run=args.dry_run,
+        )
+    except RolloutError as exc:
+        print(f"hosted rollout failed: {exc}", file=sys.stderr)
+        return 1
+    for key, value in sorted(updates.items()):
+        print(f"{key}={value}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

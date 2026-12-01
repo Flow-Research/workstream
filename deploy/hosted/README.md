@@ -713,3 +713,37 @@ rejection and per-call authentication remain necessary. For public OAuth clients
 qualify the actual client before sharing the URL. It preserves these private
 listeners and browser-Origin denial. Discovery support alone does not prove
 Garden interoperability; that requires its registered client and live flow.
+
+## Automatic deployment on merge to `main`
+
+The [Deploy Hosted Release](../../.github/workflows/deploy-hosted.yml) workflow
+runs automatically on every push to `main` (and via manual `workflow_dispatch`):
+
+1. Builds and pushes digest-pinned `linux/amd64` images to GHCR
+   (`ghcr.io/flow-research/workstream/backend-agents`, `backend-omnicore`, and `mcp`)
+   and records each immutable `repository@sha256:...` digest.
+2. When the `production` GitHub Environment variable `HOSTED_DEPLOY_ENABLED=true`
+   is set, connects to the app host over SSH with strict host-key verification,
+   checks out the exact `main` commit in `/opt/workstream/source`, logs into GHCR,
+   and runs [rollout.py](rollout.py) to pull the new digests, back up
+   `/etc/workstream/release.env`, update only active image digest lines, run
+   `compose.py migrate`, `compose.py stop`, and `compose.py up --detach --wait`,
+   and verify `GET /api/v1/health` (automatically restoring the backup and running
+   `compose.py resume` if activation fails).
+
+### One-time GitHub `production` environment setup
+
+Configure these in **Settings -> Environments -> `production`**:
+
+- **Variables:**
+  - `HOSTED_DEPLOY_ENABLED` = `true`
+  - `HOSTED_DEPLOY_PORT` = `22` *(optional, defaults to `22`)*
+  - `HOSTED_DEPLOY_ENV_FILE` = `/etc/workstream/release.env` *(optional)*
+  - `HOSTED_DEPLOY_SOURCE_DIR` = `/opt/workstream/source` *(optional)*
+  - `HOSTED_GHCR_USER` = GitHub username for GHCR pull *(optional if using `HOSTED_GHCR_READ_TOKEN`)*
+- **Secrets:**
+  - `HOSTED_DEPLOY_HOST` = app server IP or DNS name
+  - `HOSTED_DEPLOY_USER` = dedicated deploy Linux user (member of `docker`, owns `/opt/workstream/source` and `/etc/workstream/release.env`)
+  - `HOSTED_DEPLOY_SSH_KEY` = private Ed25519 deploy key
+  - `HOSTED_DEPLOY_KNOWN_HOSTS` = output of `ssh-keyscan -H <HOSTED_DEPLOY_HOST>`
+  - `HOSTED_GHCR_READ_TOKEN` = read-only GitHub PAT with `read:packages` *(only needed if GHCR packages are private)*

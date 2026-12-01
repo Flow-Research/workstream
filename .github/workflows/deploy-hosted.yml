@@ -1,0 +1,191 @@
+name: Deploy Hosted Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-hosted-production
+  cancel-in-progress: false
+
+jobs:
+  publish-images:
+    name: Build and publish digest-pinned images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      commit_sha: ${{ steps.meta.outputs.commit_sha }}
+      backend_agents_image: ${{ steps.digests.outputs.backend_agents_image }}
+      backend_omnicore_image: ${{ steps.digests.outputs.backend_omnicore_image }}
+      mcp_image: ${{ steps.digests.outputs.mcp_image }}
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: Compute image repository names
+        id: meta
+        run: |
+          set -euo pipefail
+          repo_lower="$(printf '%s' "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          short_sha="${GITHUB_SHA:0:12}"
+          {
+            echo "commit_sha=${GITHUB_SHA}"
+            echo "short_sha=${short_sha}"
+            echo "registry_prefix=ghcr.io/${repo_lower}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Log in to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Build and push backend-agents, backend-omnicore, and mcp images
+        id: digests
+        env:
+          PREFIX: ${{ steps.meta.outputs.registry_prefix }}
+          SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
+        run: |
+          set -euo pipefail
+          agents_tag="${PREFIX}/backend-agents:sha-${SHORT_SHA}"
+          omnicore_tag="${PREFIX}/backend-omnicore:sha-${SHORT_SHA}"
+          mcp_tag="${PREFIX}/mcp:sha-${SHORT_SHA}"
+
+          docker build --platform linux/amd64 \
+            --build-arg WORKSTREAM_PROJECT_AGENT_SDK_ENVIRONMENT=agents \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --file docker/backend/Dockerfile.release \
+            --tag "${agents_tag}" .
+          docker push "${agents_tag}"
+          agents_digest="$(docker inspect --format '{{index .RepoDigests 0}}' "${agents_tag}")"
+
+          docker build --platform linux/amd64 \
+            --build-arg WORKSTREAM_PROJECT_AGENT_SDK_ENVIRONMENT=omnicore \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --file docker/backend/Dockerfile.release \
+            --tag "${omnicore_tag}" .
+          docker push "${omnicore_tag}"
+          omnicore_digest="$(docker inspect --format '{{index .RepoDigests 0}}' "${omnicore_tag}")"
+
+          docker build --platform linux/amd64 \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --file mcp_server/Dockerfile \
+            --tag "${mcp_tag}" mcp_server
+          docker push "${mcp_tag}"
+          mcp_digest="$(docker inspect --format '{{index .RepoDigests 0}}' "${mcp_tag}")"
+
+          {
+            echo "backend_agents_image=${agents_digest}"
+            echo "backend_omnicore_image=${omnicore_digest}"
+            echo "mcp_image=${mcp_digest}"
+          } >> "${GITHUB_OUTPUT}"
+
+          {
+            echo "### Published Workstream Release Images (\`${SHORT_SHA}\`)"
+            echo "- \`backend-agents\`: \`${agents_digest}\`"
+            echo "- \`backend-omnicore\`: \`${omnicore_digest}\`"
+            echo "- \`mcp\`: \`${mcp_digest}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+  deploy:
+    name: Roll out to hosted app server
+    needs: [publish-images]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    if: ${{ vars.HOSTED_DEPLOY_ENABLED == 'true' }}
+    steps:
+      - name: Validate required deployment configuration
+        env:
+          DEPLOY_HOST: ${{ secrets.HOSTED_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.HOSTED_DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.HOSTED_DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.HOSTED_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for name in DEPLOY_HOST DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+            if [ -z "${!name:-}" ]; then
+              echo "Missing required production environment secret for ${name}" >&2
+              exit 1
+            fi
+          done
+
+      - name: Roll out digest-pinned release over SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.HOSTED_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.HOSTED_DEPLOY_USER }}
+          DEPLOY_PORT: ${{ vars.HOSTED_DEPLOY_PORT || '22' }}
+          DEPLOY_SSH_KEY: ${{ secrets.HOSTED_DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.HOSTED_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_ENV_FILE: ${{ vars.HOSTED_DEPLOY_ENV_FILE || '/etc/workstream/release.env' }}
+          DEPLOY_SOURCE_DIR: ${{ vars.HOSTED_DEPLOY_SOURCE_DIR || '/opt/workstream/source' }}
+          GHCR_USER: ${{ vars.HOSTED_GHCR_USER || github.actor }}
+          GHCR_PULL_TOKEN: ${{ secrets.HOSTED_GHCR_READ_TOKEN || secrets.GITHUB_TOKEN }}
+          COMMIT_SHA: ${{ needs.publish-images.outputs.commit_sha }}
+          BACKEND_AGENTS_IMAGE: ${{ needs.publish-images.outputs.backend_agents_image }}
+          BACKEND_OMNICORE_IMAGE: ${{ needs.publish-images.outputs.backend_omnicore_image }}
+          MCP_IMAGE: ${{ needs.publish-images.outputs.mcp_image }}
+        run: |
+          set -euo pipefail
+          ssh_dir="$(mktemp -d)"
+          trap 'rm -rf "${ssh_dir}"' EXIT
+          chmod 0700 "${ssh_dir}"
+          printf '%s\n' "${DEPLOY_SSH_KEY}" > "${ssh_dir}/id_deploy"
+          chmod 0600 "${ssh_dir}/id_deploy"
+          printf '%s\n' "${DEPLOY_KNOWN_HOSTS}" > "${ssh_dir}/known_hosts"
+          chmod 0644 "${ssh_dir}/known_hosts"
+
+          ssh_opts=(
+            -i "${ssh_dir}/id_deploy"
+            -p "${DEPLOY_PORT}"
+            -o StrictHostKeyChecking=yes
+            -o UserKnownHostsFile="${ssh_dir}/known_hosts"
+            -o BatchMode=yes
+            -o ConnectTimeout=15
+          )
+
+          printf '%s' "${GHCR_PULL_TOKEN}" | ssh "${ssh_opts[@]}" "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            "docker login ghcr.io -u $(printf '%q' "${GHCR_USER}") --password-stdin"
+
+          ssh "${ssh_opts[@]}" "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s -- \
+            "${DEPLOY_SOURCE_DIR}" \
+            "${DEPLOY_ENV_FILE}" \
+            "${COMMIT_SHA}" \
+            "${BACKEND_AGENTS_IMAGE}" \
+            "${BACKEND_OMNICORE_IMAGE}" \
+            "${MCP_IMAGE}" <<'REMOTE'
+          set -euo pipefail
+          source_dir="$1"
+          env_file="$2"
+          commit_sha="$3"
+          agents_image="$4"
+          omnicore_image="$5"
+          mcp_image="$6"
+
+          git -C "${source_dir}" fetch --prune origin main
+          git -C "${source_dir}" checkout --detach "${commit_sha}"
+
+          python3 "${source_dir}/deploy/hosted/rollout.py" \
+            --env-file "${env_file}" \
+            --source-dir "${source_dir}" \
+            --backend-agents-image "${agents_image}" \
+            --backend-omnicore-image "${omnicore_image}" \
+            --mcp-image "${mcp_image}"
+
+          api_port="$(grep -E '^WORKSTREAM_API_HOST_PORT=' "${env_file}" | tail -n 1 | cut -d= -f2- || true)"
+          api_port="${api_port:-8000}"
+          curl -fsS --max-time 10 "http://127.0.0.1:${api_port}/api/v1/health" > /dev/null
+          echo "Hosted rollout succeeded for commit ${commit_sha}"
+          REMOTE
