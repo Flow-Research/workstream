@@ -134,7 +134,7 @@ async def inspect_role_history(
             *flags,
             "--cursor",
             first_cursor,
-            status=400,
+            status=422,
         )
         assert denied["code"] == "invalid_cursor"
     # A real foreign stored row, not a nonexistent UUID control.

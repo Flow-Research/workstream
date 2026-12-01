@@ -24,7 +24,6 @@ async def exercise_manager_task_reads(
                 "estimated_time_minutes": 17,
                 "acceptance_criteria": "Evidence is complete.",
                 "rejection_criteria": "Evidence is missing.",
-                "source_ref": "cli-proof",
                 "external_task_id": f"external-{index}",
             },
         )
@@ -139,7 +138,10 @@ async def exercise_manager_task_reads(
             assert result.returncode == 0 and result.stderr == "", result.stderr
             expected = await direct.get(path, headers=headers, params=params)
             assert expected.status_code == 200
-            assert json.loads(result.stdout) == expected.json()
+            expected_body = expected.json()
+            if command[0] == "task" and "etag" in expected.headers:
+                expected_body = expected_body | {"etag": expected.headers["etag"]}
+            assert json.loads(result.stdout) == expected_body
         detail = json.loads(result.stdout)
         assert detail["task_id"] == task_ids[0] and detail["project_id"] == project_id
         assert detail["created_by"] == profiles["cli-manager"]["actor_profile_id"]

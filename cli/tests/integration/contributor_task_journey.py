@@ -177,15 +177,13 @@ async def exercise_contributor_task_reads(
                         "estimated_time_minutes": 17,
                         "acceptance_criteria": "Evidence is complete.",
                         "rejection_criteria": "Evidence is missing.",
-                        "source_ref": "manager-private-source",
                     },
                 )
                 task_id = created["id"]
-                for operation in ("screen", "release"):
-                    transitioned = await post(
-                        f"/api/v1/tasks/{task_id}/{operation}",
-                        {"reason": "Prepare contributor discovery"},
-                    )
+                transitioned = await post(
+                    f"/api/v1/projects/{selected_project}/tasks/{task_id}/publish",
+                    {"reason": "Prepare contributor discovery"},
+                )
                 assert transitioned["status"] == "ready"
                 if selected_project == project:
                     ready_ids.append(task_id)
@@ -229,11 +227,11 @@ async def exercise_contributor_task_reads(
             task_input.write_text(
                 json.dumps({"title": "Denied", "description": "Must not be created"})
             )
-            for action in ("create", "screen", "release"):
+            for action in ("create", "publish"):
                 args = (
                     (project, "--input", str(task_input))
                     if action == "create"
-                    else (project, ready_ids[0], "--reason", "Must not transition")
+                    else (project, draft["id"], "--reason", "Must not transition")
                 )
                 denied = cli(
                     origin,
