@@ -866,6 +866,10 @@
     },
     {
       "group": "auth",
+      "target": "backend/app/modules/authorization/api/guide_document_upload_authorization.py"
+    },
+    {
+      "group": "auth",
       "target": "backend/app/modules/authorization/api/guide_proposal_review.py"
     },
     {
@@ -1171,6 +1175,10 @@
     {
       "group": "auth",
       "target": "backend/app/modules/authorization/guide_compilation_projections.py"
+    },
+    {
+      "group": "auth",
+      "target": "backend/app/modules/authorization/guide_document_upload_authorizations.py"
     },
     {
       "group": "auth",
@@ -2769,7 +2777,7 @@
       "target": "backend/scripts/validate_test_lane_evidence.py"
     }
   ],
-  "authority_digest": "6c75346978678f2bcebf67ce10818d793ed93338a9a18ef4d743fa48d0b7e3a4",
+  "authority_digest": "b0f00e74d415cbdcc089c756e79d5a60500e8e5bad4ad010c58c84fb8b97e50d",
   "protected_base_commit": "7676ce4347db0c9694962a9b587a20765e16eac6",
   "schema": "workstream.behavior-ownership-partition.v1"
 }

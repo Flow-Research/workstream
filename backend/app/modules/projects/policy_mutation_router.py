@@ -121,7 +121,13 @@ def _error(exc: ProjectServiceError) -> StructuredHTTPException:
     return StructuredHTTPException(
         status_code=exc.status_code,
         detail=detail,
-        error_code="invalid_request" if exc.status_code in (400, 422) else "policy_mutation_error",
+        error_code=(
+            "resource_not_found"
+            if exc.status_code == 404
+            else "invalid_request"
+            if exc.status_code in (400, 422)
+            else "policy_mutation_error"
+        ),
         error_message=detail or "Policy mutation failed.",
     )
 
