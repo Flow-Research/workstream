@@ -68,7 +68,7 @@ class HostedRolloutTests(unittest.TestCase):
         )
         self.assertEqual(updates, {"WORKSTREAM_BACKEND_IMAGE": AGENTS_DIGEST})
 
-    def test_rollout_runs_pull_migrate_stop_up_and_preserves_env_mode(self) -> None:
+    def test_rollout_from_ghcr_resolves_digests_and_runs_health_check(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             compose_py = root / "deploy" / "hosted" / "compose.py"
@@ -78,6 +78,7 @@ class HostedRolloutTests(unittest.TestCase):
             original = (
                 "# Operator release config\n"
                 "COMPOSE_PROJECT_NAME=workstream-release\n"
+                "WORKSTREAM_API_HOST_PORT=8010\n"
                 f"WORKSTREAM_BACKEND_IMAGE={OLD_BACKEND}\n"
                 f"WORKSTREAM_MODEL_PROXY_IMAGE={OLD_PROXY}\n"
                 f"WORKSTREAM_MCP_IMAGE={OLD_MCP}\n"
@@ -87,20 +88,32 @@ class HostedRolloutTests(unittest.TestCase):
             env_file.chmod(0o600)
 
             commands: list[list[str]] = []
+            health_ports: list[str] = []
 
             def fake_runner(argv: list[str], *, cwd: Path | None = None) -> None:
                 commands.append(argv)
 
+            def fake_capturer(argv: list[str], *, cwd: Path | None = None) -> str:
+                if argv[:2] == ["git", "-C"]:
+                    return "abcdef1234567890abcdef1234567890abcdef12"
+                tag = argv[-1]
+                if "backend-agents:" in tag:
+                    return AGENTS_DIGEST
+                if "mcp:" in tag:
+                    return MCP_DIGEST
+                raise AssertionError(f"unexpected inspect tag: {tag}")
+
             rollout_mod.rollout(
                 env_file=env_file,
                 source_dir=root,
-                backend_agents_image=AGENTS_DIGEST,
-                backend_omnicore_image=OMNICORE_DIGEST,
-                mcp_image=MCP_DIGEST,
+                from_ghcr=True,
                 runner=fake_runner,
+                capturer=fake_capturer,
+                health_checker=health_ports.append,
             )
 
             self.assertEqual(env_file.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(health_ports, ["8010"])
             updated = env_file.read_text(encoding="utf-8")
             self.assertIn("# Operator release config", updated)
             self.assertIn(f"WORKSTREAM_BACKEND_IMAGE={AGENTS_DIGEST}", updated)
@@ -111,8 +124,8 @@ class HostedRolloutTests(unittest.TestCase):
             self.assertEqual(
                 pulled,
                 [
-                    ["docker", "pull", AGENTS_DIGEST],
-                    ["docker", "pull", MCP_DIGEST],
+                    ["docker", "pull", "ghcr.io/flow-research/workstream/backend-agents:sha-abcdef123456"],
+                    ["docker", "pull", "ghcr.io/flow-research/workstream/mcp:sha-abcdef123456"],
                 ],
             )
             compose_cmds = [cmd[4:] for cmd in commands if cmd[:2] != ["docker", "pull"]]
@@ -125,7 +138,7 @@ class HostedRolloutTests(unittest.TestCase):
                 ],
             )
 
-    def test_rollout_restores_backup_and_resumes_on_failure(self) -> None:
+    def test_rollout_restores_backup_and_resumes_on_healthcheck_failure(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             compose_py = root / "deploy" / "hosted" / "compose.py"
@@ -140,10 +153,11 @@ class HostedRolloutTests(unittest.TestCase):
 
             commands: list[list[str]] = []
 
-            def failing_runner(argv: list[str], *, cwd: Path | None = None) -> None:
+            def fake_runner(argv: list[str], *, cwd: Path | None = None) -> None:
                 commands.append(argv)
-                if "up" in argv:
-                    raise rollout_mod.RolloutError("healthcheck failed")
+
+            def failing_health(_port: str) -> None:
+                raise rollout_mod.RolloutError("healthcheck failed")
 
             with self.assertRaises(rollout_mod.RolloutError):
                 rollout_mod.rollout(
@@ -151,7 +165,8 @@ class HostedRolloutTests(unittest.TestCase):
                     source_dir=root,
                     backend_agents_image=AGENTS_DIGEST,
                     backend_omnicore_image=OMNICORE_DIGEST,
-                    runner=failing_runner,
+                    runner=fake_runner,
+                    health_checker=failing_health,
                 )
 
             self.assertEqual(env_file.read_text(encoding="utf-8"), original)

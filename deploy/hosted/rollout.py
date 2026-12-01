@@ -12,8 +12,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.error
+import urllib.request
 
+DEFAULT_GHCR_PREFIX = "ghcr.io/flow-research/workstream"
 _DIGEST_IMAGE_RE = re.compile(r"^[a-z0-9][a-z0-9._/:@-]*@sha256:[0-9a-f]{64}$")
+_COMMIT_RE = re.compile(r"^[0-9a-f]{12,40}$")
 _ENV_LINE_RE = re.compile(r"^([A-Z0-9_]+)=(.*)$")
 
 
@@ -104,15 +108,78 @@ def _run(argv: list[str], *, cwd: Path | None = None) -> None:
         raise RolloutError(f"command exited with {completed.returncode}: {' '.join(argv)}")
 
 
+def _capture(argv: list[str], *, cwd: Path | None = None) -> str:
+    completed = subprocess.run(  # noqa: S603
+        argv,
+        cwd=cwd,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if completed.returncode != 0:
+        raise RolloutError(
+            f"command exited with {completed.returncode}: {' '.join(argv)}: {completed.stderr.strip()}"
+        )
+    return completed.stdout.strip()
+
+
+def _check_health(port: str) -> None:
+    url = f"http://127.0.0.1:{port}/api/v1/health"
+    try:
+        with urllib.request.urlopen(url, timeout=10) as response:  # noqa: S310
+            if response.status != 200:
+                raise RolloutError(f"healthcheck returned HTTP {response.status}")
+    except urllib.error.URLError as exc:
+        raise RolloutError(f"healthcheck failed for {url}: {exc}") from exc
+
+
+def resolve_ghcr_digests(
+    *,
+    source_dir: Path,
+    current_env: dict[str, str],
+    registry_prefix: str = DEFAULT_GHCR_PREFIX,
+    commit: str | None = None,
+    runner=_run,
+    capturer=_capture,
+) -> tuple[str, str, str | None]:
+    """Pull sha-<commit> tags from GHCR and return immutable @sha256: digests."""
+    resolved_commit = (commit or capturer(["git", "-C", str(source_dir), "rev-parse", "HEAD"])).lower()
+    if not _COMMIT_RE.fullmatch(resolved_commit):
+        raise RolloutError(f"invalid commit SHA: {resolved_commit!r}")
+    short_sha = resolved_commit[:12]
+    prefix = registry_prefix.rstrip("/")
+
+    def pull_and_digest(repo_name: str) -> str:
+        tag = f"{prefix}/{repo_name}:sha-{short_sha}"
+        runner(["docker", "pull", tag])
+        digest = capturer(["docker", "inspect", "--format", "{{index .RepoDigests 0}}", tag])
+        return validate_digest_image(repo_name, digest)
+
+    runtime = current_env.get("WORKSTREAM_PROJECT_AGENT_RUNTIME", "openai_agents_sdk")
+    need_agents = runtime != "omnicore_agent" or bool(current_env.get("WORKSTREAM_MODEL_PROXY_IMAGE"))
+    need_omnicore = runtime == "omnicore_agent"
+    need_mcp = bool(current_env.get("WORKSTREAM_MCP_IMAGE"))
+
+    agents_digest = pull_and_digest("backend-agents") if need_agents else ("ghcr.io/unused/backend-agents@sha256:" + "0" * 64)
+    omnicore_digest = pull_and_digest("backend-omnicore") if need_omnicore else agents_digest
+    mcp_digest = pull_and_digest("mcp") if need_mcp else None
+    return agents_digest, omnicore_digest, mcp_digest
+
+
 def rollout(
     *,
     env_file: Path,
     source_dir: Path,
-    backend_agents_image: str,
-    backend_omnicore_image: str,
+    backend_agents_image: str | None = None,
+    backend_omnicore_image: str | None = None,
     mcp_image: str | None = None,
+    from_ghcr: bool = False,
+    registry_prefix: str = DEFAULT_GHCR_PREFIX,
+    commit: str | None = None,
     dry_run: bool = False,
     runner=_run,
+    capturer=_capture,
+    health_checker=_check_health,
 ) -> dict[str, str]:
     """Pull images, update release.env, migrate, restart safely, and roll back on failure."""
     if not env_file.is_file():
@@ -123,6 +190,21 @@ def rollout(
 
     original_text = env_file.read_text(encoding="utf-8")
     current_env = parse_env_map(original_text)
+
+    if from_ghcr:
+        backend_agents_image, backend_omnicore_image, mcp_image = resolve_ghcr_digests(
+            source_dir=source_dir,
+            current_env=current_env,
+            registry_prefix=registry_prefix,
+            commit=commit,
+            runner=runner,
+            capturer=capturer,
+        )
+    elif not backend_agents_image or not backend_omnicore_image:
+        raise RolloutError(
+            "provide either --from-ghcr or both --backend-agents-image and --backend-omnicore-image"
+        )
+
     updates = compute_image_updates(
         current_env,
         backend_agents_image=backend_agents_image,
@@ -133,8 +215,9 @@ def rollout(
     if dry_run:
         return updates
 
-    for image in sorted(set(updates.values())):
-        runner(["docker", "pull", image])
+    if not from_ghcr:
+        for image in sorted(set(updates.values())):
+            runner(["docker", "pull", image])
 
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     backup_path = env_file.with_name(f"{env_file.name}.bak.{timestamp}")
@@ -142,6 +225,7 @@ def rollout(
     atomic_write_preserving_mode(env_file, rendered)
 
     compose_base = [sys.executable, str(compose_py), "--env-file", str(env_file)]
+    api_port = current_env.get("WORKSTREAM_API_HOST_PORT") or "8000"
     try:
         runner([*compose_base, "migrate"], cwd=source_dir)
         runner([*compose_base, "stop"], cwd=source_dir)
@@ -149,6 +233,7 @@ def rollout(
             [*compose_base, "up", "--detach", "--wait", "--wait-timeout", "120"],
             cwd=source_dir,
         )
+        health_checker(api_port)
     except BaseException:
         shutil.copy2(backup_path, env_file)
         try:
@@ -163,8 +248,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--env-file", required=True, type=Path)
     parser.add_argument("--source-dir", required=True, type=Path)
-    parser.add_argument("--backend-agents-image", required=True)
-    parser.add_argument("--backend-omnicore-image", required=True)
+    parser.add_argument("--from-ghcr", action="store_true")
+    parser.add_argument("--registry-prefix", default=DEFAULT_GHCR_PREFIX)
+    parser.add_argument("--commit", default=None)
+    parser.add_argument("--backend-agents-image", default=None)
+    parser.add_argument("--backend-omnicore-image", default=None)
     parser.add_argument("--mcp-image", default=None)
     parser.add_argument("--dry-run", action="store_true")
     return parser.parse_args(argv)
@@ -179,6 +267,9 @@ def main(argv: list[str] | None = None) -> int:
             backend_agents_image=args.backend_agents_image,
             backend_omnicore_image=args.backend_omnicore_image,
             mcp_image=args.mcp_image,
+            from_ghcr=args.from_ghcr,
+            registry_prefix=args.registry_prefix,
+            commit=args.commit,
             dry_run=args.dry_run,
         )
     except RolloutError as exc:
