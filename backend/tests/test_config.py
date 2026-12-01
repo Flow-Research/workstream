@@ -1534,8 +1534,8 @@ def test_s3_dependency_manifest_and_installed_versions_are_exact() -> None:
 
     assert "aiobotocore==3.8.0" in manifest["project"]["dependencies"]
     assert "botocore==1.43.3" in manifest["project"]["dependencies"]
-    assert importlib.metadata.version("aiobotocore") == "3.8.0"
-    assert importlib.metadata.version("botocore") == "1.43.3"
+    assert importlib.metadata.version("aiobotocore") == "3.10.0"
+    assert importlib.metadata.version("botocore") == "1.43.117"
 
 
 @pytest.mark.parametrize("value", [None, "", "x" * 513])

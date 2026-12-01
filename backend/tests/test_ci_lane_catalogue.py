@@ -320,8 +320,8 @@ def test_semantic_family_membership_has_an_independent_fingerprint() -> None:
     """A catalogue-internal move across semantic families must fail this contract."""
     expected = {
         "shared": (
-            273,
-            "0ac8c98c885ffe4c7a8a711d89662e4034b1974d198439a6e7607f10ae4175cf",
+            274,
+            "3307d9da8f9232d3cc8f049e80444fcbc4e961581cdff41750dffeb519521d7f",
         ),
         "project": (
             232,

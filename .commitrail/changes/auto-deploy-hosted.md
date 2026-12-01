@@ -18,9 +18,14 @@ Eliminate duplicate backend image builds, reduce hosted worker container sprawl 
 - `.github/workflows/release-images.yml`
 - `backend/pyproject.toml`
 - `backend/uv.lock`
+- `backend/app/adapters/project_agents/omnicore_profile.py`
+- `backend/app/adapters/project_agents/openai_profile.py`
 - `backend/app/workers/supervisor.py`
 - `backend/scripts/behavior_ownership.py`
 - `backend/scripts/test_lane_catalogue.py`
+- `backend/tests/test_ci_lane_catalogue.py`
+- `backend/tests/test_config.py`
+- `backend/tests/test_project_agent_sdk_installation.py`
 - `backend/tests/test_worker_supervisor.py`
 - `docker/backend/Dockerfile.release`
 - `docker/backend/Dockerfile.dev`

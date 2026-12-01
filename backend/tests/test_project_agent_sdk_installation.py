@@ -50,21 +50,21 @@ def _exported_versions(extra: str | None, *, python: str = "3.12") -> dict[str, 
 def test_project_agent_sdk_extras_keep_exact_isolated_resolutions() -> None:
     agents = _exported_versions("agents")
     assert agents["openai-agents"] == "0.24.0"
-    assert agents["openai"] == "3.37.0"
+    assert agents["openai"] == "3.61.0"
     assert "omnicoreagent" not in agents
     assert "litellm" not in agents
 
     omnicore = _exported_versions("omnicore")
-    assert omnicore["omnicoreagent"] == "0.6.0"
-    assert omnicore["litellm"] == "1.106.2"
-    assert omnicore["openai"] == "2.54.0"
-    assert omnicore["boto3"] == "1.43.3"
+    assert omnicore["omnicoreagent"] == "0.6.1"
+    assert omnicore["litellm"] == "1.111.1"
+    assert omnicore["openai"] == "3.61.0"
+    assert omnicore["boto3"] == "1.43.117"
     assert "openai-agents" not in omnicore
 
     for selection in (agents, omnicore):
         assert selection["pydantic"] == "2.13.5"
-        assert selection["aiobotocore"] == "3.8.0"
-        assert selection["botocore"] == "1.43.3"
+        assert selection["aiobotocore"] == "3.10.0"
+        assert selection["botocore"] == "1.43.117"
 
 
 def test_base_python_311_selection_excludes_both_agent_sdk_environments() -> None:
@@ -74,7 +74,7 @@ def test_base_python_311_selection_excludes_both_agent_sdk_environments() -> Non
     assert "litellm" not in base
 
 
-def test_project_agent_sdk_extras_fail_closed_when_co_selected() -> None:
+def test_project_agent_sdk_extras_co_select_cleanly_in_unified_resolution() -> None:
     uv = shutil.which("uv")
     assert uv is not None, "the frozen dependency proof requires uv"
     completed = subprocess.run(
@@ -99,8 +99,16 @@ def test_project_agent_sdk_extras_fail_closed_when_co_selected() -> None:
         capture_output=True,
         text=True,
     )
-    assert completed.returncode != 0
-    assert "incompatible with the declared conflicts" in completed.stderr
+    assert completed.returncode == 0, completed.stderr
+    versions: dict[str, str] = {}
+    for line in completed.stdout.splitlines():
+        match = _PIN.match(line)
+        if match is not None:
+            versions[match.group(1).lower().replace("_", "-")] = match.group(2)
+    assert versions["openai-agents"] == "0.24.0"
+    assert versions["omnicoreagent"] == "0.6.1"
+    assert versions["litellm"] == "1.111.1"
+    assert versions["openai"] == "3.61.0"
 
 
 def test_omnicore_selection_retains_base_python_support_and_requires_python_312() -> None:
@@ -108,11 +116,11 @@ def test_omnicore_selection_retains_base_python_support_and_requires_python_312(
         project = tomllib.load(source)
     assert project["project"]["requires-python"] == ">=3.11,<3.13"
     assert project["project"]["optional-dependencies"]["omnicore"] == [
-        "omnicoreagent==0.6.0; python_version >= '3.12'",
-        "litellm==1.106.2; python_version >= '3.12'",
-        "openai==2.54.0; python_version >= '3.12'",
+        "omnicoreagent==0.6.1; python_version >= '3.12'",
+        "litellm==1.111.1; python_version >= '3.12'",
+        "openai==3.61.0; python_version >= '3.12'",
     ]
-    assert project["tool"]["uv"]["conflicts"] == [[{"extra": "agents"}, {"extra": "omnicore"}]]
+    assert "conflicts" not in project.get("tool", {}).get("uv", {})
 
 
 def test_shared_worker_dependency_supports_no_prefetch_control() -> None:

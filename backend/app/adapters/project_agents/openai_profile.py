@@ -11,7 +11,7 @@ from app.interfaces.project_guide_runtime import AdapterProfileValue
 
 OPENAI_AGENTS_PROFILE_KEY = "openai_agents_sdk.v1"
 OPENAI_AGENTS_SDK_VERSION = "0.24.0"
-OPENAI_SDK_VERSION = "3.37.0"
+OPENAI_SDK_VERSION = "3.61.0"
 
 _DEFAULTS: dict[str, AdapterProfileValue] = {
     "profile_key": OPENAI_AGENTS_PROFILE_KEY,

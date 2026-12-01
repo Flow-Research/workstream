@@ -152,6 +152,7 @@ SHARED_FOUNDATION_MODULES = (
     "tests/test_aws_direct_user_artifact_consumers.py",
     "tests/test_aws_direct_user_config.py",
     "tests/test_config.py",
+    "tests/test_worker_supervisor.py",
     "tests/test_compensation.py",
     "tests/compensation/test_adapter_binding_api.py",
     "tests/compensation/test_adapter_binding_authorization_failures.py",
@@ -684,7 +685,6 @@ OBSERVABILITY_MODULES = (
     "tests/test_observability.py",
     "tests/test_observability_otlp.py",
     "tests/test_celery_observability.py",
-    "tests/test_worker_supervisor.py",
 )
 
 # Routing PREP proofs share the project-policy family partition.
