@@ -99,7 +99,10 @@ async def test_legacy_response_recovery_defaults_true_and_retains_v1_hash():
             "guide_id": str(case[6]),
             "policy_kind": "review",
             "if_match": NO_CURRENT_POLICY_ETAG,
-            "semantics": _payload().model_dump(mode="json", exclude={"human_review_required"}),
+            "semantics": {
+                **_payload().model_dump(mode="json", exclude={"human_review_required"}),
+                "reject_policy": "return_to_ready",
+            },
             "idempotency_key": str(key),
         }
     )

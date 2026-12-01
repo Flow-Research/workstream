@@ -25,8 +25,31 @@ class ReviewPacketRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def store(self, lease_id: UUID, membership: ReviewPacketMembership) -> ReviewPacketStored:
+    async def store(
+        self,
+        lease_id: UUID,
+        membership: ReviewPacketMembership,
+        *,
+        packet_manifest_id: UUID | None = None,
+    ) -> ReviewPacketStored:
         project_id = membership.request.project_id
+        queue_entry_id = await self._session.scalar(
+            select(ReviewLease.review_queue_entry_id).where(
+                ReviewLease.id == lease_id,
+                ReviewLease.project_id == str(project_id),
+            )
+        )
+        if queue_entry_id is None:
+            raise ReviewPacketMembershipUnavailable()
+        queue = await self._session.scalar(
+            select(ReviewQueueEntry)
+            .where(
+                ReviewQueueEntry.id == queue_entry_id,
+                ReviewQueueEntry.project_id == str(project_id),
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         lease = await self._session.scalar(
             select(ReviewLease)
             .where(
@@ -36,33 +59,26 @@ class ReviewPacketRepository:
             .with_for_update()
             .execution_options(populate_existing=True)
         )
-        if lease is None:
+        if lease is None or queue is None or lease.review_queue_entry_id != queue.id:
             raise ReviewPacketMembershipUnavailable()
-        queue = await self._session.scalar(
-            select(ReviewQueueEntry)
-            .where(
-                ReviewQueueEntry.id == lease.review_queue_entry_id,
-                ReviewQueueEntry.project_id == str(project_id),
-            )
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
         existing = await self.read(project_id, lease_id)
         if existing is not None:
-            if existing.membership != membership:
+            if existing.membership != membership or (
+                packet_manifest_id is not None
+                and existing.packet_manifest_id != packet_manifest_id
+            ):
                 raise ReviewPacketConflict()
             return existing
         database_now = await self._session.scalar(select(func.clock_timestamp()))
         if (
-            queue is None
-            or lease.status != "active"
+            lease.status != "active"
             or lease.expires_at <= database_now
             or queue.queue_state != "leased"
             or queue.active_lease_id != lease.id
         ):
             raise ReviewPacketMembershipUnavailable()
         packet = ReviewPacketManifest(
-            id=new_record_id(),
+            id=packet_manifest_id or new_record_id(),
             review_lease_id=lease_id,
             review_queue_entry_id=queue.id,
             packet_manifest_generation=lease.attempt_generation,

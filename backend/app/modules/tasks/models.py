@@ -454,7 +454,7 @@ class Submission(Base):
         ),
         CheckConstraint(
             "status_reason is null or (attempt_status='rejected' and "
-            "status_reason in ('revision_deadline_expired','revision_limit_reached')) or "
+            "status_reason in ('revision_deadline_expired','revision_limit_reached','human_review_rejected')) or "
             "(attempt_status='needs_revision' and "
             "status_reason='checker_coverage_incomplete')",
             name="status_reason",
@@ -960,3 +960,80 @@ class TaskImportBatchCommandReceipt(Base):
     verification_receipt_id: Mapped[str | None] = mapped_column(ForeignKey("artifact_verification_receipts.id", ondelete="RESTRICT", deferrable=True, initially="DEFERRED"))
     operation_receipt_id: Mapped[str | None] = mapped_column(ForeignKey("artifact_operation_receipts.id", ondelete="RESTRICT", deferrable=True, initially="DEFERRED"))
     observation_receipt_id: Mapped[str | None] = mapped_column(ForeignKey("artifact_put_observation_receipts.id", ondelete="RESTRICT", deferrable=True, initially="DEFERRED"))
+
+
+class SubmissionFindingResponse(Base):
+    """Immutable contributor response to one human review finding on a successor Submission."""
+
+    __tablename__ = "submission_finding_responses"
+    __table_args__ = (
+        UniqueConstraint(
+            "submission_id",
+            "finding_id",
+            name="uq_submission_finding_responses_submission_finding",
+        ),
+        UniqueConstraint(
+            "submission_id",
+            "item_order",
+            name="uq_submission_finding_responses_order",
+        ),
+        ForeignKeyConstraint(
+            ["task_id", "project_id"],
+            ["workstream_tasks.id", "workstream_tasks.project_id"],
+            name="fk_submission_finding_responses_task",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["task_assignment_id", "task_id", "contributor_id"],
+            ["task_assignments.id", "task_assignments.task_id", "task_assignments.contributor_id"],
+            name="fk_submission_finding_responses_assignment",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "(get_byte(uuid_send(id), 6) >> 4) = 7 and (get_byte(uuid_send(id), 8) & 192) = 128",
+            name="id_uuid7",
+        ),
+        CheckConstraint("item_order between 0 and 99", name="order"),
+        CheckConstraint(
+            "length(btrim(response_text)) between 1 and 4000 and response_text ~ '[^[:space:]]'",
+            name="response_text",
+        ),
+        Index("ix_submission_finding_responses_finding", "finding_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(), primary_key=True)
+    project_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey(
+            "projects.id",
+            name="fk_submission_finding_responses_project",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+    )
+    task_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    task_assignment_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    submission_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey(
+            "submissions.id",
+            name="fk_submission_finding_responses_submission",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+    )
+    finding_id: Mapped[UUID] = mapped_column(
+        Uuid(),
+        ForeignKey(
+            "review_findings.id",
+            name="fk_submission_finding_responses_finding",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+    )
+    contributor_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    item_order: Mapped[int] = mapped_column(Integer, nullable=False)
+    response_text: Mapped[str] = mapped_column(String(4000), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("clock_timestamp()")
+    )
