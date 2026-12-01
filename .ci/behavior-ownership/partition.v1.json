@@ -2777,6 +2777,10 @@
       "target": "backend/app/workers/source_cleanup_topology.py"
     },
     {
+      "group": "shared",
+      "target": "backend/app/workers/supervisor.py"
+    },
+    {
       "group": "lifecycle",
       "target": "backend/app/workers/task_settings.py"
     },
@@ -2933,7 +2937,7 @@
       "target": "backend/scripts/validate_test_lane_evidence.py"
     }
   ],
-  "authority_digest": "0ddc9c7a488aadca39e6979a570c28988b7f197d738f2abed4237db842121454",
+  "authority_digest": "eeaca3998762644944fc4e0aaf92aea70bbf4b95f18ed69e82348bd598ed1283",
   "protected_base_commit": "7676ce4347db0c9694962a9b587a20765e16eac6",
   "schema": "workstream.behavior-ownership-partition.v1"
 }

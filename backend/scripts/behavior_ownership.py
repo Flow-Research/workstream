@@ -1392,6 +1392,7 @@ def _validate_additive_partition_transition(
         | PROJECT_CATALOGUE_TARGETS
         | FORGE_PROOF_FACTS_TARGETS
         | SUBMISSION_INTAKE_TARGETS
+        | frozenset({"backend/app/workers/supervisor.py"})
     )
     expected_additions = (approved_additions & additions) - set(trusted_targets)
     if POL_03A_DECLARATIVE_MODEL_TARGET in additions:

@@ -1,5 +1,5 @@
 services:
-  worker:
+  guide-setup-worker:
     environment:
       WORKSTREAM_CHECKER_MODEL_PROXY_SOCKET: ${WORKSTREAM_DEPLOYMENT_ROOT:-/var/lib/workstream}/model-runtime/model.sock
     volumes:
@@ -10,7 +10,7 @@ services:
     depends_on:
       model-proxy:
         condition: service_healthy
-  outbox-worker:
+  submission-evaluation-worker:
     environment:
       WORKSTREAM_CHECKER_MODEL_PROXY_SOCKET: ${WORKSTREAM_DEPLOYMENT_ROOT:-/var/lib/workstream}/model-runtime/model.sock
     volumes:

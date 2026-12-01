@@ -1,0 +1,82 @@
+name: Publish Hosted Release Images
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-hosted-images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish-images:
+    name: Build and publish digest-pinned GHCR images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout exact commit
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: Compute image repository names
+        id: meta
+        run: |
+          set -euo pipefail
+          repo_lower="$(printf '%s' "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          short_sha="${GITHUB_SHA:0:12}"
+          {
+            echo "commit_sha=${GITHUB_SHA}"
+            echo "short_sha=${short_sha}"
+            echo "registry_prefix=ghcr.io/${repo_lower}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Log in to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${GHCR_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Build and push backend and mcp images
+        env:
+          PREFIX: ${{ steps.meta.outputs.registry_prefix }}
+          SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
+        run: |
+          set -euo pipefail
+          backend_tag="${PREFIX}/backend:sha-${SHORT_SHA}"
+          mcp_tag="${PREFIX}/mcp:sha-${SHORT_SHA}"
+
+          docker build --platform linux/amd64 \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --file docker/backend/Dockerfile.release \
+            --tag "${backend_tag}" .
+          docker push "${backend_tag}"
+          backend_digest="$(docker inspect --format '{{index .RepoDigests 0}}' "${backend_tag}")"
+
+          docker build --platform linux/amd64 \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --file mcp_server/Dockerfile \
+            --tag "${mcp_tag}" .
+          docker push "${mcp_tag}"
+          mcp_digest="$(docker inspect --format '{{index .RepoDigests 0}}' "${mcp_tag}")"
+
+          {
+            echo "### Published Workstream Release Images (\`${SHORT_SHA}\`)"
+            echo "- \`backend\`: \`${backend_digest}\`"
+            echo "- \`mcp\`: \`${mcp_digest}\`"
+            echo ""
+            echo "### Roll out on your hosted server"
+            echo '```bash'
+            echo "cd /opt/workstream/source && git fetch origin main && git checkout --detach ${GITHUB_SHA} && \\"
+            echo "  python3 deploy/hosted/rollout.py --env-file /etc/workstream/release.env --source-dir /opt/workstream/source --from-ghcr"
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"

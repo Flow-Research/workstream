@@ -111,15 +111,15 @@ receive only an invocation-local relay socket. A hosted setup worker receives th
 global socket directory read-only; it does not own the socket and receives no
 provider key. API and Beat receive neither socket nor provider credential.
 
-Hosted inference uses a dedicated digest-pinned `agents` backend image for the
-proxy even when the setup worker uses the mutually exclusive `omnicore` image.
-The proxy image contains the pinned OpenAI input-count/Responses dependencies and
-the OpenRouter HTTP adapter. Its entrypoint validates the root-owned SDK marker
-before reading only the configured proxy-only provider secrets. An OpenRouter-only
-deployment needs no OpenAI key. Nonempty provider secret-file paths select the
-corresponding hosted overlays; inference setup requires its selected provider,
-while enabled `manager_authored` composition requires at least one provider for
-POST. A missing credential for the locked POST profile fails before paid dispatch.
+Hosted inference uses the same unified digest-pinned backend image for both
+runtime processes and `model-proxy`. The unified image installs both the pinned OpenAI
+Agents SDK (`openai 3.x`) and `omnicoreagent` extras together. Its entrypoint
+validates the root-owned `unified` SDK marker before reading only the
+configured proxy-only provider secrets. An OpenRouter-only deployment needs no
+OpenAI key. Nonempty provider secret-file paths select the corresponding hosted
+overlays; inference setup requires its selected provider, while enabled
+`manager_authored` composition requires at least one provider for POST. A
+missing credential for the locked POST profile fails before paid dispatch.
 Proxy enablement is independent of setup runtime selection.
 See
 [`deploy/hosted/README.md`](../deploy/hosted/README.md).

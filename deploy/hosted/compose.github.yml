@@ -1,5 +1,5 @@
 services:
-  worker:
+  guide-setup-worker:
     environment:
       WORKSTREAM_GITHUB_APP_ID: ${WORKSTREAM_GITHUB_APP_ID:?set the GitHub App ID}
       WORKSTREAM_GITHUB_APP_INSTALLATION_ID: ${WORKSTREAM_GITHUB_APP_INSTALLATION_ID:-}

@@ -423,7 +423,7 @@ async def _send_guard_request(
         "Accept": "*/*",
         "Accept-Encoding": "gzip, deflate",
         "Connection": "keep-alive",
-        "User-Agent": "litellm/1.106.2",
+        "User-Agent": "litellm/1.111.1",
         "HTTP-Referer": "https://litellm.ai",
         "X-Title": "liteLLM",
         "Authorization": "Bearer synthetic-omnicore-test-key",

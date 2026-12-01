@@ -164,13 +164,13 @@ class HostedReleaseConfigTests(unittest.TestCase):
         preflight.validate_compose(rendered, values)
         services = rendered["services"]
         self.assertIn("model-proxy", services)
-        self.assertIn("guide-document-parser", services["worker"]["depends_on"])
-        self.assertIn("model-proxy", services["worker"]["depends_on"])
-        self.assertEqual(services["outbox-worker"]["depends_on"]["model-proxy"],
+        self.assertIn("guide-document-parser", services["guide-setup-worker"]["depends_on"])
+        self.assertIn("model-proxy", services["guide-setup-worker"]["depends_on"])
+        self.assertEqual(services["submission-evaluation-worker"]["depends_on"]["model-proxy"],
                          {"condition": "service_healthy", "required": True})
         paths = preflight.deployment_paths(values)
         self.assertEqual(
-            services["worker"]["environment"]["WORKSTREAM_CHECKER_MODEL_PROXY_SOCKET"],
+            services["guide-setup-worker"]["environment"]["WORKSTREAM_CHECKER_MODEL_PROXY_SOCKET"],
             str(paths.model_socket),
         )
         self.assertEqual(
@@ -180,22 +180,22 @@ class HostedReleaseConfigTests(unittest.TestCase):
         self.assertNotIn(
             "WORKSTREAM_CHECKER_MODEL_PROXY_SOCKET", services["api"]["environment"]
         )
-        worker_model_mount = preflight._service_mounts(services["worker"])[
+        worker_model_mount = preflight._service_mounts(services["guide-setup-worker"])[
             str(paths.model_socket.parent)
         ]
         self.assertEqual(worker_model_mount["source"], str(paths.model_socket.parent))
         self.assertTrue(worker_model_mount["read_only"])
         self.assertEqual(
-            services["outbox-worker"]["environment"]["WORKSTREAM_CHECKER_MODEL_PROXY_SOCKET"],
+            services["submission-evaluation-worker"]["environment"]["WORKSTREAM_CHECKER_MODEL_PROXY_SOCKET"],
             str(paths.model_socket),
         )
-        self.assertTrue(preflight._service_mounts(services["outbox-worker"])[
+        self.assertTrue(preflight._service_mounts(services["submission-evaluation-worker"])[
             str(paths.model_socket.parent)]["read_only"])
         changed = copy.deepcopy(rendered)
-        del changed["services"]["outbox-worker"]["depends_on"]["model-proxy"]
-        with self.assertRaisesRegex(preflight.PreflightError, "outbox worker must wait"):
+        del changed["services"]["submission-evaluation-worker"]["depends_on"]["model-proxy"]
+        with self.assertRaisesRegex(preflight.PreflightError, "submission-evaluation-worker must wait"):
             preflight.validate_compose(changed, values)
-        for role in ("api", "worker"):
+        for role in ("api", "guide-setup-worker"):
             self.assertFalse(
                 {
                     "WORKSTREAM_EXTERNAL_CHECKER_SERVICE_SOCKET",
@@ -204,7 +204,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
                 & services[role]["environment"].keys()
             )
             self.assertNotIn(str(paths.socket_root), preflight._service_mounts(services[role]))
-        for role in ("api", "worker", "model-proxy"):
+        for role in ("api", "guide-setup-worker", "model-proxy"):
             mounts = preflight._service_mounts(services[role])
             self.assertEqual(
                 services[role]["environment"][
@@ -230,7 +230,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
                 str(preflight.DIRECT_USER_CREDENTIAL_TARGET),
                 preflight._service_mounts(services[role]),
             )
-        services["worker"]["environment"]["WORKSTREAM_ARTIFACT_INTAKE_SERVICE_SOCKET"] = str(paths.socket)
+        services["guide-setup-worker"]["environment"]["WORKSTREAM_ARTIFACT_INTAKE_SERVICE_SOCKET"] = str(paths.socket)
         with self.assertRaisesRegex(preflight.PreflightError, "environment"):
             preflight.validate_compose(rendered, values)
         with self.assertRaisesRegex(preflight.PreflightError, "unsupported key"):
@@ -305,33 +305,26 @@ class HostedReleaseConfigTests(unittest.TestCase):
         rendered = preflight.render_compose(self.environment_path, values)
         preflight.validate_compose(rendered, values)
         services = rendered["services"]
-        expected = {
-            "submission-finalization-worker": (
-                "--queues=workstream.submission_finalization",
-                str(self.direct_user_credentials),
-            ),
-            "submission-source-cleanup-worker": (
-                "--queues=workstream.source_cleanup",
-                str(self.cleanup_user_credentials),
-            ),
-        }
-        for name, (queue, credential) in expected.items():
-            service = services[name]
-            self.assertIn(queue, service["command"])
-            self.assertEqual(
-                preflight._service_mounts(service)[
-                    str(preflight.DIRECT_USER_CREDENTIAL_TARGET)
-                ]["source"],
-                credential,
-            )
-            self.assertEqual(
-                {secret["source"] for secret in service["secrets"]},
-                {"database_url", "celery_broker_url"},
-            )
-            self.assertFalse(
-                set(preflight.REMOTE_RUNNER_ENVIRONMENT_KEYS)
-                & set(service["environment"])
-            )
+        cleanup = services["submission-source-cleanup-worker"]
+        self.assertIn("--queues=workstream.source_cleanup", cleanup["command"])
+        self.assertEqual(
+            preflight._service_mounts(cleanup)[
+                str(preflight.DIRECT_USER_CREDENTIAL_TARGET)
+            ]["source"],
+            str(self.cleanup_user_credentials),
+        )
+        self.assertEqual(
+            {secret["source"] for secret in cleanup["secrets"]},
+            {"database_url", "celery_broker_url"},
+        )
+        self.assertFalse(
+            set(preflight.REMOTE_RUNNER_ENVIRONMENT_KEYS)
+            & set(cleanup["environment"])
+        )
+        self.assertIn(
+            "workstream.submission_finalization:submission-finalization:WORKSTREAM_FINALIZATION_CONCURRENCY:1",
+            services["submission-evaluation-worker"]["command"],
+        )
         for name, service in services.items():
             mounts = preflight._service_mounts(service)
             if name != "submission-source-cleanup-worker":
@@ -340,7 +333,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
                     {str(mount.get("source")) for mount in mounts.values()},
                 )
         changed = copy.deepcopy(rendered)
-        changed["services"]["submission-finalization-worker"]["command"].append(
+        changed["services"]["submission-source-cleanup-worker"]["command"].append(
             "--queues=celery"
         )
         with self.assertRaisesRegex(preflight.PreflightError, "exclusive worker"):
@@ -350,7 +343,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
         disabled = self.app_environment()
         rendered = preflight.render_compose(self.environment_path, disabled)
         worker = preflight.FEEDBACK_EMAIL_WORKER
-        self.assertNotIn(worker, rendered["services"])
+        self.assertNotIn(preflight.RESEND_KEY_FILE, rendered["services"][worker]["environment"])
         with self.assertRaises(preflight.PreflightError):
             preflight.validate_environment(disabled | {preflight.RESEND_KEY_FILE: "relative-resend-key"})
         values = disabled | {
@@ -368,13 +361,22 @@ class HostedReleaseConfigTests(unittest.TestCase):
              if any(secret.get("source") == "resend_api_key" for secret in item.get("secrets", []))],
             [worker],
         )
-        self.assertIn("--queues=workstream.submission_feedback_email", services[worker]["command"])
+        self.assertEqual(
+            services[worker]["environment"].get(preflight.FEEDBACK_EMAIL_ENABLED_KEY),
+            "true",
+        )
+        self.assertIn(
+            "WORKSTREAM_SUBMISSION_FEEDBACK_EMAIL_ENABLED:workstream.submission_feedback_email:submission-feedback-email:WORKSTREAM_FEEDBACK_EMAIL_CONCURRENCY:1",
+            services[worker]["command"],
+        )
         changed = copy.deepcopy(rendered)
-        changed["services"][worker]["command"].append("--queues=workstream.outbox")
-        with self.assertRaisesRegex(preflight.PreflightError, "exclusive worker"):
+        changed["services"][worker]["command"].remove(
+            "WORKSTREAM_SUBMISSION_FEEDBACK_EMAIL_ENABLED:workstream.submission_feedback_email:submission-feedback-email:WORKSTREAM_FEEDBACK_EMAIL_CONCURRENCY:1"
+        )
+        with self.assertRaisesRegex(preflight.PreflightError, "supervised worker"):
             preflight.validate_compose(changed, values)
         changed = copy.deepcopy(rendered)
-        changed["services"]["outbox-scan-worker"]["environment"][preflight.RESEND_KEY_FILE] = "/run/secrets/resend_api_key"
+        changed["services"]["guide-setup-worker"]["environment"][preflight.RESEND_KEY_FILE] = "/run/secrets/resend_api_key"
         with self.assertRaisesRegex(preflight.PreflightError, "unrelated secret selector"):
             preflight.validate_compose(changed, values)
 
@@ -406,8 +408,8 @@ class HostedReleaseConfigTests(unittest.TestCase):
             self.assertEqual(preflight.run_shutdown(self.environment_path, values), 0)
         commands = [call.args[0] for call in run.call_args_list]
         self.assertEqual(commands[-1][-5:], ["stop", "--timeout", "60", "redis", "postgres"])
-        self.assertTrue(any(command[-7:] == ["stop", "--timeout", "7320", "worker",
-            "project-control-worker", "artifact-worker", "outbox-worker"] for command in commands[:-1]))
+        self.assertTrue(any(command[-6:] == ["stop", "--timeout", "7320",
+            "guide-setup-worker", "submission-evaluation-worker", "platform-ops-worker"] for command in commands[:-1]))
         with patch.object(preflight.subprocess, "run", side_effect=[
             subprocess.CompletedProcess([], 0), subprocess.CompletedProcess([], 17),
         ]) as run:
@@ -433,7 +435,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
         values = self.local_data_environment()
         rendered = preflight.render_compose(self.environment_path, values)
         preflight.validate_compose(rendered, values)
-        for role in ("api", "worker", "beat", "model-proxy", "guide-document-parser"):
+        for role in ("api", "guide-setup-worker", "beat", "model-proxy", "guide-document-parser"):
             sources = {entry["source"] for entry in rendered["services"][role].get("secrets", [])}
             self.assertFalse(sources & {"postgres_password", "redis_config"})
         for role in ("postgres", "redis"):
@@ -538,9 +540,8 @@ class HostedReleaseConfigTests(unittest.TestCase):
 
     def test_targeted_worker_up_keeps_mcp_coupled_to_api_dependency(self):
         values = self.mcp_environment()
-        for service in ("project-control-worker", "artifact-worker", "outbox-scan-worker",
-                        "outbox-worker", "submission-finalization-worker",
-                        "submission-source-cleanup-worker"):
+        for service in ("guide-setup-worker", "submission-evaluation-worker",
+                        "platform-ops-worker", "submission-source-cleanup-worker"):
             calls = []
             def run(command, **_kwargs):
                 calls.append(command)
@@ -774,7 +775,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
         for role, service in rendered["services"].items():
             environment = service.get("environment", {})
             mounted = {item["source"] for item in service.get("secrets", [])}
-            if role == "worker":
+            if role == "guide-setup-worker":
                 self.assertEqual(environment["WORKSTREAM_GITHUB_APP_ID"], "123")
                 self.assertEqual(environment["WORKSTREAM_GITHUB_APP_INSTALLATION_ID"], "456")
                 self.assertIn("github_app_private_key", mounted)
@@ -786,7 +787,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
                 altered["services"][role]["environment"]["WORKSTREAM_GITHUB_APP_PRIVATE_KEY"] = "synthetic-private-value"
                 with self.assertRaises(preflight.PreflightError):
                     preflight.validate_compose(altered, values)
-            if role != "worker":
+            if role != "guide-setup-worker":
                 altered = copy.deepcopy(rendered)
                 altered["services"][role]["environment"]["WORKSTREAM_GITHUB_APP_ID"] = "123"
                 with self.assertRaises(preflight.PreflightError):
@@ -831,12 +832,12 @@ class HostedReleaseConfigTests(unittest.TestCase):
 
     def test_worker_cannot_consume_finalization_or_omit_its_queue_selection(self) -> None:
         rendered = preflight.render_compose(self.environment_path, self.environment)
-        for selection in (None, "--queues=celery", "-Qworkstream.submission_finalization",
-                          "--queues=workstream.project_setup,workstream.outbox"):
+        for selection in (None, "workstream.submission_finalization:fin:C:1",
+                          "workstream.project_setup,workstream.outbox:bad:C:1"):
             with self.subTest(selection=selection):
                 changed = copy.deepcopy(rendered)
-                command = changed["services"]["worker"]["command"]
-                command.remove("--queues=workstream.project_setup")
+                command = changed["services"]["guide-setup-worker"]["command"]
+                command.remove("workstream.project_setup:project-setup:WORKSTREAM_GUIDE_SETUP_CONCURRENCY:1")
                 if selection:
                     command.append(selection)
                 with self.assertRaisesRegex(preflight.PreflightError, "worker delivery profile"):
@@ -964,7 +965,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
         rendered = preflight.render_compose(self.environment_path, self.environment)
         for mode in (0o400, "0400"):
             candidate = copy.deepcopy(rendered)
-            for role in preflight.ROLE_SECRET_FILE_KEYS:
+            for role in ("api", *preflight.ALL_HOSTED_WORKERS, "beat", "model-proxy"):
                 for secret in candidate["services"][role]["secrets"]:
                     secret["mode"] = mode
             with self.subTest(valid_mode=mode):
@@ -1053,37 +1054,32 @@ class HostedReleaseConfigTests(unittest.TestCase):
             )
         commands = [call.args[0] for call in run.call_args_list]
         self.assertEqual(commands[0][-3:], ["stop", "beat", "api"])
-        self.assertEqual(commands[1][-7:], ["stop", "--timeout", "7320", "worker",
-            "project-control-worker", "artifact-worker", "outbox-worker"])
+        self.assertEqual(commands[1][-6:], ["stop", "--timeout", "7320",
+            "guide-setup-worker", "submission-evaluation-worker", "platform-ops-worker"])
         self.assertEqual(
-            commands[2][-5:],
+            commands[2][-4:],
             [
                 "stop",
                 "--timeout",
                 "420",
-                "submission-finalization-worker",
                 "submission-source-cleanup-worker",
             ],
         )
         self.assertEqual(
             commands[3][-4:],
-            ["stop", "--timeout", "120", "outbox-scan-worker"],
-        )
-        self.assertEqual(
-            commands[4][-4:],
             ["stop", "--timeout", "7320", "model-proxy"],
         )
         self.assertEqual(
-            commands[5][-2:],
+            commands[4][-2:],
             ["stop", "guide-document-parser"],
         )
 
     def test_shutdown_failure_keeps_later_dependencies_running(self) -> None:
-        for failed_phase in (0, 1, 2, 3, 4):
+        for failed_phase in (0, 1, 2, 3):
             with self.subTest(failed_phase=failed_phase):
                 results = [
                     subprocess.CompletedProcess([], 17 if index == failed_phase else 0)
-                    for index in range(6)
+                    for index in range(5)
                 ]
                 with patch.object(
                     preflight.subprocess, "run", side_effect=results
@@ -1124,9 +1120,9 @@ class HostedReleaseConfigTests(unittest.TestCase):
 
     def test_worker_operations_have_fixed_grace_readiness_and_management_bounds(self):
         cases = (
-            (["stop", "worker"], ["stop", "--timeout", "7320", "worker"], 7380),
+            (["stop", "guide-setup-worker"], ["stop", "--timeout", "7320", "guide-setup-worker"], 7380),
             (
-                ["start", "worker"],
+                ["start", "guide-setup-worker"],
                 [
                     "up",
                     "--detach",
@@ -1134,7 +1130,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
                     "--wait",
                     "--wait-timeout",
                     "60",
-                    "worker",
+                    "guide-setup-worker",
                 ],
                 120,
             ),
@@ -1206,23 +1202,23 @@ class HostedReleaseConfigTests(unittest.TestCase):
                 preflight.validate_environment(values)
                 rendered = preflight.render_compose(self.environment_path, values)
                 preflight.validate_compose(rendered, values)
-                for role in preflight.ROLE_SECRET_FILE_KEYS:
+                for role in ("api", *preflight.ALL_HOSTED_WORKERS, "beat", "model-proxy"):
                     self.assertEqual(
                         rendered["services"][role]["environment"][key], deadline
                     )
                 for mutation in ("missing", "different"):
                     changed = copy.deepcopy(rendered)
                     if mutation == "missing":
-                        del changed["services"]["worker"]["environment"][key]
+                        del changed["services"]["guide-setup-worker"]["environment"][key]
                     else:
-                        changed["services"]["worker"]["environment"][key] = "600"
+                        changed["services"]["guide-setup-worker"]["environment"][key] = "600"
                     with (
                         self.subTest(mutation=mutation),
                         self.assertRaises(preflight.PreflightError),
                     ):
                         preflight.validate_compose(changed, values)
                 changed = copy.deepcopy(rendered)
-                for role in preflight.ROLE_SECRET_FILE_KEYS:
+                for role in ("api", *preflight.ALL_HOSTED_WORKERS, "beat", "model-proxy"):
                     changed["services"][role]["environment"][key] = "600"
                 with self.assertRaisesRegex(preflight.PreflightError, key):
                     preflight.validate_compose(changed, values)
@@ -1389,7 +1385,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
 
         self.assertNotIn("model_proxy_openai_api_key", rendered.get("secrets", {}))
         self.assertNotIn("model_proxy_openrouter_api_key", rendered.get("secrets", {}))
-        worker = rendered["services"]["worker"]
+        worker = rendered["services"]["guide-setup-worker"]
         for key in preflight.MODEL_PROXY_SECRET_FILE_KEYS:
             self.assertNotIn(key, worker["environment"])
         self.assertNotIn(
@@ -1448,7 +1444,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
                 "model_proxy_openrouter_api_key",
             },
         )
-        worker_environment = rendered["services"]["worker"]["environment"]
+        worker_environment = rendered["services"]["guide-setup-worker"]["environment"]
         for key in preflight.MODEL_PROXY_SECRET_FILE_KEYS:
             self.assertNotIn(key, worker_environment)
 
@@ -1472,7 +1468,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
             "WORKSTREAM_MODEL_PROXY_OPENAI_API_KEY_FILE", proxy["environment"]
         )
         for key in preflight.MODEL_PROXY_SECRET_FILE_KEYS:
-            self.assertNotIn(key, rendered["services"]["worker"]["environment"])
+            self.assertNotIn(key, rendered["services"]["guide-setup-worker"]["environment"])
 
     def test_openai_only_render_omits_openrouter_credential(self) -> None:
         environment_text = self.environment_path.read_text(encoding="utf-8")
@@ -1554,7 +1550,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
             ]["source"],
             str(manifest),
         )
-        for role in ("api", "worker", "beat"):
+        for role in ("api", "guide-setup-worker", "beat"):
             self.assertFalse(
                 set(preflight.TRIAL_KEYS)
                 & set(rendered["services"][role]["environment"])
@@ -1571,7 +1567,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
             elif mutation == "foreign-source":
                 mount["source"] = "/tmp/foreign-manifest"
             else:
-                changed["services"]["worker"]["environment"][
+                changed["services"]["guide-setup-worker"]["environment"][
                     preflight.TRIAL_KEYS[0]
                 ] = str(preflight.TRIAL_MANIFEST_TARGET)
             with self.assertRaises(preflight.PreflightError):
@@ -1700,7 +1696,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
         rendered = preflight.render_compose(self.environment_path, self.environment)
         changed = copy.deepcopy(rendered)
         changed["services"]["checker-service"] = copy.deepcopy(
-            rendered["services"]["worker"]
+            rendered["services"]["guide-setup-worker"]
         )
         with self.assertRaisesRegex(preflight.PreflightError, "bounded topology"):
             preflight.validate_compose(changed, self.environment)
@@ -1709,7 +1705,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
         rendered = preflight.render_compose(self.environment_path, self.environment)
         cases = []
         mutable = copy.deepcopy(rendered)
-        mutable["services"]["worker"]["image"] = (
+        mutable["services"]["guide-setup-worker"]["image"] = (
             "registry.example/workstream/backend:latest"
         )
         cases.append(("mutable worker image", mutable))
@@ -1719,17 +1715,17 @@ class HostedReleaseConfigTests(unittest.TestCase):
         )
         cases.append(("different guide parser image", different_parser_image))
         writable_model_socket = copy.deepcopy(rendered)
-        for mount in writable_model_socket["services"]["worker"]["volumes"]:
+        for mount in writable_model_socket["services"]["guide-setup-worker"]["volumes"]:
             if mount["target"] == str(
                 preflight.deployment_paths(self.environment).model_socket.parent
             ):
                 mount["read_only"] = False
         cases.append(("worker writable model callback socket", writable_model_socket))
         expanded_worker = copy.deepcopy(rendered)
-        expanded_worker["services"]["worker"]["environment"]["UNREVIEWED"] = "true"
+        expanded_worker["services"]["guide-setup-worker"]["environment"]["UNREVIEWED"] = "true"
         cases.append(("worker environment drift", expanded_worker))
         unknown_role = copy.deepcopy(rendered)
-        unknown_role["services"]["worker"]["environment"]["WORKSTREAM_RELEASE_ROLE"] = (
+        unknown_role["services"]["guide-setup-worker"]["environment"]["WORKSTREAM_RELEASE_ROLE"] = (
             "setup"
         )
         cases.append(("unknown backend role", unknown_role))
@@ -1745,11 +1741,11 @@ class HostedReleaseConfigTests(unittest.TestCase):
         cases.append(("unrelated role secret selector", unrelated_role_secret))
         unrelated_role_mount = copy.deepcopy(rendered)
         unrelated_role_mount["services"]["beat"]["secrets"].append(
-            copy.deepcopy(rendered["services"]["worker"]["secrets"][-1])
+            copy.deepcopy(rendered["services"]["guide-setup-worker"]["secrets"][-1])
         )
         cases.append(("unrelated role secret mount", unrelated_role_mount))
         writable_identity = copy.deepcopy(rendered)
-        for mount in writable_identity["services"]["worker"]["volumes"]:
+        for mount in writable_identity["services"]["guide-setup-worker"]["volumes"]:
             if mount["target"] == str(preflight.DIRECT_USER_CREDENTIAL_TARGET):
                 mount["read_only"] = False
         cases.append(("writable direct credential", writable_identity))
@@ -1789,7 +1785,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
         cases.append(("hardlink direct credential exposed to Beat", hardlink_beat_identity))
         parser_secret = copy.deepcopy(rendered)
         parser_secret["services"]["guide-document-parser"]["secrets"] = [
-            copy.deepcopy(rendered["services"]["worker"]["secrets"][-1])
+            copy.deepcopy(rendered["services"]["guide-setup-worker"]["secrets"][-1])
         ]
         cases.append(("provider secret exposed to parser", parser_secret))
         parser_network = copy.deepcopy(rendered)
@@ -1833,7 +1829,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
         ]
         cases.append(("guide parser bypasses release entrypoint", parser_entrypoint))
         worker_entrypoint = copy.deepcopy(rendered)
-        worker_entrypoint["services"]["worker"]["entrypoint"] = ["python"]
+        worker_entrypoint["services"]["guide-setup-worker"]["entrypoint"] = ["python"]
         cases.append(("worker bypasses secret loader", worker_entrypoint))
         parser_credential_environment = copy.deepcopy(rendered)
         parser_credential_environment["services"]["guide-document-parser"][
@@ -1846,7 +1842,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
             )
         )
         missing_parser_dependency = copy.deepcopy(rendered)
-        del missing_parser_dependency["services"]["worker"]["depends_on"][
+        del missing_parser_dependency["services"]["guide-setup-worker"]["depends_on"][
             "guide-document-parser"
         ]
         cases.append(("worker does not wait for parser", missing_parser_dependency))
@@ -1861,13 +1857,13 @@ class HostedReleaseConfigTests(unittest.TestCase):
         ] = str(preflight.DIRECT_USER_CREDENTIAL_TARGET)
         cases.append(("direct credential selector exposed to parser", parser_direct_selector))
         worker_provider_value = copy.deepcopy(rendered)
-        worker_provider_value["services"]["worker"]["environment"][
+        worker_provider_value["services"]["guide-setup-worker"]["environment"][
             "OPENROUTER_API_KEY"
         ] = "private"
         cases.append(("provider value interpolated into worker", worker_provider_value))
         api_parser_mount = copy.deepcopy(rendered)
         api_parser_mount["services"]["api"]["volumes"].append(
-            copy.deepcopy(rendered["services"]["worker"]["volumes"][2])
+            copy.deepcopy(rendered["services"]["guide-setup-worker"]["volumes"][2])
         )
         cases.append(("guide parser socket exposed to API", api_parser_mount))
         for label, changed in cases:
@@ -1941,7 +1937,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
                 ):
                     preflight.validate_environment(changed)
         rendered = preflight.render_compose(self.environment_path, self.environment)
-        for role in ("api", "worker"):
+        for role in ("api", "guide-setup-worker"):
             environment = rendered["services"][role]["environment"]
             for key in preflight.INTAKE_DIGEST_KEYS:
                 self.assertEqual(environment[key], self.environment[key])
@@ -2009,7 +2005,7 @@ class ReleaseSecretLoaderTests(unittest.TestCase):
         unset_selector: str | None = None,
         provider: str = "openrouter",
         runtime: str = "openai_agents_sdk",
-        sdk_environment: str = "agents",
+        sdk_environment: str = "unified",
         include_runtime_configuration: bool = True,
         provider_files: tuple[str, ...] = ("openrouter",),
         github: bool = False,
@@ -2308,14 +2304,14 @@ class ReleaseSecretLoaderTests(unittest.TestCase):
             omni = self._run_loader(
                 root,
                 runtime="omnicore_agent",
-                sdk_environment="omnicore",
+                sdk_environment="unified",
             )
             self.assertEqual(omni.returncode, 0, omni.stderr)
             omni_proxy = self._run_loader(
                 root,
                 role="model-proxy",
                 runtime="omnicore_agent",
-                sdk_environment="agents",
+                sdk_environment="unified",
             )
             self.assertEqual(omni_proxy.returncode, 0, omni_proxy.stderr)
             manager_proxy = self._run_loader(
@@ -2323,7 +2319,7 @@ class ReleaseSecretLoaderTests(unittest.TestCase):
                 role="model-proxy",
                 runtime="manager_authored",
                 provider="none",
-                sdk_environment="agents",
+                sdk_environment="unified",
             )
             self.assertEqual(manager_proxy.returncode, 0, manager_proxy.stderr)
             manager_without_provider = self._run_loader(
@@ -2331,28 +2327,24 @@ class ReleaseSecretLoaderTests(unittest.TestCase):
                 role="model-proxy",
                 runtime="manager_authored",
                 provider="none",
-                sdk_environment="agents",
+                sdk_environment="unified",
                 provider_files=(),
             )
             self.assertNotEqual(manager_without_provider.returncode, 0)
             self.assertIn(
                 "at least one provider credential", manager_without_provider.stderr
             )
-            for sdk_environment in ("agents", "omnicore"):
-                with self.subTest(
-                    runtime="manager_authored", sdk_environment=sdk_environment
-                ):
-                    manager = self._run_loader(
-                        root,
-                        runtime="manager_authored",
-                        provider="none",
-                        sdk_environment=sdk_environment,
-                    )
-                    self.assertEqual(manager.returncode, 0, manager.stderr)
+            manager = self._run_loader(
+                root,
+                runtime="manager_authored",
+                provider="none",
+                sdk_environment="unified",
+            )
+            self.assertEqual(manager.returncode, 0, manager.stderr)
             mismatch = self._run_loader(
                 root,
-                runtime="omnicore_agent",
-                sdk_environment="agents",
+                runtime="unsupported_runtime",
+                sdk_environment="unified",
                 content="provider-secret-must-not-load",
             )
             self.assertNotEqual(mismatch.returncode, 0)
@@ -2362,17 +2354,15 @@ class ReleaseSecretLoaderTests(unittest.TestCase):
     def test_parser_without_runtime_configuration_is_sdk_neutral(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            for sdk_environment in ("agents", "omnicore"):
-                with self.subTest(sdk_environment=sdk_environment):
-                    completed = self._run_loader(
-                        root,
-                        role="parser",
-                        sdk_environment=sdk_environment,
-                        include_runtime_configuration=False,
-                    )
-                    self.assertEqual(completed.returncode, 0, completed.stderr)
-                    self.assertEqual(completed.stdout, "loader-ok\n")
-                    self.assertEqual(completed.stderr, "")
+            completed = self._run_loader(
+                root,
+                role="parser",
+                sdk_environment="unified",
+                include_runtime_configuration=False,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.assertEqual(completed.stdout, "loader-ok\n")
+            self.assertEqual(completed.stderr, "")
 
     def test_loader_rejects_empty_missing_directory_and_symlink_without_disclosure(
         self,

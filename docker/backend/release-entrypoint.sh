@@ -8,29 +8,20 @@ if [ ! -f "$sdk_marker" ] || [ -L "$sdk_marker" ] \
     exit 1
 fi
 sdk_environment="$(cat -- "$sdk_marker")"
-case "$sdk_environment" in
-    agents|omnicore)
-        ;;
-    *)
-        echo "project agent SDK environment marker is unavailable or unsafe" >&2
-        exit 1
-        ;;
-esac
+if [ "$sdk_environment" != "unified" ]; then
+    echo "project agent SDK environment marker is unavailable or unsafe" >&2
+    exit 1
+fi
 role="${WORKSTREAM_RELEASE_ROLE:-}"
 runtime="${WORKSTREAM_PROJECT_AGENT_RUNTIME:-}"
 provider="${WORKSTREAM_PROJECT_AGENT_MODEL_PROVIDER:-}"
 model_api="${WORKSTREAM_PROJECT_AGENT_MODEL_API:-}"
 model="${WORKSTREAM_PROJECT_AGENT_MODEL:-}"
-if [ "$role" = "model-proxy" ]; then
-    if [ "$sdk_environment" != "agents" ]; then
-        echo "model proxy requires the pinned agents SDK environment" >&2
-        exit 1
-    fi
-elif [ "$role" != "parser" ] && [ "$role" != "finance-worker" ]; then
-    case "$runtime:$sdk_environment" in
-        openai_agents_sdk:agents|omnicore_agent:omnicore)
+if [ "$role" != "model-proxy" ] && [ "$role" != "parser" ] && [ "$role" != "finance-worker" ]; then
+    case "$runtime" in
+        openai_agents_sdk|omnicore_agent)
             ;;
-        manager_authored:agents|manager_authored:omnicore)
+        manager_authored)
             if [ "$provider:$model_api:$model" != "none:none:none" ]; then
                 echo "manager-authored project agent configuration is invalid" >&2
                 exit 1
