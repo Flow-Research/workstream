@@ -34,7 +34,7 @@ func (c *Client) RequestGuideSetup(ctx context.Context, project, guide, key, mod
 	}
 	raw, err := c.requestWithKey(ctx, http.MethodPost,
 		"/api/v1/projects/"+url.PathEscape(project)+"/guides/"+url.PathEscape(guide)+"/setup",
-		"application/json", body, key, http.StatusAccepted)
+		"", body, key, http.StatusAccepted)
 	if err != nil {
 		return result, guideCompilationFailure(err)
 	}

@@ -369,8 +369,21 @@ def test_approval_uncertainty_credential_metadata_and_no_retry(cli, tmp_path):
             assert (
                 result.returncode == 1 and bearer not in result.stderr + result.stdout
             )
-            assert "correlation_id" not in json.loads(result.stderr)["error"]
-        assert len(requests) == len(response["commands"]) == len(cases) + 4
+            assert json.loads(result.stderr)["error"]["correlation_id"] == KEY
+        reflected_body = canonical_error(PROJECT)
+        reflected_body["error"]["correlation_id"] = PROJECT
+        response.update(
+            status=403,
+            body=json.dumps(reflected_body).encode(),
+            headers={
+                "Content-Type": "application/json",
+                "X-Correlation-ID": PROJECT,
+            },
+        )
+        result = invoke(cli, origin, path, token=PROJECT)
+        assert result.returncode == 1 and PROJECT not in result.stderr + result.stdout
+        assert "correlation_id" not in json.loads(result.stderr)["error"]
+        assert len(requests) == len(response["commands"]) == len(cases) + 5
 
 
 def test_approval_post_is_not_replayed_after_http2_goaway(cli, tmp_path):

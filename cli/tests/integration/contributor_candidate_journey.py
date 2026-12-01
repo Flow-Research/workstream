@@ -96,14 +96,14 @@ async def inspect_contributor_candidates(
             project,
             scoped_token,
             ("--limit", "2", "--cursor", cursor),
-            400,
+            422,
             "invalid_cursor",
         ),
         (
             foreign_project,
             system_manager_token,
             ("--limit", "1", "--cursor", cursor),
-            400,
+            422,
             "invalid_cursor",
         ),
         (

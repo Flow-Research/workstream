@@ -44,14 +44,11 @@ async def exercise_manager_task_preparation(
         "estimated_time_minutes": 17,
         "acceptance_criteria": "Evidence is complete.",
         "rejection_criteria": "Evidence is missing.",
-        "source_ref": "manager-private-source",
-        "source_type": "csv_import",
-        "import_batch_id": "cli-manager-batch-2026",
         "deadline_at": "2030-01-01T02:00:00+02:00",
     }
     input_file.write_text(json.dumps(payload, indent=2) + "\n")
     task_id = None
-    keys = {action: str(uuid4()) for action in ("create", "screen", "release")}
+    keys = {action: str(uuid4()) for action in ("create", "publish")}
 
     def invoke(
         action,
@@ -83,7 +80,7 @@ async def exercise_manager_task_preparation(
         if status is not None:
             assert result.returncode == 1 and result.stdout == "", result.stderr
             error = json.loads(result.stderr)["error"]
-            assert error["status"] == status and "outcome_unknown" not in error
+            assert error["status"] == status and "outcome_unknown" not in error, error
             return error
         assert result.returncode == 0 and result.stderr == "", result.stderr
         return json.loads(result.stdout)
@@ -92,8 +89,7 @@ async def exercise_manager_task_preparation(
     specification = (await direct.get("/openapi.json")).json()["paths"]
     for action, path in (
         ("create", "/api/v1/projects/{project_id}/tasks"),
-        ("screen", "/api/v1/tasks/{task_id}/screen"),
-        ("release", "/api/v1/tasks/{task_id}/release"),
+        ("publish", "/api/v1/projects/{project_id}/tasks/{task_id}/publish"),
     ):
         assert (
             specification[path]["post"]["x-workstream-action-id"]
@@ -101,23 +97,20 @@ async def exercise_manager_task_preparation(
         )
 
     receipts = {}
-    for action in ("create", "screen", "release"):
-        if action == "release":
-            error = invoke(action, reason="", key=str(uuid4()), status=422)
-            assert error["code"] == "invalid_request"
+    for action in ("create", "publish"):
         receipts[action] = invoke(action)
         task_id = receipts[action]["id"]
         assert receipts[action]["project_id"] == project
         assert receipts[action]["created_by"] == actor_id
         assert (
             receipts[action]["status"]
-            == {"create": "draft", "screen": "screening", "release": "ready"}[action]
+            == {"create": "draft", "publish": "ready"}[action]
         )
         assert invoke(action) == receipts[action]
         path = (
             f"/api/v1/projects/{project}/tasks"
             if action == "create"
-            else f"/api/v1/tasks/{task_id}/{action}"
+            else f"/api/v1/projects/{project}/tasks/{task_id}/publish"
         )
         body = (
             payload if action == "create" else {"reason": "Explicit manager decision"}
@@ -158,7 +151,7 @@ async def exercise_manager_task_preparation(
                 (
                     await session.execute(
                         text(
-                            "SELECT event_type FROM audit_events WHERE entity_id=:id AND event_type IN ('TaskCreated','TaskScreened','TaskReleased') ORDER BY event_type"
+                            "SELECT event_type FROM audit_events WHERE entity_id=:id AND event_type IN ('TaskCreated','TaskPublished') ORDER BY event_type"
                         ),
                         {"id": task_id},
                     )
@@ -180,16 +173,15 @@ async def exercise_manager_task_preparation(
     row, audits, commands = before
     assert row["status"] == "ready" and row["assigned_to"] is None
     assert row["deadline_at"].isoformat() == "2030-01-01T00:00:00+00:00"
-    assert audits == ["TaskCreated", "TaskReleased", "TaskScreened"]
-    assert len(commands) == 3 and all(c["status"] == "committed" for c in commands)
+    assert audits == ["TaskCreated", "TaskPublished"]
+    assert len(commands) == 2 and all(c["status"] == "committed" for c in commands)
     for command in commands:
         action = command["action_id"].rsplit(".", 1)[-1]
         assert command["response"] == receipts[action]
-    for field, value in receipts["release"].items():
+    for field, value in receipts["publish"].items():
         if field.startswith("locked_"):
             assert str(row[field]) == str(value)
-            assert receipts["screen"][field] == value
-    locked_keys = {key for key in receipts["release"] if key.startswith("locked_")}
+    locked_keys = {key for key in receipts["publish"] if key.startswith("locked_")}
     assert "locked_guide_version" in locked_keys
     assert {
         key: value
@@ -198,7 +190,7 @@ async def exercise_manager_task_preparation(
     } == dict.fromkeys(locked_keys)
 
     foreign = await post(f"/api/v1/projects/{foreign_project}/tasks", payload, system)
-    for action in ("create", "screen", "release"):
+    for action in ("create", "publish"):
         invoke(
             action,
             selected_project=foreign_project,
@@ -206,23 +198,28 @@ async def exercise_manager_task_preparation(
             key=str(uuid4()),
             status=403,
         )
-        invoke(action, presented=tokens["cli-outsider"], key=str(uuid4()), status=403)
+        invoke(
+            action,
+            presented=tokens["cli-outsider"],
+            key=str(uuid4()),
+            status=404 if action == "publish" else 403,
+        )
         invoke(action, presented="not-a-valid-flow-token", key=str(uuid4()), status=401)
     await post(
         f"/api/v1/actors/{actor_id}/suspend",
         {"reason": "Fresh active-grant mutation denial"},
     )
-    invoke("release", status=403)
+    invoke("publish", status=403)
     await post(
         f"/api/v1/actors/{actor_id}/reactivate",
         {"reason": "Separate grant revocation control"},
     )
-    assert invoke("release") == receipts["release"]
+    assert invoke("publish") == receipts["publish"]
     await post(
         f"/api/v1/admin-role-grants/{grant['resource_id']}/revoke",
         {"reason": "Fresh manager replay authority"},
     )
-    invoke("release", status=403)
+    invoke("publish", status=403)
     assert await stored() == before
     foreign_after = await direct.get(
         f"/api/v1/projects/{foreign_project}/tasks/{foreign['id']}", headers=system

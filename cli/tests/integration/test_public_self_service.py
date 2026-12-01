@@ -211,7 +211,11 @@ async def test_installed_cli_uses_only_public_profile_and_project_context(
                 assert {k: v for k, v in actual.items() if k not in touched} == {
                     k: v for k, v in saved.json().items() if k not in touched
                 }
-                assert actual["admin_roles"] == [] and actual["project_roles"] == []
+                assert (
+                    actual["admin_roles"] == []
+                    and "project_role_grants" not in actual
+                    and "project_roles" not in actual
+                )
             for flags in (
                 ("--display-name", ""),
                 ("--display-name", "   "),

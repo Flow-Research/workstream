@@ -307,8 +307,21 @@ def test_post_approval_denial_and_transport_uncertainty(cli, tmp_path):
             assert (
                 result.returncode == 1 and bearer not in result.stdout + result.stderr
             )
-            assert "correlation_id" not in json.loads(result.stderr)["error"]
-        assert len(requests) == len(response["commands"]) == len(cases) + 6
+            assert json.loads(result.stderr)["error"]["correlation_id"] == KEY
+        reflected_body = canonical_error(PROJECT)
+        reflected_body["error"]["correlation_id"] = PROJECT
+        response.update(
+            status=403,
+            body=json.dumps(reflected_body).encode(),
+            headers={
+                "Content-Type": "application/json",
+                "X-Correlation-ID": PROJECT,
+            },
+        )
+        result = invoke(cli, origin, path, token=PROJECT)
+        assert result.returncode == 1 and PROJECT not in result.stdout + result.stderr
+        assert "correlation_id" not in json.loads(result.stderr)["error"]
+        assert len(requests) == len(response["commands"]) == len(cases) + 7
     with goaway_fixture(tmp_path) as (origin, env, bodies, connections):
         unknown(invoke(cli, origin, path, extra_env=env), "service_unavailable")
         assert connections == ["h2"] and bodies == [path.read_bytes()]
