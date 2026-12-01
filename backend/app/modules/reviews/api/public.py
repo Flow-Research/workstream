@@ -276,19 +276,3 @@ class AdminReviewQueuePage(BaseModel):
     project_id: UUID
     items: tuple[AdminReviewQueueItem, ...]
     next_cursor: str | None
-
-
-class SubmissionFindingResponseInput(BaseModel):
-    """One bounded contributor response to an outstanding human blocking finding."""
-
-    model_config = _STRICT
-
-    finding_id: UUID
-    response: str = Field(min_length=1, max_length=4000)
-
-    @field_validator("response")
-    @classmethod
-    def nonblank_response(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("response must be nonblank")
-        return value

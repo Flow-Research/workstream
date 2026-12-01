@@ -16,7 +16,7 @@
 - `backend/app/modules/reviews/service.py`
 - `backend/app/modules/reviews/admission_delivery.py`
 - `backend/app/adapters/artifacts/` and `backend/app/adapters/reviews/`
-- `backend/tests/reviews/test_hr_c_queue_lease_packet.py`
+- `backend/tests/reviews/test_human_review_e2e.py`
 
 ## Prohibited changes
 
@@ -32,7 +32,7 @@
 
 ## Verification
 
-- Real PostgreSQL `pytest` for `tests/reviews/test_hr_c_queue_lease_packet.py`, `ruff check`, and `scripts/module_boundaries.py validate`.
+- Real PostgreSQL `pytest` for `tests/reviews/test_human_review_e2e.py`, `ruff check`, and `scripts/module_boundaries.py validate`.
 
 ## Reviewers
 

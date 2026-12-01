@@ -28,6 +28,7 @@ REVIEW_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
     "review_current": {
         "type": "object",
         "additionalProperties": False,
+        "required": ["project_id"],
         "properties": {
             "project_id": _UUID_SCHEMA,
         },
@@ -35,7 +36,7 @@ REVIEW_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
     "review_claim": {
         "type": "object",
         "additionalProperties": False,
-        "required": ["idempotency_key"],
+        "required": ["idempotency_key", "project_id", "queue_entry_id"],
         "properties": {
             "idempotency_key": _UUID_SCHEMA,
             "queue_entry_id": _UUID_SCHEMA,
@@ -57,7 +58,7 @@ REVIEW_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
         "properties": {
             "lease_id": _UUID_SCHEMA,
             "idempotency_key": _UUID_SCHEMA,
-            "reason": {"type": "string", "minLength": 1, "maxLength": 1000},
+            "reason": {"type": "string", "minLength": 1, "maxLength": 512},
         },
     },
     "review_decline_preference": {
@@ -93,20 +94,20 @@ REVIEW_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
                     },
                 },
             },
-            "finding_resolutions": {
+            "resolutions": {
                 "type": "array",
                 "maxItems": 100,
                 "items": {
                     "type": "object",
                     "additionalProperties": False,
-                    "required": ["finding_id", "resolution", "note"],
+                    "required": ["finding_id", "result", "rationale"],
                     "properties": {
                         "finding_id": _UUID_SCHEMA,
-                        "resolution": {
+                        "result": {
                             "type": "string",
-                            "enum": ["resolved", "unresolved", "superseded"],
+                            "enum": ["resolved", "unresolved", "not_applicable"],
                         },
-                        "note": {"type": "string", "minLength": 1, "maxLength": 2000},
+                        "rationale": {"type": "string", "minLength": 1, "maxLength": 4000},
                     },
                 },
             },

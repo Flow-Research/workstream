@@ -285,60 +285,81 @@ async def submit_source(
                 )
 
                 form = await request.form()
-                bundle = form.get("bundle")
-                if not isinstance(bundle, _UploadFile):
-                    raise StructuredHTTPException(
-                        status_code=422,
-                        detail="Multipart submission requires a 'bundle' ZIP file part.",
-                        error_code="submission_packet_invalid",
-                        error_message="Multipart submission requires a 'bundle' ZIP file part.",
-                    )
-                raw_responses = form.get("finding_responses")
-                parsed_responses: tuple[SubmissionFindingResponseInput, ...] = ()
-                if raw_responses is not None:
-                    raw_text = (
-                        (await raw_responses.read()).decode("utf-8")
-                        if isinstance(raw_responses, _UploadFile)
-                        else str(raw_responses)
-                    )
-                    try:
-                        decoded = _json.loads(raw_text)
-                        if not isinstance(decoded, list):
-                            raise ValueError("finding_responses must be a JSON array")
-                        parsed_responses = tuple(
-                            SubmissionFindingResponseInput.model_validate(item) for item in decoded
-                        )
-                    except (ValueError, UnicodeDecodeError) as exc:
+                try:
+                    bundle = form.get("bundle")
+                    if not isinstance(bundle, _UploadFile):
                         raise StructuredHTTPException(
                             status_code=422,
-                            detail=f"Invalid finding_responses JSON: {exc}",
+                            detail="Multipart submission requires a 'bundle' ZIP file part.",
                             error_code="submission_packet_invalid",
-                            error_message="Invalid finding_responses JSON payload.",
+                            error_message="Multipart submission requires a 'bundle' ZIP file part.",
+                        )
+                    raw_responses = form.get("finding_responses")
+                    parsed_responses: tuple[SubmissionFindingResponseInput, ...] = ()
+                    if raw_responses is not None:
+                        if isinstance(raw_responses, _UploadFile):
+                            raw_bytes = await raw_responses.read(262_145)
+                            if len(raw_bytes) > 262_144:
+                                raise StructuredHTTPException(
+                                    status_code=413,
+                                    detail="finding_responses exceeds 256 KiB limit.",
+                                    error_code="submission_packet_invalid",
+                                    error_message="finding_responses exceeds 256 KiB limit.",
+                                )
+                            raw_text = raw_bytes.decode("utf-8")
+                        else:
+                            raw_text = str(raw_responses)
+                            if len(raw_text.encode("utf-8")) > 262_144:
+                                raise StructuredHTTPException(
+                                    status_code=413,
+                                    detail="finding_responses exceeds 256 KiB limit.",
+                                    error_code="submission_packet_invalid",
+                                    error_message="finding_responses exceeds 256 KiB limit.",
+                                )
+                        try:
+                            decoded = _json.loads(raw_text)
+                            if not isinstance(decoded, list):
+                                raise ValueError("finding_responses must be a JSON array")
+                            parsed_responses = tuple(
+                                SubmissionFindingResponseInput.model_validate(item) for item in decoded
+                            )
+                        except (ValueError, UnicodeDecodeError) as exc:
+                            raise StructuredHTTPException(
+                                status_code=422,
+                                detail=f"Invalid finding_responses JSON: {exc}",
+                                error_code="submission_packet_invalid",
+                                error_message="Invalid finding_responses JSON payload.",
+                            ) from exc
+                    try:
+                        metadata = SubmissionIntakeMetadata(
+                            task_id=metadata.task_id,
+                            assignment_id=metadata.assignment_id,
+                            feedback=metadata.feedback,
+                            finding_responses=parsed_responses,
+                        )
+                    except ValueError as exc:
+                        raise StructuredHTTPException(
+                            status_code=422,
+                            detail=str(exc),
+                            error_code="submission_packet_invalid",
+                            error_message="Invalid finding_responses payload.",
                         ) from exc
-                try:
-                    metadata = SubmissionIntakeMetadata(
-                        task_id=metadata.task_id,
-                        assignment_id=metadata.assignment_id,
-                        feedback=metadata.feedback,
-                        finding_responses=parsed_responses,
-                    )
-                except ValueError as exc:
-                    raise StructuredHTTPException(
-                        status_code=422,
-                        detail=str(exc),
-                        error_code="submission_packet_invalid",
-                        error_message="Invalid finding_responses payload.",
-                    ) from exc
-                declared_raw_bytes = bundle.size
+                    declared_raw_bytes = bundle.size
 
-                async def _multipart_chunks():
-                    while True:
-                        chunk = await bundle.read(MAXIMUM_INGRESS_CHUNK_BYTES)
-                        if not chunk:
-                            break
-                        yield chunk
+                    async def _multipart_chunks():
+                        try:
+                            while True:
+                                chunk = await bundle.read(MAXIMUM_INGRESS_CHUNK_BYTES)
+                                if not chunk:
+                                    break
+                                yield chunk
+                        finally:
+                            await form.close()
 
-                chunks = _multipart_chunks()
+                    chunks = _multipart_chunks()
+                except Exception:
+                    await form.close()
+                    raise
             receipt = await dispatch.command.submit(
                 metadata,
                 chunks,

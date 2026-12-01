@@ -114,32 +114,20 @@ func parseReviewFailure(status int, raw []byte) error {
 }
 
 func (c *Client) ReviewCurrent(ctx context.Context, projectID string) (RawJSONResult, error) {
-	q := url.Values{}
-	if projectID != "" {
-		if !validUUID(projectID) {
-			return RawJSONResult{}, errors.New("--project-id must be a UUID")
-		}
-		q.Set("project_id", projectID)
+	if !validUUID(projectID) {
+		return RawJSONResult{}, errors.New("--project-id is required and must be a UUID")
 	}
+	q := url.Values{"project_id": {projectID}}
 	return c.reviewRequest(ctx, http.MethodGet, "/api/v1/reviews/current", q.Encode(), nil, "", http.StatusOK)
 }
 
 func (c *Client) ReviewClaim(ctx context.Context, idempotencyKey, queueEntryID, projectID string) (RawJSONResult, error) {
-	if !validUUID(idempotencyKey) {
-		return RawJSONResult{}, errors.New("--idempotency-key must be a UUID")
+	if !validUUID(idempotencyKey) || !validUUID(queueEntryID) || !validUUID(projectID) {
+		return RawJSONResult{}, errors.New("--idempotency-key, --queue-entry-id, and --project-id must be UUIDs")
 	}
-	payload := map[string]any{}
-	if queueEntryID != "" {
-		if !validUUID(queueEntryID) {
-			return RawJSONResult{}, errors.New("--queue-entry-id must be a UUID")
-		}
-		payload["queue_entry_id"] = queueEntryID
-	}
-	if projectID != "" {
-		if !validUUID(projectID) {
-			return RawJSONResult{}, errors.New("--project-id must be a UUID")
-		}
-		payload["project_id"] = projectID
+	payload := map[string]string{
+		"queue_entry_id": queueEntryID,
+		"project_id":     projectID,
 	}
 	encoded, err := json.Marshal(payload)
 	if err != nil {
@@ -205,19 +193,13 @@ func (c *Client) ReviewChain(ctx context.Context, taskID string, limit int, curs
 	return c.reviewRequest(ctx, http.MethodGet, path, q.Encode(), nil, "", http.StatusOK)
 }
 
-func (c *Client) AdminReviewQueue(ctx context.Context, projectID, status string, limit int, cursor string) (RawJSONResult, error) {
+func (c *Client) AdminReviewQueue(ctx context.Context, projectID string, limit int) (RawJSONResult, error) {
 	if !validUUID(projectID) {
 		return RawJSONResult{}, errors.New("PROJECT_ID must be a UUID")
 	}
 	q := url.Values{}
-	if status != "" {
-		q.Set("status", status)
-	}
 	if limit > 0 {
 		q.Set("limit", strconv.Itoa(limit))
-	}
-	if cursor != "" {
-		q.Set("cursor", cursor)
 	}
 	path := "/api/v1/admin/projects/" + url.PathEscape(projectID) + "/reviews/queue"
 	return c.reviewRequest(ctx, http.MethodGet, path, q.Encode(), nil, "", http.StatusOK)
@@ -261,10 +243,15 @@ func (c *Client) downloadReviewPacketMember(ctx context.Context, path, destPath 
 	if err != nil {
 		return receipt, err
 	}
-	defer out.Close()
-	written, err := io.Copy(out, resp.Body)
-	if err != nil {
-		return receipt, err
+	written, copyErr := io.Copy(out, resp.Body)
+	closeErr := out.Close()
+	if copyErr != nil {
+		_ = os.Remove(destPath)
+		return receipt, copyErr
+	}
+	if closeErr != nil {
+		_ = os.Remove(destPath)
+		return receipt, closeErr
 	}
 	return PacketDownloadReceipt{
 		Path:        destPath,

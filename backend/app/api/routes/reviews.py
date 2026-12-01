@@ -85,7 +85,11 @@ async def _authenticate_human(
 
 
 async def _require_project_reviewer_grant(
-    session: AsyncSession, *, project_id: UUID, actor_profile_id: UUID
+    session: AsyncSession,
+    *,
+    project_id: UUID,
+    actor_profile_id: UUID,
+    conceal_as_not_found: bool = False,
 ) -> UUID:
     grant_id = await session.scalar(
         text(
@@ -96,6 +100,8 @@ async def _require_project_reviewer_grant(
         {"pid": str(project_id), "aid": str(actor_profile_id)},
     )
     if grant_id is None:
+        if conceal_as_not_found:
+            raise ReviewDomainError("review_not_found", "Review resource not found.", status_code=404)
         raise StructuredHTTPException(
             status_code=403,
             detail="forbidden",
@@ -106,7 +112,12 @@ async def _require_project_reviewer_grant(
 
 
 async def _require_operator_or_manager_grant(
-    session: AsyncSession, *, project_id: UUID, actor_profile_id: UUID, operator_only: bool = False
+    session: AsyncSession,
+    *,
+    project_id: UUID,
+    actor_profile_id: UUID,
+    operator_only: bool = False,
+    conceal_as_not_found: bool = False,
 ) -> UUID:
     roles = "('operator')" if operator_only else "('operator', 'project_manager')"
     grant_id = await session.scalar(
@@ -120,6 +131,8 @@ async def _require_operator_or_manager_grant(
         {"aid": str(actor_profile_id), "pid": str(project_id)},
     )
     if grant_id is None:
+        if conceal_as_not_found:
+            raise ReviewDomainError("review_not_found", "Review resource not found.", status_code=404)
         raise StructuredHTTPException(
             status_code=403,
             detail="forbidden",
@@ -286,7 +299,7 @@ async def release_review_lease(
                 raise ReviewDomainError("review_not_found", "Review lease not found.", status_code=404)
             project_id = UUID(str(project_id_str))
             grant_id = await _require_project_reviewer_grant(
-                session, project_id=project_id, actor_profile_id=actor_id
+                session, project_id=project_id, actor_profile_id=actor_id, conceal_as_not_found=True
             )
             auth_event_id = await _record_authority_event(
                 session,
@@ -341,7 +354,7 @@ async def decline_review_preference(
                 )
             project_id = UUID(str(project_id_str))
             grant_id = await _require_project_reviewer_grant(
-                session, project_id=project_id, actor_profile_id=actor_id
+                session, project_id=project_id, actor_profile_id=actor_id, conceal_as_not_found=True
             )
             auth_event_id = await _record_authority_event(
                 session,
@@ -387,7 +400,10 @@ async def get_review_lease_context(
             if project_id_str is None:
                 raise ReviewDomainError("review_not_found", "Review lease not found.", status_code=404)
             await _require_project_reviewer_grant(
-                session, project_id=UUID(str(project_id_str)), actor_profile_id=actor_id
+                session,
+                project_id=UUID(str(project_id_str)),
+                actor_profile_id=actor_id,
+                conceal_as_not_found=True,
             )
             return await human_review_service(session).get_context(
                 lease_id=lease_id, reviewer_profile_id=actor_id
@@ -412,7 +428,10 @@ async def _stream_packet_response(
         if project_id_str is None:
             raise ReviewDomainError("review_not_found", "Review lease not found.", status_code=404)
         await _require_project_reviewer_grant(
-            session, project_id=UUID(str(project_id_str)), actor_profile_id=actor_id
+            session,
+            project_id=UUID(str(project_id_str)),
+            actor_profile_id=actor_id,
+            conceal_as_not_found=True,
         )
         target = await human_review_service(session).verify_active_lease_for_packet(
             lease_id=lease_id, reviewer_profile_id=actor_id, ingest_id=ingest_id
@@ -465,7 +484,14 @@ async def download_review_packet_submission(
             range_header=range_header,
         )
     except ReviewPacketRangeInvalid as exc:
-        return JSONResponse(status_code=416, content={"error": {"code": "range_not_satisfiable", "message": str(exc)}})
+        return JSONResponse(
+            status_code=416,
+            content={"error": {"code": "range_not_satisfiable", "message": str(exc)}},
+            headers={
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
     except ReviewPacketBytesUnavailable as exc:
         raise StructuredHTTPException(
             status_code=503,
@@ -500,7 +526,14 @@ async def download_review_packet_guide_item(
             range_header=range_header,
         )
     except ReviewPacketRangeInvalid as exc:
-        return JSONResponse(status_code=416, content={"error": {"code": "range_not_satisfiable", "message": str(exc)}})
+        return JSONResponse(
+            status_code=416,
+            content={"error": {"code": "range_not_satisfiable", "message": str(exc)}},
+            headers={
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
     except ReviewPacketBytesUnavailable as exc:
         raise StructuredHTTPException(
             status_code=503,
@@ -541,7 +574,7 @@ async def submit_review_decision(
                 raise ReviewDomainError("review_not_found", "Review lease not found.", status_code=404)
             project_id = UUID(str(project_id_str))
             grant_id = await _require_project_reviewer_grant(
-                session, project_id=project_id, actor_profile_id=actor_id
+                session, project_id=project_id, actor_profile_id=actor_id, conceal_as_not_found=True
             )
             auth_event_id = await _record_authority_event(
                 session,
@@ -626,9 +659,10 @@ async def get_task_review_chain(
                     ),
                     {"pid": str(project_id), "aid": str(actor_id)},
                 )
+                has_reviewer_participation = None
                 if has_reviewer is not None:
                     # Active lease or prior authored review on this task.
-                    has_participation = await session.scalar(
+                    has_reviewer_participation = await session.scalar(
                         text(
                             "SELECT 1 FROM public.review_leases "
                             "WHERE task_id = :tid AND reviewer_id = :aid AND status = 'active' "
@@ -638,14 +672,7 @@ async def get_task_review_chain(
                         ),
                         {"tid": str(task_id), "aid": str(actor_id)},
                     )
-                    if has_participation is None:
-                        raise StructuredHTTPException(
-                            status_code=403,
-                            detail="forbidden",
-                            error_code="forbidden",
-                            error_message="Caller lacks review-chain authority for this task.",
-                        )
-                else:
+                if has_reviewer_participation is None:
                     owned = (
                         await session.execute(
                             text(
@@ -656,11 +683,8 @@ async def get_task_review_chain(
                         )
                     ).scalars().all()
                     if not owned:
-                        raise StructuredHTTPException(
-                            status_code=403,
-                            detail="forbidden",
-                            error_code="forbidden",
-                            error_message="Caller lacks review-chain authority for this task.",
+                        raise ReviewDomainError(
+                            "review_not_found", "Task not found.", status_code=404
                         )
                     assignment_filter = {UUID(str(a)) for a in owned}
 
@@ -726,7 +750,11 @@ async def force_release_review_lease(
                 raise ReviewDomainError("review_not_found", "Review lease not found.", status_code=404)
             project_id = UUID(str(project_id_str))
             grant_id = await _require_operator_or_manager_grant(
-                session, project_id=project_id, actor_profile_id=actor_id, operator_only=True
+                session,
+                project_id=project_id,
+                actor_profile_id=actor_id,
+                operator_only=True,
+                conceal_as_not_found=True,
             )
             auth_event_id = await _record_authority_event(
                 session,

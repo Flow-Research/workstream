@@ -152,14 +152,21 @@ def submission_intake_headers(request: Request, task_id: UUID) -> SubmissionInta
     if transfer is not None and (length is not None or transfer.strip().lower() != "chunked"):
         _reject("submission_packet_invalid", 422, "transfer-encoding", "Use chunked transfer without Content-Length, or supply Content-Length alone.")
     declared = None
-    if length is not None and not is_multipart:
+    if length is not None:
         if not length or len(length) > 20 or any(char not in "0123456789" for char in length):
             _reject("submission_packet_invalid", 422, "content-length", "Supply the ZIP byte count as a positive decimal integer.")
-        declared = int(length)
-        if declared > MAXIMUM_SUBMISSION_ZIP_BYTES:
+        raw_len = int(length)
+        max_allowed = (
+            MAXIMUM_SUBMISSION_ZIP_BYTES + 1_048_576
+            if is_multipart
+            else MAXIMUM_SUBMISSION_ZIP_BYTES
+        )
+        if raw_len > max_allowed:
             _reject("submission_archive_limit_exceeded", 413, "content-length", f"Upload a ZIP of at most {MAXIMUM_SUBMISSION_ZIP_BYTES} bytes.")
-        if declared == 0:
+        if raw_len == 0:
             _reject("submission_packet_invalid", 422, "content-length", "Upload a nonempty ZIP.")
+        if not is_multipart:
+            declared = raw_len
     try:
         metadata = SubmissionIntakeMetadata(
             task_id=task_id, assignment_id=assignment_id, feedback=headers.get("x-submission-feedback"),

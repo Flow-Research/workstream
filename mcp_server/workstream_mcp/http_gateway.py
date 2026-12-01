@@ -2750,13 +2750,13 @@ class WorkstreamGateway:
             json_body = {}
         elif name == "review_decide":
             method = "POST"
-            path = f"/api/v1/reviews/leases/{arguments['lease_id']}/decision"
+            path = f"/api/v1/reviews/leases/{quote(arguments['lease_id'], safe='')}/decision"
             idempotency_key = arguments["idempotency_key"]
             json_body = {
                 "decision": arguments["decision"],
                 "summary": arguments["summary"],
                 "findings": arguments.get("findings", []),
-                "finding_resolutions": arguments.get("finding_resolutions", []),
+                "resolutions": arguments.get("resolutions", []),
             }
             expected_statuses = (200, 201)
         elif name == "review_chain":
@@ -2821,10 +2821,12 @@ class WorkstreamGateway:
         offset = int(arguments["offset"])
         max_bytes = int(arguments["max_bytes"])
         end = offset + max_bytes - 1
+        lease_seg = quote(lease_id, safe="")
         if arguments["member_kind"] == "submission":
-            path = f"/api/v1/reviews/leases/{lease_id}/packet/submission"
+            path = f"/api/v1/reviews/leases/{lease_seg}/packet/submission"
         else:
-            path = f"/api/v1/reviews/leases/{lease_id}/packet/guide-items/{arguments['ingest_id']}"
+            ingest_seg = quote(arguments["ingest_id"], safe="")
+            path = f"/api/v1/reviews/leases/{lease_seg}/packet/guide-items/{ingest_seg}"
         request_id = correlation_id or str(uuid4())
         headers = {
             "Authorization": bearer,
@@ -2835,35 +2837,43 @@ class WorkstreamGateway:
         try:
             async with asyncio.timeout(self._settings.total_timeout_seconds):
                 async with self._slots:
-                    resp = await self._client.get(path, headers=headers)
-                    if resp.status_code != 206:
+                    async with self._client.stream("GET", path, headers=headers) as resp:
+                        if resp.status_code != 206:
+                            err_body = await self._bounded_body(resp)
+                            return GatewayResult(
+                                failure=self._api_error(resp.status_code, err_body, resp.headers)
+                            )
+                        packet_id = resp.headers.get("X-Workstream-Review-Packet-Id", "")
+                        content_range = resp.headers.get("Content-Range", "")
+                        match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", content_range.strip())
+                        if not packet_id or match is None:
+                            return GatewayResult(
+                                failure=SafeFailure("invalid_api_response", status=502)
+                            )
+                        r_start, r_end, total = (int(match.group(i)) for i in (1, 2, 3))
+                        chunks = bytearray()
+                        async for piece in resp.aiter_bytes():
+                            if len(chunks) + len(piece) > max_bytes:
+                                return GatewayResult(
+                                    failure=SafeFailure("invalid_api_response", status=502)
+                                )
+                            chunks.extend(piece)
+                        raw = bytes(chunks)
+                        if r_start != offset or len(raw) != (r_end - r_start + 1):
+                            return GatewayResult(
+                                failure=SafeFailure("invalid_api_response", status=502)
+                            )
                         return GatewayResult(
-                            failure=self._api_error(resp.status_code, resp.content, resp.headers)
+                            data={
+                                "packet_manifest_id": packet_id,
+                                "content_type": resp.headers.get("Content-Type", "application/octet-stream"),
+                                "offset": r_start,
+                                "bytes_returned": len(raw),
+                                "total_bytes": total,
+                                "eof": (r_end + 1) >= total,
+                                "data_base64": base64.b64encode(raw).decode("ascii"),
+                            }
                         )
-                    packet_id = resp.headers.get("X-Workstream-Review-Packet-Id", "")
-                    content_range = resp.headers.get("Content-Range", "")
-                    match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", content_range.strip())
-                    if not packet_id or match is None:
-                        return GatewayResult(
-                            failure=SafeFailure("invalid_api_response", status=502)
-                        )
-                    r_start, r_end, total = (int(match.group(i)) for i in (1, 2, 3))
-                    raw = resp.content
-                    if len(raw) > max_bytes or r_start != offset or len(raw) != (r_end - r_start + 1):
-                        return GatewayResult(
-                            failure=SafeFailure("invalid_api_response", status=502)
-                        )
-                    return GatewayResult(
-                        data={
-                            "packet_manifest_id": packet_id,
-                            "content_type": resp.headers.get("Content-Type", "application/octet-stream"),
-                            "offset": r_start,
-                            "bytes_returned": len(raw),
-                            "total_bytes": total,
-                            "eof": (r_end + 1) >= total,
-                            "data_base64": base64.b64encode(raw).decode("ascii"),
-                        }
-                    )
         except TimeoutError:
             return GatewayResult(
                 failure=SafeFailure("workstream_timeout", status=504, retryable=True)

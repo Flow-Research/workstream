@@ -19,7 +19,10 @@ from app.adapters.reviews import (
 from app.core.hashing import canonical_json_hash
 from app.core.identifiers import new_record_id
 from app.main import create_app
-from app.modules.artifacts.review_packet_service import parse_single_byte_range
+from app.modules.artifacts.review_packet_service import (
+    ReviewPacketRangeInvalid,
+    parse_single_byte_range,
+)
 from app.modules.outbox.api import OutboxClaim, OutboxEventEnvelope
 from app.modules.reviews.api.public import (
     ClientReviewFindingInput,
@@ -190,13 +193,13 @@ async def _admit_and_claim(h) -> tuple[UUID, UUID, UUID, UUID, UUID]:
 def test_parse_single_byte_range_handles_standard_clamping_and_invalid():
     assert parse_single_byte_range("bytes=0-9", 100) == (0, 9)
     assert parse_single_byte_range("bytes=50-500", 100) == (50, 99)
-    with pytest.raises(Exception):
+    with pytest.raises(ReviewPacketRangeInvalid):
         parse_single_byte_range("bytes=90-", 100)
-    with pytest.raises(Exception):
+    with pytest.raises(ReviewPacketRangeInvalid):
         parse_single_byte_range("bytes=-10", 100)
-    with pytest.raises(Exception):
+    with pytest.raises(ReviewPacketRangeInvalid):
         parse_single_byte_range("bytes=100-110", 100)
-    with pytest.raises(Exception):
+    with pytest.raises(ReviewPacketRangeInvalid):
         parse_single_byte_range("bytes=0-1,2-3", 100)
 
 
@@ -492,8 +495,23 @@ async def test_human_review_needs_revision_emits_branded_email_and_release_reque
         assert receipt.task_status == "needs_revision"
         assert receipt.revision is not None
         assert receipt.revision.disposition == "ready"
+        assert receipt.revision.preparation_id is not None
 
+        # Verify TaskRevisionPreparation row is durably persisted for email & replay.
         async with h.factory() as session:
+            prep_row = (
+                await session.execute(
+                    text(
+                        "SELECT id, source_kind, source_review_id, preparation_sha256 "
+                        "FROM public.task_revision_preparations "
+                        "WHERE source_kind = 'human_review' AND source_review_id = :rid"
+                    ),
+                    {"rid": receipt.review_id},
+                )
+            ).mappings().one()
+            assert UUID(str(prep_row["id"])) == receipt.revision.preparation_id
+            assert prep_row["preparation_sha256"] == receipt.revision.preparation_sha256
+
             row = (
                 await session.execute(
                     text(

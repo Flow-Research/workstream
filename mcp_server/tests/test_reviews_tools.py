@@ -10,9 +10,11 @@ from workstream_mcp.config import Settings
 from workstream_mcp.http_gateway import WorkstreamGateway
 from workstream_mcp.tools import reviews
 
+PROJECT_ID = "0194f0f0-0000-7000-8000-000000000000"
 LEASE_ID = "0194f0f0-0000-7000-8000-000000000001"
 IDEM_KEY = "0194f0f0-0000-7000-8000-000000000002"
 PACKET_ID = "0194f0f0-0000-7000-8000-000000000003"
+FINDING_ID = "0194f0f0-0000-7000-8000-000000000004"
 
 
 def _gateway_with_transport(handler) -> WorkstreamGateway:
@@ -40,18 +42,36 @@ def test_review_tool_definitions_present():
 
 @pytest.mark.anyio
 async def test_review_current_and_decide():
+    import json
+
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/v1/reviews/current":
-            return httpx.Response(200, json={"state": "none", "active_lease": None, "offer": None})
+            assert request.url.params["project_id"] == PROJECT_ID
+            return httpx.Response(200, json={"selection": "none"})
         if request.url.path == f"/api/v1/reviews/leases/{LEASE_ID}/decision":
             assert request.headers["Idempotency-Key"] == IDEM_KEY
+            sent = json.loads(request.content.decode("utf-8"))
+            assert sent == {
+                "decision": "accept",
+                "summary": "All checks and guide criteria satisfied.",
+                "findings": [],
+                "resolutions": [
+                    {
+                        "finding_id": FINDING_ID,
+                        "result": "resolved",
+                        "rationale": "Edge case test added.",
+                    }
+                ],
+            }
             return httpx.Response(201, json={"decision": "accept", "review_id": PACKET_ID})
         return httpx.Response(404, json={"error": {"code": "not_found", "message": "not found"}})
 
     gw = _gateway_with_transport(handler)
-    res = await reviews.invoke(gw, "workstream_review_current", "Bearer tok", None, {})
+    res = await reviews.invoke(
+        gw, "workstream_review_current", "Bearer tok", None, {"project_id": PROJECT_ID}
+    )
     assert not res.is_error
-    assert res.structured_content == {"state": "none", "active_lease": None, "offer": None}
+    assert res.structured_content == {"selection": "none"}
 
     res2 = await reviews.invoke(
         gw,
@@ -63,6 +83,13 @@ async def test_review_current_and_decide():
             "idempotency_key": IDEM_KEY,
             "decision": "accept",
             "summary": "All checks and guide criteria satisfied.",
+            "resolutions": [
+                {
+                    "finding_id": FINDING_ID,
+                    "result": "resolved",
+                    "rationale": "Edge case test added.",
+                }
+            ],
         },
     )
     assert not res2.is_error

@@ -443,6 +443,30 @@ class HumanReviewService:
                 status_code=409,
             )
 
+        now = await self._db_now()
+        # Expire any overdue active lease for this reviewer BEFORE locking the target queue
+        # so we never hold Queue(A) while locking Queue(B).
+        stale_candidate = (
+            await self._session.execute(
+                select(ReviewLease.review_queue_entry_id, ReviewLease.id, ReviewLease.expires_at).where(
+                    ReviewLease.reviewer_id == str(reviewer_profile_id),
+                    ReviewLease.status == "active",
+                )
+            )
+        ).first()
+        if stale_candidate is not None:
+            if stale_candidate.expires_at <= now:
+                await self._expire_lease_queue_first(
+                    queue_entry_id=stale_candidate.review_queue_entry_id,
+                    lease_id=stale_candidate.id,
+                    now=now,
+                )
+            else:
+                raise ReviewDomainError(
+                    "review_lease_conflict",
+                    "Reviewer already holds an active review lease.",
+                )
+
         # Canonical lock order: Task -> Assignment -> Submission -> Queue.
         await self._session.execute(
             text("SELECT 1 FROM public.workstream_tasks WHERE id = :id FOR UPDATE"),
@@ -471,7 +495,6 @@ class HumanReviewService:
                 "Offered review queue entry is no longer available.",
             )
 
-        now = await self._db_now()
         # Expire stale preference if needed without resetting queued_at.
         if (
             queue.routing_mode == "preferred"
@@ -484,21 +507,19 @@ class HumanReviewService:
             queue.routing_generation += 1
             await self._session.flush()
 
-        # Re-verify this reviewer does not already hold an active unexpired lease globally.
+        # Re-verify no active unexpired lease was created concurrently.
         existing_active = await self._session.scalar(
-            select(ReviewLease).where(
+            select(ReviewLease.id).where(
                 ReviewLease.reviewer_id == str(reviewer_profile_id),
                 ReviewLease.status == "active",
+                ReviewLease.expires_at > now,
             )
         )
         if existing_active is not None:
-            if existing_active.expires_at <= now:
-                await self._expire_lease_row(existing_active, now=now)
-            else:
-                raise ReviewDomainError(
-                    "review_lease_conflict",
-                    "Reviewer already holds an active review lease.",
-                )
+            raise ReviewDomainError(
+                "review_lease_conflict",
+                "Reviewer already holds an active review lease.",
+            )
 
         # Re-select under locks to confirm server-selected offer still matches.
         selected = await self._select_next_offer_row(
@@ -914,10 +935,27 @@ class HumanReviewService:
             raise ReviewDomainError(
                 "review_not_found", "Guide item not found in this review packet.", status_code=404
             )
+        binding_id = await self._session.scalar(
+            text(
+                "SELECT b.id FROM public.artifact_bindings b "
+                "WHERE b.project_id = :project_id "
+                "AND b.resource_type = 'guide_source_item' "
+                "AND b.resource_id = :source_item_id "
+                "AND b.logical_role = 'guide_source_original' "
+                "ORDER BY b.created_at DESC, b.id DESC LIMIT 1"
+            ),
+            {"project_id": packet.project_id, "source_item_id": item.source_item_id},
+        )
+        if binding_id is None:
+            raise ReviewDomainError(
+                "review_artifact_unavailable",
+                "Guide item artifact binding is unavailable.",
+                status_code=503,
+            )
         return AuthorizedPacketTarget(
             project_id=UUID(packet.project_id),
             packet_manifest_id=packet.id,
-            binding_id=UUID(item.binding_id),
+            binding_id=UUID(str(binding_id)),
             logical_role="guide_source_original",
             media_type=item.media_type,
             filename=f"guide-item-{item.item_order}",
@@ -1246,21 +1284,25 @@ class HumanReviewService:
         )
 
     async def expire_due_leases(self, *, batch_size: int = 100) -> int:
-        """Expire active leases past PostgreSQL clock_timestamp() and reopen their queues."""
+        """Expire active leases past PostgreSQL clock_timestamp() using canonical Queue -> Lease lock order."""
         now = await self._db_now()
-        leases = (
-            await self._session.scalars(
-                select(ReviewLease)
+        candidates = (
+            await self._session.execute(
+                select(ReviewLease.review_queue_entry_id, ReviewLease.id)
                 .where(ReviewLease.status == "active", ReviewLease.expires_at <= now)
                 .order_by(ReviewLease.expires_at.asc(), ReviewLease.id.asc())
                 .limit(batch_size)
-                .with_for_update(skip_locked=True)
             )
         ).all()
         count = 0
-        for lease in leases:
-            await self._expire_lease_row(lease, now=now)
-            count += 1
+        for row in candidates:
+            if await self._expire_lease_queue_first(
+                queue_entry_id=row.review_queue_entry_id,
+                lease_id=row.id,
+                now=now,
+                skip_locked=True,
+            ):
+                count += 1
         return count
 
     async def expire_due_preferences(self, *, batch_size: int = 100) -> int:
@@ -1288,17 +1330,36 @@ class HumanReviewService:
             await self._session.flush()
         return len(queues)
 
-    async def _expire_lease_row(self, lease: ReviewLease, *, now: datetime) -> None:
+    async def _expire_lease_queue_first(
+        self,
+        *,
+        queue_entry_id: UUID,
+        lease_id: UUID,
+        now: datetime,
+        skip_locked: bool = False,
+    ) -> bool:
+        """Lock Queue -> Lease in canonical order before expiring an overdue active lease."""
         queue = await self._session.scalar(
             select(ReviewQueueEntry)
-            .where(ReviewQueueEntry.id == lease.review_queue_entry_id)
-            .with_for_update()
+            .where(ReviewQueueEntry.id == queue_entry_id)
+            .with_for_update(skip_locked=skip_locked)
             .execution_options(populate_existing=True)
         )
+        if queue is None:
+            return False
+        lease = await self._session.scalar(
+            select(ReviewLease)
+            .where(ReviewLease.id == lease_id)
+            .with_for_update(skip_locked=skip_locked)
+            .execution_options(populate_existing=True)
+        )
+        if lease is None or lease.status != "active" or lease.expires_at > now:
+            return False
         lease.status = "expired"
         lease.close_reason = "lease_expired"
         lease.closed_at = now
-        if queue is not None and queue.queue_state == "leased" and queue.active_lease_id == lease.id:
+        if queue.queue_state == "leased" and queue.active_lease_id == lease.id:
             queue.queue_state = "pending"
             queue.active_lease_id = None
         await self._session.flush()
+        return True

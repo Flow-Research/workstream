@@ -36,7 +36,7 @@ func addReviewCommands(
 			return writeJSON(stdout, res.Raw)
 		},
 	}
-	currentCmd.Flags().StringVar(&currentProjectID, "project-id", "", "Optional project UUID filter")
+	currentCmd.Flags().StringVar(&currentProjectID, "project-id", "", "Required project UUID")
 	review.AddCommand(currentCmd)
 
 	var claimKey, claimQueueID, claimProjectID string
@@ -45,8 +45,8 @@ func addReviewCommands(
 		Short: "Claim a review offer and lock an immutable review packet",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if !cmd.Flags().Changed("idempotency-key") {
-				return commandError{"invalid_arguments", "--idempotency-key is required"}
+			if !cmd.Flags().Changed("idempotency-key") || !cmd.Flags().Changed("project-id") || !cmd.Flags().Changed("queue-entry-id") {
+				return commandError{"invalid_arguments", "--idempotency-key, --project-id, and --queue-entry-id are required"}
 			}
 			apiClient, err := client()
 			if err != nil {
@@ -60,8 +60,8 @@ func addReviewCommands(
 		},
 	}
 	claimCmd.Flags().StringVar(&claimKey, "idempotency-key", "", "Required caller-owned UUID")
-	claimCmd.Flags().StringVar(&claimQueueID, "queue-entry-id", "", "Optional specific queue entry UUID")
-	claimCmd.Flags().StringVar(&claimProjectID, "project-id", "", "Optional project UUID")
+	claimCmd.Flags().StringVar(&claimQueueID, "queue-entry-id", "", "Required offered queue entry UUID")
+	claimCmd.Flags().StringVar(&claimProjectID, "project-id", "", "Required project UUID")
 	review.AddCommand(claimCmd)
 
 	review.AddCommand(&cobra.Command{
@@ -226,7 +226,6 @@ func addReviewCommands(
 
 	// Operator review operations under `workstream operations review`.
 	opReview := &cobra.Command{Use: "review", Short: "Operator human-review queue controls"}
-	var qStatus, qCursor string
 	var qLimit int
 	qCmd := &cobra.Command{
 		Use:   "queue PROJECT_ID",
@@ -237,16 +236,14 @@ func addReviewCommands(
 			if err != nil {
 				return err
 			}
-			res, err := apiClient.AdminReviewQueue(cmd.Context(), args[0], qStatus, qLimit, qCursor)
+			res, err := apiClient.AdminReviewQueue(cmd.Context(), args[0], qLimit)
 			if err != nil {
 				return err
 			}
 			return writeJSON(stdout, res.Raw)
 		},
 	}
-	qCmd.Flags().StringVar(&qStatus, "status", "", "Optional queue status filter")
-	qCmd.Flags().IntVar(&qLimit, "limit", 20, "Page size (1-50)")
-	qCmd.Flags().StringVar(&qCursor, "cursor", "", "Opaque pagination cursor")
+	qCmd.Flags().IntVar(&qLimit, "limit", 50, "Page size (1-100)")
 	opReview.AddCommand(qCmd)
 
 	var frKey, frReason string

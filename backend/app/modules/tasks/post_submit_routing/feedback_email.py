@@ -131,10 +131,7 @@ class TaskSubmissionFeedbackEmailHandler:
                 or task.active_submission_operation_id is not None
             ):
                 return HandlerOutcome.ACKNOWLEDGE
-            revision = await read_task_revision(
-                session, task_id=str(task_id), status=task.status, assignment_id=str(assignment_id),
-            )
-            if revision is None or revision.disposition not in {"ready", "context_blocked"}:
+            if prep.outcome != "kept":
                 return HandlerOutcome.ACKNOWLEDGE
             recipient = await self._recipient(session, project_id, UUID(latest.contributor_id))
             if recipient is None or not is_single_mailbox(recipient):

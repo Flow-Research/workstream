@@ -10,15 +10,20 @@ import (
 )
 
 func TestReviewClientEndpointsAndDownload(t *testing.T) {
+	projectID := "0194f0f0-0000-7000-8000-000000000000"
 	leaseID := "0194f0f0-0000-7000-8000-000000000001"
 	idemKey := "0194f0f0-0000-7000-8000-000000000002"
 	packetID := "0194f0f0-0000-7000-8000-000000000003"
+	queueEntryID := "0194f0f0-0000-7000-8000-000000000004"
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/reviews/current":
+			if r.URL.Query().Get("project_id") != projectID {
+				t.Fatalf("missing project_id query param")
+			}
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"state":"none","active_lease":null,"offer":null}`))
+			_, _ = w.Write([]byte(`{"selection":"none"}`))
 		case "/api/v1/reviews/claim":
 			if r.Header.Get("Idempotency-Key") != idemKey {
 				t.Fatalf("missing Idempotency-Key")
@@ -40,11 +45,11 @@ func TestReviewClientEndpointsAndDownload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New client: %v", err)
 	}
-	cur, err := client.ReviewCurrent(context.Background(), "")
-	if err != nil || len(cur.Raw) == 0 {
-		t.Fatalf("ReviewCurrent failed: %v", err)
+	cur, err := client.ReviewCurrent(context.Background(), projectID)
+	if err != nil || string(cur.Raw) != `{"selection":"none"}` {
+		t.Fatalf("ReviewCurrent failed: %v (%s)", err, string(cur.Raw))
 	}
-	claimed, err := client.ReviewClaim(context.Background(), idemKey, "", "")
+	claimed, err := client.ReviewClaim(context.Background(), idemKey, queueEntryID, projectID)
 	if err != nil || len(claimed.Raw) == 0 {
 		t.Fatalf("ReviewClaim failed: %v", err)
 	}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import timedelta
+import json
 from uuid import UUID
 
 from sqlalchemy import func, select, text
@@ -121,17 +122,22 @@ async def apply_human_needs_revision(
             next_revision_round=None,
         )
 
-    # Revisions remain: move Task and Submission to needs_revision with source deadline.
-    deadline_hours = await session.scalar(
-        text(
-            "SELECT rp.revision_deadline_hours "
-            "FROM public.submissions s "
-            "JOIN public.revision_policies rp ON rp.id = s.locked_revision_policy_id "
-            "WHERE s.id = :id"
-        ),
-        {"id": submission_id},
-    )
-    deadline_at = completed_at + timedelta(hours=int(deadline_hours or 24))
+    # Revisions remain: move Task and Submission to needs_revision and persist preparation.
+    sub_meta = (
+        await session.execute(
+            text(
+                "SELECT s.contributor_id, rp.revision_deadline_hours, "
+                "req.authorization_decision_event_id "
+                "FROM public.submissions s "
+                "JOIN public.revision_policies rp ON rp.id = s.locked_revision_policy_id "
+                "JOIN public.review_decision_requests req ON req.review_id = :review_id "
+                "WHERE s.id = :id"
+            ),
+            {"id": submission_id, "review_id": review_id},
+        )
+    ).mappings().one()
+    deadline_hours = int(sub_meta["revision_deadline_hours"] or 24)
+    deadline_at = completed_at + timedelta(hours=deadline_hours)
     await session.execute(
         text("UPDATE public.submissions SET attempt_status = 'needs_revision' WHERE id = :id"),
         {"id": submission_id},
@@ -141,14 +147,61 @@ async def apply_human_needs_revision(
         {"id": task_id},
     )
     prep_id = new_record_id()
-    prep_digest = canonical_json_hash(
+    packet = {
+        "domain": "workstream.task_revision_preparation.v1",
+        "id": str(prep_id),
+        "source_kind": "human_review",
+        "source_review_id": str(review_id),
+        "submission_id": submission_id,
+        "next_revision_round": source_round + 1,
+        "max_revision_rounds": max_rounds,
+        "requested_at": completed_at.isoformat(),
+        "deadline_at": deadline_at.isoformat(),
+    }
+    prep_digest = canonical_json_hash(packet)
+    auth_event_id = str(sub_meta["authorization_decision_event_id"])
+    await session.execute(
+        text(
+            """
+            INSERT INTO public.task_revision_preparations (
+                id, project_id, task_id, assignment_id, contributor_id,
+                submission_id, routing_manifest_id, source_kind, source_review_id,
+                predecessor_id, sequence, source_submission_version,
+                next_revision_round, max_revision_rounds,
+                requested_at, deadline_at, remaining_microseconds,
+                creation_xid, outcome, blocked_reason,
+                packet, preparation_sha256,
+                authorization_decision_id, audit_event_id
+            ) VALUES (
+                :id, :project_id, :task_id, :assignment_id, :contributor_id,
+                :submission_id, NULL, 'human_review', :review_id,
+                NULL, 1, :submission_version,
+                :next_round, :max_rounds,
+                :requested_at, :deadline_at, NULL,
+                pg_current_xact_id()::text, 'kept', NULL,
+                CAST(:packet AS jsonb), :prep_digest,
+                :auth_id, :audit_id
+            )
+            """
+        ),
         {
-            "domain": "workstream.human_revision_preparation.v1",
-            "source_review_id": str(review_id),
+            "id": prep_id,
+            "project_id": project_id,
+            "task_id": task_id,
+            "assignment_id": assignment_id,
+            "contributor_id": str(sub_meta["contributor_id"]),
             "submission_id": submission_id,
-            "next_revision_round": source_round + 1,
-            "deadline_at": deadline_at.isoformat(),
-        }
+            "review_id": review_id,
+            "submission_version": submission_version,
+            "next_round": source_round + 1,
+            "max_rounds": max_rounds,
+            "requested_at": completed_at,
+            "deadline_at": deadline_at,
+            "packet": json.dumps(packet, separators=(",", ":"), sort_keys=True),
+            "prep_digest": prep_digest,
+            "auth_id": auth_event_id,
+            "audit_id": auth_event_id,
+        },
     )
     return HumanRevisionHookResult(
         disposition="ready",

@@ -14,7 +14,7 @@
 - `backend/app/modules/reviews/acceptance/participant.py`
 - `backend/app/modules/reviews/decision/service.py`
 - `backend/app/modules/tasks/repository.py`
-- `backend/tests/reviews/test_hr_c_d_e2e.py`
+- `backend/tests/reviews/test_human_review_e2e.py`
 
 ## Verification
 

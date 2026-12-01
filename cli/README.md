@@ -2322,8 +2322,8 @@ immutable review packets, download locked submission/guide files, and submit
 `accept`, `needs_revision`, or `reject` decisions:
 
 ```sh
-workstream review current [--project-id PROJECT_ID]
-workstream review claim --idempotency-key UUID [--queue-entry-id UUID] [--project-id UUID]
+workstream review current --project-id PROJECT_ID
+workstream review claim --project-id PROJECT_ID --queue-entry-id UUID --idempotency-key UUID
 workstream review context LEASE_ID
 workstream review download-submission LEASE_ID --out submission.zip
 workstream review download-guide LEASE_ID INGEST_ID --out guide.md

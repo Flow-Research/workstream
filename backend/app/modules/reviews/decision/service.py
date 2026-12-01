@@ -183,7 +183,46 @@ class ReviewDecisionService:
                 )
             return await self._reconstruct_receipt(stored_review), True
 
-        # 2. Canonical lock order: Task -> Assignment -> Submission -> Queue -> Lease.
+        # 2. Acquire lifecycle fence BEFORE locking Task -> Assignment -> Submission -> Queue -> Lease
+        # on accept so lock order matches the shared auto-acceptance fence order.
+        from contextlib import AsyncExitStack
+
+        async with AsyncExitStack() as stack:
+            prepared_acceptance = (
+                await stack.enter_async_context(
+                    self._acceptance.prepare(expected_lifecycle_generation)
+                )
+                if payload.decision == "accept"
+                else None
+            )
+            return await self._decide_locked(
+                lease_id=lease_id,
+                lease_meta=lease_meta,
+                packet=packet,
+                project_id=project_id,
+                reviewer_profile_id=reviewer_profile_id,
+                idempotency_key=idempotency_key,
+                payload=payload,
+                authorization_decision_event_id=authorization_decision_event_id,
+                expected_lifecycle_generation=expected_lifecycle_generation,
+                prepared_acceptance=prepared_acceptance,
+            )
+
+    async def _decide_locked(
+        self,
+        *,
+        lease_id: UUID,
+        lease_meta: ReviewLease,
+        packet: ReviewPacketManifest,
+        project_id: UUID,
+        reviewer_profile_id: UUID,
+        idempotency_key: UUID,
+        payload: ReviewDecisionRequestBody,
+        authorization_decision_event_id: UUID,
+        expected_lifecycle_generation: int,
+        prepared_acceptance,
+    ) -> tuple[ReviewDecisionReceipt, bool]:
+        # Canonical lock order: (Lifecycle Fence) -> Task -> Assignment -> Submission -> Queue -> Lease.
         sub_row = (
             await self._session.execute(
                 text(
@@ -456,42 +495,42 @@ class ReviewDecisionService:
         revision_summary: ReviewDecisionRevisionSummary | None = None
 
         if payload.decision == "accept":
+            assert prepared_acceptance is not None
             acceptance_id = new_record_id()
-            async with self._acceptance.prepare(expected_lifecycle_generation) as prepared:
-                acc_result = await prepared.participate(
-                    FinalAcceptanceRequest(
-                        acceptance=FinalAcceptanceInput(
-                            id=acceptance_id,
-                            project_id=project_id,
-                            task_id=source_input.task_id,
-                            submission_id=source_input.submission_id,
-                            accepted_submitter_id=UUID(str(sub_row["contributor_id"])),
-                            recorded_by=reviewer_profile_id,
-                            policy_context_ref=source_input.locked_review_policy_id,
-                            acceptance_source="human_review",
-                            source_review_id=review_row.id,
-                            source_routing_manifest_id=None,
-                            source_authorization_decision_id=authorization_decision_event_id,
+            acc_result = await prepared_acceptance.participate(
+                FinalAcceptanceRequest(
+                    acceptance=FinalAcceptanceInput(
+                        id=acceptance_id,
+                        project_id=project_id,
+                        task_id=source_input.task_id,
+                        submission_id=source_input.submission_id,
+                        accepted_submitter_id=UUID(str(sub_row["contributor_id"])),
+                        recorded_by=reviewer_profile_id,
+                        policy_context_ref=source_input.locked_review_policy_id,
+                        acceptance_source="human_review",
+                        source_review_id=review_row.id,
+                        source_routing_manifest_id=None,
+                        source_authorization_decision_id=authorization_decision_event_id,
+                    ),
+                    task_effects=TaskAcceptedEffectsRequest(
+                        project_id=project_id,
+                        task_id=source_input.task_id,
+                        assignment_id=source_input.task_assignment_id,
+                        submission_id=source_input.submission_id,
+                        submission_version=source_input.submission_version,
+                        contributor_id=UUID(str(sub_row["contributor_id"])),
+                        expected_task_status="review_pending",
+                        contribution_policy_version_id=UUID(
+                            str(sub_row["task_contrib_policy_id"])
                         ),
-                        task_effects=TaskAcceptedEffectsRequest(
-                            project_id=project_id,
-                            task_id=source_input.task_id,
-                            assignment_id=source_input.task_assignment_id,
-                            submission_id=source_input.submission_id,
-                            submission_version=source_input.submission_version,
-                            contributor_id=UUID(str(sub_row["contributor_id"])),
-                            expected_task_status="review_pending",
-                            contribution_policy_version_id=UUID(
-                                str(sub_row["task_contrib_policy_id"])
-                            ),
-                            content_id=UUID(str(sub_row["artifact_content_id"])),
-                            content_sha256=source_input.artifact_hash,
-                            final_acceptance_id=acceptance_id,
-                        ),
-                        correlation_id=review_row.id,
-                        expected_generation=expected_lifecycle_generation,
-                    )
+                        content_id=UUID(str(sub_row["artifact_content_id"])),
+                        content_sha256=source_input.artifact_hash,
+                        final_acceptance_id=acceptance_id,
+                    ),
+                    correlation_id=review_row.id,
+                    expected_generation=expected_lifecycle_generation,
                 )
+            )
             final_acceptance_id = acc_result.acceptance.id
             submitter_contribution_id = acc_result.participation.contribution.id
             submitter_award_ids = tuple(
