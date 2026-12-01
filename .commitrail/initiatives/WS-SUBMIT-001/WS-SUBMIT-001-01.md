@@ -13465,3 +13465,7 @@ The registered checker specifies 30,000 ms. The native implementation starts
 that clock before image verification, VM creation, and guest staging. The
 receipt establishes successful transfer to the runner. It does not locate the
 precise point at which the deadline elapsed inside native execution.
+
+## Consolidated PR #725 Scope Note
+
+Includes single-use submission upload authorizations (`0002_submission_upload_auth`, MCP `workstream_submission_upload_authorize`), consolidated guide setup (`POST .../guides/{guide_id}/setup`), clean `0001_v01_baseline` migration squash, branded Resend welcome/revision emails, `omnicore_agent` setup-agent runtime support, and CLI/MCP UX improvements (`etag` in JSON task output, `project task show`, actionable `--input` errors, human-readable `task context`, and `task status` `ASSIGNMENT_ID` hints).

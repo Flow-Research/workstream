@@ -130,6 +130,7 @@ SHARED_FOUNDATION_MODULES = (
     "tests/checkers/external/test_garden_proof_checker.py",
     "tests/test_github_facts_adapter.py",
     "tests/test_api_controls.py",
+    "tests/test_api_controls_openapi.py",
     "tests/test_identifiers.py",
     "tests/test_identifier_schema.py",
     "tests/test_identifier_schema_postgresql.py",

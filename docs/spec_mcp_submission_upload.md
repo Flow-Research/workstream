@@ -9,7 +9,7 @@ inspected at `4b763013920e79b6d70c99639f2d84e72341952a`, with main at
 `5c47b924208e4245bb5575e90df310b1b524aae0`. Reconcile these owners again at
 implementation time. The [submission execution specification](spec_submission_execution.md)
 continues to own submission, PRE, source custody, T4 acceptance, T5 finalization
-and POST. [api-contract-consolidation](../.commitrail/changes/api-contract-consolidation.md)
+and POST. [WS-SUBMIT-001-01](../.commitrail/initiatives/WS-SUBMIT-001/WS-SUBMIT-001-01.md)
 records this design's scope and review.
 
 The contributor's execution environment creates and keeps the ZIP. It calls a

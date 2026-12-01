@@ -22,10 +22,49 @@ from app.modules.tasks.revision.models import TaskRevisionPreparation
 from app.modules.tasks.revision.service import candidate_from_packet, project_revision
 from tests.tasks.post_submit_routing.remediation_support import remediation_source
 from tests.tasks.post_submit_routing.support import activate_successor_guide
+from contextlib import asynccontextmanager
 from tests.tasks.submission_dispatch.test_revision_expiry import _provision_expirer
-from tests.tasks.submission_dispatch.test_revision_retained_pause import _historical_manifest_clock
 from tests.tasks.test_public_submission_intake import _client
 from tests.test_submission_predecessor_custody import _fixture_revision_context
+
+_SOURCE_GUARD_DEFINITION = (
+    "SELECT pg_catalog.pg_get_functiondef("
+    "'public.guard_task_post_submit_routing_source()'::regprocedure)"
+)
+
+
+@asynccontextmanager
+async def _historical_manifest_clock(session, window_seconds):
+    """Control only the old INSERT clock, restoring its complete guard in this transaction."""
+    assert window_seconds in (-3_600, 60, 600, 136_800)
+    await session.execute(text("""
+        SELECT p.revision_deadline_hours,p.policy_generation,p.policy_hash,p.project_id,
+            p.guide_version,p.semantics_status,s.task_id,s.locked_revision_policy_generation,
+            s.locked_revision_policy_hash,s.locked_guide_version
+        FROM public.submissions s
+        JOIN public.revision_policies p ON p.id=s.locked_revision_policy_id
+        WHERE false
+    """))
+    original = await session.scalar(text(_SOURCE_GUARD_DEFINITION))
+    anchor = "NEW.created_at := pg_catalog.clock_timestamp();"
+    assert original.count(anchor) == 1
+    historical_clock = f"""NEW.created_at := (
+        SELECT pg_catalog.clock_timestamp()
+            -pg_catalog.make_interval(hours=>p.revision_deadline_hours)
+            +pg_catalog.make_interval(secs=>{window_seconds})
+        FROM public.submissions s
+        JOIN public.revision_policies p ON p.id=s.locked_revision_policy_id
+            AND p.policy_generation=s.locked_revision_policy_generation
+            AND p.policy_hash=s.locked_revision_policy_hash AND p.project_id=NEW.project_id
+            AND p.guide_version=s.locked_guide_version AND p.semantics_status='complete'
+        WHERE s.id=NEW.submission_id AND s.task_id=NEW.task_id);"""
+    await session.execute(text(original.replace(anchor, historical_clock)))
+    try:
+        yield original
+    except BaseException:
+        raise
+    else:
+        await session.execute(text(original))
 
 
 def _paused_row():

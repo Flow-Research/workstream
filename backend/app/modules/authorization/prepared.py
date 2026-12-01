@@ -847,10 +847,11 @@ class PreparedAuthorizationService:
         if admin_scope := _admin_prepared_scope(action_id, resource):
             return admin_scope
         expected_project_resource = (
-            (IntakeReservationResourceContext if action_id is ActionId.SUBMISSION_INTAKE_RESERVE else None)
-            or (SubmissionUploadAuthorizeResourceContext if action_id is ActionId.SUBMISSION_UPLOAD_AUTHORIZE else None)
-            or
-            PROJECT_MUTATION_RESOURCE_BY_ACTION.get(action_id)
+            {
+                ActionId.SUBMISSION_INTAKE_RESERVE: IntakeReservationResourceContext,
+                ActionId.SUBMISSION_UPLOAD_AUTHORIZE: SubmissionUploadAuthorizeResourceContext,
+            }.get(action_id)
+            or PROJECT_MUTATION_RESOURCE_BY_ACTION.get(action_id)
             or GUIDE_PROPOSAL_RESOURCE_BY_ACTION.get(action_id)
             or COMPILATION_RESOURCE_BY_ACTION.get(action_id)
             or (TaskAuthorityResourceContext if action_id in TASK_ACTIONS else None)
@@ -859,13 +860,8 @@ class PreparedAuthorizationService:
         )
         if action_id in CONTRIBUTION_POLICY_MUTATION_ACTIONS and isinstance(resource, ContributionPolicyMutationResourceContext):
             return PreparedAuthorityScope(kind=PreparedAuthorityScopeKind.PROJECT, project_id=resource.scope_project_id)
-        if action_id in ADAPTER_BINDING_MUTATION_ACTIONS and isinstance(
-            resource, AdapterBindingMutationResourceContext
-        ):
-            return PreparedAuthorityScope(
-                kind=PreparedAuthorityScopeKind.PROJECT,
-                project_id=resource.scope_project_id,
-            )
+        if action_id in ADAPTER_BINDING_MUTATION_ACTIONS and isinstance(resource, AdapterBindingMutationResourceContext):
+            return PreparedAuthorityScope(kind=PreparedAuthorityScopeKind.PROJECT, project_id=resource.scope_project_id)
         if action_id in {
             ActionId.PROJECT_GUIDE_CREATE,
             ActionId.PROJECT_GUIDE_UPDATE,

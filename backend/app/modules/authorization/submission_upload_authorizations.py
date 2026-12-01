@@ -145,6 +145,92 @@ class SubmissionUploadAuthorizationService:
         )
         return row is not None
 
+    async def _resolve_issuance_slot(
+        self,
+        *,
+        project_id: UUID,
+        task_id: UUID,
+        assignment_id: UUID,
+        actor_id: UUID,
+        identity_link_id: UUID,
+        idempotency_key: UUID,
+        byte_count: int,
+        sha256: str,
+        feedback: str | None,
+        metadata_sha256: str,
+    ) -> tuple[SubmissionUploadAuthorization | None, UUID, int]:
+        existing = await self._session.scalar(
+            select(SubmissionUploadAuthorization)
+            .where(
+                SubmissionUploadAuthorization.actor_profile_id == str(actor_id),
+                SubmissionUploadAuthorization.idempotency_key == str(idempotency_key),
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if existing is not None:
+            if existing.consumed_at is not None or existing.consumed_operation_id is not None:
+                raise UploadAuthorizationOperationExists("submission_operation_exists")
+            if (
+                existing.project_id != str(project_id)
+                or existing.task_id != str(task_id)
+                or existing.assignment_id != str(assignment_id)
+                or existing.identity_link_id != str(identity_link_id)
+                or existing.byte_count != byte_count
+                or existing.sha256 != sha256
+                or existing.feedback != feedback
+                or existing.metadata_sha256 != metadata_sha256
+            ):
+                raise UploadAuthorizationBindingConflict("submission_upload_binding_conflict")
+            authorization_id, next_generation, is_new = UUID(existing.id), existing.generation + 1, False
+        else:
+            authorization_id, next_generation, is_new = new_record_id(), 1, True
+        key_count, gen_sum = (
+            await self._session.execute(
+                select(
+                    func.count(SubmissionUploadAuthorization.id),
+                    func.coalesce(func.sum(SubmissionUploadAuthorization.generation), 0),
+                ).where(SubmissionUploadAuthorization.assignment_id == str(assignment_id))
+            )
+        ).one()
+        if (is_new and key_count >= MAX_AUTHORIZATIONS_PER_ASSIGNMENT) or (
+            gen_sum >= MAX_GENERATIONS_PER_ASSIGNMENT
+        ):
+            raise UploadAuthorizationBudgetExhausted("submission_upload_authorization_limit")
+        return existing, authorization_id, next_generation
+
+    async def _consume_upload_authority(
+        self,
+        *,
+        project_id: UUID,
+        idempotency_key: UUID,
+        resource: SubmissionUploadAuthorizeResourceContext,
+    ) -> tuple[UUID, UUID]:
+        assert self._prepared is not None
+        caller_input = PreparedAuthorizationInput(
+            idempotency_key=idempotency_key,
+            request_value=resource.model_dump(mode="json"),
+        )
+        scope = PreparedAuthorityScope(kind=PreparedAuthorityScopeKind.PROJECT, project_id=project_id)
+        try:
+            try:
+                handle = await self._prepared.prepare(ActionId.SUBMISSION_UPLOAD_AUTHORIZE, caller_input, scope)
+            except PreparedAuthorizationUnsupported as exc:
+                await self._prepared.deny_unsupported(
+                    ActionId.SUBMISSION_UPLOAD_AUTHORIZE, caller_input, resource, exc
+                )
+                raise
+            decision = await self._prepared.consume(
+                handle, ActionId.SUBMISSION_UPLOAD_AUTHORIZE, caller_input, resource
+            )
+        except (AuthorizationDenied, PreparedAuthorizationHandleInvalid, PreparedAuthorizationUnsupported) as exc:
+            raise UploadAuthorizationAuthorityDenied("upload authorization unavailable") from exc
+        except AuthorizationEvidenceUnavailable:
+            raise AuthorizationUnavailable("authorization evidence unavailable") from None
+        if decision.matched_grant_id is None:
+            raise UploadAuthorizationAuthorityDenied("upload authorization unavailable")
+        return decision.matched_grant_id, decision.decision_id
+
     async def issue_or_rotate(
         self,
         *,
@@ -169,156 +255,42 @@ class SubmissionUploadAuthorizationService:
             != (self._context.actor_profile_id, self._context.identity_link_id)
         ):
             raise UploadAuthorizationAuthorityDenied("upload authorization unavailable")
-
-        existing = await self._session.scalar(
-            select(SubmissionUploadAuthorization)
-            .where(
-                SubmissionUploadAuthorization.actor_profile_id == str(actor_id),
-                SubmissionUploadAuthorization.idempotency_key == str(idempotency_key),
-            )
-            .with_for_update()
-            .execution_options(populate_existing=True)
+        existing, authorization_id, next_generation = await self._resolve_issuance_slot(
+            project_id=project_id, task_id=task_id, assignment_id=assignment_id,
+            actor_id=actor_id, identity_link_id=identity_link_id, idempotency_key=idempotency_key,
+            byte_count=byte_count, sha256=sha256, feedback=feedback, metadata_sha256=metadata_sha256,
         )
-
-        if existing is not None:
-            if existing.consumed_at is not None or existing.consumed_operation_id is not None:
-                raise UploadAuthorizationOperationExists("submission_operation_exists")
-            if (
-                existing.project_id != str(project_id)
-                or existing.task_id != str(task_id)
-                or existing.assignment_id != str(assignment_id)
-                or existing.identity_link_id != str(identity_link_id)
-                or existing.byte_count != byte_count
-                or existing.sha256 != sha256
-                or existing.feedback != feedback
-                or existing.metadata_sha256 != metadata_sha256
-            ):
-                raise UploadAuthorizationBindingConflict("submission_upload_binding_conflict")
-            authorization_id = UUID(existing.id)
-            next_generation = existing.generation + 1
-            is_new = False
-        else:
-            authorization_id = new_record_id()
-            next_generation = 1
-            is_new = True
-
-        # Enforce assignment retained issuance ceilings under the TASK/actor fence.
-        key_count, gen_sum = (
-            await self._session.execute(
-                select(
-                    func.count(SubmissionUploadAuthorization.id),
-                    func.coalesce(func.sum(SubmissionUploadAuthorization.generation), 0),
-                ).where(SubmissionUploadAuthorization.assignment_id == str(assignment_id))
-            )
-        ).one()
-        if (is_new and key_count >= MAX_AUTHORIZATIONS_PER_ASSIGNMENT) or (
-            gen_sum >= MAX_GENERATIONS_PER_ASSIGNMENT
-        ):
-            raise UploadAuthorizationBudgetExhausted("submission_upload_authorization_limit")
-
         resource = SubmissionUploadAuthorizeResourceContext(
-            resource_id=authorization_id,
-            scope_project_id=project_id,
-            task_id=task_id,
-            assignment_id=assignment_id,
-            actor_profile_id=actor_id,
-            identity_link_id=identity_link_id,
-            idempotency_key=idempotency_key,
-            metadata_sha256=metadata_sha256,
-            byte_count=byte_count,
-            sha256=sha256,
-            generation=next_generation,
+            resource_id=authorization_id, scope_project_id=project_id, task_id=task_id,
+            assignment_id=assignment_id, actor_profile_id=actor_id, identity_link_id=identity_link_id,
+            idempotency_key=idempotency_key, metadata_sha256=metadata_sha256,
+            byte_count=byte_count, sha256=sha256, generation=next_generation,
         )
-        caller_input = PreparedAuthorizationInput(
-            idempotency_key=idempotency_key,
-            request_value=resource.model_dump(mode="json"),
+        grant_id, decision_id = await self._consume_upload_authority(
+            project_id=project_id, idempotency_key=idempotency_key, resource=resource,
         )
-        scope = PreparedAuthorityScope(
-            kind=PreparedAuthorityScopeKind.PROJECT,
-            project_id=project_id,
-        )
-        try:
-            try:
-                handle = await self._prepared.prepare(
-                    ActionId.SUBMISSION_UPLOAD_AUTHORIZE,
-                    caller_input,
-                    scope,
-                )
-            except PreparedAuthorizationUnsupported as exc:
-                await self._prepared.deny_unsupported(
-                    ActionId.SUBMISSION_UPLOAD_AUTHORIZE,
-                    caller_input,
-                    resource,
-                    exc,
-                )
-                raise
-            decision = await self._prepared.consume(
-                handle,
-                ActionId.SUBMISSION_UPLOAD_AUTHORIZE,
-                caller_input,
-                resource,
-            )
-        except (
-            AuthorizationDenied,
-            PreparedAuthorizationHandleInvalid,
-            PreparedAuthorizationUnsupported,
-        ) as exc:
-            raise UploadAuthorizationAuthorityDenied("upload authorization unavailable") from exc
-        except AuthorizationEvidenceUnavailable:
-            raise AuthorizationUnavailable("authorization evidence unavailable") from None
-
-        if decision.matched_grant_id is None:
-            raise UploadAuthorizationAuthorityDenied("upload authorization unavailable")
-
         now = await self._session.scalar(select(func.clock_timestamp()))
         expires_at = now + UPLOAD_TOKEN_TTL
         raw_token, token_hash = _generate_upload_token(authorization_id)
-
         if existing is not None:
-            existing.generation = next_generation
-            existing.token_hash = token_hash
-            existing.issuing_grant_id = str(decision.matched_grant_id)
-            existing.issuance_decision_id = str(decision.decision_id)
-            existing.issued_at = now
-            existing.expires_at = expires_at
-            existing.revoked_at = None
+            existing.generation, existing.token_hash = next_generation, token_hash
+            existing.issuing_grant_id, existing.issuance_decision_id = str(grant_id), str(decision_id)
+            existing.issued_at, existing.expires_at, existing.revoked_at = now, expires_at, None
         else:
-            self._session.add(
-                SubmissionUploadAuthorization(
-                    id=str(authorization_id),
-                    project_id=str(project_id),
-                    task_id=str(task_id),
-                    assignment_id=str(assignment_id),
-                    actor_profile_id=str(actor_id),
-                    identity_link_id=str(identity_link_id),
-                    idempotency_key=str(idempotency_key),
-                    byte_count=byte_count,
-                    sha256=sha256,
-                    feedback=feedback,
-                    metadata_sha256=metadata_sha256,
-                    token_hash=token_hash,
-                    generation=next_generation,
-                    issuing_grant_id=str(decision.matched_grant_id),
-                    issuance_decision_id=str(decision.decision_id),
-                    issued_at=now,
-                    expires_at=expires_at,
-                )
-            )
+            self._session.add(SubmissionUploadAuthorization(
+                id=str(authorization_id), project_id=str(project_id), task_id=str(task_id),
+                assignment_id=str(assignment_id), actor_profile_id=str(actor_id),
+                identity_link_id=str(identity_link_id), idempotency_key=str(idempotency_key),
+                byte_count=byte_count, sha256=sha256, feedback=feedback, metadata_sha256=metadata_sha256,
+                token_hash=token_hash, generation=next_generation, issuing_grant_id=str(grant_id),
+                issuance_decision_id=str(decision_id), issued_at=now, expires_at=expires_at,
+            ))
         await self._session.flush()
-
         return IssuedUploadAuthorization(
-            authorization_id=authorization_id,
-            generation=next_generation,
-            task_id=task_id,
-            assignment_id=assignment_id,
-            idempotency_key=idempotency_key,
-            byte_count=byte_count,
-            sha256=sha256,
-            feedback=feedback,
-            expires_at=expires_at,
-            token_type=UPLOAD_TOKEN_SCHEME,
-            upload_token=raw_token,
-            upload_path=f"/api/v1/tasks/{task_id}/submissions",
+            authorization_id=authorization_id, generation=next_generation, task_id=task_id,
+            assignment_id=assignment_id, idempotency_key=idempotency_key, byte_count=byte_count,
+            sha256=sha256, feedback=feedback, expires_at=expires_at, token_type=UPLOAD_TOKEN_SCHEME,
+            upload_token=raw_token, upload_path=f"/api/v1/tasks/{task_id}/submissions",
         )
 
     async def lock_and_verify_unused(

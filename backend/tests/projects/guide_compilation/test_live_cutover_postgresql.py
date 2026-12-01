@@ -1103,43 +1103,23 @@ async def test_manager_authored_rules_compile_through_the_live_worker_without_in
     monkeypatch.setattr(setup_queue, "enqueue_project_guide_compilation", lambda **kwargs: kwargs["task_id"])
     guide_path = f"/api/v1/projects/{snapshot['project_id']}/guides/{snapshot['guide_id']}"
     async with proposal_client(factory, actor) as client:
-        requested = await client.post(
-            guide_path + "/setup",
-            headers={"Idempotency-Key": str(uuid4())},
-            json={"mode": "manager_authored"},
-        )
+        requested = await client.post(guide_path + "/setup", headers={"Idempotency-Key": str(uuid4())}, json={"mode": "manager_authored"})
         assert requested.status_code == 202, requested.text
     delivery = await _delivery(factory, setup_id)
-
     outcome = await (await worker._coordinator(factory)).run(delivery)
-
     async with factory() as session:
-        attempt = (await session.execute(text(
-            "select id,status,failure_code,runtime_configuration::jsonb as configuration "
-            "from project_guide_compilation_attempts where setup_run_id=:id"),
-            {"id": str(setup_id)})).one()
-        accesses = (await session.execute(text(
-            "select source_item_id::text,attachment_allocation_id from project_guide_document_accesses "
-            "where attempt_id=:id"), {"id": attempt.id})).all()
-        allocations = await session.scalar(text(
-            "select count(*) from project_guide_runtime_allocations where attempt_id=:id"),
-            {"id": attempt.id})
-        compilation = await session.scalar(text(
-            "select canonical_result::jsonb from project_guide_compilations where attempt_id=:id"),
-            {"id": attempt.id})
+        attempt = (await session.execute(text("select id,status,failure_code,runtime_configuration::jsonb as configuration from project_guide_compilation_attempts where setup_run_id=:id"), {"id": str(setup_id)})).one()
+        accesses = (await session.execute(text("select source_item_id::text,attachment_allocation_id from project_guide_document_accesses where attempt_id=:id"), {"id": attempt.id})).all()
+        allocations = await session.scalar(text("select count(*) from project_guide_runtime_allocations where attempt_id=:id"), {"id": attempt.id})
+        compilation = await session.scalar(text("select canonical_result::jsonb from project_guide_compilations where attempt_id=:id"), {"id": attempt.id})
     # Provenance: the stored snapshot states that no provider or model ran.
-    assert {key: attempt.configuration[key] for key in
-            ("runtime_key", "model_provider", "model_api", "model")} == {
-        "runtime_key": "manager_authored", "model_provider": "none",
-        "model_api": "none", "model": "none"}
+    assert {k: attempt.configuration[k] for k in ("runtime_key", "model_provider", "model_api", "model")} == {"runtime_key": "manager_authored", "model_provider": "none", "model_api": "none", "model": "none"}
     assert allocations == 0
-    assert sorted(row[0] for row in accesses) == sorted(
-        str(item.source_item_id) for item in manifest.documents)
+    assert sorted(row[0] for row in accesses) == sorted(str(item.source_item_id) for item in manifest.documents)
     assert {row[1] for row in accesses} == {None}
     if not valid:
         assert (attempt.status, attempt.failure_code) == ("compilation_invalid_terminal", "schema_invalid")
-        assert outcome["attempt_id"] == str(attempt.id)
-        assert compilation is None
+        assert outcome["attempt_id"] == str(attempt.id) and compilation is None
         return
     assert outcome["status"] == "policy_draft_ready"
     assert attempt.status == "compilation_persisted"

@@ -2,11 +2,11 @@
   "entries": [
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "a08fa6805d4c37ea4619c450cace685bc5ddffbd5b671506c4be68cd24365d8e",
-      "end_line": 1636,
+      "content_sha256": "b564487f4ec98a8d5cc4e61e62de36cba7176ea06c97eb41227303cdedba2457",
+      "end_line": 1617,
       "hard_limit": 1200,
       "kind": "production_file",
-      "observed_lines": 1636,
+      "observed_lines": 1617,
       "path": "backend/app/modules/authorization/router.py",
       "qualified_symbol": null,
       "removal_chunk": "WS-AUTH-003-CLOSE",
@@ -15,50 +15,50 @@
     {
       "capability": "oversized_authorization_structure",
       "content_sha256": "bae6d1bf2568947ee4125b3389d861fb7c077a346da1efcef3167b68ce7cafd5",
-      "end_line": 712,
+      "end_line": 710,
       "hard_limit": 100,
       "kind": "production_function",
       "observed_lines": 105,
       "path": "backend/app/modules/authorization/kernel.py",
       "qualified_symbol": "AuthorizationService._require_prelocked",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 608
+      "start_line": 606
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "2da15bff37cc166ade7abf7ce6430b85fa4f01f4b2235df5181c4b7e4397285c",
-      "end_line": 1406,
+      "content_sha256": "ef077d5ed557582037c58d22a8f68702148dc4946805b5daba5c4e2664ee6e97",
+      "end_line": 1405,
       "hard_limit": 100,
       "kind": "production_function",
-      "observed_lines": 174,
+      "observed_lines": 161,
       "path": "backend/app/modules/authorization/router.py",
       "qualified_symbol": "issue_project_role_grant",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 1233
+      "start_line": 1245
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "3bc6d1b229e30f03517079f80c7350e9ecb26a66162848019252756d0828918f",
-      "end_line": 615,
+      "content_sha256": "95a0aba9f55f0082cd9e829f581ff458cae2df1c2b477faeddd08b8e6ae7a101",
+      "end_line": 619,
       "hard_limit": 100,
       "kind": "production_function",
-      "observed_lines": 118,
+      "observed_lines": 104,
       "path": "backend/app/modules/authorization/router.py",
       "qualified_symbol": "provision_service_actor",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 498
+      "start_line": 516
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "ff8a2247413afd210e3360acdfde3e7f9f8c2ba9deab04ecc3855df6d7731b7b",
-      "end_line": 1548,
+      "content_sha256": "0f3a5b5b73ea1a902cf4571d7afef1ffbfefacff13f5a1c01309c26d4b3e66cc",
+      "end_line": 1529,
       "hard_limit": 100,
       "kind": "production_function",
-      "observed_lines": 134,
+      "observed_lines": 116,
       "path": "backend/app/modules/authorization/router.py",
       "qualified_symbol": "revoke_project_role_grant",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 1415
+      "start_line": 1414
     },
     {
       "capability": "oversized_authorization_structure",
@@ -74,11 +74,11 @@
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "dbb73a3d4fb0ba5283d355022a858f88c4d2f2590bd49ec1c4154e04821e61da",
-      "end_line": 3303,
+      "content_sha256": "609eb1855ed049b9d3511dd3cfc593033391444490521460df9666e98d978d74",
+      "end_line": 3301,
       "hard_limit": 1200,
       "kind": "test_file",
-      "observed_lines": 3303,
+      "observed_lines": 3301,
       "path": "backend/tests/test_auth.py",
       "qualified_symbol": null,
       "removal_chunk": "WS-AUTH-003-CLOSE",
@@ -86,11 +86,11 @@
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "989df8969082c9f2005df3ee0d3e24c364f88566204d88fdc05574df00eee422",
-      "end_line": 10709,
+      "content_sha256": "751dae06742182ecfb85c98cd0bfa5c4e0a9f5b789d8233e0325c6054ed1e5f3",
+      "end_line": 10064,
       "hard_limit": 1200,
       "kind": "test_file",
-      "observed_lines": 10709,
+      "observed_lines": 10064,
       "path": "backend/tests/test_authorization.py",
       "qualified_symbol": null,
       "removal_chunk": "WS-AUTH-003-CLOSE",
@@ -98,11 +98,11 @@
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "0f9b01add64fbdccf9ee33414ab65c04d28990a90d21331c7b63c43cdcab438f",
-      "end_line": 5321,
+      "content_sha256": "db0ad401f95b21f2a870c202f309fb6e58cb3fee0771de95e536ada5cf96244b",
+      "end_line": 4305,
       "hard_limit": 1200,
       "kind": "test_file",
-      "observed_lines": 5321,
+      "observed_lines": 4305,
       "path": "backend/tests/test_projects.py",
       "qualified_symbol": null,
       "removal_chunk": "WS-AUTH-003-CLOSE",
@@ -146,35 +146,35 @@
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "34f9c463ba512e3aecb3dd772bcb52f209a37f16e1b102700d94eb02aa9990db",
-      "end_line": 505,
+      "content_sha256": "daa23e9921ca84f248394ce14b908aa5a487264203d6338e7cc00df667d27dcc",
+      "end_line": 484,
       "hard_limit": 120,
       "kind": "test_function",
-      "observed_lines": 314,
+      "observed_lines": 307,
       "path": "backend/tests/test_artifact_operator_api.py",
       "qualified_symbol": "test_real_http_operator_path_returns_redacted_lineage_and_recovery",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 192
+      "start_line": 178
     },
     {
       "capability": "oversized_authorization_structure",
       "content_sha256": "35ea4695733f169857a178f1ca491d654e013edf51653aa518908366d06bf039",
-      "end_line": 3282,
+      "end_line": 3280,
       "hard_limit": 120,
       "kind": "test_function",
       "observed_lines": 878,
       "path": "backend/tests/test_auth.py",
       "qualified_symbol": "test_actor_identity_link_lifecycle_real_postgres_concurrency",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 2405
+      "start_line": 2403
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "38568febc9191e71e2414b870ebab7b8ebc53c5815102452cb4f653fd2b2146e",
-      "end_line": 1969,
+      "content_sha256": "8feb6ba8bc93577d688861e7e26d484089f9fe35b69579f4aa131590bd68e74d",
+      "end_line": 1967,
       "hard_limit": 120,
       "kind": "test_function",
-      "observed_lines": 528,
+      "observed_lines": 526,
       "path": "backend/tests/test_auth.py",
       "qualified_symbol": "test_actor_identity_link_lifecycle_real_postgres_matrix",
       "removal_chunk": "WS-AUTH-003-CLOSE",
@@ -183,14 +183,14 @@
     {
       "capability": "oversized_authorization_structure",
       "content_sha256": "d4a5e878449d2c9b8f7653422272f696802c2ee0e32f7542c245697632a3077b",
-      "end_line": 2402,
+      "end_line": 2400,
       "hard_limit": 120,
       "kind": "test_function",
       "observed_lines": 431,
       "path": "backend/tests/test_auth.py",
       "qualified_symbol": "test_actor_profile_lifecycle_real_postgres_concurrency",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 1972
+      "start_line": 1970
     },
     {
       "capability": "oversized_authorization_structure",
@@ -219,142 +219,130 @@
     {
       "capability": "oversized_authorization_structure",
       "content_sha256": "10003810b90ad8ea86434aaae1a38e650c5df4bebd09bb0577ac3ebb7a522351",
-      "end_line": 2653,
+      "end_line": 2333,
       "hard_limit": 120,
       "kind": "test_function",
       "observed_lines": 121,
       "path": "backend/tests/test_authorization.py",
       "qualified_symbol": "test_identity_link_lifecycle_route_preserves_outcome_transaction_contract",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 2533
+      "start_line": 2213
     },
     {
       "capability": "oversized_authorization_structure",
       "content_sha256": "b4d58c998c9b8b2efedcdd67d1beb2e804c7f6dfca61b4818d6e95d8268c6f08",
-      "end_line": 6844,
+      "end_line": 6199,
       "hard_limit": 120,
       "kind": "test_function",
       "observed_lines": 122,
       "path": "backend/tests/test_authorization.py",
       "qualified_symbol": "test_identity_link_lifecycle_service_applies_success_and_guards_conflicts",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 6723
+      "start_line": 6078
     },
     {
       "capability": "oversized_authorization_structure",
       "content_sha256": "0858a7b107e68244cd719c9521856944411f88442818ae491ebb58a45ef4f417",
-      "end_line": 5723,
+      "end_line": 5078,
       "hard_limit": 120,
       "kind": "test_function",
       "observed_lines": 126,
       "path": "backend/tests/test_authorization.py",
       "qualified_symbol": "test_prepared_actor_authority_crossed_mutations_complete_in_both_orders",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 5598
+      "start_line": 4953
     },
     {
       "capability": "oversized_authorization_structure",
       "content_sha256": "56e6f85cc1b712b6410bee986d54e59e4dbad4c3f73c0599f12fe284587577a7",
-      "end_line": 6040,
+      "end_line": 5395,
       "hard_limit": 120,
       "kind": "test_function",
       "observed_lines": 312,
       "path": "backend/tests/test_authorization.py",
       "qualified_symbol": "test_prepared_crosses_real_lifecycle_service_transactions",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 5729
+      "start_line": 5084
     },
     {
       "capability": "oversized_authorization_structure",
       "content_sha256": "5cbc72df2c822f2f57db164c0ea4aa2f2d76d591313f69d6496fc26b127b581e",
-      "end_line": 3751,
+      "end_line": 3329,
       "hard_limit": 120,
       "kind": "test_function",
       "observed_lines": 149,
       "path": "backend/tests/test_authorization.py",
       "qualified_symbol": "test_project_11c2_reads_require_exact_admin_context_and_role_allowlist",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 3603
-    },
-    {
-      "capability": "oversized_authorization_structure",
-      "content_sha256": "478d47861e68cfa6571199b0f69785c8f3f5a3483774cee0929b6a13dba6a648",
-      "end_line": 2130,
-      "hard_limit": 120,
-      "kind": "test_function",
-      "observed_lines": 302,
-      "path": "backend/tests/test_authorization.py",
-      "qualified_symbol": "test_project_mutation_resources_and_prepared_scopes_are_closed",
-      "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 1829
+      "start_line": 3181
     },
     {
       "capability": "oversized_authorization_structure",
       "content_sha256": "3d2a9843510cdb61b34500aa79a8ed3572df72723ab401f0245300e10c70044e",
-      "end_line": 8986,
+      "end_line": 8341,
       "hard_limit": 120,
       "kind": "test_function",
       "observed_lines": 174,
       "path": "backend/tests/test_authorization.py",
       "qualified_symbol": "test_project_read_permissions_have_postgresql_role_scope_matrix",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 8813
+      "start_line": 8168
     },
     {
       "capability": "oversized_authorization_structure",
       "content_sha256": "0da4e29b29ebd44bd9049145ee4148531320bce53859ad5341e5f57261e5a884",
-      "end_line": 10422,
+      "end_line": 9777,
       "hard_limit": 120,
       "kind": "test_function",
       "observed_lines": 227,
       "path": "backend/tests/test_authorization.py",
       "qualified_symbol": "test_project_role_and_all_operation_mappings_commit_one_linked_pair",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 10196
+      "start_line": 9551
     },
     {
       "capability": "oversized_authorization_structure",
       "content_sha256": "8deb42b92c936b62417f3bfe307b4a886612b8e217af8e5abc14a5ae3222452a",
-      "end_line": 1540,
+      "end_line": 1410,
       "hard_limit": 120,
       "kind": "test_function",
       "observed_lines": 195,
       "path": "backend/tests/test_authorization.py",
       "qualified_symbol": "test_project_role_mutation_routes_conceal_denials_and_preserve_self_guards_atomically",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 1346
+      "start_line": 1216
     },
     {
       "capability": "oversized_authorization_structure",
       "content_sha256": "19e0d2a736a60fcd30e5c8e18f0641c6b66ed3a669e2d18dd5784195990d1752",
-      "end_line": 1776,
+      "end_line": 1646,
       "hard_limit": 120,
       "kind": "test_function",
       "observed_lines": 218,
       "path": "backend/tests/test_authorization.py",
       "qualified_symbol": "test_project_role_mutation_routes_enforce_project_lifecycle_without_disclosure",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 1559
+      "start_line": 1429
     },
     {
       "capability": "oversized_authorization_structure",
       "content_sha256": "217ea21f4a2cbd31a4428ba1f01a9fcd90e73ee95fedb2587100a847e8921926",
-      "end_line": 9951,
+      "end_line": 9306,
       "hard_limit": 120,
       "kind": "test_function",
       "observed_lines": 154,
       "path": "backend/tests/test_authorization.py",
       "qualified_symbol": "test_service_actor_replay_fails_closed_on_committed_state_drift",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 9798
+      "start_line": 9153
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "26170dfbd986d2930d7f89357d59cdd17ae50b2ac1b936a3966e24225312e895",
-      "end_line": 746,
+      "content_sha256": "99b1a869fb2d70469bd6c68aa8e33893634c83a2c4e6f72df3ba49afd93109c0",
+      "end_line": 745,
       "hard_limit": 120,
       "kind": "test_function",
-      "observed_lines": 132,
+      "observed_lines": 131,
       "path": "backend/tests/test_project_policy_mutations.py",
       "qualified_symbol": "test_policy_router_dependencies_errors_and_transaction_outcomes",
       "removal_chunk": "WS-AUTH-003-CLOSE",
@@ -363,38 +351,62 @@
     {
       "capability": "oversized_authorization_structure",
       "content_sha256": "e723bd10cd20ba716fb75edda2a5b0c21a78dfce771efd55154834063c08b4b4",
-      "end_line": 2214,
+      "end_line": 2206,
       "hard_limit": 120,
       "kind": "test_function",
       "observed_lines": 128,
       "path": "backend/tests/test_projects.py",
       "qualified_symbol": "test_guide_mutation_service_executes_all_three_authorized_happy_paths",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 2087
+      "start_line": 2079
     },
     {
       "capability": "oversized_authorization_structure",
       "content_sha256": "a801cae6e9f200073a42b7a2cb94edd614480899288fbe78783ea78fffe859c7",
-      "end_line": 1038,
+      "end_line": 1031,
       "hard_limit": 120,
       "kind": "test_function",
       "observed_lines": 137,
       "path": "backend/tests/test_projects.py",
       "qualified_symbol": "test_project_role_grant_repository_filters_and_uses_strict_keyset",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 902
+      "start_line": 895
+    },
+    {
+      "capability": "oversized_authorization_structure",
+      "content_sha256": "8306e140701ad29fef074ee59a83fe767d9c75f5a91b45ff2b533bbe95dafd3e",
+      "end_line": 403,
+      "hard_limit": 100,
+      "kind": "test_helper",
+      "observed_lines": 101,
+      "path": "backend/tests/test_api_controls_openapi.py",
+      "qualified_symbol": "_check_openapi_batches_and_models",
+      "removal_chunk": "WS-AUTH-003-CLOSE",
+      "start_line": 303
+    },
+    {
+      "capability": "oversized_authorization_structure",
+      "content_sha256": "012d64654aaae0d3c990cdc890a5749f401b12cc2e04161056934041c104ef15",
+      "end_line": 117,
+      "hard_limit": 100,
+      "kind": "test_helper",
+      "observed_lines": 108,
+      "path": "backend/tests/test_api_controls_openapi.py",
+      "qualified_symbol": "_check_openapi_errors_and_setup",
+      "removal_chunk": "WS-AUTH-003-CLOSE",
+      "start_line": 10
     },
     {
       "capability": "oversized_authorization_structure",
       "content_sha256": "32083a125798736fa17533aaa767c0236ae3042de4f7d8debdce5f15e0a801fe",
-      "end_line": 9268,
+      "end_line": 8623,
       "hard_limit": 100,
       "kind": "test_helper",
       "observed_lines": 130,
       "path": "backend/tests/test_authorization.py",
       "qualified_symbol": "_operation_success",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 9139
+      "start_line": 8494
     }
   ],
   "exceptions": [],

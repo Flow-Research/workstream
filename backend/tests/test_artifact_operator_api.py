@@ -340,24 +340,11 @@ async def test_real_http_operator_path_returns_redacted_lineage_and_recovery(
                     malformed = await client.get(link, params={"cursor": bad_cursor})
                     assert malformed.status_code == 422, malformed.text
                     error = malformed.json()["error"]
-                    assert error["violations"] == [{
-                        "path": ["query", "cursor"], "code": "invalid_cursor", "message": error["message"],
-                    }]
-                    assert bad_cursor not in error["message"]
+                    assert error["violations"] == [{"path": ["query", "cursor"], "code": "invalid_cursor", "message": error["message"]}] and bad_cursor not in error["message"]
                 for receipt_id in (observation_receipt_id, verification_receipt_id):
-                    receipt_audit = await client.get(
-                        "/api/v1/operator/artifacts/audit-events",
-                        params={
-                            "resource_type": "artifact_receipt",
-                            "resource_id": receipt_id,
-                        },
-                    )
-                    assert receipt_audit.status_code == 200
-                    assert receipt_audit.json()["items"] == []
-
-                job = await client.get(
-                    f"/api/v1/operator/artifacts/verification-jobs/{source_job_id}"
-                )
+                    receipt_audit = await client.get("/api/v1/operator/artifacts/audit-events", params={"resource_type": "artifact_receipt", "resource_id": receipt_id})
+                    assert receipt_audit.status_code == 200 and receipt_audit.json()["items"] == []
+                job = await client.get(f"/api/v1/operator/artifacts/verification-jobs/{source_job_id}")
                 assert job.status_code == 200
                 assert job.json()["status"] == "provider_unavailable"
 

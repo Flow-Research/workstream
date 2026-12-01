@@ -527,33 +527,18 @@ async def provision_service_actor(
     actor_profile_id = UUID(resolved.profile.id)
     service = ServiceActorProvisioningService(session)
     reservation = await _database_call(
-        session,
-        service.reserve(
-            idempotency_key=idempotency_key,
-            actor_profile_id=actor_profile_id,
-            request=canonical,
-        ),
+        session, service.reserve(idempotency_key=idempotency_key, actor_profile_id=actor_profile_id, request=canonical),
     )
     decision = await _database_call(
         session,
         authorization.require(
             ActionId.ACTOR_SERVICE_PROVISION,
-            ServiceActorProvisionResourceContext(
-                resource_type="service_actor_provisioning",
-                resource_id=payload.service_identity,
-            ),
+            ServiceActorProvisionResourceContext(resource_type="service_actor_provisioning", resource_id=payload.service_identity),
         ),
     )
     if reservation.outcome == "mismatch":
         await session.rollback()
-        await _database_call(
-            session,
-            service.record_mismatch(
-                actor_profile_id=actor_profile_id,
-                request=canonical,
-                decision=decision,
-            ),
-        )
+        await _database_call(session, service.record_mismatch(actor_profile_id=actor_profile_id, request=canonical, decision=decision))
         await _commit_or_unavailable(session)
         raise _domain_error(409, "idempotency_mismatch", "Idempotency key does not match")
     if reservation.outcome == "replay":
@@ -1124,34 +1109,9 @@ async def issue_admin_role_grant(
             actor_profile_id=actor_profile_id,
             reason=payload.reason,
         )
-        from app.core.config import get_settings
-        if get_settings().submission_feedback_email_enabled:
-            if payload.scope_type is AdminScope.PROJECT and payload.scope_project_id is not None:
-                from app.adapters.outbox import outbox_append
-                from app.modules.authorization.welcome_email import admin_role_grant_welcome_email_event
-
-                project_row = await ProjectRepository(session).get_project(str(payload.scope_project_id))
-                project_name = project_row.name if project_row is not None else "your assigned project"
-                await outbox_append(session).append(
-                    admin_role_grant_welcome_email_event(
-                        grant_id=response.resource_id,
-                        project_id=payload.scope_project_id,
-                        actor_profile_id=payload.target_actor_profile_id,
-                        role=payload.role.value,
-                        project_name=project_name,
-                        correlation_id=str(decision.correlation_id),
-                        causation_event_id=decision.decision_id,
-                    )
-                )
-            elif payload.scope_type is AdminScope.SYSTEM:
-                from app.adapters.auth import send_system_admin_grant_welcome_email
-
-                background_tasks.add_task(
-                    send_system_admin_grant_welcome_email,
-                    grant_id=response.resource_id,
-                    actor_profile_id=payload.target_actor_profile_id,
-                    role=payload.role.value,
-                )
+        from app.modules.authorization.welcome_email import enqueue_admin_grant_welcome_email
+        project_row = await ProjectRepository(session).get_project(str(payload.scope_project_id)) if payload.scope_type is AdminScope.PROJECT and payload.scope_project_id is not None else None
+        await enqueue_admin_grant_welcome_email(session, background_tasks, scope_type=payload.scope_type.value, scope_project_id=payload.scope_project_id, project_name=project_row.name if project_row is not None else None, grant_id=response.resource_id, actor_profile_id=payload.target_actor_profile_id, role=payload.role.value, correlation_id=str(decision.correlation_id), causation_event_id=decision.decision_id)
         await session.commit()
         return response
     except IntegrityError as exc:
@@ -1159,16 +1119,7 @@ async def issue_admin_role_grant(
         duplicate = await _database_call(session, service.find_active_duplicate(canonical))
         if duplicate is None:
             raise service_unavailable_error() from exc
-        duplicate_id = duplicate.id
-        await _database_call(
-            session,
-            service.record_issue_conflict(
-                actor_profile_id=actor_profile_id,
-                request=canonical,
-                grant_id=duplicate_id,
-                decision=decision,
-            ),
-        )
+        await _database_call(session, service.record_issue_conflict(actor_profile_id=actor_profile_id, request=canonical, grant_id=duplicate.id, decision=decision))
         await _commit_or_unavailable(session)
         raise _domain_error(409, "admin_role_grant_exists", "Admin role grant exists") from exc
     except SQLAlchemyError as exc:
@@ -1400,61 +1351,28 @@ async def issue_project_role_grant(
         )
         if (
             reservation.response.resource_type.value != "project_role_grant"
-            or reservation.response.http_status != 201
-            or reservation.response.version != 1
-            or row is None
-            or row[0].status != "active"
-            or row[0].version != 1
-            or row[0].project_id != str(project_id)
-            or row[0].actor_profile_id != str(payload.target_actor_profile_id)
-            or row[0].role != payload.role.value
-            or row[1].id != row[0].qualification_snapshot_id
-            or row[1].project_id != row[0].project_id
-            or row[1].actor_profile_id != row[0].actor_profile_id
+            or reservation.response.http_status != 201 or reservation.response.version != 1
+            or row is None or row[0].status != "active" or row[0].version != 1
+            or row[0].project_id != str(project_id) or row[0].actor_profile_id != str(payload.target_actor_profile_id)
+            or row[0].role != payload.role.value or row[1].id != row[0].qualification_snapshot_id
+            or row[1].project_id != row[0].project_id or row[1].actor_profile_id != row[0].actor_profile_id
             or row[1].requested_role != row[0].role
         ):
-            raise _domain_error(
-                409,
-                "project_role_grant_replay_state_changed",
-                "Project role grant replay state changed",
-            )
+            raise _domain_error(409, "project_role_grant_replay_state_changed", "Project role grant replay state changed")
         await _commit_or_unavailable(session)
         return _project_role_response(row[0])
     try:
         if active_exact_role is not None:
-            raise ProjectRoleGrantConflict(
-                "project_role_grant_exists", active_exact_role.id
-            )
+            raise ProjectRoleGrantConflict("project_role_grant_exists", active_exact_role.id)
         response = await _database_call(
             session,
             service.complete_issue(
-                claim=reservation.claim,
-                request=canonical,
-                decision=decision,
-                resource=resource,
-                actor_profile_id=actor_id,
-                reason=payload.reason,
+                claim=reservation.claim, request=canonical, decision=decision,
+                resource=resource, actor_profile_id=actor_id, reason=payload.reason,
             ),
         )
-        from app.core.config import get_settings
-        if get_settings().submission_feedback_email_enabled:
-            from app.adapters.outbox import outbox_append
-            from app.modules.authorization.welcome_email import project_role_grant_welcome_email_event
-
-            await _database_call(
-                session,
-                outbox_append(session).append(
-                    project_role_grant_welcome_email_event(
-                        grant_id=response.id,
-                        project_id=project_id,
-                        actor_profile_id=payload.target_actor_profile_id,
-                        role=payload.role.value,
-                        project_name=project.name,
-                        correlation_id=str(decision.correlation_id),
-                        causation_event_id=decision.decision_id,
-                    )
-                ),
-            )
+        from app.modules.authorization.welcome_email import enqueue_project_grant_welcome_email
+        await _database_call(session, enqueue_project_grant_welcome_email(session, grant_id=response.id, project_id=project_id, actor_profile_id=payload.target_actor_profile_id, role=payload.role.value, project_name=project.name, correlation_id=str(decision.correlation_id), causation_event_id=decision.decision_id))
         await _commit_or_unavailable(session)
         return response
     except ProjectRoleGrantConflict as exc:
@@ -1510,46 +1428,27 @@ async def revoke_project_role_grant(
     )
     actor_id = UUID(resolved.profile.id)
     service = project_role_mutation_service(session)
-    reservation = await _database_call(
-        session,
-        service.reserve(key=idempotency_key, actor_profile_id=actor_id, request=canonical),
-    )
-    prepared_input = PreparedAuthorizationInput(
-        idempotency_key=idempotency_key,
-        request_value=canonical.model_dump(mode="json"),
-    )
+    reservation = await _database_call(session, service.reserve(key=idempotency_key, actor_profile_id=actor_id, request=canonical))
+    prepared_input = PreparedAuthorizationInput(idempotency_key=idempotency_key, request_value=canonical.model_dump(mode="json"))
     try:
         handle = await _database_call(
             session,
             prepared.prepare(
-                ActionId.PROJECT_ROLE_GRANT_REVOKE,
-                prepared_input,
-                PreparedAuthorityScope(
-                    kind=PreparedAuthorityScopeKind.PROJECT,
-                    project_id=project_id,
-                    grant_id=grant_id,
-                ),
+                ActionId.PROJECT_ROLE_GRANT_REVOKE, prepared_input,
+                PreparedAuthorityScope(kind=PreparedAuthorityScopeKind.PROJECT, project_id=project_id, grant_id=grant_id),
             ),
         )
     except PreparedAuthorizationUnsupported as exc:
         raise _project_role_resource_not_found() from exc
     project = await _database_call(session, service.repository.lock_project(project_id))
-    row = await _database_call(
-        session,
-        service.repository.lock_project_role_grant(project_id=project_id, grant_id=grant_id),
-    )
+    row = await _database_call(session, service.repository.lock_project_role_grant(project_id=project_id, grant_id=grant_id))
     if project is None or row is None:
         raise _project_role_resource_not_found()
     grant, _snapshot = row
     resource = ProjectRoleGrantRevokeResourceContext(
-        resource_type="project_role_grant",
-        resource_id=grant_id,
-        scope_project_id=project_id,
-        actor_profile_id=UUID(grant.actor_profile_id),
-        role=ProjectRole(grant.role),
-        project_status=project.status,
-        status=grant.status,
-        version=grant.version,
+        resource_type="project_role_grant", resource_id=grant_id, scope_project_id=project_id,
+        actor_profile_id=UUID(grant.actor_profile_id), role=ProjectRole(grant.role),
+        project_status=project.status, status=grant.status, version=grant.version,
     )
     try:
         decision = await _database_call(

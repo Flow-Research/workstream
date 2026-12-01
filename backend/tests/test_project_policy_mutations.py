@@ -616,7 +616,6 @@ async def test_policy_router_dependencies_errors_and_transaction_outcomes(monkey
     key = uuid4()
     with pytest.raises(HTTPException):
         parse_idempotency_key("not-a-uuid")
-
     resolved = object()
 
     async def resolve(*_args):

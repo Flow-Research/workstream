@@ -1648,13 +1648,9 @@ async def test_actor_identity_link_lifecycle_real_postgres_matrix(
                     monkeypatch.setattr(owner, attribute, original)
                 assert response.status_code == 503, response.text
                 assert response.json()["error"] | {"correlation_id": None} == {
-                    "code": "service_unavailable",
-                    "message": "Service unavailable",
-                    "details": {},
-                    "violations": [],
-                    "violations_truncated": False,
-                    "correlation_id": None,
-                    "retryable": True,
+                    "code": "service_unavailable", "message": "Service unavailable",
+                    "details": {}, "violations": [], "violations_truncated": False,
+                    "correlation_id": None, "retryable": True,
                 }
                 UUID(response.json()["error"]["correlation_id"])
                 assert await atomic_state(failure_target) == before

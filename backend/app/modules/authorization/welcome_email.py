@@ -145,6 +145,80 @@ def admin_role_grant_welcome_email_event(
     )
 
 
+async def enqueue_admin_grant_welcome_email(
+    session: object,
+    background_tasks: object,
+    *,
+    scope_type: str,
+    scope_project_id: UUID | None,
+    project_name: str | None = None,
+    grant_id: UUID,
+    actor_profile_id: UUID,
+    role: str,
+    correlation_id: str,
+    causation_event_id: UUID | None,
+) -> None:
+    """Enqueue or schedule the welcome email for a newly issued admin role grant."""
+    from app.core.config import get_settings
+
+    if not get_settings().submission_feedback_email_enabled:
+        return
+    if scope_type == "project" and scope_project_id is not None:
+        from app.adapters.outbox import outbox_append
+
+        await outbox_append(session).append(  # type: ignore[arg-type]
+            admin_role_grant_welcome_email_event(
+                grant_id=grant_id,
+                project_id=scope_project_id,
+                actor_profile_id=actor_profile_id,
+                role=role,
+                project_name=project_name or "your assigned project",
+                correlation_id=correlation_id,
+                causation_event_id=causation_event_id,
+            )
+        )
+    elif scope_type == "system":
+        from app.adapters.auth import send_system_admin_grant_welcome_email
+
+        background_tasks.add_task(  # type: ignore[attr-defined]
+            send_system_admin_grant_welcome_email,
+            grant_id=grant_id,
+            actor_profile_id=actor_profile_id,
+            role=role,
+        )
+
+
+async def enqueue_project_grant_welcome_email(
+    session: object,
+    *,
+    grant_id: UUID,
+    project_id: UUID,
+    actor_profile_id: UUID,
+    role: str,
+    project_name: str,
+    correlation_id: str,
+    causation_event_id: UUID | None,
+) -> None:
+    """Enqueue the welcome email for a newly issued project role grant."""
+    from app.core.config import get_settings
+
+    if not get_settings().submission_feedback_email_enabled:
+        return
+    from app.adapters.outbox import outbox_append
+
+    await outbox_append(session).append(  # type: ignore[arg-type]
+        project_role_grant_welcome_email_event(
+            grant_id=grant_id,
+            project_id=project_id,
+            actor_profile_id=actor_profile_id,
+            role=role,
+            project_name=project_name,
+            correlation_id=correlation_id,
+            causation_event_id=causation_event_id,
+        )
+    )
+
+
 def build_admin_role_welcome_email(
     *,
     event_id: UUID,

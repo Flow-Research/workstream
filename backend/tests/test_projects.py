@@ -73,12 +73,12 @@ from app.modules.projects import (
 )
 from app.modules.projects import service as project_service_module
 from app.modules.projects import guide_mutation_router as guide_mutation_router_module
+from app.core.api_controls import require_idempotency_key
 from app.modules.projects import setup_queue as project_setup_queue_module
 from app.modules.projects.create_repository import ProjectCreateRepository
 from app.modules.projects.create_router import (
     create_project as create_project_route,
     get_project_create_authorization,
-    require_project_create_idempotency_key,
 )
 from app.modules.projects.create_service import (
     ProjectCreateIdempotencyConflict,
@@ -515,7 +515,7 @@ def test_project_create_idempotency_dependency_rejects_invalid_header() -> None:
     request = types.SimpleNamespace(headers={"Idempotency-Key": "not-a-uuid"})
 
     with pytest.raises(HTTPException) as captured:
-        require_project_create_idempotency_key(cast(Any, request))
+        require_idempotency_key(cast(Any, request))
 
     assert captured.value.status_code == 422
 
