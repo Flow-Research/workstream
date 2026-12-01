@@ -140,6 +140,8 @@ async def test_task_batch_import_replay_and_changed_payload_conflict(
             "--idempotency-key",
             key,
         )
+        before = await _counts(project)
+        assert before == (1, 2, 1, 2, 2, 2)
         recovered = await successful(
             origin,
             "import",
@@ -150,8 +152,7 @@ async def test_task_batch_import_replay_and_changed_payload_conflict(
             key,
         )
         assert recovered == original
-        before = await _counts(project)
-        assert before == (1, 2, 1, 2, 2, 2)
+        assert await _counts(project) == before
         changed = await invoke(
             origin,
             "import",
@@ -225,6 +226,7 @@ async def test_200_row_csv_import_publish_and_fresh_denial(
         )
         record_property("cli_200_import_seconds", monotonic() - started)
         batch_id = original["batch_id"]
+        source_id = original["source_id"]
         assert original["row_count"] == 200 and original["sha256"] == commitment
         assert all(
             row["status"] == "draft" and row["skill_tags"] == ["French", "Arabic"]
@@ -233,6 +235,20 @@ async def test_200_row_csv_import_publish_and_fresh_denial(
         assert [row["acceptance_criteria"] for row in original["tasks"]] == [
             "Accurate, complete work" if index % 2 else None for index in range(200)
         ]
+
+        destination = tmp_path / "download"
+        destination.mkdir()
+        download_receipt = await successful(
+            origin,
+            "source-download",
+            project,
+            source_id,
+            "--download",
+            str(destination),
+        )
+        assert download_receipt["downloaded"] == f"{source_id}.json"
+        assert download_receipt["source"]["source_id"] == source_id
+        assert (destination / download_receipt["downloaded"]).read_bytes() == raw
 
         publish_key = str(uuid4())
         publish_args = (
@@ -260,6 +276,7 @@ async def test_200_row_csv_import_publish_and_fresh_denial(
         after_replay = await _success_facts(project)
         assert (
             before_replay[:-1] == after_replay[:-1]
+            and before_replay[-1] <= after_replay[-1]
             and len(after_replay[-1] - before_replay[-1]) == 200
         )
 
@@ -267,9 +284,29 @@ async def test_200_row_csv_import_publish_and_fresh_denial(
         assert (
             observed["creation"] == original and len(observed["current_tasks"]) == 200
         )
+        assert {row["task_id"] for row in observed["current_tasks"]} == {
+            row["id"] for row in original["tasks"]
+        }
         assert all(row["status"] == "ready" for row in observed["current_tasks"])
         before = await _success_facts(project)
         assert len(before[1]) == 1 and all(len(rows) == 200 for rows in before[2:5])
+
+        draft_doc = document(1)
+        draft_doc["tasks"][0]["external_task_id"] = "revocation-draft-0"
+        draft_path = tmp_path / "draft-batch.json"
+        draft_path.write_text(
+            json.dumps(draft_doc, ensure_ascii=False), encoding="utf-8"
+        )
+        draft_batch = await successful(
+            origin,
+            "import",
+            project,
+            "--input",
+            str(draft_path),
+            "--idempotency-key",
+            str(uuid4()),
+        )
+        before_revocation = await _success_facts(project)
 
         async with db_session.get_session_factory()() as session:
             grants = list(
@@ -301,4 +338,40 @@ async def test_200_row_csv_import_publish_and_fresh_denial(
         error = json.loads(denied.stderr)["error"]
         assert error["status"] == 403 and error["code"] == "permission_not_granted"
         assert not error.get("outcome_unknown", False)
-        assert await _success_facts(project) == before
+
+        fresh_denied = await invoke(
+            origin,
+            "publish",
+            project,
+            draft_batch["batch_id"],
+            "--idempotency-key",
+            str(uuid4()),
+        )
+        assert fresh_denied.returncode == 1 and fresh_denied.stdout == ""
+        fresh_error = json.loads(fresh_denied.stderr)["error"]
+        assert (
+            fresh_error["status"] == 403
+            and fresh_error["code"] == "permission_not_granted"
+        )
+        assert not fresh_error.get("outcome_unknown", False)
+
+        revoked_destination = tmp_path / "revoked-download"
+        revoked_destination.mkdir()
+        denied_download = await invoke(
+            origin,
+            "source-download",
+            project,
+            source_id,
+            "--download",
+            str(revoked_destination),
+        )
+        assert denied_download.returncode == 1 and denied_download.stdout == ""
+        download_error = json.loads(denied_download.stderr)["error"]
+        assert (
+            download_error["status"] == 404
+            and download_error["code"] == "task_import_source_not_found"
+        )
+        assert not download_error.get("outcome_unknown", False)
+        assert list(revoked_destination.iterdir()) == []
+
+        assert await _success_facts(project) == before_revocation
