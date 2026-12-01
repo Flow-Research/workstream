@@ -597,12 +597,19 @@ async def create_arrangement(
     project_id: UUID,
     payee_id: UUID,
     body: FinanceArrangementCreateRequest,
+    request: Request,
     _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceArrangementResponse:
+    key_id = "k1"
+    key_bytes: bytes | None = None
+    if body.mode in ("money_ngn", "points_to_ngn") and body.destination_id is None:
+        key_id, key_bytes = get_finance_encryption_key(request)
     try:
         async with session.begin():
-            row = await FinanceConfigService(session).create_arrangement(
+            row = await FinanceConfigService(
+                session, encryption_key=key_bytes, encryption_key_id=key_id
+            ).create_arrangement(
                 source_instance_id=source_instance_id,
                 project_id=project_id,
                 payee_id=payee_id,

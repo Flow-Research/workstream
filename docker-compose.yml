@@ -174,6 +174,13 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    stop_grace_period: 120s
+    healthcheck:
+      test: [CMD-SHELL, "test -s /tmp/celery-worker.pid && kill -0 $$(cat /tmp/celery-worker.pid)"]
+      interval: 10s
+      timeout: 8s
+      retries: 12
+      start_period: 20s
 
   finance-worker:
     <<: *backend-runtime
@@ -200,9 +207,9 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    stop_grace_period: 120s
+    stop_grace_period: 420s
     healthcheck:
-      test: [CMD-SHELL, "test -s /tmp/celery-worker.pid && kill -0 $$(cat /tmp/celery-worker.pid)"]
+      test: [CMD-SHELL, "test -s /tmp/celery-finance-worker.pid && kill -0 $$(cat /tmp/celery-finance-worker.pid)"]
       interval: 10s
       timeout: 8s
       retries: 12

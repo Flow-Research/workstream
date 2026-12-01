@@ -1975,11 +1975,11 @@ class HostedReleaseConfigTests(unittest.TestCase):
             "WORKSTREAM_FINANCE_PAYSTACK_EXPECTED_DOMAIN": "test",
             "WORKSTREAM_FINANCE_PAYSTACK_INTEGRATION_ID": "4242",
             "WORKSTREAM_FINANCE_PAYSTACK_API_BASE_URL": "https://api.paystack.co",
-            "WORKSTREAM_FINANCE_OIDC_TOKEN_URL": "https://auth.example.com/realms/flow/protocol/openid-connect/token",
+            "WORKSTREAM_FINANCE_TOKEN_ENDPOINT": "https://auth.example.com/realms/flow/protocol/openid-connect/token",
             "WORKSTREAM_FINANCE_SENDER_CLIENT_ID": "workstream.compensation.fulfillment_executor",
             "WORKSTREAM_FINANCE_REPORTER_CLIENT_ID": "workstream.finance.fulfillment_executor",
-            "WORKSTREAM_FINANCE_WORKSTREAM_BASE_URL": "https://api.example.com",
-            "WORKSTREAM_FINANCE_BASE_URL": "https://api.example.com",
+            "WORKSTREAM_FINANCE_WORKSTREAM_ORIGIN": "https://api.example.com",
+            "WORKSTREAM_FINANCE_API_ORIGIN": "https://api.example.com",
         }
         preflight.validate_environment(values)
         env_path = self.root / "finance.env"
@@ -2003,13 +2003,25 @@ class HostedReleaseConfigTests(unittest.TestCase):
                 "finance_reporter_client_secret",
             },
         )
-        # Reject exposing webhook signing keys to finance-worker
+        # Reject exposing webhook signing keys, entrypoint override, or stray keys when disabled
         tampered = copy.deepcopy(rendered)
         tampered["services"]["finance-worker"]["secrets"].append(
-            {"source": "finance_paystack_signing_keys", "target": "finance_paystack_signing_keys"}
+            {"source": "finance_paystack_signing_keys", "target": "finance_paystack_signing_keys", "uid": "10001", "gid": "10001", "mode": 0o400}
         )
         with self.assertRaisesRegex(preflight.PreflightError, "finance-worker"):
             preflight.validate_compose(tampered, values)
+        tampered_ep = copy.deepcopy(rendered)
+        tampered_ep["services"]["finance-worker"]["entrypoint"] = ["python"]
+        with self.assertRaisesRegex(preflight.PreflightError, "entrypoint"):
+            preflight.validate_compose(tampered_ep, values)
+        tampered_env = copy.deepcopy(rendered)
+        tampered_env["services"]["finance-worker"]["environment"]["WORKSTREAM_FINANCE_PAYSTACK_SIGNING_KEYS_FILE"] = "/run/secrets/finance_paystack_signing_keys"
+        with self.assertRaisesRegex(preflight.PreflightError, "forbidden secret selector"):
+            preflight.validate_compose(tampered_env, values)
+        with self.assertRaisesRegex(preflight.PreflightError, "disabled Finance"):
+            preflight.validate_environment(self.environment | {"WORKSTREAM_FINANCE_CONCURRENCY": "2"})
+        with self.assertRaisesRegex(preflight.PreflightError, "https://"):
+            preflight.validate_environment(values | {"WORKSTREAM_FINANCE_TOKEN_ENDPOINT": "http://insecure.example/token"})
 
 
 

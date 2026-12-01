@@ -11,11 +11,11 @@ services:
       WORKSTREAM_FINANCE_PAYSTACK_EXPECTED_DOMAIN: ${WORKSTREAM_FINANCE_PAYSTACK_EXPECTED_DOMAIN:-live}
       WORKSTREAM_FINANCE_PAYSTACK_INTEGRATION_ID: ${WORKSTREAM_FINANCE_PAYSTACK_INTEGRATION_ID:?set the Paystack integration ID}
       WORKSTREAM_FINANCE_PAYSTACK_API_BASE_URL: ${WORKSTREAM_FINANCE_PAYSTACK_API_BASE_URL:-https://api.paystack.co}
-      WORKSTREAM_FINANCE_OIDC_TOKEN_URL: ${WORKSTREAM_FINANCE_OIDC_TOKEN_URL:?set the Keycloak token URL for Finance}
+      WORKSTREAM_FINANCE_TOKEN_ENDPOINT: ${WORKSTREAM_FINANCE_TOKEN_ENDPOINT:?set the Keycloak token endpoint for Finance}
       WORKSTREAM_FINANCE_SENDER_CLIENT_ID: ${WORKSTREAM_FINANCE_SENDER_CLIENT_ID:-workstream.compensation.fulfillment_executor}
       WORKSTREAM_FINANCE_REPORTER_CLIENT_ID: ${WORKSTREAM_FINANCE_REPORTER_CLIENT_ID:-workstream.finance.fulfillment_executor}
-      WORKSTREAM_FINANCE_WORKSTREAM_BASE_URL: ${WORKSTREAM_FINANCE_WORKSTREAM_BASE_URL:?set the Workstream API base URL for Finance callbacks}
-      WORKSTREAM_FINANCE_BASE_URL: ${WORKSTREAM_FINANCE_BASE_URL:?set the Finance API base URL for Compensation}
+      WORKSTREAM_FINANCE_WORKSTREAM_ORIGIN: ${WORKSTREAM_FINANCE_WORKSTREAM_ORIGIN:?set the Workstream API origin for Finance callbacks}
+      WORKSTREAM_FINANCE_API_ORIGIN: ${WORKSTREAM_FINANCE_API_ORIGIN:?set the Finance API origin for Compensation}
     secrets:
       - source: finance_encryption_key
         target: finance_encryption_key
@@ -57,7 +57,7 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     tmpfs:
-      - /tmp:mode=0700,uid=${WORKSTREAM_RUNTIME_UID:-10001},gid=${WORKSTREAM_RUNTIME_GID:-10001}
+      - /tmp:mode=0700,uid=${WORKSTREAM_RUNTIME_UID:-10001},gid=${WORKSTREAM_RUNTIME_GID:-10001},size=268435456,noexec,nosuid,nodev
     environment:
       WORKSTREAM_RELEASE_ROLE: finance-worker
       WORKSTREAM_WORKER_PROFILE: finance
@@ -77,9 +77,9 @@ services:
       WORKSTREAM_FINANCE_PAYSTACK_EXPECTED_DOMAIN: ${WORKSTREAM_FINANCE_PAYSTACK_EXPECTED_DOMAIN:-live}
       WORKSTREAM_FINANCE_PAYSTACK_INTEGRATION_ID: ${WORKSTREAM_FINANCE_PAYSTACK_INTEGRATION_ID:?set the Paystack integration ID}
       WORKSTREAM_FINANCE_PAYSTACK_API_BASE_URL: ${WORKSTREAM_FINANCE_PAYSTACK_API_BASE_URL:-https://api.paystack.co}
-      WORKSTREAM_FINANCE_OIDC_TOKEN_URL: ${WORKSTREAM_FINANCE_OIDC_TOKEN_URL:?set the Keycloak token URL for Finance}
+      WORKSTREAM_FINANCE_TOKEN_ENDPOINT: ${WORKSTREAM_FINANCE_TOKEN_ENDPOINT:?set the Keycloak token endpoint for Finance}
       WORKSTREAM_FINANCE_REPORTER_CLIENT_ID: ${WORKSTREAM_FINANCE_REPORTER_CLIENT_ID:-workstream.finance.fulfillment_executor}
-      WORKSTREAM_FINANCE_WORKSTREAM_BASE_URL: ${WORKSTREAM_FINANCE_WORKSTREAM_BASE_URL:?set the Workstream API base URL for Finance callbacks}
+      WORKSTREAM_FINANCE_WORKSTREAM_ORIGIN: ${WORKSTREAM_FINANCE_WORKSTREAM_ORIGIN:?set the Workstream API origin for Finance callbacks}
     secrets:
       - source: database_url
         target: database_url

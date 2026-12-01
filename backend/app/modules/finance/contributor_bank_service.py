@@ -29,12 +29,14 @@ from app.modules.finance.crypto import (
 from app.modules.finance.errors import (
     FinanceConflictError,
     FinanceNotFoundError,
+    FinancePreconditionError,
     FinanceUnavailableError,
     FinanceValidationError,
 )
 from app.modules.finance.models import (
     FinanceContributorBankAccount,
     FinancePayeeDestinationVersion,
+    FinancePayeeProjectProfile,
 )
 
 
@@ -334,6 +336,23 @@ async def materialize_default_bank_destination(
     encryption_key_id: str = "k1",
 ) -> FinancePayeeDestinationVersion | None:
     """Materialize or reuse an active project destination from the contributor's default bank."""
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
+        {"lock_key": f"finance_bank:{source_instance_id}:{contributor_id}"},
+    )
+    profile = await session.scalar(
+        select(FinancePayeeProjectProfile)
+        .where(
+            FinancePayeeProjectProfile.id == payee_profile_id,
+            FinancePayeeProjectProfile.source_instance_id == source_instance_id,
+            FinancePayeeProjectProfile.project_id == project_id,
+            FinancePayeeProjectProfile.payee_id == payee_id,
+        )
+        .with_for_update()
+    )
+    if profile is None:
+        raise FinanceNotFoundError("PAYEE_NOT_FOUND")
+
     default_bank = await get_default_contributor_bank_account(
         session,
         source_instance_id=source_instance_id,
@@ -342,14 +361,18 @@ async def materialize_default_bank_destination(
     if default_bank is None:
         return None
 
-    recipient_code = decrypt_contributor_bank_recipient(default_bank, encryption_key=encryption_key)
+    try:
+        recipient_code = decrypt_contributor_bank_recipient(default_bank, encryption_key=encryption_key)
+    except DestinationCryptoError as exc:
+        raise FinancePreconditionError("DESTINATION_CRYPTO_FAILED", str(exc)) from exc
+
     project_fingerprint = compute_destination_digest(
         source_instance_id=source_instance_id,
         project_id=project_id,
         payee_id=payee_id,
         currency=default_bank.currency,
         recipient_code=recipient_code,
-        provider_recipient_id=default_bank.provider_recipient_id or "",
+        provider_recipient_id=default_bank.provider_recipient_id,
         provider_integration_id=None,
     )
     existing = await session.scalar(
@@ -362,21 +385,44 @@ async def materialize_default_bank_destination(
     if existing is not None:
         return existing
 
-    encrypted = encrypt_destination_recipient(
-        recipient_code=recipient_code,
-        source_instance_id=source_instance_id,
-        project_id=project_id,
-        payee_id=payee_id,
-        currency=default_bank.currency,
-        key=encryption_key,
-        key_id=encryption_key_id,
+    try:
+        encrypted = encrypt_destination_recipient(
+            recipient_code=recipient_code,
+            source_instance_id=source_instance_id,
+            project_id=project_id,
+            payee_id=payee_id,
+            currency=default_bank.currency,
+            key=encryption_key,
+            key_id=encryption_key_id,
+        )
+    except DestinationCryptoError as exc:
+        raise FinancePreconditionError("DESTINATION_CRYPTO_FAILED", str(exc)) from exc
+
+    now = _now()
+    prior_actives = list(
+        (
+            await session.scalars(
+                select(FinancePayeeDestinationVersion)
+                .where(
+                    FinancePayeeDestinationVersion.payee_profile_id == payee_profile_id,
+                    FinancePayeeDestinationVersion.status == "active",
+                )
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).all()
     )
+    for prior in prior_actives:
+        prior.status = "revoked"
+        prior.updated_at = now
+    if prior_actives:
+        await session.flush()
+
     max_ver = await session.scalar(
         select(func.coalesce(func.max(FinancePayeeDestinationVersion.version), 0)).where(
             FinancePayeeDestinationVersion.payee_profile_id == payee_profile_id,
         )
     )
-    now = _now()
     row = FinancePayeeDestinationVersion(
         id=new_record_id(),
         source_instance_id=source_instance_id,

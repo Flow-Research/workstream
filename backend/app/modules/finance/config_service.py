@@ -817,7 +817,7 @@ class FinanceConfigService:
 
         if mode in ("money_ngn", "points_to_ngn") and destination_id is None:
             if self._encryption_key is None:
-                raise FinanceValidationError("BANK_TRANSFER_REQUIRES_DESTINATION_AND_AGREEMENT")
+                raise FinancePreconditionError("ENCRYPTION_KEY_REQUIRED")
             payee = await self._session.get(FinancePayee, payee_id)
             if payee is None:
                 raise FinanceNotFoundError("PAYEE_NOT_FOUND")
