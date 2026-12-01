@@ -183,11 +183,13 @@ def run_supervisor(
             shutting_down = True
             _terminate_children(children)
 
-    signal.signal(signal.SIGTERM, _handle_signal)
-    signal.signal(signal.SIGINT, _handle_signal)
+    prev_sigterm = signal.signal(signal.SIGTERM, _handle_signal)
+    prev_sigint = signal.signal(signal.SIGINT, _handle_signal)
 
     try:
         for spec in active:
+            if shutting_down:
+                break
             spec.pidfile(pid_dir).unlink(missing_ok=True)
             command = build_celery_command(
                 spec,
@@ -196,6 +198,9 @@ def run_supervisor(
                 max_tasks_per_child=max_tasks_per_child,
             )
             children[spec.queue] = subprocess.Popen(command)
+            if shutting_down:
+                _terminate_children(children)
+                break
 
         while True:
             exited = {
@@ -219,6 +224,8 @@ def run_supervisor(
     finally:
         _terminate_children(children)
         _wait_children(children)
+        signal.signal(signal.SIGTERM, prev_sigterm)
+        signal.signal(signal.SIGINT, prev_sigint)
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:

@@ -234,12 +234,12 @@ def rollout(
         health_checker(api_port)
     except BaseException as rollout_exc:
         if not migrated or allow_post_migration_rollback:
-            atomic_write_preserving_mode(env_file, original_text)
             try:
+                atomic_write_preserving_mode(env_file, original_text)
                 runner([*compose_base, "resume"], cwd=source_dir)
             except BaseException as rollback_exc:
                 raise RolloutError(
-                    f"rollout failed ({rollout_exc}) and rollback resume also failed ({rollback_exc})"
+                    f"rollout failed ({rollout_exc}) and rollback recovery also failed ({rollback_exc})"
                 ) from rollback_exc
         else:
             print(
