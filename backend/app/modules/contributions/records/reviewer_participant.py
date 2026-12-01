@@ -7,12 +7,11 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.hashing import canonical_json_hash
 from app.core.identifiers import new_record_id
 from app.modules.compensation.api.awards import (
     AwardContributionFacts,
     AwardDefinitionFacts,
-    CompensationAwardParticipantPort,
+    CompleteAwardSetPort,
     CompleteAwardSetRequest,
 )
 from app.modules.contributions.api.reviewer_participation import (
@@ -32,7 +31,7 @@ class ReviewerContributionParticipant:
     def __init__(
         self,
         session: AsyncSession,
-        awards: CompensationAwardParticipantPort,
+        awards: CompleteAwardSetPort,
     ) -> None:
         self._session = session
         self._awards = awards
@@ -80,26 +79,13 @@ class ReviewerContributionParticipant:
         else:
             disposition = "new"
             record_id = new_record_id()
-            snapshot_digest = canonical_json_hash(
-                {
-                    "domain": "workstream.contribution_record.completed_review.v1",
-                    "project_id": str(request.project_id),
-                    "task_id": str(request.task_id),
-                    "submission_id": str(request.submission_id),
-                    "review_id": str(request.review_id),
-                    "review_lease_id": str(request.review_lease_id),
-                    "reviewer_id": str(request.reviewer_id),
-                    "contribution_policy_version_id": str(request.contribution_policy_version_id),
-                    "artifact_hash": request.artifact_hash,
-                }
-            )
             self._session.add(
                 ContributionRecord(
                     id=record_id,
                     project_id=str(request.project_id),
                     task_id=str(request.task_id),
                     submission_id=str(request.submission_id),
-                    actor_profile_id=str(request.reviewer_id),
+                    contributor_id=str(request.reviewer_id),
                     contribution_type="completed_review",
                     contribution_policy_version_id=request.contribution_policy_version_id,
                     source_review_id=request.review_id,
@@ -107,16 +93,11 @@ class ReviewerContributionParticipant:
                     source_final_acceptance_id=None,
                     source_task_assignment_id=None,
                     artifact_hash=request.artifact_hash,
-                    locked_guide_version=request.locked_guide_version,
-                    locked_review_policy_id=str(request.locked_review_policy_id),
-                    locked_review_policy_generation=request.locked_review_policy_generation,
-                    locked_review_policy_hash=request.locked_review_policy_hash,
-                    outcome_snapshot_digest=snapshot_digest,
                 )
             )
             await self._session.flush()
 
-        award_result = await self._awards.apply_complete_award_set(
+        award_result = await self._awards.complete_award_set(
             CompleteAwardSetRequest(
                 disposition=disposition,
                 compensation_mode=rule.compensation_mode,

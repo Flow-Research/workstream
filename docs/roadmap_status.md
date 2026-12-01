@@ -60,9 +60,17 @@ cleanup before project execution. Cold capacity and latency qualification of thi
 size-bound implementation remain pending. The preceding isolated self-hosted
 public API/Celery drill proved upload
 through governed outcome on a one-slot Smol node, including cancellation,
-ordered project PRE, runtime recovery and public Operator POST retry. Locked
-human review remains pending; locked automatic acceptance creates the submitter
-ContributionRecord and applicable award without a fabricated Review. Hosted
+ordered project PRE, runtime recovery and public Operator POST retry. Both
+locked review branches are now implemented across backend API, durable workers,
+Go CLI, and MCP: locked `human_review_required=false` automatic acceptance
+creates the submitter `ContributionRecord` and applicable award without a
+fabricated `Review`, while locked `human_review_required=true` admits passing
+submissions into the human review queue (`WS-REV-001-HR-A` through `HR-F`) for
+bounded packet inspection, `accept` / `needs_revision` / `reject` decisions,
+reviewer `completed_review` contributions, shared `FinalAcceptance` on `accept`,
+and branded email notifications on reviewer role grants and human
+`needs_revision` (when revisions remain). Hosted AWS qualification of the new
+human-review endpoints remains pending deployment. Hosted
 composition selects the existing native Smol node for typed intake and project
 execution through one private endpoint. The owned hosted AWS baseline passed
 with its disclosed fixture identity. A scoped live OpenRouter POST also passed
@@ -157,7 +165,7 @@ reads; retained preparation evidence is not deleted.
 New policies require exactly one project image per phase, separate from the
 Workstream PRE default. Locked `human_review_required=false` lets passing required
 POST invoke shared automatic acceptance and contribution/award creation. Default
-true retains `review_pending` and its guards; live human review remains deferred.
+true admits passing submissions into the human review queue (`WS-REV-001-HR-A`..`HR-F`) across API, Celery workers, Go CLI, and MCP; hosted deployment qualification of the human-review surface remains separate.
 Scoped PostgreSQL/MinIO, client and real Redis/Celery child-recovery proofs exist.
 The connected local API/separate AWS runner journey proves automatic acceptance,
 PRE and POST rejection, exact source/contribution custody and default review_pending.

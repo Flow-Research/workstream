@@ -1404,3 +1404,72 @@ def get_submission_operation_reader(
     context: Annotated[object, Depends(get_artifact_authorization_context)],
 ) -> SubmissionOperationReader:
     return ConfiguredSubmissionOperationReader(sessions=get_session_factory(), context=context)
+
+
+def review_packet_membership_service(session):
+    """Compose ART's review packet membership port."""
+    from app.modules.artifacts.review_packet_service import ReviewPacketMembershipService
+
+    return ReviewPacketMembershipService(session)
+
+
+async def open_review_packet_member_stream(
+    session,
+    settings,
+    *,
+    project_id,
+    binding_id,
+    expected_logical_role: str,
+    range_header: str | None = None,
+):
+    """Open an immutable review packet member stream via ART."""
+    from app.modules.artifacts.review_packet_service import open_packet_member_stream
+
+    bootstrap = create_artifact_store_bootstrap(settings)
+    namespace = artifact_storage_namespace_spec(settings, bootstrap)
+    store = bootstrap.initialize_after_namespace_claim(
+        ArtifactStoreNamespaceClaim(
+            adapter_identity=bootstrap.identity,
+            namespace_identity=bootstrap.namespace_identity,
+            namespace_fingerprint=namespace.namespace_fingerprint,
+        )
+    )
+    try:
+        stream = await open_packet_member_stream(
+            session,
+            store,
+            project_id=project_id,
+            binding_id=binding_id,
+            expected_logical_role=expected_logical_role,
+            range_header=range_header,
+        )
+    except Exception:
+        bootstrap.close()
+        raise
+    orig_chunks = stream.chunks
+
+    async def _closing_chunks():
+        try:
+            async for chunk in orig_chunks:
+                yield chunk
+        finally:
+            bootstrap.close()
+
+    return type(stream)(
+        content_type=stream.content_type,
+        content_length=stream.content_length,
+        total_size=stream.total_size,
+        status_code=stream.status_code,
+        content_range=stream.content_range,
+        chunks=_closing_chunks(),
+    )
+
+
+def review_packet_stream_errors():
+    """Return ART review packet streaming exception types."""
+    from app.modules.artifacts.review_packet_service import (
+        ReviewPacketBytesUnavailable,
+        ReviewPacketRangeInvalid,
+    )
+
+    return ReviewPacketRangeInvalid, ReviewPacketBytesUnavailable

@@ -272,13 +272,80 @@ async def submit_source(
         else:
             assert isinstance(dispatch.command, ConfiguredSubmissionCommand)
             assert dispatch.actor_profile_id is not None and dispatch.identity_link_id is not None
+            metadata = headers.metadata
+            declared_raw_bytes = headers.declared_raw_bytes
+            chunks = submission_intake_body(request)
+            if headers.is_multipart:
+                import json as _json
+                from starlette.datastructures import UploadFile as _UploadFile
+                from app.modules.artifacts.api.submission_intake import (
+                    MAXIMUM_INGRESS_CHUNK_BYTES,
+                    SubmissionFindingResponseInput,
+                    SubmissionIntakeMetadata,
+                )
+
+                form = await request.form()
+                bundle = form.get("bundle")
+                if not isinstance(bundle, _UploadFile):
+                    raise StructuredHTTPException(
+                        status_code=422,
+                        detail="Multipart submission requires a 'bundle' ZIP file part.",
+                        error_code="submission_packet_invalid",
+                        error_message="Multipart submission requires a 'bundle' ZIP file part.",
+                    )
+                raw_responses = form.get("finding_responses")
+                parsed_responses: tuple[SubmissionFindingResponseInput, ...] = ()
+                if raw_responses is not None:
+                    raw_text = (
+                        (await raw_responses.read()).decode("utf-8")
+                        if isinstance(raw_responses, _UploadFile)
+                        else str(raw_responses)
+                    )
+                    try:
+                        decoded = _json.loads(raw_text)
+                        if not isinstance(decoded, list):
+                            raise ValueError("finding_responses must be a JSON array")
+                        parsed_responses = tuple(
+                            SubmissionFindingResponseInput.model_validate(item) for item in decoded
+                        )
+                    except (ValueError, UnicodeDecodeError) as exc:
+                        raise StructuredHTTPException(
+                            status_code=422,
+                            detail=f"Invalid finding_responses JSON: {exc}",
+                            error_code="submission_packet_invalid",
+                            error_message="Invalid finding_responses JSON payload.",
+                        ) from exc
+                try:
+                    metadata = SubmissionIntakeMetadata(
+                        task_id=metadata.task_id,
+                        assignment_id=metadata.assignment_id,
+                        feedback=metadata.feedback,
+                        finding_responses=parsed_responses,
+                    )
+                except ValueError as exc:
+                    raise StructuredHTTPException(
+                        status_code=422,
+                        detail=str(exc),
+                        error_code="submission_packet_invalid",
+                        error_message="Invalid finding_responses payload.",
+                    ) from exc
+                declared_raw_bytes = bundle.size
+
+                async def _multipart_chunks():
+                    while True:
+                        chunk = await bundle.read(MAXIMUM_INGRESS_CHUNK_BYTES)
+                        if not chunk:
+                            break
+                        yield chunk
+
+                chunks = _multipart_chunks()
             receipt = await dispatch.command.submit(
-                headers.metadata,
-                submission_intake_body(request),
+                metadata,
+                chunks,
                 actor_id=dispatch.actor_profile_id,
                 identity_link_id=dispatch.identity_link_id,
                 idempotency_key=headers.idempotency_key,
-                declared_raw_bytes=headers.declared_raw_bytes,
+                declared_raw_bytes=declared_raw_bytes,
             )
     except SubmissionIntakeFailure as exc:
         details = None

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID
 
@@ -10,7 +11,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.hashing import canonical_json_hash
 from app.core.identifiers import new_record_id
-from app.modules.reviews.api.public import ReviewDecisionRevisionSummary
+
+
+@dataclass(frozen=True, slots=True)
+class HumanRevisionHookResult:
+    """Owner-local summary returned to REV without creating a public cycle."""
+
+    disposition: str
+    source_review_id: UUID
+    preparation_id: UUID | None
+    preparation_sha256: str | None
+    exhaustion_id: UUID | None
+    next_revision_round: int | None
 
 
 async def apply_human_needs_revision(
@@ -18,7 +30,7 @@ async def apply_human_needs_revision(
     review: object,
     source_round: int,
     max_rounds: int,
-) -> ReviewDecisionRevisionSummary:
+) -> HumanRevisionHookResult:
     """Apply cap exhaustion or initial Review-rooted revision transition in caller's txn."""
     review_id = UUID(str(getattr(review, "id")))
     project_id = str(getattr(review, "project_id"))
@@ -79,7 +91,11 @@ async def apply_human_needs_revision(
             },
         )
         await session.execute(
-            text("UPDATE public.submissions SET attempt_status = 'rejected' WHERE id = :id"),
+            text(
+                "UPDATE public.submissions "
+                "SET attempt_status = 'rejected', status_reason = 'revision_limit_reached' "
+                "WHERE id = :id"
+            ),
             {"id": submission_id},
         )
         await session.execute(
@@ -96,7 +112,7 @@ async def apply_human_needs_revision(
             ),
             {"id": task_id},
         )
-        return ReviewDecisionRevisionSummary(
+        return HumanRevisionHookResult(
             disposition="exhausted",
             source_review_id=review_id,
             preparation_id=None,
@@ -134,7 +150,7 @@ async def apply_human_needs_revision(
             "deadline_at": deadline_at.isoformat(),
         }
     )
-    return ReviewDecisionRevisionSummary(
+    return HumanRevisionHookResult(
         disposition="ready",
         source_review_id=review_id,
         preparation_id=prep_id,

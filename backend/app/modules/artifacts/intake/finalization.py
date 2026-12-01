@@ -162,6 +162,11 @@ class AcceptedSubmissionFinalization:
             )
             admission_id = await register_accepted_source(session, row, observation, terminal)
             metadata = row.command_metadata
+            raw_responses = row.finding_responses_json or []
+            parsed_responses = tuple(
+                (UUID(item["finding_id"]), str(item["response_text"]))
+                for item in raw_responses
+            )
             result, decision = await self._submissions(session).create_accepted(
                 SubmissionCreationRequest(
                     admission_id=admission_id, task_id=UUID(row.task_id), assignment_id=UUID(row.assignment_id),
@@ -169,6 +174,7 @@ class AcceptedSubmissionFinalization:
                     predecessor_submission_id=UUID(metadata["predecessor_submission_id"]) if metadata["predecessor_submission_id"] else None,
                     summary=metadata.get("summary"), contributor_attestation=metadata.get("contributor_attestation"),
                     feedback=metadata.get("feedback"),
+                    finding_responses=parsed_responses,
                 ), authority_facts=continuation_facts(row, claim.lease_id, claim.generation),
                 finalization_authority=authority, snapshot_sha256=row.locked_context_sha256,
                 eligible_status=row.eligible_task_status,

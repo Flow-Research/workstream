@@ -25,6 +25,7 @@ class SubmissionIntakeHeaders:
     metadata: SubmissionIntakeMetadata
     idempotency_key: UUID
     declared_raw_bytes: int | None
+    is_multipart: bool = False
 
 
 _PACKET_HEADERS = (
@@ -118,14 +119,28 @@ def submission_intake_headers(request: Request, task_id: UUID) -> SubmissionInta
 
     assignment_id = required_uuid("x-task-assignment-id")
     key = required_uuid("idempotency-key")
-    if headers.get("content-type", "").strip().lower() != "application/zip":
-        _reject("submission_media_type_unsupported", 415, "content-type", "Send the ZIP as application/zip.")
+    content_type = headers.get("content-type", "").strip().lower()
+    is_multipart = content_type.startswith("multipart/form-data")
+    if content_type != "application/zip" and not is_multipart:
+        _reject(
+            "submission_media_type_unsupported",
+            415,
+            "content-type",
+            "Send the ZIP as application/zip or multipart/form-data.",
+        )
     if headers.get("content-encoding", "identity").strip().lower() != "identity":
         _reject("submission_media_type_unsupported", 415, "content-encoding", "Send the original ZIP without content encoding.")
     auth_parts = headers.get("authorization", "").strip().split(None, 1)
     is_upload_credential = (
         len(auth_parts) == 2 and auth_parts[0].lower() == UPLOAD_TOKEN_SCHEME.lower()
     )
+    if is_upload_credential and is_multipart:
+        _reject(
+            "submission_media_type_unsupported",
+            415,
+            "content-type",
+            "SubmissionUpload requests must send application/zip; pass finding_responses during upload authorization.",
+        )
     length, transfer = headers.get("content-length"), headers.get("transfer-encoding")
     if is_upload_credential and (transfer is not None or length is None):
         _reject(
@@ -137,7 +152,7 @@ def submission_intake_headers(request: Request, task_id: UUID) -> SubmissionInta
     if transfer is not None and (length is not None or transfer.strip().lower() != "chunked"):
         _reject("submission_packet_invalid", 422, "transfer-encoding", "Use chunked transfer without Content-Length, or supply Content-Length alone.")
     declared = None
-    if length is not None:
+    if length is not None and not is_multipart:
         if not length or len(length) > 20 or any(char not in "0123456789" for char in length):
             _reject("submission_packet_invalid", 422, "content-length", "Supply the ZIP byte count as a positive decimal integer.")
         declared = int(length)
@@ -153,7 +168,7 @@ def submission_intake_headers(request: Request, task_id: UUID) -> SubmissionInta
         _reject("submission_packet_invalid", 422, "x-submission-feedback",
                 f"Feedback accepts up to {MAXIMUM_SUBMISSION_FEEDBACK_BYTES} printable ASCII bytes "
                 "without leading or trailing whitespace")
-    return SubmissionIntakeHeaders(metadata, key, declared)
+    return SubmissionIntakeHeaders(metadata, key, declared, is_multipart=is_multipart)
 
 
 async def submission_intake_body(request: Request) -> AsyncIterator[bytes]:

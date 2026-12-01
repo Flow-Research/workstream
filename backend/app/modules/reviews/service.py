@@ -207,8 +207,11 @@ class HumanReviewService:
                 admitting_checker_run_id=str(row["checker_run_id"]),
             )
         )
-        if reservation.status == "committed" and reservation.review_queue_entry_id is not None:
-            return reservation.review_queue_entry_id
+        if (
+            reservation.record.status == "committed"
+            and reservation.record.review_queue_entry_id is not None
+        ):
+            return reservation.record.review_queue_entry_id
 
         queue_id = new_record_id()
         await self._queue_repo.add_queue_entry(
@@ -225,7 +228,9 @@ class HumanReviewService:
                 preference_expires_at=preference_expires_at,
             )
         )
-        await self._queue_repo.commit_admission(reservation.id, queue_id)
+        await self._queue_repo.commit_admission(
+            reservation_id=reservation.record.id, queue_entry_id=queue_id
+        )
         return queue_id
 
     async def current_work(
@@ -304,7 +309,7 @@ class HumanReviewService:
                         q.task_id,
                         q.submission_id,
                         q.submission_version,
-                        q.queued_at,
+                        q.first_queued_at AS queued_at,
                         q.routing_mode,
                         q.preferred_reviewer_id,
                         q.preference_expires_at
@@ -335,7 +340,7 @@ class HumanReviewService:
                              AND q.preference_expires_at > :now
                             THEN 0 ELSE 1
                         END ASC,
-                        q.queued_at ASC,
+                        q.first_queued_at ASC,
                         q.id ASC
                     LIMIT 1
                     """
@@ -512,31 +517,38 @@ class HumanReviewService:
                     """
                     SELECT
                         rp.review_lease_duration_seconds,
+                        cr.result_id AS checker_result_id,
                         g.id AS guide_id,
                         g.version AS guide_version,
                         g.contribution_policy_version_id,
-                        gs.id AS guide_source_snapshot_id,
-                        sr.id AS project_setup_run_id
+                        s.locked_guide_source_snapshot_id AS source_snapshot_id,
+                        sr.id AS project_setup_run_id,
+                        sr.setup_generation AS setup_generation
                     FROM public.submissions s
                     JOIN public.review_policies rp ON rp.id = s.locked_review_policy_id
+                    JOIN public.checker_runs cr ON cr.id = :checker_run_id
                     JOIN public.project_guides g
                       ON g.project_id = :project_id AND g.version = s.locked_guide_version
-                    JOIN public.guide_source_snapshots gs
-                      ON gs.guide_id = g.id AND gs.project_id = g.project_id
                     JOIN public.project_setup_runs sr
                       ON sr.guide_id = g.id AND sr.project_id = g.project_id
                     WHERE s.id = :submission_id
-                    ORDER BY gs.captured_at DESC, sr.created_at DESC
+                    ORDER BY sr.setup_generation DESC, sr.created_at DESC
                     LIMIT 1
                     """
                 ),
                 {
                     "project_id": str(project_id),
                     "submission_id": str(queue_meta["submission_id"]),
+                    "checker_run_id": str(queue_meta["admitting_checker_run_id"]),
                 },
             )
         ).mappings().first()
-        if policy_ctx is None or policy_ctx["contribution_policy_version_id"] is None:
+        if (
+            policy_ctx is None
+            or policy_ctx["contribution_policy_version_id"] is None
+            or policy_ctx["checker_result_id"] is None
+            or policy_ctx["source_snapshot_id"] is None
+        ):
             raise ReviewDomainError(
                 "review_source_changed",
                 "Locked guide or reviewer contribution policy context is unavailable.",
@@ -552,14 +564,15 @@ class HumanReviewService:
         membership_req = ReviewPacketMembershipRequest(
             project_id=project_id,
             task_id=UUID(str(queue_meta["task_id"])),
-            task_assignment_id=UUID(str(queue_meta["task_assignment_id"])),
             submission_id=UUID(str(queue_meta["submission_id"])),
             submission_version=int(queue_meta["submission_version"]),
             checker_run_id=UUID(str(queue_meta["admitting_checker_run_id"])),
+            result_id=UUID(str(policy_ctx["checker_result_id"])),
             guide_id=UUID(str(policy_ctx["guide_id"])),
             guide_version=str(policy_ctx["guide_version"]),
-            guide_source_snapshot_id=UUID(str(policy_ctx["guide_source_snapshot_id"])),
+            source_snapshot_id=UUID(str(policy_ctx["source_snapshot_id"])),
             project_setup_run_id=UUID(str(policy_ctx["project_setup_run_id"])),
+            setup_generation=int(policy_ctx["setup_generation"]),
         )
         try:
             membership = await self._packet_membership.resolve_membership(membership_req)
@@ -802,7 +815,7 @@ class HumanReviewService:
                     queue_entry_id=queue.id,
                     routing_mode="open",
                     routing_generation=int(existing_cmd.result_routing_generation or queue.routing_generation),
-                    queued_at=queue.queued_at,
+                    queued_at=queue.first_queued_at,
                 ),
                 True,
             )
@@ -845,7 +858,7 @@ class HumanReviewService:
                 queue_entry_id=queue.id,
                 routing_mode="open",
                 routing_generation=queue.routing_generation,
-                queued_at=queue.queued_at,
+                queued_at=queue.first_queued_at,
             ),
             False,
         )
@@ -907,7 +920,7 @@ class HumanReviewService:
             binding_id=UUID(item.binding_id),
             logical_role="guide_source_original",
             media_type=item.media_type,
-            filename=item.source_label,
+            filename=f"guide-item-{item.item_order}",
         )
 
     async def get_context(
@@ -963,7 +976,7 @@ class HumanReviewService:
                         s.version AS submission_version,
                         s.task_assignment_id,
                         s.contributor_id,
-                        s.created_at AS committed_at,
+                        COALESCE(s.locked_at, s.submitted_at) AS committed_at,
                         s.locked_guide_version,
                         s.locked_review_policy_id,
                         s.locked_review_policy_generation,
@@ -1102,7 +1115,7 @@ class HumanReviewService:
             },
             queue={
                 "queue_entry_id": str(queue.id),
-                "queued_at": queue.queued_at.isoformat(),
+                "queued_at": queue.first_queued_at.isoformat(),
                 "routing_mode": queue.routing_mode,
                 "routing_generation": queue.routing_generation,
             },
@@ -1129,7 +1142,7 @@ class HumanReviewService:
                     {
                         "ingest_id": item.ingest_id,
                         "item_order": item.item_order,
-                        "label": item.source_label,
+                        "label": f"guide-item-{item.item_order}",
                         "media_type": item.media_type,
                     }
                     for item in guide_items
@@ -1204,7 +1217,7 @@ class HumanReviewService:
             await self._session.scalars(
                 select(ReviewQueueEntry)
                 .where(ReviewQueueEntry.project_id == str(project_id))
-                .order_by(ReviewQueueEntry.queued_at.asc(), ReviewQueueEntry.id.asc())
+                .order_by(ReviewQueueEntry.first_queued_at.asc(), ReviewQueueEntry.id.asc())
                 .limit(limit)
             )
         ).all()
@@ -1223,7 +1236,7 @@ class HumanReviewService:
                     ),
                     preference_expires_at=q.preference_expires_at,
                     active_lease_id=q.active_lease_id,
-                    queued_at=q.queued_at,
+                    queued_at=q.first_queued_at,
                     closed_at=q.closed_at,
                     closed_reason=q.closed_reason,
                 )

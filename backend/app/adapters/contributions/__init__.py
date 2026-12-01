@@ -132,3 +132,13 @@ def accepted_assignment_evidence_reader(session: AsyncSession) -> AcceptedAssign
     from app.modules.contributions.records.read_repository import AcceptedAssignmentEvidenceReader
 
     return AcceptedAssignmentEvidenceReader(session, contribution_award_read_port(session))
+
+
+def reviewer_contribution_participant(session: AsyncSession):
+    """Compose CON's completed_review contribution participant with COMP awards."""
+    from app.adapters.compensation import compensation_award_participant
+    from app.modules.contributions.records.reviewer_participant import (
+        ReviewerContributionParticipant,
+    )
+
+    return ReviewerContributionParticipant(session, compensation_award_participant(session))

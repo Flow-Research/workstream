@@ -19,7 +19,7 @@ from app.modules.contributions.api.reviewer_participation import (
 from app.modules.outbox.api import OutboxAppendInput, OutboxAppendPort
 from app.modules.reviews.api.acceptance import (
     FinalAcceptanceInput,
-    FinalAcceptanceParticipantPort,
+    FinalAcceptancePort,
     FinalAcceptanceRequest,
 )
 from app.modules.reviews.api.public import (
@@ -109,7 +109,7 @@ class ReviewDecisionService:
         session: AsyncSession,
         *,
         reviewer_contributions: ReviewerParticipationPort,
-        acceptance: FinalAcceptanceParticipantPort,
+        acceptance: FinalAcceptancePort,
         outbox: OutboxAppendPort | None = None,
         human_revision_hook: HumanRevisionHook | None = None,
         feedback_email_enabled: bool = False,
@@ -191,7 +191,7 @@ class ReviewDecisionService:
                     SELECT
                         t.id AS task_id,
                         t.status AS task_status,
-                        t.contribution_policy_version_id AS task_contrib_policy_id,
+                        t.locked_contribution_policy_version_id AS task_contrib_policy_id,
                         s.id AS submission_id,
                         s.version AS submission_version,
                         s.task_assignment_id,
@@ -202,6 +202,7 @@ class ReviewDecisionService:
                         s.locked_review_policy_generation,
                         s.locked_review_policy_hash,
                         s.locked_revision_policy_id,
+                        s.artifact_content_id,
                         c.sha256 AS artifact_hash,
                         revp.max_revision_rounds,
                         public.submission_revision_round(s.task_assignment_id, s.version) AS source_round
@@ -456,42 +457,49 @@ class ReviewDecisionService:
 
         if payload.decision == "accept":
             acceptance_id = new_record_id()
-            acc_result = await self._acceptance.participate(
-                FinalAcceptanceRequest(
-                    acceptance=FinalAcceptanceInput(
-                        id=acceptance_id,
-                        project_id=project_id,
-                        task_id=source_input.task_id,
-                        submission_id=source_input.submission_id,
-                        accepted_submitter_id=UUID(str(sub_row["contributor_id"])),
-                        recorded_by=reviewer_profile_id,
-                        policy_context_ref=source_input.locked_review_policy_id,
-                        acceptance_source="human_review",
-                        source_review_id=review_row.id,
-                        source_routing_manifest_id=None,
-                        source_authorization_decision_id=authorization_decision_event_id,
-                    ),
-                    task_effects=TaskAcceptedEffectsRequest(
-                        project_id=project_id,
-                        task_id=source_input.task_id,
-                        assignment_id=source_input.task_assignment_id,
-                        submission_id=source_input.submission_id,
-                        submission_version=source_input.submission_version,
-                        contributor_id=UUID(str(sub_row["contributor_id"])),
-                        expected_task_status="review_pending",
-                        contribution_policy_version_id=UUID(
-                            str(sub_row["task_contrib_policy_id"])
+            async with self._acceptance.prepare(expected_lifecycle_generation) as prepared:
+                acc_result = await prepared.participate(
+                    FinalAcceptanceRequest(
+                        acceptance=FinalAcceptanceInput(
+                            id=acceptance_id,
+                            project_id=project_id,
+                            task_id=source_input.task_id,
+                            submission_id=source_input.submission_id,
+                            accepted_submitter_id=UUID(str(sub_row["contributor_id"])),
+                            recorded_by=reviewer_profile_id,
+                            policy_context_ref=source_input.locked_review_policy_id,
+                            acceptance_source="human_review",
+                            source_review_id=review_row.id,
+                            source_routing_manifest_id=None,
+                            source_authorization_decision_id=authorization_decision_event_id,
                         ),
-                        content_sha256=source_input.artifact_hash,
-                    ),
-                    correlation_id=review_row.id,
-                    expected_generation=expected_lifecycle_generation,
+                        task_effects=TaskAcceptedEffectsRequest(
+                            project_id=project_id,
+                            task_id=source_input.task_id,
+                            assignment_id=source_input.task_assignment_id,
+                            submission_id=source_input.submission_id,
+                            submission_version=source_input.submission_version,
+                            contributor_id=UUID(str(sub_row["contributor_id"])),
+                            expected_task_status="review_pending",
+                            contribution_policy_version_id=UUID(
+                                str(sub_row["task_contrib_policy_id"])
+                            ),
+                            content_id=UUID(str(sub_row["artifact_content_id"])),
+                            content_sha256=source_input.artifact_hash,
+                            final_acceptance_id=acceptance_id,
+                        ),
+                        correlation_id=review_row.id,
+                        expected_generation=expected_lifecycle_generation,
+                    )
                 )
-            )
             final_acceptance_id = acc_result.acceptance.id
-            submitter_contribution_id = acc_result.contribution.id
+            submitter_contribution_id = acc_result.participation.contribution.id
             submitter_award_ids = tuple(
-                a.id for a in sorted(acc_result.awards, key=lambda x: (x.instrument_type, str(x.id)))
+                a.id
+                for a in sorted(
+                    acc_result.participation.awards,
+                    key=lambda x: (x.instrument_type, str(x.id)),
+                )
             )
             submission_outcome = "accepted"
             submission_reason = None
@@ -501,7 +509,9 @@ class ReviewDecisionService:
         elif payload.decision == "reject":
             await self._session.execute(
                 text(
-                    "UPDATE public.submissions SET attempt_status = 'rejected' WHERE id = :id"
+                    "UPDATE public.submissions "
+                    "SET attempt_status = 'rejected', status_reason = 'human_review_rejected' "
+                    "WHERE id = :id"
                 ),
                 {"id": str(source_input.submission_id)},
             )
@@ -528,8 +538,16 @@ class ReviewDecisionService:
             source_round = int(sub_row["source_round"])
             max_rounds = int(sub_row["max_revision_rounds"])
             if self._human_revision_hook is not None:
-                revision_summary = await self._human_revision_hook(
+                hook_res = await self._human_revision_hook(
                     self._session, review_row, source_round, max_rounds
+                )
+                revision_summary = ReviewDecisionRevisionSummary(
+                    disposition=hook_res.disposition,
+                    source_review_id=hook_res.source_review_id,
+                    preparation_id=hook_res.preparation_id,
+                    preparation_sha256=hook_res.preparation_sha256,
+                    exhaustion_id=hook_res.exhaustion_id,
+                    next_revision_round=hook_res.next_revision_round,
                 )
                 if revision_summary.disposition == "exhausted":
                     submission_outcome = "rejected"

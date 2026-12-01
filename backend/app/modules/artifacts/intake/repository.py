@@ -93,11 +93,21 @@ class SubmissionIntakeRepository:
             provider_profile=namespace.provider_profile,
         )
         context = json.loads(snapshot.context_json)
-        command_metadata = metadata.model_dump(mode="json")
+        command_metadata = metadata.model_dump(mode="json", exclude={"finding_responses"})
         command_metadata.update(
             predecessor_submission_id=str(snapshot.predecessor_submission_id) if snapshot.predecessor_submission_id else None,
             revision_preparation_id=str(snapshot.revision_preparation_id) if snapshot.revision_preparation_id else None,
             revision_preparation_sha256=snapshot.revision_preparation_sha256,
+        )
+        finding_responses_json = (
+            [item.model_dump(mode="json") for item in metadata.finding_responses]
+            if metadata.finding_responses
+            else None
+        )
+        finding_responses_sha256 = (
+            canonical_json_hash(finding_responses_json)
+            if finding_responses_json is not None
+            else None
         )
         row = SubmissionIntakeOperation(
             id=str(operation_id), project_id=str(snapshot.project_id),
@@ -114,6 +124,8 @@ class SubmissionIntakeRepository:
             upload_authorization_id=str(upload_authorization_id) if upload_authorization_id is not None else None,
             expected_raw_byte_count=expected_raw_byte_count,
             expected_raw_sha256=expected_raw_sha256,
+            finding_responses_json=finding_responses_json,
+            finding_responses_sha256=finding_responses_sha256,
         )
         self._session.add(row)
         await self._session.flush()

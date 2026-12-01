@@ -122,6 +122,8 @@ class SubmissionIntakeOperation(Base):
     upload_authorization_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False))
     expected_raw_byte_count: Mapped[int | None] = mapped_column(BigInteger)
     expected_raw_sha256: Mapped[str | None] = mapped_column(String(71))
+    finding_responses_json: Mapped[list | None] = mapped_column(JSONB(none_as_null=True))
+    finding_responses_sha256: Mapped[str | None] = mapped_column(String(71))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.clock_timestamp())
 
 

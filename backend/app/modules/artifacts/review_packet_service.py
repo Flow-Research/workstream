@@ -82,17 +82,16 @@ class ReviewPacketMembershipService:
                     SELECT b.id AS binding_id, b.logical_role, c.media_type
                     FROM public.submissions s
                     JOIN public.artifact_bindings b
-                      ON b.entity_type = 'submission'
-                     AND b.entity_id = s.id
+                      ON b.id = s.artifact_binding_id
                      AND b.project_id = :project_id
+                     AND b.resource_type = 'submission'
+                     AND b.resource_id = s.id::text
                      AND b.logical_role = 'submission_bundle_original'
                      AND b.content_id = s.artifact_content_id
                     JOIN public.artifact_contents c ON c.id = b.content_id
                     WHERE s.id = :submission_id
                       AND s.task_id = :task_id
-                      AND s.task_assignment_id = :task_assignment_id
                       AND s.version = :submission_version
-                    ORDER BY b.created_at ASC, b.id ASC
                     LIMIT 1
                     """
                 ),
@@ -100,13 +99,12 @@ class ReviewPacketMembershipService:
                     "project_id": str(request.project_id),
                     "submission_id": str(request.submission_id),
                     "task_id": str(request.task_id),
-                    "task_assignment_id": str(request.task_assignment_id),
                     "submission_version": request.submission_version,
                 },
             )
         ).mappings().first()
         if sub_row is None or sub_row["media_type"] != "application/zip":
-            raise ReviewPacketMembershipUnavailable("submission packet binding unavailable")
+            raise ReviewPacketMembershipUnavailable()
 
         guide_rows = (
             await self._session.execute(
@@ -115,30 +113,23 @@ class ReviewPacketMembershipService:
                     SELECT
                         si.id AS source_item_id,
                         si.item_order,
-                        si.source_label,
                         si.media_type,
-                        gi.id AS ingest_id,
-                        gi.artifact_binding_id AS binding_id,
-                        b.logical_role
-                    FROM public.guide_source_snapshot_items si
-                    JOIN public.guide_artifact_ingests gi
+                        gi.id AS ingest_id
+                    FROM public.guide_source_snapshots gs
+                    JOIN public.guide_source_snapshot_items si
+                      ON si.source_snapshot_id = gs.id
+                    JOIN public.guide_source_artifact_ingests gi
                       ON gi.source_item_id = si.id
-                     AND gi.project_id = :project_id
-                     AND gi.guide_id = :guide_id
-                     AND gi.source_snapshot_id = :snapshot_id
-                     AND gi.status = 'committed'
-                    JOIN public.artifact_bindings b
-                      ON b.id = gi.artifact_binding_id
-                     AND b.project_id = :project_id
-                     AND b.logical_role = 'guide_source_original'
-                    WHERE si.source_snapshot_id = :snapshot_id
+                    WHERE gs.id = :snapshot_id
+                      AND gs.project_id = :project_id
+                      AND gs.guide_id = :guide_id
                     ORDER BY si.item_order ASC, si.id ASC
                     """
                 ),
                 {
                     "project_id": str(request.project_id),
                     "guide_id": str(request.guide_id),
-                    "snapshot_id": str(request.guide_source_snapshot_id),
+                    "snapshot_id": str(request.source_snapshot_id),
                 },
             )
         ).mappings().all()
@@ -148,10 +139,10 @@ class ReviewPacketMembershipService:
                 "SELECT count(*) FROM public.guide_source_snapshot_items "
                 "WHERE source_snapshot_id = :snapshot_id"
             ),
-            {"snapshot_id": str(request.guide_source_snapshot_id)},
+            {"snapshot_id": str(request.source_snapshot_id)},
         )
         if not guide_rows or len(guide_rows) != expected_item_count:
-            raise ReviewPacketMembershipUnavailable("guide original packet members incomplete")
+            raise ReviewPacketMembershipUnavailable()
 
         return ReviewPacketMembership(
             request=request,
@@ -162,11 +153,9 @@ class ReviewPacketMembershipService:
             ),
             guide_documents=tuple(
                 ReviewGuideMember(
-                    source_item_id=UUID(str(row["source_item_id"])),
                     ingest_id=UUID(str(row["ingest_id"])),
-                    binding_id=UUID(str(row["binding_id"])),
-                    item_order=row["item_order"],
-                    source_label=row["source_label"],
+                    source_item_id=UUID(str(row["source_item_id"])),
+                    item_order=int(row["item_order"]),
                     logical_role="guide_source_original",
                     media_type=row["media_type"],
                 )

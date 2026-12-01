@@ -97,7 +97,7 @@ def test_v01_graph_has_one_root_and_head() -> None:
         "0002_submission_upload_auth",
         BASELINE_REVISION,
     ]
-    assert HEAD_REVISION == "0006_human_revision_and_responses"
+    assert HEAD_REVISION == "0006_human_revision_responses"
     assert script.get_heads() == [HEAD_REVISION]
     assert script.get_bases() == [BASELINE_REVISION]
 
@@ -738,7 +738,7 @@ def test_0006_human_revision_and_responses_empty_downgrade_and_reupgrade(
 ) -> None:
     """0006, 0005, and 0004 downgrade cleanly on empty new tables and re-upgrade identically."""
     before = asyncio.run(_database_snapshot(isolated_database_env))
-    assert before["versions"] == ["0006_human_revision_and_responses"]
+    assert before["versions"] == ["0006_human_revision_responses"]
     with migration_lock():
         command.downgrade(_alembic_config(), "0003_guide_doc_upload_auth")
         downgraded = asyncio.run(_database_snapshot(isolated_database_env))

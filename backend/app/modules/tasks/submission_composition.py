@@ -168,6 +168,24 @@ class TaskSubmissionCreationService:
         )
         submission.locked_at = await self._session.scalar(select(func.now()))
         await self._repository.add_submission(submission)
+        if request.finding_responses:
+            from app.modules.tasks.models import SubmissionFindingResponse
+
+            for item_order, (finding_id, response_text) in enumerate(request.finding_responses):
+                self._session.add(
+                    SubmissionFindingResponse(
+                        id=new_record_id(),
+                        project_id=str(task.project_id),
+                        task_id=str(task.id),
+                        task_assignment_id=str(context.assignment_id),
+                        submission_id=str(submission_id),
+                        finding_id=finding_id,
+                        contributor_id=str(request.contributor_id),
+                        item_order=item_order,
+                        response_text=response_text,
+                    )
+                )
+            await self._session.flush()
         consumed = await self._admissions.consume(
             SubmissionArtifactAdmissionRequest(
                 admission_id=request.admission_id,

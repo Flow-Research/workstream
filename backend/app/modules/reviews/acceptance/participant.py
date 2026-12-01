@@ -38,6 +38,7 @@ class FinalAcceptanceParticipant:
         contributions: Callable[[JointLifecycleMutationFence], SubmitterParticipationPort],
     ) -> None:
         """Compose TASK and CON participants using the same held REV fence."""
+        self._session = session
         self._fence = PostgresJointLifecycleMutationFence(session)
         self._tasks = tasks
         self._contributions = contributions

@@ -5,7 +5,7 @@ from __future__ import annotations
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0006_human_revision_and_responses"
+revision = "0006_human_revision_responses"
 down_revision = "0005_coverage_hold_and_retry"
 branch_labels = None
 depends_on = None

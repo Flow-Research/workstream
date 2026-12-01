@@ -7,6 +7,7 @@ from app.api.routes.guide_activation import router as guide_activation_router
 from app.api.routes.post_policy import router as post_policy_router
 from app.api.routes.contribution_policies import router as contribution_policy_router
 from app.api.routes.contributions import router as contributions_router
+from app.api.routes.reviews import router as reviews_router
 from app.api.routes.contributor_reads import router as contributor_reads_router
 from app.api.routes.project_guide_reads import router as project_guide_reads_router
 from app.api.routes.project_work_reads import router as project_work_reads_router
@@ -50,5 +51,6 @@ api_router.include_router(guide_compilation_router, prefix="/api/v1")
 api_router.include_router(post_policy_router, prefix="/api/v1")
 api_router.include_router(contribution_policy_router, prefix="/api/v1")
 api_router.include_router(contributions_router, prefix="/api/v1")
+api_router.include_router(reviews_router, prefix="/api/v1")
 
 api_router.include_router(guide_activation_router, prefix="/api/v1")
