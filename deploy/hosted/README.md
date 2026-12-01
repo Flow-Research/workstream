@@ -15,6 +15,91 @@ prefork workers recycle children via `WORKSTREAM_CELERY_MAX_TASKS_PER_CHILD` (de
 PostgreSQL and Redis may use the host-local data overlay or managed services.
 Project PRE/POST and trusted ZIP intake run only on the separately administered remote runner.
 
+## Quick Operator Command Cheatsheet
+
+All day-2 commands run on the hosted app server from `/opt/workstream/source`
+using `/etc/workstream/release.env`:
+
+### 1. Deploy / roll out latest `main` from GHCR (zero-rebuild pull deploy)
+```bash
+cd /opt/workstream/source && git fetch origin main && git checkout --detach origin/main && \
+  sudo python3 deploy/hosted/rollout.py \
+    --env-file /etc/workstream/release.env \
+    --source-dir /opt/workstream/source \
+    --from-ghcr
+```
+
+### 2. Check status, health, and logs
+```bash
+# Container status
+sudo python3 deploy/hosted/compose.py --env-file /etc/workstream/release.env ps
+
+# API health check
+curl -fsS http://127.0.0.1:8000/api/v1/health
+
+# Tail logs (replace service name with api, guide-setup-worker,
+# submission-evaluation-worker, platform-ops-worker,
+# submission-source-cleanup-worker, beat, guide-document-parser, or model-proxy)
+docker compose -p workstream-release logs -f --tail=100 api
+docker compose -p workstream-release logs -f --tail=100 submission-evaluation-worker
+```
+
+### 3. Switch setup-agent runtime (`omnicore_agent` vs `openai_agents_sdk`) — no image rebuild
+Edit `/etc/workstream/release.env` (both SDKs are in the same `WORKSTREAM_BACKEND_IMAGE`):
+```dotenv
+# OmniCoreAgent (OpenRouter)
+WORKSTREAM_PROJECT_AGENT_RUNTIME=omnicore_agent
+WORKSTREAM_PROJECT_AGENT_MODEL_PROVIDER=openrouter
+WORKSTREAM_PROJECT_AGENT_MODEL=openai/gpt-5.6-terra
+WORKSTREAM_PROJECT_AGENT_MODEL_API=chat_completions
+
+# OR OpenAI Agents SDK (OpenAI direct or OpenRouter)
+WORKSTREAM_PROJECT_AGENT_RUNTIME=openai_agents_sdk
+WORKSTREAM_PROJECT_AGENT_MODEL_PROVIDER=openai
+WORKSTREAM_PROJECT_AGENT_MODEL=gpt-5.6-terra
+WORKSTREAM_PROJECT_AGENT_MODEL_API=responses
+```
+Then apply the config change:
+```bash
+sudo python3 deploy/hosted/compose.py --env-file /etc/workstream/release.env stop
+sudo python3 deploy/hosted/compose.py --env-file /etc/workstream/release.env up --detach --wait
+```
+
+### 4. Tune per-queue concurrency or child recycling — no image rebuild
+Edit any queue concurrency in `/etc/workstream/release.env` and restart with `stop` + `up --detach --wait`:
+```dotenv
+WORKSTREAM_GUIDE_SETUP_CONCURRENCY=1
+WORKSTREAM_PROJECT_CONTROL_CONCURRENCY=1
+WORKSTREAM_POST_CHECK_CONCURRENCY=2
+WORKSTREAM_FINALIZATION_CONCURRENCY=1
+WORKSTREAM_ARTIFACTS_CONCURRENCY=1
+WORKSTREAM_OUTBOX_SCAN_CONCURRENCY=1
+WORKSTREAM_FEEDBACK_EMAIL_CONCURRENCY=1
+WORKSTREAM_CELERY_MAX_TASKS_PER_CHILD=100
+```
+
+### 5. Validate config, migrate, stop, start, or restart one worker
+```bash
+# Validate release.env + host prerequisites without restarting anything
+sudo python3 deploy/hosted/preflight.py --env-file /etc/workstream/release.env
+
+# Run database migrations only
+sudo python3 deploy/hosted/compose.py --env-file /etc/workstream/release.env migrate
+
+# Full graceful drain and stop
+sudo python3 deploy/hosted/compose.py --env-file /etc/workstream/release.env stop
+
+# Start / reconcile full stack
+sudo python3 deploy/hosted/compose.py --env-file /etc/workstream/release.env up --detach --wait
+
+# Resume cached images after reboot or rollback
+sudo python3 deploy/hosted/compose.py --env-file /etc/workstream/release.env resume
+
+# Restart only guide-setup-worker (leaves API and other workers running)
+sudo python3 deploy/hosted/compose.py --env-file /etc/workstream/release.env stop guide-setup-worker
+sudo python3 deploy/hosted/compose.py --env-file /etc/workstream/release.env start guide-setup-worker
+```
+
 The checked-in [release environment template](release.env.example),
 [Compose wrapper](compose.py), [preflight](preflight.py), and
 [canonical Settings](../../backend/app/core/config.py) define the app topology.
