@@ -1,0 +1,144 @@
+"""Review-rooted human needs_revision preparation and cap-exhaustion handler."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from uuid import UUID
+
+from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.hashing import canonical_json_hash
+from app.core.identifiers import new_record_id
+from app.modules.reviews.api.public import ReviewDecisionRevisionSummary
+
+
+async def apply_human_needs_revision(
+    session: AsyncSession,
+    review: object,
+    source_round: int,
+    max_rounds: int,
+) -> ReviewDecisionRevisionSummary:
+    """Apply cap exhaustion or initial Review-rooted revision transition in caller's txn."""
+    review_id = UUID(str(getattr(review, "id")))
+    project_id = str(getattr(review, "project_id"))
+    task_id = str(getattr(review, "task_id"))
+    assignment_id = str(getattr(review, "task_assignment_id"))
+    submission_id = str(getattr(review, "submission_id"))
+    submission_version = int(getattr(review, "submission_version"))
+    completed_at = getattr(review, "completed_at")
+
+    if source_round >= max_rounds:
+        now = await session.scalar(select(func.clock_timestamp()))
+        assert now is not None
+        sub_meta = (
+            await session.execute(
+                text(
+                    "SELECT contributor_id, locked_revision_policy_id, "
+                    "locked_revision_policy_generation, locked_revision_policy_hash "
+                    "FROM public.submissions WHERE id = :id"
+                ),
+                {"id": submission_id},
+            )
+        ).mappings().one()
+        exhaustion_id = new_record_id()
+        await session.execute(
+            text(
+                """
+                INSERT INTO public.task_revision_exhaustions (
+                    id, project_id, task_id, assignment_id, contributor_id,
+                    source_submission_id, source_submission_version,
+                    routing_manifest_id, source_kind, source_review_id,
+                    locked_revision_policy_id, locked_revision_policy_generation,
+                    locked_revision_policy_hash, max_revision_rounds,
+                    exhausted_revision_round, exhausted_at, creation_xid
+                ) VALUES (
+                    :id, :project_id, :task_id, :assignment_id, :contributor_id,
+                    :submission_id, :submission_version,
+                    NULL, 'human_review', :review_id,
+                    :rev_policy_id, :rev_policy_gen, :rev_policy_hash,
+                    :max_rounds, :source_round, :exhausted_at, pg_current_xact_id()::text
+                )
+                """
+            ),
+            {
+                "id": exhaustion_id,
+                "project_id": project_id,
+                "task_id": task_id,
+                "assignment_id": assignment_id,
+                "contributor_id": str(sub_meta["contributor_id"]),
+                "submission_id": submission_id,
+                "submission_version": submission_version,
+                "review_id": review_id,
+                "rev_policy_id": str(sub_meta["locked_revision_policy_id"]),
+                "rev_policy_gen": int(sub_meta["locked_revision_policy_generation"]),
+                "rev_policy_hash": str(sub_meta["locked_revision_policy_hash"]),
+                "max_rounds": max_rounds,
+                "source_round": source_round,
+                "exhausted_at": now,
+            },
+        )
+        await session.execute(
+            text("UPDATE public.submissions SET attempt_status = 'rejected' WHERE id = :id"),
+            {"id": submission_id},
+        )
+        await session.execute(
+            text(
+                "UPDATE public.task_assignments "
+                "SET status = 'revision_exhausted', released_at = :at WHERE id = :id"
+            ),
+            {"at": now, "id": assignment_id},
+        )
+        await session.execute(
+            text(
+                "UPDATE public.workstream_tasks "
+                "SET status = 'ready', assigned_to = NULL WHERE id = :id"
+            ),
+            {"id": task_id},
+        )
+        return ReviewDecisionRevisionSummary(
+            disposition="exhausted",
+            source_review_id=review_id,
+            preparation_id=None,
+            preparation_sha256=None,
+            exhaustion_id=exhaustion_id,
+            next_revision_round=None,
+        )
+
+    # Revisions remain: move Task and Submission to needs_revision with source deadline.
+    deadline_hours = await session.scalar(
+        text(
+            "SELECT rp.revision_deadline_hours "
+            "FROM public.submissions s "
+            "JOIN public.revision_policies rp ON rp.id = s.locked_revision_policy_id "
+            "WHERE s.id = :id"
+        ),
+        {"id": submission_id},
+    )
+    deadline_at = completed_at + timedelta(hours=int(deadline_hours or 24))
+    await session.execute(
+        text("UPDATE public.submissions SET attempt_status = 'needs_revision' WHERE id = :id"),
+        {"id": submission_id},
+    )
+    await session.execute(
+        text("UPDATE public.workstream_tasks SET status = 'needs_revision' WHERE id = :id"),
+        {"id": task_id},
+    )
+    prep_id = new_record_id()
+    prep_digest = canonical_json_hash(
+        {
+            "domain": "workstream.human_revision_preparation.v1",
+            "source_review_id": str(review_id),
+            "submission_id": submission_id,
+            "next_revision_round": source_round + 1,
+            "deadline_at": deadline_at.isoformat(),
+        }
+    )
+    return ReviewDecisionRevisionSummary(
+        disposition="ready",
+        source_review_id=review_id,
+        preparation_id=prep_id,
+        preparation_sha256=prep_digest,
+        exhaustion_id=None,
+        next_revision_round=source_round + 1,
+    )
