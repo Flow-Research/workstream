@@ -11,6 +11,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.interfaces.artifacts import ArtifactByteRange, ArtifactStore
+from app.modules.artifacts.api.submission_intake import (
+    SealedSubmissionSource,
+    SubmissionSourceLocation,
+)
 from app.modules.artifacts.api.review_packet import (
     ReviewGuideMember,
     ReviewPacketMembership,
@@ -181,13 +185,23 @@ async def open_packet_member_stream(
                 SELECT
                     c.byte_count,
                     c.media_type,
-                    r.storage_key,
-                    r.status AS replica_status
+                    r.provider_object_ref,
+                    r.source_operation_id,
+                    op.namespace_id AS op_namespace_id,
+                    op.namespace_fingerprint AS op_namespace_fingerprint,
+                    op.provider_profile AS op_provider_profile,
+                    op.provider_generation AS op_provider_generation,
+                    op.raw_sha256 AS op_raw_sha256,
+                    op.raw_byte_count AS op_raw_byte_count,
+                    op.sealed_upload_fence AS op_sealed_upload_fence
                 FROM public.artifact_bindings b
                 JOIN public.artifact_contents c ON c.id = b.content_id
                 JOIN public.artifact_replicas r
                   ON r.content_id = c.id
-                 AND r.status = 'verified'
+                 AND r.verification_state = 'verified'
+                 AND r.availability_state = 'available'
+                LEFT JOIN public.submission_intake_operations op
+                  ON op.id = r.source_operation_id
                 WHERE b.id = :binding_id
                   AND b.project_id = :project_id
                   AND b.logical_role = :logical_role
@@ -206,26 +220,58 @@ async def open_packet_member_stream(
         raise ReviewPacketBytesUnavailable("packet artifact replica unavailable")
 
     total_bytes = int(row["byte_count"])
-    storage_key = str(row["storage_key"])
-    media_type = str(row["media_type"])
+    provider_object_ref = str(row["provider_object_ref"])
+    media_type = str(row["media_type"] or "application/octet-stream")
 
     if range_header is not None:
         start, end = parse_single_byte_range(range_header, total_bytes)
-        byte_range = ArtifactByteRange(start=start, end=end)
+        byte_range = ArtifactByteRange(offset=start, length=(end - start) + 1)
         is_partial = True
     else:
         start, end = 0, total_bytes - 1
         byte_range = None
         is_partial = False
 
-    try:
-        opened = await store.open(storage_key, byte_range=byte_range)
-    except Exception as exc:
-        raise ReviewPacketBytesUnavailable("artifact store stream unavailable") from exc
+    if row["source_operation_id"] is not None:
+        sealed_source = SealedSubmissionSource(
+            location=SubmissionSourceLocation(
+                operation_id=UUID(str(row["source_operation_id"])),
+                namespace_id=str(row["op_namespace_id"]),
+                namespace_fingerprint=str(row["op_namespace_fingerprint"]),
+                provider_profile=str(row["op_provider_profile"]),
+            ),
+            provider_generation=str(row["op_provider_generation"]),
+            raw_sha256=str(row["op_raw_sha256"]),
+            raw_byte_count=int(row["op_raw_byte_count"]),
+            sealed_upload_fence=int(row["op_sealed_upload_fence"]),
+        )
+        try:
+            source_gen = store.open_source(sealed_source)
+        except Exception as exc:
+            raise ReviewPacketBytesUnavailable("artifact store stream unavailable") from exc
 
-    async def _stream() -> AsyncIterator[bytes]:
-        async with opened as handle:
-            async for chunk in handle:
+        async def _stream() -> AsyncIterator[bytes]:
+            pos = 0
+            try:
+                async for chunk in source_gen:
+                    chunk_end = pos + len(chunk) - 1
+                    if chunk_end >= start and pos <= end:
+                        slice_start = max(0, start - pos)
+                        slice_end = min(len(chunk), end - pos + 1)
+                        yield chunk[slice_start:slice_end]
+                    pos += len(chunk)
+                    if pos > end:
+                        break
+            finally:
+                await source_gen.aclose()
+    else:
+        try:
+            iterator = store.open(provider_object_ref, byte_range=byte_range)
+        except Exception as exc:
+            raise ReviewPacketBytesUnavailable("artifact store stream unavailable") from exc
+
+        async def _stream() -> AsyncIterator[bytes]:
+            async for chunk in iterator:
                 yield chunk
 
     return PacketByteStream(

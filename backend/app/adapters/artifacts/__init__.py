@@ -1456,12 +1456,12 @@ async def open_review_packet_member_stream(
             bootstrap.close()
 
     return type(stream)(
-        content_type=stream.content_type,
-        content_length=stream.content_length,
-        total_size=stream.total_size,
-        status_code=stream.status_code,
-        content_range=stream.content_range,
         chunks=_closing_chunks(),
+        total_bytes=stream.total_bytes,
+        start=stream.start,
+        end=stream.end,
+        is_partial=stream.is_partial,
+        media_type=stream.media_type,
     )
 
 

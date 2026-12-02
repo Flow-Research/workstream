@@ -27,6 +27,7 @@ from app.core.api_controls import (
     request_ids,
     require_idempotency_key,
 )
+from app.core.config import get_settings
 from app.core.identifiers import new_record_id
 from app.db.session import get_session_factory
 from app.interfaces.auth import AuthVerificationError, AuthVerificationUnavailableError, AuthVerifier
@@ -159,26 +160,27 @@ async def _record_authority_event(
         text(
             """
             INSERT INTO public.audit_events (
-                id, event_domain, auth_source, event_type, entity_type, entity_id,
+                id, event_domain, event_version, occurred_at,
+                auth_source, is_dev_auth, actor_roles, claim_snapshot, event_payload,
+                event_type, entity_type, entity_id,
                 actor_ref_kind, actor_id, action_id, permission_id,
                 project_id, resource_type, resource_id,
                 target_ref_kind, target_ref_id, matched_grant_id,
                 request_id, correlation_id, reason, after_facts
             ) VALUES (
-                :id, 'authority', 'flow_identity', 'SensitiveAuthorizationAllowed',
-                :resource_type, :resource_id,
+                :id, 'authority', 1, clock_timestamp(),
+                'local_authority', false, '[]'::json, '{}'::json, '{}'::json,
+                'SensitiveAuthorizationAllowed', 'authorization_decision', :id,
                 'actor_profile', :actor_id, :action_id, :action_id,
-                :project_id, :resource_type, :resource_id_str,
+                :project_id, 'review', :resource_id_str,
                 'project', :project_id_str, :grant_id,
-                :request_id, :correlation_id, 'authorized',
-                jsonb_build_object('allowed', true)
+                :request_id, :correlation_id, 'authorization_evaluation',
+                jsonb_build_object('allowed', true)::json
             )
             """
         ),
         {
             "id": event_id,
-            "resource_type": resource_type,
-            "resource_id": resource_id,
             "resource_id_str": str(resource_id),
             "actor_id": str(actor_profile_id),
             "action_id": action_id,
@@ -438,7 +440,7 @@ async def _stream_packet_response(
         )
         stream = await open_review_packet_member_stream(
             session,
-            request.app.state.settings,
+            get_settings(),
             project_id=target.project_id,
             binding_id=target.binding_id,
             expected_logical_role=target.logical_role,
