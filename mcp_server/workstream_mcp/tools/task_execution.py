@@ -24,7 +24,9 @@ _DESCRIPTIONS = {
     "task_get": "Read one task available to the current contributor.",
     "task_submission_requirements_get": "Read submission requirements for one task.",
     "task_claim": "Claim and start one ready task atomically.",
-    "task_skip": "Voluntarily skip your active unsubmitted task assignment and return the task to ready.",
+    "task_skip": (
+        "Voluntarily skip your active unsubmitted task assignment and return the task to ready."
+    ),
     "task_work_context_get": "Read the current contributor work context for one task.",
     "task_assignment_get": (
         "Read your assignment status, feedback and earned evidence by assignment ID."

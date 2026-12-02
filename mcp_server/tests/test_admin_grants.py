@@ -428,7 +428,7 @@ def test_admin_grant_issue_accepts_target_actor_email_and_rejects_ambiguous_sele
     assert len(received) == 1
     assert json.loads(received[0].content)["target_actor_email"] == "alice@example.test"
 
-    # Supplying both target_actor_profile_id and target_actor_email must fail closed before upstream.
+    # Supplying both selectors must fail closed before upstream.
     both = _issue_arguments()
     both["body"] = {**both["body"], "target_actor_email": "alice@example.test"}
     bad = call(client, name="workstream_admin_grants_issue", arguments=both).json()["result"]

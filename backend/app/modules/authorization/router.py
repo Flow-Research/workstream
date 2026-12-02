@@ -51,8 +51,11 @@ from app.modules.authorization.admin_service import (
     AdminRoleGrantService,
     LastAccessAdministratorConflict,
 )
-from app.modules.authorization.api import authorization_resource_selector_id
 from app.modules.authorization.catalogue import ActionId
+from app.modules.authorization.target_resolution import (
+    reject_ambiguous_target_email,
+    resolve_grant_target_actor_id,
+)
 from app.modules.authorization.kernel import AuthorizationService
 from app.modules.authorization.pagination import (
     AuthorizationReadCursorCodec,
@@ -216,41 +219,11 @@ def _validate_role_scope(payload: AdminRoleGrantIssueBody) -> None:
         ),))
 
 
-async def _resolve_grant_target_actor_id(
-    session: AsyncSession,
-    *,
-    target_actor_profile_id: UUID | None,
-    target_actor_email: str | None,
-    caller_actor_profile_id: UUID,
-    issuer: str | None = None,
-) -> tuple[UUID, bool]:
-    if target_actor_profile_id is not None:
-        return target_actor_profile_id, False
-    assert target_actor_email is not None
-    matches = await ActorRepository(session).find_active_human_ids_by_verified_email(
-        target_actor_email,
-        issuer=issuer,
-    )
-    if len(matches) == 1:
-        return matches[0], False
-    if len(matches) > 1:
-        probe_target = next(
-            (actor_id for actor_id in matches if actor_id != caller_actor_profile_id),
-            matches[0],
-        )
-        return probe_target, True
-    return (
-        authorization_resource_selector_id("actor_email", target_actor_email.strip().lower()),
-        False,
-    )
-
-
 def _issue_request(
-    payload: AdminRoleGrantIssueBody,
-    target_actor_id: UUID | None = None,
+    payload: AdminRoleGrantIssueBody, target_actor_id: UUID | None = None,
 ) -> AdminRoleGrantIssueRequest:
     _validate_role_scope(payload)
-    resolved_target = target_actor_id if target_actor_id is not None else payload.target_actor_profile_id
+    resolved_target = target_actor_id or payload.target_actor_profile_id
     assert resolved_target is not None
     return AdminRoleGrantIssueRequest(
         operation=AuthorityOperation.ADMIN_ROLE_GRANT_ISSUE,
@@ -1081,45 +1054,13 @@ async def issue_admin_role_grant(
     actor_profile_id = UUID(resolved.profile.id)
     issuer = _configured_issuer(verifier) if payload.target_actor_email is not None else None
     target_actor_id, target_email_ambiguous = await _database_call(
-        session,
-        _resolve_grant_target_actor_id(
-            session,
-            target_actor_profile_id=payload.target_actor_profile_id,
-            target_actor_email=payload.target_actor_email,
-            caller_actor_profile_id=actor_profile_id,
-            issuer=issuer,
-        ),
+        session, resolve_grant_target_actor_id(ActorRepository(session).find_active_human_ids_by_verified_email, target_actor_profile_id=payload.target_actor_profile_id, target_actor_email=payload.target_actor_email, caller_actor_profile_id=actor_profile_id, issuer=issuer),
     )
     canonical = _issue_request(payload, target_actor_id=target_actor_id)
     service = AdminRoleGrantService(session)
-    reservation = await _database_call(
-        session,
-        service.reserve(
-            idempotency_key=idempotency_key,
-            actor_profile_id=actor_profile_id,
-            request=canonical,
-        ),
-    )
-    decision = await _database_call(
-        session,
-        authorization.require(
-            ActionId.ADMIN_ROLE_GRANT_ISSUE,
-            AdminRoleGrantIssueResourceContext(
-                resource_type="admin_role_grant_issue",
-                resource_id=target_actor_id,
-                role=payload.role,
-                scope_type=payload.scope_type,
-                scope_project_id=payload.scope_project_id,
-            ),
-        ),
-    )
-    if target_email_ambiguous:
-        await session.rollback()
-        raise _domain_error(
-            409,
-            "target_actor_email_ambiguous",
-            "Multiple active actors match target_actor_email; supply target_actor_profile_id",
-        )
+    reservation = await _database_call(session, service.reserve(idempotency_key=idempotency_key, actor_profile_id=actor_profile_id, request=canonical))
+    decision = await _database_call(session, authorization.require(ActionId.ADMIN_ROLE_GRANT_ISSUE, AdminRoleGrantIssueResourceContext(resource_type="admin_role_grant_issue", resource_id=target_actor_id, role=payload.role, scope_type=payload.scope_type, scope_project_id=payload.scope_project_id)))
+    await reject_ambiguous_target_email(session, target_email_ambiguous)
     if reservation.outcome == "mismatch":
         await session.rollback()
         await _database_call(
@@ -1309,20 +1250,11 @@ async def issue_project_role_grant(
     actor_id = UUID(resolved.profile.id)
     issuer = _configured_issuer(verifier) if payload.target_actor_email is not None else None
     target_actor_id, target_email_ambiguous = await _database_call(
-        session,
-        _resolve_grant_target_actor_id(
-            session,
-            target_actor_profile_id=payload.target_actor_profile_id,
-            target_actor_email=payload.target_actor_email,
-            caller_actor_profile_id=actor_id,
-            issuer=issuer,
-        ),
+        session, resolve_grant_target_actor_id(ActorRepository(session).find_active_human_ids_by_verified_email, target_actor_profile_id=payload.target_actor_profile_id, target_actor_email=payload.target_actor_email, caller_actor_profile_id=actor_id, issuer=issuer),
     )
     canonical = ProjectRoleGrantIssueRequest(
         operation=AuthorityOperation.PROJECT_ROLE_GRANT_ISSUE, project_id=project_id,
-        target_actor_id=target_actor_id,
-        role=payload.role,
-        qualification=payload.qualification,
+        target_actor_id=target_actor_id, role=payload.role, qualification=payload.qualification,
         reason_digest=derive_reason_digest(payload.reason),
     )
     service = project_role_mutation_service(session)
@@ -1359,19 +1291,13 @@ async def issue_project_role_grant(
     await _database_call(
         session,
         service.repository.take_project_role_issue_lock(
-            project_role_issue_lock_key(
-                target_actor_id,
-                project_id,
-                payload.role.value,
-            )
+            project_role_issue_lock_key(target_actor_id, project_id, payload.role.value)
         ),
     )
     active_exact_role = await _database_call(
         session,
         service.repository.find_active_project_role(
-            project_id=project_id,
-            actor_profile_id=target_actor_id,
-            role=payload.role.value,
+            project_id=project_id, actor_profile_id=target_actor_id, role=payload.role.value,
         ),
     )
     resource = ProjectRoleGrantIssueResourceContext(
@@ -1396,13 +1322,7 @@ async def issue_project_role_grant(
         )
     except AuthorizationDenied as exc:
         raise _project_role_mutation_denial(exc) from exc
-    if target_email_ambiguous:
-        await session.rollback()
-        raise _domain_error(
-            409,
-            "target_actor_email_ambiguous",
-            "Multiple active actors match target_actor_email; supply target_actor_profile_id",
-        )
+    await reject_ambiguous_target_email(session, target_email_ambiguous)
     if reservation.outcome == "mismatch":
         await session.rollback()
         await _database_call(
