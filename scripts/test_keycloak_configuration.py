@@ -147,6 +147,10 @@ class KeycloakConfigurationTests(unittest.TestCase):
         clients = {c["clientId"]: c for c in config.realm()["clients"]}
         for client in clients.values():
             self.assertEqual(client["directAccessGrantsEnabled"], client["clientId"] == "workstream-api-login")
+            self.assertEqual(
+                client["attributes"]["oauth2.device.authorization.grant.enabled"],
+                "true" if client["clientId"] == "workstream-cli-login" else "false",
+            )
             self.assertFalse(client["serviceAccountsEnabled"])
             self.assertFalse(client["implicitFlowEnabled"])
             self.assertFalse(client["fullScopeAllowed"])

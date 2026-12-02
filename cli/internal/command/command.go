@@ -50,7 +50,7 @@ func Run(args []string, stdout, stderr io.Writer, getenv environment, version st
 		}
 		origin, token := getenv("WORKSTREAM_API_URL"), getenv("WORKSTREAM_TOKEN")
 		if token == "" {
-			store, err := login.DefaultStore()
+			store, err := resolveStore("", getenv)
 			if err != nil {
 				return nil, commandError{"invalid_configuration", err.Error()}
 			}
