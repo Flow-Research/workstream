@@ -47,11 +47,36 @@ type lifecycleInput struct {
 }
 
 type adminGrantIssueInput struct {
-	TargetActorProfileID string  `json:"target_actor_profile_id"`
+	TargetActorProfileID *string `json:"target_actor_profile_id"`
+	TargetActorEmail     *string `json:"target_actor_email"`
 	Role                 string  `json:"role"`
 	ScopeType            string  `json:"scope_type"`
 	ScopeProjectID       *string `json:"scope_project_id"`
 	Reason               string  `json:"reason"`
+}
+
+func validTargetActorEmail(email string) bool {
+	trimmed := strings.TrimSpace(email)
+	if len(trimmed) < 3 || len(trimmed) > 320 || strings.Count(trimmed, "@") != 1 {
+		return false
+	}
+	for _, ch := range trimmed {
+		if ch < 32 || ch == 127 || unicode.IsSpace(ch) {
+			return false
+		}
+	}
+	parts := strings.SplitN(trimmed, "@", 2)
+	return len(parts[0]) > 0 && len(parts[1]) > 0 && strings.Contains(parts[1], ".")
+}
+
+func validTargetActorSelector(id, email *string) bool {
+	if (id == nil) == (email == nil) {
+		return false
+	}
+	if id != nil {
+		return validUUID(*id)
+	}
+	return validTargetActorEmail(*email)
 }
 
 func validAdminMutationBody(body json.RawMessage, value any, required []string) error {
@@ -159,13 +184,13 @@ func (c *Client) adminLifecycleWrite(ctx context.Context, path, selector, resour
 func (c *Client) IssueAdminGrant(ctx context.Context, body json.RawMessage, key string) (Result[AdminGrantReceipt], error) {
 	var result Result[AdminGrantReceipt]
 	var input adminGrantIssueInput
-	if err := validAdminMutationBody(body, &input, []string{"target_actor_profile_id", "role", "scope_type", "reason"}); err != nil ||
-		!validUUID(input.TargetActorProfileID) || !validAdminRole(input.Role) || !validAdminScope(input.ScopeType) ||
+	if err := validAdminMutationBody(body, &input, []string{"role", "scope_type", "reason"}); err != nil ||
+		!validTargetActorSelector(input.TargetActorProfileID, input.TargetActorEmail) || !validAdminRole(input.Role) || !validAdminScope(input.ScopeType) ||
 		(oneOf(input.Role, "access_administrator", "operator") && input.ScopeType != "system") ||
 		(input.ScopeType == "project") != (input.ScopeProjectID != nil) ||
 		(input.ScopeProjectID != nil && !validUUID(*input.ScopeProjectID)) ||
 		!validAdminReason(input.Reason) || !validAdminKey(key) {
-		return result, errors.New("--input must contain a target UUID, admin role, exact scope and reason; --idempotency-key must be a UUID")
+		return result, errors.New("--input must contain either target_actor_profile_id or target_actor_email, admin role, exact scope and reason; --idempotency-key must be a UUID")
 	}
 	return c.adminGrantWrite(ctx, "/api/v1/admin-role-grants", "", body, key, http.StatusCreated, 1)
 }

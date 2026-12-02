@@ -36,7 +36,8 @@ type roleQualification struct {
 }
 
 type projectRoleIssueInput struct {
-	TargetActorProfileID string            `json:"target_actor_profile_id"`
+	TargetActorProfileID *string           `json:"target_actor_profile_id"`
+	TargetActorEmail     *string           `json:"target_actor_email"`
 	Role                 string            `json:"role"`
 	Qualification        roleQualification `json:"qualification"`
 	Reason               string            `json:"reason"`
@@ -116,13 +117,19 @@ func validateRoleQualification(fields map[string]json.RawMessage, value *roleQua
 // IssueProjectRole sends one caller-supplied decision; only AUTH may grant it.
 func (c *Client) IssueProjectRole(ctx context.Context, project string, body json.RawMessage, key string) (Result[ProjectRoleReceipt], error) {
 	var input projectRoleIssueInput
-	fields, err := contextObject(body, &input, []string{"target_actor_profile_id", "role", "qualification", "reason"}, nil)
-	if len(body) == 0 || len(body) > MaxGuideInputBytes || err != nil || !validUUID(input.TargetActorProfileID) || !validProjectRole(input.Role) || !validRoleReason(input.Reason) || decodeRoleQualification(fields["qualification"], &input.Qualification) != nil {
+	fields, err := contextObject(body, &input, []string{"role", "qualification", "reason"}, nil)
+	if len(body) == 0 || len(body) > MaxGuideInputBytes || err != nil || !validTargetActorSelector(input.TargetActorProfileID, input.TargetActorEmail) || !validProjectRole(input.Role) || !validRoleReason(input.Reason) || decodeRoleQualification(fields["qualification"], &input.Qualification) != nil {
 		return Result[ProjectRoleReceipt]{}, errors.New("--input must contain the closed public role-issue decision and explicit qualification evidence")
 	}
 	result, err := c.projectRoleWrite(ctx, project, "", body, key)
-	if err == nil && (!sameUUID(result.Value.ActorProfileID, input.TargetActorProfileID) || result.Value.Role != input.Role) {
-		return Result[ProjectRoleReceipt]{}, roleMutationFailure(&Failure{Code: "invalid_api_response", OutcomeUnknown: true})
+	if err == nil {
+		actorMatches := validUUID(result.Value.ActorProfileID)
+		if input.TargetActorProfileID != nil {
+			actorMatches = sameUUID(result.Value.ActorProfileID, *input.TargetActorProfileID)
+		}
+		if !actorMatches || result.Value.Role != input.Role {
+			return Result[ProjectRoleReceipt]{}, roleMutationFailure(&Failure{Code: "invalid_api_response", OutcomeUnknown: true})
+		}
 	}
 	return result, err
 }

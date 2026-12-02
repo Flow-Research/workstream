@@ -34,6 +34,34 @@ class ActorRepository:
             )
         )
 
+    async def find_active_human_ids_by_verified_email(
+        self,
+        email: str,
+        *,
+        limit: int = 2,
+    ) -> list[UUID]:
+        """Find active human actor IDs owning one verified issuer email."""
+        normalized = email.strip().lower()
+        rows = await self._session.scalars(
+            select(ActorProfile.id)
+            .join(
+                ActorIdentityLink,
+                ActorIdentityLink.actor_profile_id == ActorProfile.id,
+            )
+            .where(
+                ActorProfile.actor_kind == "human",
+                ActorProfile.status == "active",
+                ActorProfile.contact_email.is_not(None),
+                func.lower(ActorProfile.contact_email) == normalized,
+                ActorIdentityLink.subject_kind == "human",
+                ActorIdentityLink.status == "active",
+                ActorIdentityLink.email_verified.is_(True),
+            )
+            .distinct()
+            .limit(limit)
+        )
+        return [UUID(str(actor_id)) for actor_id in rows.all()]
+
     async def lock_external_identity(self, issuer: str, subject: str) -> None:
         """Serialize first access for one exact external identity."""
         key = self._advisory_key(issuer, subject)

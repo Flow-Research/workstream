@@ -121,6 +121,35 @@ func (c *Client) ClaimTask(ctx context.Context, selector, key string, reason *st
 	return Result[ClaimedTask]{Raw: raw, Value: value}, nil
 }
 
+func (c *Client) SkipTask(ctx context.Context, selector, key string, reason *string) (Result[ClaimedTask], error) {
+	var result Result[ClaimedTask]
+	raw, err := c.taskWrite(ctx, selector, "skip", key, reason, maxResponseBytes)
+	if err != nil {
+		return result, err
+	}
+	var envelope struct {
+		Task       json.RawMessage `json:"task"`
+		Assignment json.RawMessage `json:"assignment"`
+	}
+	var value ClaimedTask
+	err = decode(raw, &envelope, []string{"task", "assignment"}, nil)
+	if err == nil {
+		value.Task, err = decodeMutationTask(envelope.Task, selector, "ready")
+	}
+	if err == nil {
+		err = decodeTaskFields(envelope.Assignment, &value.Assignment,
+			[]string{"id", "task_id", "project_id", "submitter_contribution_policy_version_id", "contributor_id", "assigned_by", "assigned_at", "accepted_at", "released_at", "status"}, nil)
+	}
+	a := value.Assignment
+	if err != nil || !sameUUID(a.TaskID, value.Task.ID) || !sameUUID(a.ProjectID, value.Task.ProjectID) ||
+		!sameUUID(a.SubmitterContributionPolicyVersionID, value.Task.LockedContributionPolicyVersionID) ||
+		!sameUUID(a.ContributorID, a.AssignedBy) || !validUUID(a.ID) || a.Status != "skipped" ||
+		!validTime(a.AssignedAt) || !validTime(a.AcceptedAt) || a.ReleasedAt == nil || !validTime(*a.ReleasedAt) {
+		return result, taskWriteFailure(&Failure{Code: "invalid_api_response", OutcomeUnknown: true})
+	}
+	return Result[ClaimedTask]{Raw: raw, Value: value}, nil
+}
+
 func decodeMutationTask(raw json.RawMessage, selector, status string) (MutationTask, error) {
 	var task MutationTask
 	err := decodeTaskFields(raw, &task, []string{

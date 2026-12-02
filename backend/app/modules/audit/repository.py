@@ -169,6 +169,7 @@ class AuditRepository:
                 LifecycleAuditEventType.TASK_SCREENED.value,
                 LifecycleAuditEventType.TASK_RELEASED.value,
                 LifecycleAuditEventType.TASK_CLAIMED.value,
+                LifecycleAuditEventType.TASK_SKIPPED.value,
                 LifecycleAuditEventType.TASK_STARTED.value,
                 LifecycleAuditEventType.TASK_START_OVERRIDDEN.value,
                 LifecycleAuditEventType.TASK_ASSIGNMENT_AUTHORITY_REVOKED.value,

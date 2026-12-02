@@ -119,6 +119,30 @@ class TaskCommandReplay:
                   or response.locked_contribution_policy_version_id is None or receipt.locked_context_hash is None):
                 raise TaskReplayConflict("task_replay_state_changed")
             return response
+        if facts.operation is TaskAuthorityOperation.SKIP:
+            if (
+                receipt.assignment_id is None
+                or receipt.contributor_id != str(facts.actor_profile_id)
+                or receipt.locked_context_hash != facts.locked_context_hash
+            ):
+                raise TaskReplayConflict("task_replay_state_changed")
+            try:
+                response = TaskWithAssignmentResponse.model_validate(receipt.response)
+            except ValidationError as exc:
+                raise TaskReplayConflict("task_replay_state_changed") from exc
+            if (
+                response.task.id != task.id
+                or response.task.project_id != task.project_id
+                or response.task.status != "ready"
+                or response.task.assigned_to is not None
+                or response.assignment.id != receipt.assignment_id
+                or response.assignment.task_id != task.id
+                or response.assignment.contributor_id != str(facts.actor_profile_id)
+                or response.assignment.status != "skipped"
+                or response.assignment.released_at is None
+            ):
+                raise TaskReplayConflict("task_replay_state_changed")
+            return response
         if (
             assignment is None or assignment.status != "active"
             or receipt.assignment_id != assignment.id

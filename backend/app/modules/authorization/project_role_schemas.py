@@ -1,11 +1,14 @@
 """Strict public contracts for independent project-role mutations."""
 
+from __future__ import annotations
+
 from typing import Annotated, Literal
 import unicodedata
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
+from app.modules.authorization.admin_schemas import TargetActorEmail
 from app.modules.authorization.schemas import (
     ProjectRole,
     ProjectRoleQualificationEvidence,
@@ -34,10 +37,25 @@ class ProjectRoleGrantIssueBody(BaseModel):
 
     model_config = _STRICT
 
-    target_actor_profile_id: UUID
+    target_actor_profile_id: UUID | None = Field(
+        default=None,
+        description="Workstream actor profile ID of the grant recipient. Supply either target_actor_profile_id or target_actor_email.",
+    )
+    target_actor_email: TargetActorEmail | None = Field(
+        default=None,
+        description="Verified Flow Identity email of the grant recipient. Supply either target_actor_profile_id or target_actor_email.",
+    )
     role: ProjectRole
     qualification: ProjectRoleQualificationEvidence
     reason: Reason
+
+    @model_validator(mode="after")
+    def _validate_target_selector(self) -> ProjectRoleGrantIssueBody:
+        if (self.target_actor_profile_id is None) == (self.target_actor_email is None):
+            raise ValueError(
+                "supply exactly one of target_actor_profile_id or target_actor_email"
+            )
+        return self
 
 
 class ProjectRoleGrantRevokeBody(BaseModel):

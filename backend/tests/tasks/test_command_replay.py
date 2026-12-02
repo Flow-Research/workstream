@@ -355,3 +355,99 @@ async def test_committed_receipt_is_immutable_through_sql(task_client, monkeypat
     async with db_session.get_session_factory()() as session, session.begin():
         assert (await session.execute(text("update task_command_receipts set id=id"))).rowcount == 3
     assert await _counts(task["id"]) == (1, 1, 1)
+
+
+async def test_contributor_skip_returns_unsubmitted_task_to_ready_replays_and_allows_reclaim(
+    task_client, monkeypatch,
+):
+    project, task, _ = await _setup(task_client, monkeypatch)
+    claim_resp = await task_client.post(f"/api/v1/tasks/{task['id']}/claim", headers=auth_headers())
+    assert claim_resp.status_code == 200, claim_resp.text
+    claimed_assignment_id = claim_resp.json()["assignment"]["id"]
+
+    # Non-owner submitter cannot skip someone else's active assignment.
+    await admit_and_grant_project_submitter(task_client, monkeypatch, project["id"], "other-submitter")
+    other_denied = await task_client.post(f"/api/v1/tasks/{task['id']}/skip", headers=auth_headers())
+    assert other_denied.status_code == 403, other_denied.text
+
+    # Owner skips cleanly with optional reason.
+    set_dev_actor(monkeypatch, roles="viewer", subject="retry-submitter")
+    skip_headers = auth_headers()
+    skipped = await task_client.post(
+        f"/api/v1/tasks/{task['id']}/skip",
+        headers=skip_headers,
+        json={"reason": "Missing domain context"},
+    )
+    assert skipped.status_code == 200, skipped.text
+    body = skipped.json()
+    assert body["task"]["status"] == "ready"
+    assert body["assignment"]["id"] == claimed_assignment_id
+    assert body["assignment"]["status"] == "skipped"
+    assert body["assignment"]["released_at"] is not None
+
+    # Audit event and cleared assignment recorded cleanly.
+    async with db_session.get_session_factory()() as session:
+        task_row = await session.get(WorkstreamTask, task["id"])
+        assert task_row is not None and task_row.status == "ready" and task_row.assigned_to is None
+        skip_events = list(
+            await session.scalars(
+                select(AuditEvent).where(
+                    AuditEvent.entity_id == task["id"],
+                    AuditEvent.event_type == "TaskSkipped",
+                )
+            )
+        )
+        assert len(skip_events) == 1
+        assert skip_events[0].from_status == "in_progress"
+        assert skip_events[0].to_status == "ready"
+
+    # Unclaimed ready task cannot be skipped with a fresh key.
+    ready_denied = await task_client.post(f"/api/v1/tasks/{task['id']}/skip", headers=auth_headers())
+    assert ready_denied.status_code == 403, ready_denied.text
+
+    # Second submitter can immediately reclaim the skipped task.
+    set_dev_actor(monkeypatch, roles="viewer", subject="other-submitter")
+    reclaimed = await task_client.post(f"/api/v1/tasks/{task['id']}/claim", headers=auth_headers())
+    assert reclaimed.status_code == 200, reclaimed.text
+    assert reclaimed.json()["task"]["status"] == "in_progress"
+    assert reclaimed.json()["assignment"]["id"] != claimed_assignment_id
+    assert reclaimed.json()["assignment"]["status"] == "active"
+
+    # Original owner's exact skip retry still replays the committed receipt even after reclaim,
+    # while mismatched reason rejects with 409 idempotency_mismatch.
+    set_dev_actor(monkeypatch, roles="viewer", subject="retry-submitter")
+    replayed = await task_client.post(
+        f"/api/v1/tasks/{task['id']}/skip",
+        headers=skip_headers,
+        json={"reason": "Missing domain context"},
+    )
+    assert replayed.status_code == 200, replayed.text
+    assert replayed.json() == body
+    mismatch = await task_client.post(
+        f"/api/v1/tasks/{task['id']}/skip",
+        headers=skip_headers,
+        json={"reason": "Different reason"},
+    )
+    assert mismatch.status_code == 409, mismatch.text
+    assert mismatch.json()["error"]["code"] == "idempotency_mismatch"
+
+
+async def test_contributor_skip_denied_when_submission_or_active_upload_exists(
+    task_client, monkeypatch,
+):
+    from app.modules.tasks.repository import TaskRepository
+
+    _, task, _ = await _setup(task_client, monkeypatch)
+    claim_resp = await task_client.post(f"/api/v1/tasks/{task['id']}/claim", headers=auth_headers())
+    assert claim_resp.status_code == 200, claim_resp.text
+
+    # Existing submission blocks voluntary skip with 409 and leaves task in_progress.
+    async def _has_submission(_self, _task_id):
+        return True
+
+    monkeypatch.setattr(TaskRepository, "has_submission", _has_submission)
+    blocked = await task_client.post(f"/api/v1/tasks/{task['id']}/skip", headers=auth_headers())
+    assert blocked.status_code == 409, blocked.text
+    async with db_session.get_session_factory()() as session:
+        current = await session.get(WorkstreamTask, task["id"])
+        assert current.status == "in_progress"
