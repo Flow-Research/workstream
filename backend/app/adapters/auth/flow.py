@@ -428,7 +428,7 @@ class FlowAuthVerifier:
         if nbf is not None and (isinstance(nbf, bool) or not isinstance(nbf, int | float)):
             raise AuthVerificationError("token not-before claim is invalid")
 
-        for field, limit in (("email", 320), ("name", 200)):
+        for field, limit in (("email", 320), ("name", 200), ("delegation_id", 200), ("space_id", 200)):
             value = claims.get(field)
             if value is not None and (
                 not isinstance(value, str) or not value.strip() or len(value) > limit
@@ -440,6 +440,21 @@ class FlowAuthVerifier:
                     value.encode("utf-8")
                 except UnicodeEncodeError:
                     raise AuthVerificationError("token profile claim is invalid") from None
+
+        actor_subject: str | None = None
+        raw_act = claims.get("act")
+        if raw_act is not None:
+            if not isinstance(raw_act, dict):
+                raise AuthVerificationError("token act claim is invalid")
+            act_sub = raw_act.get("sub")
+            if (
+                not isinstance(act_sub, str)
+                or not act_sub.strip()
+                or len(act_sub) > MAX_VERIFIED_IDENTITY_ANCHOR_CHARACTERS
+                or any(character in act_sub for character in ("\x00", "\r", "\n"))
+            ):
+                raise AuthVerificationError("token act.sub claim is invalid")
+            actor_subject = act_sub
 
         verified = VerifiedIssuerToken(
             issuer=self._issuer,
@@ -454,6 +469,9 @@ class FlowAuthVerifier:
             email=claims.get("email"),
             email_verified=claims.get("email_verified") is True and claims.get("email") is not None,
             name=claims.get("name"),
+            delegation_id=claims.get("delegation_id"),
+            space_id=claims.get("space_id"),
+            actor_subject=actor_subject,
         )
         return AuthVerificationResult(token=verified)
 
