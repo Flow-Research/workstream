@@ -97,6 +97,17 @@ async def head_for_source(session, routing_manifest_id):
     ))
 
 
+async def head_for_human_submission(session, submission_id):
+    """Select the unique human-review revision preparation head for a submission."""
+    return await session.scalar(
+        select(TaskRevisionPreparation).where(
+            TaskRevisionPreparation.source_kind == "human_review",
+            TaskRevisionPreparation.submission_id == str(submission_id),
+            _chain_head(),
+        )
+    )
+
+
 async def prepare_revision(session, *, manifest, candidate, audit_event_id, predecessor=None,
                            authorization_decision_id=None, repair_receipt: RevisionRepairReceipt | None = None):
     """Freeze an authorized source once; caller retains all locks and owns commit."""
@@ -186,7 +197,12 @@ async def prepare_revision(session, *, manifest, candidate, audit_event_id, pred
     return row
 
 
-def project_revision(row, now) -> ContributorRevisionContext:
+def project_revision(
+    row,
+    now,
+    *,
+    source_routing_manifest_id: UUID | None = None,
+) -> ContributorRevisionContext:
     """Expose identities and bounded differences, never checker bodies or authority."""
     candidate = RevisionCandidate.model_validate_json(json.dumps(row.packet["candidate"]))
     target, prior = candidate.target, candidate.prior
@@ -214,7 +230,9 @@ def project_revision(row, now) -> ContributorRevisionContext:
         preparation_id=UUID(str(row.id)), preparation_sha256=row.preparation_sha256,
         predecessor_preparation_id=(UUID(str(row.predecessor_id)) if row.predecessor_id is not None else None),
         source_submission_id=UUID(str(row.submission_id)),
-        source_routing_manifest_id=UUID(str(row.routing_manifest_id)), sequence=row.sequence,
+        source_routing_manifest_id=UUID(
+            str(row.routing_manifest_id or source_routing_manifest_id or row.source_review_id)
+        ), sequence=row.sequence,
         next_revision_round=row.next_revision_round, max_revision_rounds=row.max_revision_rounds,
         requested_at=row.requested_at, deadline_at=row.deadline_at, outcome=row.outcome,
         clock_state="paused" if row.deadline_at is None else "running",

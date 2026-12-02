@@ -65,10 +65,13 @@ locked review branches are now implemented across backend API, durable workers,
 Go CLI, and MCP: locked `human_review_required=false` automatic acceptance
 creates the submitter `ContributionRecord` and applicable award without a
 fabricated `Review`, while locked `human_review_required=true` admits passing
-submissions into the human review queue (`WS-REV-001-HR-A` through `HR-F`) for
-bounded packet inspection, `accept` / `needs_revision` / `reject` decisions,
-reviewer `completed_review` contributions, shared `FinalAcceptance` on `accept`,
-and branded email notifications on reviewer role grants and human
+submissions into the human review queue (`WS-REV-001-HR-A` through `HR-F`,
+completed end-to-end by `WS-REV-001-HR02`) for bounded packet inspection,
+`accept` / `needs_revision` / `reject` decisions, contributor v2 resubmission
+with `finding_responses` upload-authorization passthrough, next-contributor
+re-claim after reject/exhaustion/expiry, periodic human revision deadline
+expiry, reviewer `completed_review` contributions, shared `FinalAcceptance` on
+`accept`, and branded email notifications on reviewer role grants and human
 `needs_revision` (when revisions remain). Hosted AWS qualification of the new
 human-review endpoints remains pending deployment. Hosted
 composition selects the existing native Smol node for typed intake and project

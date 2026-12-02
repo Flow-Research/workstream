@@ -178,25 +178,39 @@ class TaskEvaluationRevisionReader:
                 TaskRevisionPreparation.contributor_id == submission.contributor_id,
                 TaskRevisionPreparation.submission_id == submission.supersedes_submission_id,
                 TaskRevisionPreparation.source_submission_version == submission.version - 1,
-                TaskRevisionPreparation.routing_manifest_id
-                == dispatch.checker_remediation_manifest_id,
             )
             .execution_options(populate_existing=True)
         )
         if prior is None or preparation is None:
             raise SubmittedBundleUnavailable("submitted_revision_unavailable")
+        if preparation.source_kind == "human_review":
+            if (
+                preparation.routing_manifest_id is not None
+                or dispatch.checker_remediation_manifest_id is None
+            ):
+                raise SubmittedBundleUnavailable("submitted_revision_unavailable")
+            expected_manifest_id = dispatch.checker_remediation_manifest_id
+            expected_recommendation = "allow_review"
+        else:
+            if preparation.routing_manifest_id != dispatch.checker_remediation_manifest_id:
+                raise SubmittedBundleUnavailable("submitted_revision_unavailable")
+            expected_manifest_id = preparation.routing_manifest_id
+            expected_recommendation = "needs_revision"
+        manifest_filters = [
+            TaskPostSubmitRoutingManifest.id == expected_manifest_id,
+            TaskPostSubmitRoutingManifest.project_id == str(request.project_id),
+            TaskPostSubmitRoutingManifest.task_id == submission.task_id,
+            TaskPostSubmitRoutingManifest.assignment_id == submission.task_assignment_id,
+            TaskPostSubmitRoutingManifest.contributor_id == submission.contributor_id,
+            TaskPostSubmitRoutingManifest.submission_id == prior.id,
+            TaskPostSubmitRoutingManifest.submission_version == prior.version,
+            TaskPostSubmitRoutingManifest.routing_recommendation == expected_recommendation,
+        ]
+        if preparation.source_kind == "human_review":
+            manifest_filters.append(TaskPostSubmitRoutingManifest.human_review_required.is_(True))
         manifest = await self._session.scalar(
             select(TaskPostSubmitRoutingManifest)
-            .where(
-                TaskPostSubmitRoutingManifest.id == preparation.routing_manifest_id,
-                TaskPostSubmitRoutingManifest.project_id == str(request.project_id),
-                TaskPostSubmitRoutingManifest.task_id == submission.task_id,
-                TaskPostSubmitRoutingManifest.assignment_id == submission.task_assignment_id,
-                TaskPostSubmitRoutingManifest.contributor_id == submission.contributor_id,
-                TaskPostSubmitRoutingManifest.submission_id == prior.id,
-                TaskPostSubmitRoutingManifest.submission_version == prior.version,
-                TaskPostSubmitRoutingManifest.routing_recommendation == "needs_revision",
-            )
+            .where(*manifest_filters)
             .execution_options(populate_existing=True)
         )
         if manifest is None:
@@ -229,7 +243,7 @@ class TaskEvaluationRevisionReader:
             result_id=manifest.result_id,
             result_digest=manifest.result_digest,
             completion_event_id=manifest.completion_event_id,
-            routing_recommendation="needs_revision",
+            routing_recommendation=expected_recommendation,
         )
         return TaskEvaluationRevisionContext(
             kind="checker_remediation",

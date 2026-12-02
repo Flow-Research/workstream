@@ -847,6 +847,30 @@ class TaskRepository:
                     TaskPostSubmitRoutingManifest.routing_recommendation == "needs_revision",
                 ).order_by(TaskPostSubmitRoutingManifest.evaluation_generation.desc()).limit(2)
             )).all()
+            if not candidates:
+                human_prep_exists = await self._session.scalar(
+                    text(
+                        "SELECT 1 FROM public.task_revision_preparations "
+                        "WHERE source_kind = 'human_review' "
+                        "AND submission_id = :sid AND assignment_id = :aid "
+                        "AND outcome IN ('kept', 'rebased') AND blocked_reason IS NULL "
+                        "LIMIT 1"
+                    ),
+                    {"sid": str(latest_assignment_submission.id), "aid": str(assignment.id)},
+                )
+                if human_prep_exists is not None:
+                    candidates = (await self._session.scalars(
+                        select(TaskPostSubmitRoutingManifest).where(
+                            TaskPostSubmitRoutingManifest.project_id == task.project_id,
+                            TaskPostSubmitRoutingManifest.task_id == task.id,
+                            TaskPostSubmitRoutingManifest.assignment_id == assignment.id,
+                            TaskPostSubmitRoutingManifest.contributor_id == contributor_id,
+                            TaskPostSubmitRoutingManifest.submission_id == latest_assignment_submission.id,
+                            TaskPostSubmitRoutingManifest.submission_version == latest_assignment_submission.version,
+                            TaskPostSubmitRoutingManifest.routing_recommendation == "allow_review",
+                            TaskPostSubmitRoutingManifest.human_review_required.is_(True),
+                        ).order_by(TaskPostSubmitRoutingManifest.evaluation_generation.desc()).limit(2)
+                    )).all()
             if (not candidates or len(candidates) == 2 and
                     candidates[0].evaluation_generation == candidates[1].evaluation_generation):
                 raise TaskSubmissionContextUnavailable("task_submission_context_invalid")

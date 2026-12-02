@@ -66,6 +66,7 @@ class UploadAuthorizationLocator:
     feedback: str | None
     metadata_sha256: str
     generation: int
+    finding_responses_json: list[dict[str, str]] | None = None
 
 
 @dataclass(frozen=True, slots=True)

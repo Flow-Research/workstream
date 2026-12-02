@@ -19,7 +19,7 @@ from app.modules.tasks.api.submission_context import (
     TaskRetainedSubmissionParentsRequest,
 )
 from app.modules.tasks.repository import TaskRepository
-from app.modules.tasks.revision.service import head_for_source, project_revision
+from app.modules.tasks.revision.service import head_for_human_submission, head_for_source, project_revision
 
 
 class TaskSubmissionContextService:
@@ -88,20 +88,35 @@ class TaskSubmissionContextService:
                 and reference.evaluation_generation == source.evaluation_generation
                 and reference.result_id == source.result_id
                 and reference.result_digest == source.result_digest
-                and current.routing_recommendation == "needs_revision"
+                and current.routing_recommendation == source.routing_recommendation
+                and (
+                    source.routing_recommendation == "needs_revision"
+                    or (source.routing_recommendation == "allow_review" and source.human_review_required)
+                )
             ):
                 raise TaskSubmissionContextUnavailable("task_submission_context_invalid")
-            complete = await self._session.scalar(text(
-                "SELECT public.task_routing_outcome_complete(m) "
-                "FROM public.task_post_submit_routing_manifests m WHERE m.id=:id"
-            ), {"id": source.id})
+            if source.routing_recommendation == "allow_review" and source.human_review_required:
+                complete = await self._session.scalar(text(
+                    "SELECT public.task_routing_context_valid(m) "
+                    "FROM public.task_post_submit_routing_manifests m WHERE m.id=:id"
+                ), {"id": source.id})
+            else:
+                complete = await self._session.scalar(text(
+                    "SELECT public.task_routing_outcome_complete(m) "
+                    "FROM public.task_post_submit_routing_manifests m WHERE m.id=:id"
+                ), {"id": source.id})
             if complete is not True:
                 raise TaskSubmissionContextUnavailable("task_submission_context_invalid")
         except (CheckerExecutionUnavailable, ValueError, TypeError) as exc:
             raise TaskSubmissionContextUnavailable("task_submission_context_invalid") from exc
-        preparation = await head_for_source(self._session, source.id)
+        if source.routing_recommendation == "allow_review" and source.human_review_required:
+            preparation = await head_for_human_submission(
+                self._session, facts.predecessor.submission_id
+            )
+        else:
+            preparation = await head_for_source(self._session, source.id)
         if preparation is None:
             return replace(facts, revision_context_required=True)
         now = await self._session.scalar(select(func.clock_timestamp()))
-        view = project_revision(preparation, now)
+        view = project_revision(preparation, now, source_routing_manifest_id=source.id)
         return replace(facts, revision_context=view, revision_context_required=True)

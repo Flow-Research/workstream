@@ -130,6 +130,7 @@ class SubmissionUploadAuthorizationService:
             feedback=row.feedback,
             metadata_sha256=row.metadata_sha256,
             generation=row.generation,
+            finding_responses_json=row.finding_responses_json,
         )
 
     async def has_reserved_key(self, actor_id: UUID, idempotency_key: UUID) -> bool:
@@ -158,6 +159,7 @@ class SubmissionUploadAuthorizationService:
         sha256: str,
         feedback: str | None,
         metadata_sha256: str,
+        finding_responses_sha256: str | None = None,
     ) -> tuple[SubmissionUploadAuthorization | None, UUID, int]:
         existing = await self._session.scalar(
             select(SubmissionUploadAuthorization)
@@ -180,6 +182,7 @@ class SubmissionUploadAuthorizationService:
                 or existing.sha256 != sha256
                 or existing.feedback != feedback
                 or existing.metadata_sha256 != metadata_sha256
+                or existing.finding_responses_sha256 != finding_responses_sha256
             ):
                 raise UploadAuthorizationBindingConflict("submission_upload_binding_conflict")
             authorization_id, next_generation, is_new = UUID(existing.id), existing.generation + 1, False
@@ -244,6 +247,8 @@ class SubmissionUploadAuthorizationService:
         sha256: str,
         feedback: str | None,
         metadata_sha256: str,
+        finding_responses_json: list[dict[str, str]] | None = None,
+        finding_responses_sha256: str | None = None,
     ) -> IssuedUploadAuthorization:
         """Authorize and persist a new or rotated single-use upload credential."""
         self._require_transaction()
@@ -259,6 +264,7 @@ class SubmissionUploadAuthorizationService:
             project_id=project_id, task_id=task_id, assignment_id=assignment_id,
             actor_id=actor_id, identity_link_id=identity_link_id, idempotency_key=idempotency_key,
             byte_count=byte_count, sha256=sha256, feedback=feedback, metadata_sha256=metadata_sha256,
+            finding_responses_sha256=finding_responses_sha256,
         )
         resource = SubmissionUploadAuthorizeResourceContext(
             resource_id=authorization_id, scope_project_id=project_id, task_id=task_id,
@@ -282,6 +288,8 @@ class SubmissionUploadAuthorizationService:
                 assignment_id=str(assignment_id), actor_profile_id=str(actor_id),
                 identity_link_id=str(identity_link_id), idempotency_key=str(idempotency_key),
                 byte_count=byte_count, sha256=sha256, feedback=feedback, metadata_sha256=metadata_sha256,
+                finding_responses_json=finding_responses_json,
+                finding_responses_sha256=finding_responses_sha256,
                 token_hash=token_hash, generation=next_generation, issuing_grant_id=grant_id,
                 issuance_decision_id=str(decision_id), issued_at=now, expires_at=expires_at,
             ))

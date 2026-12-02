@@ -51,7 +51,7 @@ class RevisionFeedbackReader:
                 CheckerRun.result_digest == reference.result_digest,
                 CheckerRun.completion_event_id == selector.completion_event_id,
                 CheckerRun.status == "completed",
-                CheckerRun.routing_recommendation == "needs_revision",
+                CheckerRun.routing_recommendation.in_(("needs_revision", "allow_review")),
             )
             .execution_options(populate_existing=True)
         )

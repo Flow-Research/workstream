@@ -1077,6 +1077,21 @@ class ConfiguredUploadCredentialSubmissionCommand:
                 request_id=self._request_id,
                 correlation_id=self._correlation_id,
             )
+            if locator.finding_responses_json:
+                from app.modules.artifacts.api.submission_intake import (
+                    SubmissionFindingResponseInput,
+                    SubmissionIntakeMetadata,
+                )
+
+                metadata = SubmissionIntakeMetadata(
+                    task_id=metadata.task_id,
+                    assignment_id=metadata.assignment_id,
+                    feedback=metadata.feedback,
+                    finding_responses=tuple(
+                        SubmissionFindingResponseInput.model_validate(item)
+                        for item in locator.finding_responses_json
+                    ),
+                )
             return await self._submit_credential(
                 metadata,
                 chunks,
@@ -1204,6 +1219,7 @@ class ConfiguredSubmissionUploadAuthorizationCommand:
             task_id=task_id,
             assignment_id=payload.assignment_id,
             feedback=payload.feedback,
+            finding_responses=payload.finding_responses,
         )
         actor_id = self._context.actor_profile_id
         identity_link_id = self._context.identity_link_id
@@ -1252,6 +1268,18 @@ class ConfiguredSubmissionUploadAuthorizationCommand:
                         maximum = min(maximum, caps.maximum_archive_size_bytes)
                     if payload.byte_count > maximum:
                         raise ArtifactLimitExceededError("submission exceeds the locked project raw ZIP limit")
+                    from app.core.hashing import canonical_json_hash
+
+                    finding_responses_json = (
+                        [item.model_dump(mode="json") for item in payload.finding_responses]
+                        if payload.finding_responses
+                        else None
+                    )
+                    finding_responses_sha256 = (
+                        canonical_json_hash(finding_responses_json)
+                        if finding_responses_json is not None
+                        else None
+                    )
                     issued = await cred_service.issue_or_rotate(
                         project_id=project_id,
                         task_id=task_id,
@@ -1263,6 +1291,8 @@ class ConfiguredSubmissionUploadAuthorizationCommand:
                         sha256=payload.sha256,
                         feedback=payload.feedback,
                         metadata_sha256=metadata.metadata_sha256(),
+                        finding_responses_json=finding_responses_json,
+                        finding_responses_sha256=finding_responses_sha256,
                     )
                 return SubmissionUploadAuthorizationResponse(
                     authorization_id=issued.authorization_id,

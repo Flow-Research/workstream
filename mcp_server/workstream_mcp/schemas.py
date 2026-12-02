@@ -964,6 +964,19 @@ TASK_EXECUTION_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
                     {"type": "null"},
                 ]
             },
+            "finding_responses": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "finding_id": _UUID_INPUT,
+                        "response": {"type": "string", "minLength": 1, "maxLength": 4000},
+                    },
+                    "required": ["finding_id", "response"],
+                    "additionalProperties": False,
+                },
+            },
         },
         "required": ["task_id", "assignment_id", "idempotency_key", "byte_count", "sha256"],
         "additionalProperties": False,

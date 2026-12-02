@@ -27,8 +27,9 @@ _SUPPORTED_PRIOR_REVISIONS = (
     "0004_contributor_task_skip",
     "0004_human_review_foundation",
     "0005_coverage_hold_and_retry",
+    "0006_human_revision_responses",
 )
-_CURRENT_HEAD_REVISION = "0006_human_revision_responses"
+_CURRENT_HEAD_REVISION = "0007_human_rev_intake_expiry"
 _RECREATE_GUIDANCE = (
     "Workstream v0.1 requires a fresh database; recreate this database before "
     "running the 0001_v01_baseline migration"
