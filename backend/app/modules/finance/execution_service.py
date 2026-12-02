@@ -60,6 +60,7 @@ _REPLACEMENT_REASONS = frozenset(
 
 
 def _now() -> datetime:
+    """Handle now for Finance."""
     return datetime.now(UTC)
 
 
@@ -87,6 +88,7 @@ class FinanceExecutionService:
         max_transfer_kobo: int,
         provider_account_key: str = "paystack:default",
     ) -> None:
+        """Handle init for Finance."""
         self._session = session
         self._min_kobo = min_transfer_kobo
         self._max_kobo = max_transfer_kobo
@@ -156,6 +158,7 @@ class FinanceExecutionService:
         return row, True
 
     async def _require_execution_enabled(self, obligation: FinanceObligation) -> None:
+        """Handle require execution enabled for Finance."""
         source = await self._session.scalar(
             select(FinanceSourceInstance).where(
                 FinanceSourceInstance.source_instance_id == obligation.source_instance_id
@@ -179,6 +182,7 @@ class FinanceExecutionService:
         *,
         plan_version: int,
     ) -> FinanceSettlementPlan | None:
+        """Handle build plan for locked obligation for Finance."""
         rule = await self._session.scalar(
             select(FinanceRuleVersion).where(
                 FinanceRuleVersion.source_instance_id == obligation.source_instance_id,

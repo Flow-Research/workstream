@@ -21,6 +21,7 @@ class FinanceConversionError(ValueError):
     """Raised when conversion inputs or bounds violate Finance exact-arithmetic rules."""
 
     def __init__(self, code: str, message: str | None = None) -> None:
+        """Handle init for Finance."""
         super().__init__(message or code)
         self.code = code
 
@@ -62,6 +63,7 @@ class SettlementPlanHashInput:
 
 
 def _validate_kobo_bounds(kobo: int, *, min_kobo: int, max_kobo: int) -> None:
+    """Handle validate kobo bounds for Finance."""
     if type(min_kobo) is not int or type(max_kobo) is not int:
         raise FinanceConversionError("invalid_provider_bounds")
     if min_kobo < 1 or max_kobo < min_kobo or max_kobo > MAX_PROVIDER_KOBO:

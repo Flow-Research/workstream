@@ -32,6 +32,7 @@ class EncryptedDestinationSecret:
 
 
 def _aad(source_instance_id: UUID, project_id: UUID, payee_id: UUID) -> bytes:
+    """Handle aad for Finance."""
     return f"workstream.finance.destination:v1:{source_instance_id}:{project_id}:{payee_id}".encode(
         "utf-8"
     )

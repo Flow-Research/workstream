@@ -31,6 +31,7 @@ class FinanceQuoteService:
         min_transfer_kobo: int,
         max_transfer_kobo: int,
     ) -> None:
+        """Handle init for Finance."""
         self._session = session
         self._min_kobo = min_transfer_kobo
         self._max_kobo = max_transfer_kobo

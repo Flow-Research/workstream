@@ -91,6 +91,7 @@ async def get_source_instance(
     _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceSourceResponse:
+    """Handle get source instance for Finance."""
     try:
         row = await FinanceConfigService(session).get_source_instance(source_instance_id)
     except FinanceError as exc:
@@ -121,6 +122,7 @@ async def configure_source_instance(
     settings: Annotated[Settings, Depends(get_finance_settings)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceSourceResponse:
+    """Handle configure source instance for Finance."""
     if source_instance_id != configured_source_id:
         raise StructuredHTTPException(
             status_code=404,
@@ -169,6 +171,7 @@ async def configure_source_binding(
     currentness: Annotated[FulfillmentSourceCurrentnessPort, Depends(get_fulfillment_currentness_port)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceBindingResponse:
+    """Handle configure source binding for Finance."""
     try:
         async with session.begin():
             cfg = FinanceConfigService(
@@ -206,6 +209,7 @@ async def list_source_bindings(
     _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceBindingListResponse:
+    """Handle list source bindings for Finance."""
     rows = await FinanceConfigService(session).list_source_bindings(
         source_instance_id=source_instance_id,
         project_id=project_id,
@@ -236,6 +240,7 @@ async def set_project_execution(
     _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceProjectExecutionResponse:
+    """Handle set project execution for Finance."""
     try:
         async with session.begin():
             row = await FinanceConfigService(session).set_project_execution(
@@ -372,6 +377,7 @@ async def create_payee(
     _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinancePayeeResponse:
+    """Handle create payee for Finance."""
     try:
         async with session.begin():
             payee, profile = await FinanceConfigService(session).create_payee(
@@ -405,6 +411,7 @@ async def get_payee(
     _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinancePayeeResponse:
+    """Handle get payee for Finance."""
     try:
         payee, profile = await FinanceConfigService(session).get_payee_profile(
             source_instance_id=source_instance_id,
@@ -437,6 +444,7 @@ async def set_payee_suspension(
     _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinancePayeeResponse:
+    """Handle set payee suspension for Finance."""
     try:
         async with session.begin():
             cfg = FinanceConfigService(session)
@@ -480,6 +488,7 @@ async def register_destination(
     enc: Annotated[tuple[str, bytes], Depends(get_finance_encryption_key)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceDestinationResponse:
+    """Handle register destination for Finance."""
     key_id, key_bytes = enc
     try:
         async with session.begin():
@@ -521,6 +530,7 @@ async def activate_destination(
     _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceDestinationResponse:
+    """Handle activate destination for Finance."""
     try:
         async with session.begin():
             dest = await FinanceConfigService(session).activate_destination(
@@ -558,6 +568,7 @@ async def revoke_destination(
     _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceDestinationResponse:
+    """Handle revoke destination for Finance."""
     try:
         async with session.begin():
             dest = await FinanceConfigService(session).revoke_destination(
@@ -587,6 +598,7 @@ async def create_rule_draft(
     _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceRuleResponse:
+    """Handle create rule draft for Finance."""
     try:
         async with session.begin():
             row = await FinanceConfigService(session).create_rule_draft(
@@ -620,6 +632,7 @@ async def update_rule_draft(
     _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceRuleResponse:
+    """Handle update rule draft for Finance."""
     try:
         async with session.begin():
             row = await FinanceConfigService(session).update_rule_draft(
@@ -651,6 +664,7 @@ async def publish_rule(
     _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceRuleResponse:
+    """Handle publish rule for Finance."""
     try:
         async with session.begin():
             row = await FinanceConfigService(session).publish_rule(
@@ -680,6 +694,7 @@ async def get_rule(
     _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceRuleResponse:
+    """Handle get rule for Finance."""
     row = await session.get(FinanceRuleVersion, rule_id)
     if row is None:
         raise StructuredHTTPException(
@@ -716,6 +731,7 @@ async def create_arrangement(
     _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceArrangementResponse:
+    """Handle create arrangement for Finance."""
     key_id = "k1"
     key_bytes: bytes | None = None
     if body.mode in ("money_ngn", "points_to_ngn") and body.destination_id is None:
@@ -761,6 +777,7 @@ async def list_obligations(
     status: str | None = None,
     limit: int = Query(default=50, ge=1, le=100),
 ) -> list[FinanceObligationSummaryResponse]:
+    """Handle list obligations for Finance."""
     stmt = select(FinanceObligation).where(
         FinanceObligation.source_instance_id == source_instance_id,
         FinanceObligation.project_id == project_id,
@@ -793,6 +810,7 @@ async def get_obligation_detail(
     _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceObligationDetailResponse:
+    """Handle get obligation detail for Finance."""
     ob = await session.get(FinanceObligation, obligation_id)
     if ob is None:
         raise StructuredHTTPException(
@@ -877,6 +895,7 @@ async def request_obligation_planning(
     settings: Annotated[Settings, Depends(get_finance_settings)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceObligationSummaryResponse:
+    """Handle request obligation planning for Finance."""
     try:
         async with session.begin():
             exe = FinanceExecutionService(
@@ -911,6 +930,7 @@ async def replace_obligation_plan(
     settings: Annotated[Settings, Depends(get_finance_settings)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceObligationSummaryResponse:
+    """Handle replace obligation plan for Finance."""
     try:
         async with session.begin():
             exe = FinanceExecutionService(

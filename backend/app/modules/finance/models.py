@@ -37,10 +37,12 @@ _SHA256_CHECK = "{col} ~ '^sha256:[0-9a-f]{{64}}$'"
 
 
 def _uuid7_check(col: str, name: str | None = None) -> CheckConstraint:
+    """Handle uuid7 check for Finance."""
     return CheckConstraint(_UUID7_CHECK.format(col=col), name=name or f"{col}_uuid7")
 
 
 def _sha256_check(col: str, name: str | None = None) -> CheckConstraint:
+    """Handle sha256 check for Finance."""
     return CheckConstraint(_SHA256_CHECK.format(col=col), name=name or f"{col}_sha256")
 
 

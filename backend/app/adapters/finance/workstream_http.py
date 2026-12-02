@@ -20,6 +20,7 @@ class FinanceHttpClientError(RuntimeError):
     """Closed error raised for inter-boundary HTTP failures (never chains secrets)."""
 
     def __init__(self, code: str, *, status_code: int | None = None, retryable: bool = False) -> None:
+        """Handle init for Finance."""
         super().__init__(code)
         self.code = code
         self.status_code = status_code
@@ -46,12 +47,14 @@ class OAuthClientCredentialsTokenProvider:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
+        """Handle init for Finance."""
         self._config = config
         self._transport = transport
         self._token: str | None = None
         self._expires_at: float = 0.0
 
     async def get_token(self) -> str:
+        """Handle get token for Finance."""
         now = time.monotonic()
         if self._token is not None and now < self._expires_at - 15.0:
             return self._token
@@ -94,6 +97,7 @@ class OAuthClientCredentialsTokenProvider:
 
 
 def _validate_origin(origin: str) -> str:
+    """Handle validate origin for Finance."""
     parsed = urlsplit(origin)
     if parsed.scheme not in ("https", "http") or not parsed.netloc or parsed.query or parsed.fragment:
         raise FinanceHttpClientError("invalid_origin_configuration")
@@ -111,6 +115,7 @@ class WorkstreamToFinanceHttpClient:
         timeout_seconds: float = 15.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
+        """Handle init for Finance."""
         self._base_url = _validate_origin(finance_api_origin)
         self._tokens = token_provider
         self._timeout = timeout_seconds
@@ -124,6 +129,7 @@ class WorkstreamToFinanceHttpClient:
         json_body: dict[str, Any] | None = None,
         raw_body: bytes | None = None,
     ) -> tuple[int, dict[str, Any]]:
+        """Handle request for Finance."""
         token = await self._tokens.get_token()
         headers = {
             "Authorization": f"Bearer {token}",
@@ -167,6 +173,7 @@ class WorkstreamToFinanceHttpClient:
         award_id: UUID,
         envelope: dict[str, Any],
     ) -> dict[str, Any]:
+        """Handle admit obligation for Finance."""
         path = (
             f"/api/v1/finance/workstream/source-instances/"
             f"{quote(str(source_instance_id), safe='')}/obligations/{quote(str(award_id), safe='')}"
@@ -180,6 +187,7 @@ class WorkstreamToFinanceHttpClient:
         source_instance_id: UUID,
         award_id: UUID,
     ) -> dict[str, Any]:
+        """Handle get obligation status for Finance."""
         path = (
             f"/api/v1/finance/workstream/source-instances/"
             f"{quote(str(source_instance_id), safe='')}/obligations/{quote(str(award_id), safe='')}"
@@ -188,6 +196,7 @@ class WorkstreamToFinanceHttpClient:
         return payload
 
     async def quote_equivalent(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Handle quote equivalent for Finance."""
         _, result = await self._request(
             "POST", "/api/v1/finance/workstream/quotes/equivalent", json_body=payload
         )
@@ -205,6 +214,7 @@ class FinanceToWorkstreamHttpClient:
         timeout_seconds: float = 15.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
+        """Handle init for Finance."""
         self._base_url = _validate_origin(workstream_origin)
         self._tokens = token_provider
         self._timeout = timeout_seconds
@@ -217,6 +227,7 @@ class FinanceToWorkstreamHttpClient:
         *,
         json_body: dict[str, Any] | None = None,
     ) -> tuple[int, dict[str, Any]]:
+        """Handle request for Finance."""
         token = await self._tokens.get_token()
         headers = {
             "Authorization": f"Bearer {token}",

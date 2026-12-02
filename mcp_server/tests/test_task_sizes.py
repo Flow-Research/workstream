@@ -46,7 +46,15 @@ def test_import_receipts_require_complete_current_size_context(adapter, name):
     client, received, upstream = adapter
     arguments: dict[str, Any] = {"project_id": PROJECT}
     if name.endswith("create"):
-        arguments.update(body={"source_id": SOURCE}, idempotency_key=KEY)
+        arguments.update(
+            body={
+                "tasks": [
+                    {"title": "T", "description": "D", "task_size": "small"},
+                    {"title": "T", "description": "D", "task_size": "large"},
+                ]
+            },
+            idempotency_key=KEY,
+        )
     else:
         arguments["batch_id"] = BATCH
     for change in ("valid", "null", "missing_size", "unknown", "partial"):

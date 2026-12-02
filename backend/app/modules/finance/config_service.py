@@ -46,10 +46,12 @@ from app.modules.finance.models import (
 
 
 def _now() -> datetime:
+    """Handle now for Finance."""
     return datetime.now(UTC)
 
 
 def _validate_ascii_token(value: str, *, field: str, max_len: int = 128) -> str:
+    """Handle validate ascii token for Finance."""
     if not isinstance(value, str) or not value or len(value) > max_len or not value.isascii():
         raise FinanceValidationError(f"INVALID_{field.upper()}", f"{field} must be 1-{max_len} ASCII chars")
     return value
@@ -66,12 +68,14 @@ class FinanceConfigService:
         encryption_key: bytes | None = None,
         encryption_key_id: str = "k1",
     ) -> None:
+        """Handle init for Finance."""
         self._session = session
         self._currentness = currentness
         self._encryption_key = encryption_key
         self._encryption_key_id = encryption_key_id
 
     async def get_source_instance(self, source_instance_id: UUID) -> FinanceSourceInstance:
+        """Handle get source instance for Finance."""
         row = await self._session.scalar(
             select(FinanceSourceInstance).where(
                 FinanceSourceInstance.source_instance_id == source_instance_id
@@ -215,6 +219,7 @@ class FinanceConfigService:
         source_instance_id: UUID,
         project_id: UUID,
     ) -> list[FinanceSourceBinding]:
+        """Handle list source bindings for Finance."""
         rows = await self._session.scalars(
             select(FinanceSourceBinding)
             .where(
@@ -353,6 +358,7 @@ class FinanceConfigService:
         project_id: UUID,
         payee_id: UUID,
     ) -> tuple[FinancePayee, FinancePayeeProjectProfile]:
+        """Handle get payee profile for Finance."""
         profile = await self._session.scalar(
             select(FinancePayeeProjectProfile).where(
                 FinancePayeeProjectProfile.source_instance_id == source_instance_id,
@@ -376,6 +382,7 @@ class FinanceConfigService:
         suspended: bool,
         reason: str,
     ) -> FinancePayeeProjectProfile:
+        """Handle set payee suspension for Finance."""
         _validate_ascii_token(reason, field="reason", max_len=200)
         profile = await self._session.scalar(
             select(FinancePayeeProjectProfile)
@@ -588,6 +595,7 @@ class FinanceConfigService:
         destination_id: UUID,
         reason: str,
     ) -> FinancePayeeDestinationVersion:
+        """Handle revoke destination for Finance."""
         _validate_ascii_token(reason, field="reason", max_len=200)
         profile = await self._session.scalar(
             select(FinancePayeeProjectProfile).where(
@@ -621,6 +629,7 @@ class FinanceConfigService:
         points_credit_enabled: bool,
         ngn_per_point: str | None,
     ) -> dict[str, Any]:
+        """Handle validate rule body for Finance."""
         if instrument_type == "money":
             if unit_code != "NGN" or points_credit_enabled or ngn_per_point is not None:
                 raise FinanceValidationError(
@@ -659,6 +668,7 @@ class FinanceConfigService:
         points_credit_enabled: bool,
         ngn_per_point: str | None,
     ) -> FinanceRuleVersion:
+        """Handle create rule draft for Finance."""
         proj_exec = await self._session.scalar(
             select(FinanceProjectExecution)
             .where(
@@ -702,6 +712,7 @@ class FinanceConfigService:
         points_credit_enabled: bool,
         ngn_per_point: str | None,
     ) -> FinanceRuleVersion:
+        """Handle update rule draft for Finance."""
         row = await self._session.scalar(
             select(FinanceRuleVersion)
             .where(FinanceRuleVersion.id == rule_id)

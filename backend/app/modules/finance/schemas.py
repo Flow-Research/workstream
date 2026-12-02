@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class _ClosedModel(BaseModel):
+    """Finance schema/model for Closed Model."""
     model_config = ConfigDict(extra="forbid")
 
 
@@ -17,11 +18,13 @@ class _ClosedModel(BaseModel):
 
 
 class FinanceSourceConfigureRequest(_ClosedModel):
+    """Finance schema/model for Finance Source Configure Request."""
     enabled: bool
     expected_revision: int | None
 
 
 class FinanceSourceResponse(_ClosedModel):
+    """Finance schema/model for Finance Source Response."""
     id: UUID
     source_instance_id: UUID
     workstream_origin: str
@@ -33,12 +36,14 @@ class FinanceSourceResponse(_ClosedModel):
 
 
 class FinanceBindingConfigureRequest(_ClosedModel):
+    """Finance schema/model for Finance Binding Configure Request."""
     unit_code: str = Field(min_length=1, max_length=64)
     enabled: bool
     expected_revision: int | None
 
 
 class FinanceBindingResponse(_ClosedModel):
+    """Finance schema/model for Finance Binding Response."""
     id: UUID
     source_instance_id: UUID
     canonical_binding_id: UUID
@@ -53,6 +58,7 @@ class FinanceBindingResponse(_ClosedModel):
 
 
 class FinanceBindingListResponse(_ClosedModel):
+    """Finance schema/model for Finance Binding List Response."""
     items: list[FinanceBindingResponse]
 
 
@@ -60,11 +66,13 @@ class FinanceBindingListResponse(_ClosedModel):
 
 
 class FinancePayeeCreateRequest(_ClosedModel):
+    """Finance schema/model for Finance Payee Create Request."""
     contributor_id: UUID
     verification_reference: str = Field(min_length=1, max_length=128)
 
 
 class FinancePayeeResponse(_ClosedModel):
+    """Finance schema/model for Finance Payee Response."""
     payee_id: UUID
     payee_project_profile_id: UUID
     source_instance_id: UUID
@@ -76,25 +84,30 @@ class FinancePayeeResponse(_ClosedModel):
 
 
 class FinancePayeeSuspensionRequest(_ClosedModel):
+    """Finance schema/model for Finance Payee Suspension Request."""
     suspended: bool
     reason: str = Field(min_length=1, max_length=200)
 
 
 class FinanceDestinationCreateRequest(_ClosedModel):
+    """Finance schema/model for Finance Destination Create Request."""
     recipient_code: str = Field(min_length=4, max_length=128)
     currency: Literal["NGN"] = "NGN"
     verification_reference: str = Field(min_length=1, max_length=128)
 
 
 class FinanceDestinationActivateRequest(_ClosedModel):
+    """Finance schema/model for Finance Destination Activate Request."""
     expected_destination_digest: str = Field(min_length=71, max_length=71)
 
 
 class FinanceDestinationRevokeRequest(_ClosedModel):
+    """Finance schema/model for Finance Destination Revoke Request."""
     reason: str = Field(min_length=1, max_length=200)
 
 
 class FinanceDestinationResponse(_ClosedModel):
+    """Finance schema/model for Finance Destination Response."""
     destination_id: UUID
     payee_profile_id: UUID
     version: int
@@ -109,6 +122,7 @@ class FinanceDestinationResponse(_ClosedModel):
 
 
 class FinanceRuleDraftCreateRequest(_ClosedModel):
+    """Finance schema/model for Finance Rule Draft Create Request."""
     source_instance_id: UUID
     project_id: UUID
     instrument_type: Literal["money", "project_points"]
@@ -118,17 +132,20 @@ class FinanceRuleDraftCreateRequest(_ClosedModel):
 
 
 class FinanceRuleDraftUpdateRequest(_ClosedModel):
+    """Finance schema/model for Finance Rule Draft Update Request."""
     expected_revision: int = Field(ge=1)
     points_credit_enabled: bool
     ngn_per_point: str | None
 
 
 class FinanceRulePublishRequest(_ClosedModel):
+    """Finance schema/model for Finance Rule Publish Request."""
     expected_revision: int = Field(ge=1)
     expected_active_rule_id: UUID | None
 
 
 class FinanceRuleResponse(_ClosedModel):
+    """Finance schema/model for Finance Rule Response."""
     rule_id: UUID
     source_instance_id: UUID
     project_id: UUID
@@ -142,6 +159,7 @@ class FinanceRuleResponse(_ClosedModel):
 
 
 class FinanceProjectExecutionRequest(_ClosedModel):
+    """Finance schema/model for Finance Project Execution Request."""
     source_instance_id: UUID
     enabled: bool
     expected_revision: int = Field(ge=1)
@@ -152,6 +170,7 @@ class FinanceProjectExecutionRequest(_ClosedModel):
 
 
 class FinanceProjectExecutionResponse(_ClosedModel):
+    """Finance schema/model for Finance Project Execution Response."""
     id: UUID
     source_instance_id: UUID
     project_id: UUID
@@ -164,6 +183,7 @@ class FinanceProjectExecutionResponse(_ClosedModel):
 
 
 class FinancePayoutBatchPayeeSummary(_ClosedModel):
+    """Finance schema/model for Finance Payout Batch Payee Summary."""
     payee_id: UUID
     contributor_id: UUID | None
     masked_label: str | None
@@ -173,6 +193,7 @@ class FinancePayoutBatchPayeeSummary(_ClosedModel):
 
 
 class FinancePayoutBatchPreviewResponse(_ClosedModel):
+    """Finance schema/model for Finance Payout Batch Preview Response."""
     project_id: UUID
     payout_cadence: Literal["immediate", "weekly"]
     window_start: datetime
@@ -186,6 +207,7 @@ class FinancePayoutBatchPreviewResponse(_ClosedModel):
 
 
 class FinancePayoutBatchReleaseRequest(_ClosedModel):
+    """Finance schema/model for Finance Payout Batch Release Request."""
     cutoff_at: datetime | None = None
     max_total_kobo: int | None = Field(default=None, ge=1)
     verification_reference: str | None = Field(default=None, max_length=200)
@@ -194,6 +216,7 @@ class FinancePayoutBatchReleaseRequest(_ClosedModel):
 
 
 class FinancePayoutBatchReleaseItem(_ClosedModel):
+    """Finance schema/model for Finance Payout Batch Release Item."""
     obligation_id: UUID
     authorization_id: UUID
     attempt_id: UUID
@@ -202,6 +225,7 @@ class FinancePayoutBatchReleaseItem(_ClosedModel):
 
 
 class FinancePayoutBatchReleaseResponse(_ClosedModel):
+    """Finance schema/model for Finance Payout Batch Release Response."""
     project_id: UUID
     cutoff_at: datetime
     currency: Literal["NGN"] = "NGN"
@@ -212,6 +236,7 @@ class FinancePayoutBatchReleaseResponse(_ClosedModel):
 
 
 class ContributorEarningsSummaryResponse(_ClosedModel):
+    """Finance schema/model for Contributor Earnings Summary Response."""
     currency: Literal["NGN"] = "NGN"
     accrued_pending_kobo: int
     in_flight_kobo: int
@@ -226,6 +251,7 @@ class ContributorEarningsSummaryResponse(_ClosedModel):
 
 
 class FinanceArrangementCreateRequest(_ClosedModel):
+    """Finance schema/model for Finance Arrangement Create Request."""
     instrument_type: Literal["money", "project_points"]
     unit_code: str = Field(min_length=1, max_length=64)
     mode: Literal["money_ngn", "points_credit", "points_to_ngn"]
@@ -236,6 +262,7 @@ class FinanceArrangementCreateRequest(_ClosedModel):
 
 
 class FinanceArrangementResponse(_ClosedModel):
+    """Finance schema/model for Finance Arrangement Response."""
     arrangement_id: UUID
     payee_profile_id: UUID
     instrument_type: str
@@ -252,10 +279,12 @@ class FinanceArrangementResponse(_ClosedModel):
 
 
 class FinanceEmptyRequest(_ClosedModel):
+    """Finance schema/model for Finance Empty Request."""
     pass
 
 
 class FinancePlanReplaceRequest(_ClosedModel):
+    """Finance schema/model for Finance Plan Replace Request."""
     expected_plan_hash: str = Field(min_length=71, max_length=71)
     reason: Literal[
         "destination_change",
@@ -266,6 +295,7 @@ class FinancePlanReplaceRequest(_ClosedModel):
 
 
 class FinanceFulfillmentAuthorizationRequest(_ClosedModel):
+    """Finance schema/model for Finance Fulfillment Authorization Request."""
     expected_plan_hash: str = Field(min_length=71, max_length=71)
     expected_source_award_digest: str = Field(min_length=71, max_length=71)
     agreement_reference: str | None
@@ -277,6 +307,7 @@ class FinanceFulfillmentAuthorizationRequest(_ClosedModel):
 
 
 class FinanceFulfillmentAuthorizationResponse(_ClosedModel):
+    """Finance schema/model for Finance Fulfillment Authorization Response."""
     authorization_id: UUID
     obligation_id: UUID
     plan_hash: str
@@ -287,11 +318,13 @@ class FinanceFulfillmentAuthorizationResponse(_ClosedModel):
 
 
 class FinanceTransferOtpRequest(_ClosedModel):
+    """Finance schema/model for Finance Transfer Otp Request."""
     expected_attempt_revision: int = Field(ge=1)
     otp: str = Field(min_length=1, max_length=32)
 
 
 class FinanceTransferOtpResponse(_ClosedModel):
+    """Finance schema/model for Finance Transfer Otp Response."""
     attempt_id: UUID
     obligation_id: UUID
     status: str
@@ -299,6 +332,7 @@ class FinanceTransferOtpResponse(_ClosedModel):
 
 
 class FinanceObligationSummaryResponse(_ClosedModel):
+    """Finance schema/model for Finance Obligation Summary Response."""
     obligation_id: UUID
     source_instance_id: UUID
     project_id: UUID
@@ -313,6 +347,7 @@ class FinanceObligationSummaryResponse(_ClosedModel):
 
 
 class FinanceObligationDetailResponse(FinanceObligationSummaryResponse):
+    """Finance schema/model for Finance Obligation Detail Response."""
     source_award_digest: str
     obligation_digest: str
     envelope_body: dict[str, Any]
@@ -325,6 +360,7 @@ class FinanceObligationDetailResponse(FinanceObligationSummaryResponse):
 
 
 class FinanceObligationAdmissionResponse(_ClosedModel):
+    """Finance schema/model for Finance Obligation Admission Response."""
     obligation_id: UUID
     source_instance_id: UUID
     award_id: UUID
@@ -334,6 +370,7 @@ class FinanceObligationAdmissionResponse(_ClosedModel):
 
 
 class FinanceEquivalentQuoteRequest(_ClosedModel):
+    """Finance schema/model for Finance Equivalent Quote Request."""
     source_instance_id: UUID
     project_id: UUID
     instrument_type: Literal["money", "project_points"]
@@ -342,6 +379,7 @@ class FinanceEquivalentQuoteRequest(_ClosedModel):
 
 
 class FinanceEquivalentQuoteResponse(_ClosedModel):
+    """Finance schema/model for Finance Equivalent Quote Response."""
     available: bool
     instrument_type: str
     unit_code: str
@@ -357,22 +395,26 @@ class FinanceEquivalentQuoteResponse(_ClosedModel):
 
 
 class BankDirectoryItemResponse(_ClosedModel):
+    """Finance schema/model for Bank Directory Item Response."""
     bank_code: str
     bank_name: str
     currency: str
 
 
 class BankDirectoryResponse(_ClosedModel):
+    """Finance schema/model for Bank Directory Response."""
     items: list[BankDirectoryItemResponse]
 
 
 class ContributorBankAccountAddRequest(_ClosedModel):
+    """Finance schema/model for Contributor Bank Account Add Request."""
     bank_code: str = Field(min_length=2, max_length=20)
     account_number: str = Field(min_length=10, max_length=10)
     set_as_default: bool = True
 
 
 class ContributorBankAccountResponse(_ClosedModel):
+    """Finance schema/model for Contributor Bank Account Response."""
     bank_account_id: UUID
     bank_code: str
     bank_name: str
@@ -386,4 +428,5 @@ class ContributorBankAccountResponse(_ClosedModel):
 
 
 class ContributorBankAccountListResponse(_ClosedModel):
+    """Finance schema/model for Contributor Bank Account List Response."""
     items: list[ContributorBankAccountResponse]

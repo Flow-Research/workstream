@@ -33,6 +33,7 @@ from app.modules.finance.models import (
 
 
 def _now() -> datetime:
+    """Handle now for Finance."""
     return datetime.now(UTC)
 
 
@@ -64,6 +65,7 @@ def compute_weekly_payout_window(
 
 @dataclass(frozen=True, slots=True)
 class PayoutBatchPayeeGroup:
+    """Finance Payout Batch Payee Group."""
     payee_id: UUID
     contributor_id: UUID | None
     masked_label: str | None
@@ -74,6 +76,7 @@ class PayoutBatchPayeeGroup:
 
 @dataclass(frozen=True, slots=True)
 class PayoutBatchPreview:
+    """Finance Payout Batch Preview."""
     project_id: UUID
     payout_cadence: str
     window_start: datetime
@@ -87,6 +90,7 @@ class PayoutBatchPreview:
 
 @dataclass(frozen=True, slots=True)
 class PayoutBatchReleaseItem:
+    """Finance Payout Batch Release Item."""
     obligation_id: UUID
     authorization_id: UUID
     attempt_id: UUID
@@ -96,6 +100,7 @@ class PayoutBatchReleaseItem:
 
 @dataclass(frozen=True, slots=True)
 class PayoutBatchReleaseResult:
+    """Finance Payout Batch Release Result."""
     project_id: UUID
     cutoff_at: datetime
     authorized_count: int
@@ -106,6 +111,7 @@ class PayoutBatchReleaseResult:
 
 @dataclass(frozen=True, slots=True)
 class ContributorEarningsSummary:
+    """Finance Contributor Earnings Summary."""
     accrued_pending_kobo: int
     in_flight_kobo: int
     paid_kobo: int
@@ -130,6 +136,7 @@ async def _load_eligible_planned_bank_rows(
         FinanceArrangementVersion,
     ]
 ]:
+    """Handle load eligible planned bank rows for Finance."""
     stmt = (
         select(
             FinanceObligation,

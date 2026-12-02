@@ -29,6 +29,7 @@ from app.modules.finance.errors import FinanceError
 
 
 def _load_secret_file(path) -> str:
+    """Handle load secret file for Finance."""
     if path is None or not path.is_file():
         raise ExternalServiceConfigurationError(
             ExternalServiceAdapterIdentity(FINANCE_PAYOUT_CAPABILITY_KEY, PAYSTACK_PROVIDER)
@@ -45,6 +46,7 @@ def _paystack_adapter(
     settings: Settings,
     transport: httpx.AsyncBaseTransport | None,
 ) -> PaystackPayoutAdapter:
+    """Handle paystack adapter for Finance."""
     secret_key = _load_secret_file(settings.finance_paystack_secret_key_file)
     base_url = settings.finance_paystack_api_base_url
     if (

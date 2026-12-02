@@ -80,6 +80,7 @@ class PaystackWebhookPayloadError(ValueError):
 
 
 def _normalize_status(raw: object) -> Literal["pending", "otp", "success", "failed", "reversed", "unknown"]:
+    """Handle normalize status for Finance."""
     val = str(raw or "").strip().lower()
     if val in ("success", "succeeded"):
         return "success"
@@ -95,6 +96,7 @@ def _normalize_status(raw: object) -> Literal["pending", "otp", "success", "fail
 
 
 def _map_failure_reason(raw_reason: object) -> str | None:
+    """Handle map failure reason for Finance."""
     text = str(raw_reason or "").strip().lower()
     if not text:
         return None
@@ -106,6 +108,7 @@ def _map_failure_reason(raw_reason: object) -> str | None:
 
 
 def _str_or_none(value: Any) -> str | None:
+    """Handle str or none for Finance."""
     if value is None:
         return None
     if isinstance(value, bool):
@@ -115,12 +118,14 @@ def _str_or_none(value: Any) -> str | None:
 
 
 def _int_or_none(value: Any) -> int | None:
+    """Handle int or none for Finance."""
     if type(value) is int:
         return value
     return None
 
 
 def _extract_recipient(data: dict[str, Any]) -> tuple[str | None, str | None]:
+    """Handle extract recipient for Finance."""
     recipient = data.get("recipient")
     if isinstance(recipient, dict):
         return _str_or_none(recipient.get("recipient_code")), _str_or_none(recipient.get("id"))
@@ -132,6 +137,7 @@ def _extract_recipient(data: dict[str, Any]) -> tuple[str | None, str | None]:
 
 
 def _parse_transfer_data(data: dict[str, Any], *, fallback_reference: str = "") -> TransferObservationFact:
+    """Handle parse transfer data for Finance."""
     reference = _str_or_none(data.get("reference")) or fallback_reference
     if not reference:
         raise FinancePayoutProtocolError("missing_transfer_reference")
@@ -319,6 +325,7 @@ class PaystackPayoutAdapter:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
+        """Handle init for Finance."""
         parsed = urlsplit(config.api_base_url)
         if parsed.scheme not in ("https", "http") or not parsed.netloc or parsed.query or parsed.fragment:
             raise FinancePayoutProtocolError("invalid_paystack_base_url")
@@ -334,9 +341,11 @@ class PaystackPayoutAdapter:
 
     @property
     def identity(self) -> ExternalServiceAdapterIdentity:
+        """Handle identity for Finance."""
         return self._identity
 
     def _client(self) -> httpx.AsyncClient:
+        """Handle client for Finance."""
         return httpx.AsyncClient(
             base_url=self._base_url,
             headers={
@@ -491,6 +500,7 @@ class PaystackPayoutAdapter:
         )
 
     async def verify_recipient(self, recipient_code: str) -> RecipientVerificationFact:
+        """Handle verify recipient for Finance."""
         if not _SAFE_RECIPIENT_RE.fullmatch(recipient_code):
             raise FinancePayoutRejectedError("invalid_recipient_code")
         try:
@@ -538,6 +548,7 @@ class PaystackPayoutAdapter:
         amount_kobo: int,
         currency: str = "NGN",
     ) -> TransferObservationFact:
+        """Handle initiate transfer for Finance."""
         if not _SAFE_REF_RE.fullmatch(reference):
             raise FinancePayoutProtocolError("invalid_transfer_reference")
         if not _SAFE_RECIPIENT_RE.fullmatch(recipient_code):
@@ -578,6 +589,7 @@ class PaystackPayoutAdapter:
         return _parse_transfer_data(data, fallback_reference=reference)
 
     async def verify_transfer(self, reference: str) -> TransferObservationFact | None:
+        """Handle verify transfer for Finance."""
         if not _SAFE_REF_RE.fullmatch(reference):
             raise FinancePayoutProtocolError("invalid_transfer_reference")
         try:
@@ -605,6 +617,7 @@ class PaystackPayoutAdapter:
         transfer_code: str,
         otp: str,
     ) -> TransferObservationFact:
+        """Handle finalize transfer otp for Finance."""
         if not transfer_code or not otp or not otp.isascii():
             raise FinancePayoutProtocolError("invalid_otp_input")
         try:

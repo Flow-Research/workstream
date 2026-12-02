@@ -53,6 +53,7 @@ logger = logging.getLogger(__name__)
 
 
 def _now() -> datetime:
+    """Handle now for Finance."""
     return datetime.now(UTC)
 
 
@@ -73,6 +74,7 @@ class ContributorBankAccountView:
 
 
 def _to_view(row: FinanceContributorBankAccount) -> ContributorBankAccountView:
+    """Handle to view for Finance."""
     return ContributorBankAccountView(
         bank_account_id=row.id,
         bank_code=row.bank_code,
