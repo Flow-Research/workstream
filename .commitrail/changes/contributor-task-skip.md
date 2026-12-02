@@ -2,9 +2,7 @@
 
 - Initiative: None
 - Durable disposition: Complete
-- Intended merge outcome:
-  1. A contributor with an active, unsubmitted `in_progress` task assignment can voluntarily skip it via `POST /api/v1/tasks/{task_id}/skip`, MCP `workstream_task_skip`, or CLI `workstream task skip TASK_ID --idempotency-key UUID [--reason TEXT]`, atomically closing the assignment (`status="skipped"`, `released_at=clock_timestamp()`), clearing `task.assigned_to`, returning the task to `ready`, recording immutable `TaskSkipped` audit evidence, and preserving idempotent replay semantics.
-  2. Access administrators and project managers can issue admin role grants (`POST /api/v1/admin-role-grants`) and project role grants (`POST /api/v1/projects/{project_id}/role-grants`) across Backend API, MCP, and Go CLI by supplying either `target_actor_profile_id` or `target_actor_email` (mutually exclusive), resolving verified Flow Identity emails internally to the canonical `actor_profile_id` without changing stored grant lineage or weakening authorization / anti-enumeration checks.
+- Intended merge outcome: Contributors can voluntarily skip unsubmitted `in_progress` tasks back to `ready` (`POST /api/v1/tasks/{task_id}/skip`, MCP `workstream_task_skip`, CLI `workstream task skip`), and admins/project managers can grant admin and project roles by verified Flow Identity email (`target_actor_email`) or `target_actor_profile_id` across API, MCP, and CLI.
 
 ## Intent
 
@@ -71,4 +69,10 @@
 
 ## Review findings
 
-Pending internal security review.
+Internal security review on `05e4da962` returned `REQUEST_CHANGES` with 1 blocking finding (`SEC-01`), 1 operational handoff (`backend/alembic/env.py` head revision), and 3 medium/low findings (`SEC-02`, `SEC-03`, `SEC-04`). All 5 were resolved in the follow-up commit:
+
+- **SEC-01 (resolved):** Replaced monkeypatched skip-denial proof with real PostgreSQL `SubmissionIntakeOperation` (`active_submission_operation_id`) and real `Submission` row tests, added revoked-submitter skip denial (`403`), and asserted zero `TaskSkipped` audit events and zero `task.skip` receipts persisted on denied skips.
+- **Alembic preflight handoff (resolved):** Updated `_CURRENT_HEAD_REVISION = "0004_contributor_task_skip"` and `_SUPPORTED_STARTING_REVISIONS` in `backend/alembic/env.py` plus `backend/tests/test_alembic.py`.
+- **SEC-02 (resolved):** Added deterministic `.order_by(ActorProfile.id)` in `ActorRepository.find_active_human_ids_by_verified_email` and deterministic non-caller probe selection on ambiguous matches so authorized callers consistently receive `409 target_actor_email_ambiguous`.
+- **SEC-03 (resolved):** Scoped `find_active_human_ids_by_verified_email` by canonical `_configured_issuer(verifier)`.
+- **SEC-04 (resolved):** Strengthened anti-enumeration assertions to exact identical `(status_code, error.code)` pairs and added unverified + ambiguous email tests for `POST /api/v1/projects/{project_id}/role-grants`.

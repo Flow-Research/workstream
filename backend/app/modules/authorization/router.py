@@ -221,17 +221,24 @@ async def _resolve_grant_target_actor_id(
     *,
     target_actor_profile_id: UUID | None,
     target_actor_email: str | None,
+    caller_actor_profile_id: UUID,
+    issuer: str | None = None,
 ) -> tuple[UUID, bool]:
     if target_actor_profile_id is not None:
         return target_actor_profile_id, False
     assert target_actor_email is not None
     matches = await ActorRepository(session).find_active_human_ids_by_verified_email(
-        target_actor_email
+        target_actor_email,
+        issuer=issuer,
     )
     if len(matches) == 1:
         return matches[0], False
     if len(matches) > 1:
-        return matches[0], True
+        probe_target = next(
+            (actor_id for actor_id in matches if actor_id != caller_actor_profile_id),
+            matches[0],
+        )
+        return probe_target, True
     return (
         authorization_resource_selector_id("actor_email", target_actor_email.strip().lower()),
         False,
@@ -1067,19 +1074,23 @@ async def issue_admin_role_grant(
     idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
+    verifier: Annotated[AuthVerifier, Depends(get_application_auth_verifier)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> AuthorityMutationResponse:
     """Grant an administrative role to an existing actor. For project scope, supply scope_project_id. For system scope, omit it."""
+    actor_profile_id = UUID(resolved.profile.id)
+    issuer = _configured_issuer(verifier) if payload.target_actor_email is not None else None
     target_actor_id, target_email_ambiguous = await _database_call(
         session,
         _resolve_grant_target_actor_id(
             session,
             target_actor_profile_id=payload.target_actor_profile_id,
             target_actor_email=payload.target_actor_email,
+            caller_actor_profile_id=actor_profile_id,
+            issuer=issuer,
         ),
     )
     canonical = _issue_request(payload, target_actor_id=target_actor_id)
-    actor_profile_id = UUID(resolved.profile.id)
     service = AdminRoleGrantService(session)
     reservation = await _database_call(
         session,
@@ -1291,15 +1302,20 @@ async def issue_project_role_grant(
     idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     prepared: Annotated[PreparedAuthorizationService, Depends(get_prepared_authorization_service)],
+    verifier: Annotated[AuthVerifier, Depends(get_application_auth_verifier)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> ProjectRoleGrantMutationResponse:
     """Grant an actor a project participation role using the qualifications supplied for this project."""
+    actor_id = UUID(resolved.profile.id)
+    issuer = _configured_issuer(verifier) if payload.target_actor_email is not None else None
     target_actor_id, target_email_ambiguous = await _database_call(
         session,
         _resolve_grant_target_actor_id(
             session,
             target_actor_profile_id=payload.target_actor_profile_id,
             target_actor_email=payload.target_actor_email,
+            caller_actor_profile_id=actor_id,
+            issuer=issuer,
         ),
     )
     canonical = ProjectRoleGrantIssueRequest(
@@ -1309,7 +1325,6 @@ async def issue_project_role_grant(
         qualification=payload.qualification,
         reason_digest=derive_reason_digest(payload.reason),
     )
-    actor_id = UUID(resolved.profile.id)
     service = project_role_mutation_service(session)
     reservation = await _database_call(
         session,

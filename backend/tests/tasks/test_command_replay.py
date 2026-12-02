@@ -435,19 +435,195 @@ async def test_contributor_skip_returns_unsubmitted_task_to_ready_replays_and_al
 async def test_contributor_skip_denied_when_submission_or_active_upload_exists(
     task_client, monkeypatch,
 ):
-    from app.modules.tasks.repository import TaskRepository
+    from datetime import UTC, datetime, timedelta
+    from app.core.hashing import canonical_json_hash
+    from app.modules.artifacts.intake.models import (
+        SubmissionIntakeOperation,
+        SubmissionSourceCapacityProfile,
+        SubmissionSourceCharge,
+    )
+    from app.modules.artifacts.models import ArtifactStorageNamespace
+    from app.modules.tasks.models import Submission
 
-    _, task, _ = await _setup(task_client, monkeypatch)
+    project, task, grant = await _setup(task_client, monkeypatch)
     claim_resp = await task_client.post(f"/api/v1/tasks/{task['id']}/claim", headers=auth_headers())
     assert claim_resp.status_code == 200, claim_resp.text
+    assignment_id = claim_resp.json()["assignment"]["id"]
 
-    # Existing submission blocks voluntary skip with 409 and leaves task in_progress.
-    async def _has_submission(_self, _task_id):
-        return True
+    # 1. Real active SubmissionIntakeOperation bound to task.active_submission_operation_id -> 409.
+    op_id = new_record_id()
+    now = datetime.now(UTC)
+    digest = "sha256:" + "a" * 64
+    async with db_session.get_session_factory()() as session, session.begin():
+        task_row = await session.get(WorkstreamTask, task["id"])
+        assert task_row is not None
+        link = await session.scalar(
+            select(ActorIdentityLink).where(
+                ActorIdentityLink.actor_profile_id == task_row.assigned_to,
+                ActorIdentityLink.status == "active",
+            )
+        )
+        assert link is not None
+        ns = await session.get(ArtifactStorageNamespace, "primary")
+        if ns is None:
+            ns = ArtifactStorageNamespace(
+                id="primary",
+                backend="local",
+                adapter="local",
+                provider_profile="local-fs-v1",
+                namespace_descriptor={"root": "test"},
+                namespace_fingerprint="sha256:" + "b" * 64,
+            )
+            session.add(ns)
+            await session.flush()
+        cap = await session.get(SubmissionSourceCapacityProfile, ns.id)
+        if cap is None:
+            session.add(
+                SubmissionSourceCapacityProfile(
+                    namespace_id=ns.id,
+                    namespace_fingerprint=ns.namespace_fingerprint,
+                    maximum_total_bytes=10 * 1024 * 1024,
+                    configuration_sha256=canonical_json_hash({
+                        "schema_version": "workstream.submission_source_capacity.v1",
+                        "maximum_total_bytes": 10 * 1024 * 1024,
+                        "maximum_project_bytes": None,
+                        "maximum_producer_bytes": None,
+                        "maximum_task_bytes": None,
+                    }),
+                )
+            )
+            await session.flush()
+        snapshot = await session.scalar(
+            text("SELECT public.submission_intake_task_snapshot(t) FROM workstream_tasks t WHERE t.id = :id"),
+            {"id": task_row.id},
+        )
+        assert isinstance(snapshot, dict)
+        session.add(
+            SubmissionIntakeOperation(
+                id=op_id,
+                task_id=task_row.id,
+                project_id=task_row.project_id,
+                assignment_id=assignment_id,
+                actor_profile_id=task_row.assigned_to,
+                identity_link_id=link.id,
+                idempotency_key=uuid4(),
+                state="receiving",
+                eligible_task_status="in_progress",
+                namespace_id=ns.id,
+                namespace_fingerprint=ns.namespace_fingerprint,
+                provider_profile=ns.provider_profile,
+                object_ref=f"submission-source/v1/{op_id}/bundle.zip",
+                command_metadata={
+                    "task_id": task_row.id,
+                    "assignment_id": assignment_id,
+                    "feedback": None,
+                    "predecessor_submission_id": None,
+                    "revision_preparation_id": None,
+                    "revision_preparation_sha256": None,
+                },
+                metadata_sha256=canonical_json_hash({
+                    "task_id": task_row.id,
+                    "assignment_id": assignment_id,
+                    "feedback": None,
+                    "schema_version": "workstream.submission_intake_metadata.v2",
+                }),
+                locked_task_context=snapshot,
+                locked_context_sha256=canonical_json_hash(snapshot),
+                maximum_raw_bytes=1024,
+                lease_id=new_record_id(),
+                lease_generation=1,
+                lease_expires_at=now + timedelta(minutes=5),
+                upload_deadline_at=now + timedelta(minutes=10),
+                created_at=now,
+            )
+        )
+        session.add(
+            SubmissionSourceCharge(
+                operation_id=op_id,
+                reserved_bytes=1024,
+                accounted_bytes=1024,
+                state="reserved",
+            )
+        )
+        task_row.active_submission_operation_id = op_id
 
-    monkeypatch.setattr(TaskRepository, "has_submission", _has_submission)
-    blocked = await task_client.post(f"/api/v1/tasks/{task['id']}/skip", headers=auth_headers())
-    assert blocked.status_code == 409, blocked.text
+    blocked_upload = await task_client.post(f"/api/v1/tasks/{task['id']}/skip", headers=auth_headers())
+    assert blocked_upload.status_code == 409, blocked_upload.text
+
+    # 2. On a second claimed task, insert a real stored Submission row -> 409 (no mocks).
+    set_dev_actor(monkeypatch, roles="project_manager", subject="project-manager-subject")
+    task2 = await create_ready_task(task_client, project["id"])
+    set_dev_actor(monkeypatch, roles="viewer", subject="retry-submitter")
+    claim2 = await task_client.post(f"/api/v1/tasks/{task2['id']}/claim", headers=auth_headers())
+    assert claim2.status_code == 200, claim2.text
+    assignment2_id = claim2.json()["assignment"]["id"]
+    async with db_session.get_session_factory()() as session, session.begin():
+        task2_row = await session.get(WorkstreamTask, task2["id"])
+        assert task2_row is not None
+        session.add(
+            Submission(
+                id=str(new_record_id()),
+                task_id=task2_row.id,
+                task_assignment_id=assignment2_id,
+                contributor_id=task2_row.assigned_to,
+                version=1,
+                status="submitted",
+                summary="Real stored submission",
+                contribution_policy_version_id=task2_row.locked_contribution_policy_version_id,
+                package_hash=digest,
+                artifact_hash_manifest=[{"artifact": "answer.md", "hash": digest}],
+                worker_attestation="Attested",
+                locked_guide_version=task2_row.locked_guide_version,
+                locked_post_submit_checker_policy_id=task2_row.locked_post_submit_checker_policy_id,
+                locked_post_submit_checker_policy_version=task2_row.locked_post_submit_checker_policy_version,
+                locked_post_submit_checker_policy_hash=task2_row.locked_post_submit_checker_policy_hash,
+                locked_post_submit_checker_policy_body=task2_row.locked_post_submit_checker_policy_body,
+                locked_review_policy_id=task2_row.locked_review_policy_id,
+                locked_review_policy_generation=task2_row.locked_review_policy_generation,
+                locked_review_policy_hash=task2_row.locked_review_policy_hash,
+                locked_revision_policy_id=task2_row.locked_revision_policy_id,
+                locked_revision_policy_generation=task2_row.locked_revision_policy_generation,
+                locked_revision_policy_hash=task2_row.locked_revision_policy_hash,
+                locked_guide_source_snapshot_id=task2_row.locked_guide_source_snapshot_id,
+                locked_guide_source_snapshot_hash=task2_row.locked_guide_source_snapshot_hash,
+                locked_effective_project_submission_artifact_policy_id=task2_row.locked_effective_project_submission_artifact_policy_id,
+                locked_effective_project_submission_artifact_policy_hash=task2_row.locked_effective_project_submission_artifact_policy_hash,
+                locked_pre_submit_checker_policy_id=task2_row.locked_pre_submit_checker_policy_id,
+                locked_pre_submit_checker_bundle_hash=task2_row.locked_pre_submit_checker_bundle_hash,
+            )
+        )
+
+    blocked_submission = await task_client.post(f"/api/v1/tasks/{task2['id']}/skip", headers=auth_headers())
+    assert blocked_submission.status_code == 409, blocked_submission.text
+
+    # 3. Verify zero TaskSkipped audit events and zero task.skip receipts were persisted on denials.
     async with db_session.get_session_factory()() as session:
-        current = await session.get(WorkstreamTask, task["id"])
-        assert current.status == "in_progress"
+        for tid in (task["id"], task2["id"]):
+            current = await session.get(WorkstreamTask, tid)
+            assert current is not None and current.status == "in_progress"
+            skip_audit_count = await session.scalar(
+                select(func.count()).select_from(AuditEvent).where(
+                    AuditEvent.entity_id == tid,
+                    AuditEvent.event_type == "TaskSkipped",
+                )
+            )
+            skip_receipt_count = await session.scalar(
+                select(func.count()).select_from(TaskCommandReceipt).where(
+                    TaskCommandReceipt.task_id == tid,
+                    TaskCommandReceipt.action_id == "task.skip",
+                )
+            )
+            assert skip_audit_count == 0
+            assert skip_receipt_count == 0
+
+    # 4. Revoked submitter is denied 403 on skip.
+    set_dev_actor(monkeypatch, roles="project_manager", subject="project-manager-subject")
+    revoked = await task_client.post(
+        f"/api/v1/projects/{project['id']}/role-grants/{grant['grant_id']}/revoke",
+        headers=auth_headers(),
+        json={"reason": "Revoke submitter before skip"},
+    )
+    assert revoked.status_code == 200, revoked.text
+    set_dev_actor(monkeypatch, roles="viewer", subject="retry-submitter")
+    denied_revoked = await task_client.post(f"/api/v1/tasks/{task['id']}/skip", headers=auth_headers())
+    assert denied_revoked.status_code == 403, denied_revoked.text

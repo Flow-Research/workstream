@@ -18,22 +18,6 @@ from tests.test_tasks import (
 )
 
 
-async def _act_as_bootstrap_access_admin(monkeypatch) -> None:
-    async with db_session.get_session_factory()() as session:
-        control = await session.get(AuthorityControl, 1)
-        assert control is not None and control.bootstrap_grant_id is not None
-        grant = await session.get(AdminRoleGrant, control.bootstrap_grant_id)
-        assert grant is not None
-        link = await session.scalar(
-            select(ActorIdentityLink).where(
-                ActorIdentityLink.actor_profile_id == grant.target_actor_profile_id,
-                ActorIdentityLink.status == "active",
-            )
-        )
-        assert link is not None
-        set_dev_actor(monkeypatch, roles="admin", issuer=link.issuer, subject=link.subject)
-
-
 def _qualification() -> dict:
     return {
         "skills_snapshot": {
@@ -51,12 +35,49 @@ def _qualification() -> dict:
     }
 
 
+async def _grant_flow_test_access_admin(task_client, monkeypatch) -> None:
+    """Grant access_administrator to project-manager-subject under the canonical flow-test issuer."""
+    async with db_session.get_session_factory()() as session:
+        control = await session.get(AuthorityControl, 1)
+        assert control is not None and control.bootstrap_grant_id is not None
+        grant = await session.get(AdminRoleGrant, control.bootstrap_grant_id)
+        assert grant is not None
+        boot_link = await session.scalar(
+            select(ActorIdentityLink).where(
+                ActorIdentityLink.actor_profile_id == grant.target_actor_profile_id,
+                ActorIdentityLink.status == "active",
+            )
+        )
+        pm_link = await session.scalar(
+            select(ActorIdentityLink).where(
+                ActorIdentityLink.issuer == "flow-test",
+                ActorIdentityLink.subject == "project-manager-subject",
+                ActorIdentityLink.status == "active",
+            )
+        )
+        assert boot_link is not None and pm_link is not None
+        pm_actor_id = pm_link.actor_profile_id
+        set_dev_actor(monkeypatch, roles="admin", issuer=boot_link.issuer, subject=boot_link.subject)
+    resp = await task_client.post(
+        "/api/v1/admin-role-grants",
+        headers=auth_headers(),
+        json={
+            "target_actor_profile_id": pm_actor_id,
+            "role": "access_administrator",
+            "scope_type": "system",
+            "reason": "Test canonical-issuer access administrator",
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    set_dev_actor(monkeypatch, roles="project_manager", subject="project-manager-subject")
+
+
 async def test_admin_and_project_role_grants_resolve_verified_email_and_reject_invalid_selectors(
     task_client, monkeypatch,
 ):
     project = await create_active_project(task_client)
 
-    # Admit target human with verified Flow Identity email.
+    # Admit target human with verified Flow Identity email under flow-test issuer.
     set_dev_actor(
         monkeypatch,
         roles="viewer",
@@ -78,7 +99,9 @@ async def test_admin_and_project_role_grants_resolve_verified_email_and_reject_i
             .values(email_verified=True, email_observed_issued_at=1_700_000_000)
         )
 
-    # Unauthorized caller gets 403 for both existing and unknown emails (no email enumeration).
+    # Unauthorized caller must get identical (status_code, error.code) for existing and unknown emails.
+    admin_probes = []
+    project_probes = []
     for probe_email in ("alice.contributor@example.test", "nobody@example.test"):
         denied_admin = await task_client.post(
             "/api/v1/admin-role-grants",
@@ -91,7 +114,7 @@ async def test_admin_and_project_role_grants_resolve_verified_email_and_reject_i
                 "reason": "Unauthorized probe",
             },
         )
-        assert denied_admin.status_code == 403, denied_admin.text
+        admin_probes.append((denied_admin.status_code, denied_admin.json()["error"]["code"]))
         denied_project = await task_client.post(
             f"/api/v1/projects/{project['id']}/role-grants",
             headers=auth_headers(),
@@ -102,10 +125,16 @@ async def test_admin_and_project_role_grants_resolve_verified_email_and_reject_i
                 "reason": "Unauthorized probe",
             },
         )
-        assert denied_project.status_code in (403, 404), denied_project.text
+        project_probes.append((denied_project.status_code, denied_project.json()["error"]["code"]))
+    assert admin_probes == [
+        (403, "permission_not_granted"),
+        (403, "permission_not_granted"),
+    ]
+    assert project_probes[0] == project_probes[1]
+    assert project_probes[0][0] in (403, 404)
 
-    # Switch to access administrator and verify schema validation (neither / both -> 422).
-    await _act_as_bootstrap_access_admin(monkeypatch)
+    # Switch to canonical-issuer access administrator and verify schema validation (neither / both -> 422).
+    await _grant_flow_test_access_admin(task_client, monkeypatch)
 
     neither = await task_client.post(
         "/api/v1/admin-role-grants",
@@ -157,13 +186,6 @@ async def test_admin_and_project_role_grants_resolve_verified_email_and_reject_i
     assert replayed_admin.status_code == 201, replayed_admin.text
     assert replayed_admin.json() == issued_admin.json()
 
-    # Now the newly granted project_manager grants a submitter project role by verified email!
-    set_dev_actor(
-        monkeypatch,
-        roles="viewer",
-        subject="email-target-human",
-        email="Alice.Contributor@Example.Test",
-    )
     # Admit a second contributor with verified email.
     set_dev_actor(
         monkeypatch,
@@ -186,6 +208,7 @@ async def test_admin_and_project_role_grants_resolve_verified_email_and_reject_i
             .values(email_verified=True, email_observed_issued_at=1_700_000_000)
         )
 
+    # Newly granted project_manager grants a submitter project role by verified email.
     set_dev_actor(
         monkeypatch,
         roles="viewer",
@@ -218,12 +241,12 @@ async def test_admin_and_project_role_grants_resolve_verified_email_and_reject_i
     assert replayed_proj.json() == issued_proj.json()
 
 
-async def test_email_grant_rejects_unverified_and_ambiguous_emails(
+async def test_email_grant_rejects_unverified_and_ambiguous_emails_on_both_surfaces(
     task_client, monkeypatch,
 ):
     project = await create_active_project(task_client)
 
-    # Admit two humans with the same email, initially unverified.
+    # Admit two humans with the same email under flow-test, initially unverified.
     ids = []
     for subj in ("dup-email-one", "dup-email-two"):
         set_dev_actor(monkeypatch, roles="viewer", subject=subj, email="shared@example.test")
@@ -243,10 +266,10 @@ async def test_email_grant_rejects_unverified_and_ambiguous_emails(
             .values(email_verified=False, email_observed_issued_at=1_700_000_000)
         )
 
-    await _act_as_bootstrap_access_admin(monkeypatch)
+    await _grant_flow_test_access_admin(task_client, monkeypatch)
 
-    # Unverified email must NOT resolve.
-    unverified_resp = await task_client.post(
+    # Unverified email must NOT resolve on either admin or project role grants.
+    unverified_admin = await task_client.post(
         "/api/v1/admin-role-grants",
         headers=auth_headers(),
         json={
@@ -257,16 +280,28 @@ async def test_email_grant_rejects_unverified_and_ambiguous_emails(
             "reason": "Should fail because unverified",
         },
     )
-    assert unverified_resp.status_code in (403, 404, 409), unverified_resp.text
+    assert unverified_admin.status_code == 404, unverified_admin.text
 
-    # Mark both verified -> ambiguous email must fail closed with 409.
+    unverified_proj = await task_client.post(
+        f"/api/v1/projects/{project['id']}/role-grants",
+        headers=auth_headers(),
+        json={
+            "target_actor_email": "shared@example.test",
+            "role": "submitter",
+            "qualification": _qualification(),
+            "reason": "Should fail because unverified",
+        },
+    )
+    assert unverified_proj.status_code == 404, unverified_proj.text
+
+    # Mark both verified -> ambiguous email must fail closed with 409 on BOTH endpoints.
     async with db_session.get_session_factory()() as session, session.begin():
         await session.execute(
             update(ActorIdentityLink)
             .where(ActorIdentityLink.actor_profile_id.in_(ids))
             .values(email_verified=True)
         )
-    ambiguous_resp = await task_client.post(
+    ambiguous_admin = await task_client.post(
         "/api/v1/admin-role-grants",
         headers=auth_headers(),
         json={
@@ -277,5 +312,18 @@ async def test_email_grant_rejects_unverified_and_ambiguous_emails(
             "reason": "Should fail because ambiguous",
         },
     )
-    assert ambiguous_resp.status_code == 409, ambiguous_resp.text
-    assert ambiguous_resp.json()["error"]["code"] == "target_actor_email_ambiguous"
+    assert ambiguous_admin.status_code == 409, ambiguous_admin.text
+    assert ambiguous_admin.json()["error"]["code"] == "target_actor_email_ambiguous"
+
+    ambiguous_proj = await task_client.post(
+        f"/api/v1/projects/{project['id']}/role-grants",
+        headers=auth_headers(),
+        json={
+            "target_actor_email": "shared@example.test",
+            "role": "submitter",
+            "qualification": _qualification(),
+            "reason": "Should fail because ambiguous",
+        },
+    )
+    assert ambiguous_proj.status_code == 409, ambiguous_proj.text
+    assert ambiguous_proj.json()["error"]["code"] == "target_actor_email_ambiguous"

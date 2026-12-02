@@ -38,26 +38,31 @@ class ActorRepository:
         self,
         email: str,
         *,
+        issuer: str | None = None,
         limit: int = 2,
     ) -> list[UUID]:
         """Find active human actor IDs owning one verified issuer email."""
         normalized = email.strip().lower()
+        predicates = [
+            ActorProfile.actor_kind == "human",
+            ActorProfile.status == "active",
+            ActorProfile.contact_email.is_not(None),
+            func.lower(ActorProfile.contact_email) == normalized,
+            ActorIdentityLink.subject_kind == "human",
+            ActorIdentityLink.status == "active",
+            ActorIdentityLink.email_verified.is_(True),
+        ]
+        if issuer is not None:
+            predicates.append(ActorIdentityLink.issuer == issuer)
         rows = await self._session.scalars(
             select(ActorProfile.id)
             .join(
                 ActorIdentityLink,
                 ActorIdentityLink.actor_profile_id == ActorProfile.id,
             )
-            .where(
-                ActorProfile.actor_kind == "human",
-                ActorProfile.status == "active",
-                ActorProfile.contact_email.is_not(None),
-                func.lower(ActorProfile.contact_email) == normalized,
-                ActorIdentityLink.subject_kind == "human",
-                ActorIdentityLink.status == "active",
-                ActorIdentityLink.email_verified.is_(True),
-            )
+            .where(*predicates)
             .distinct()
+            .order_by(ActorProfile.id)
             .limit(limit)
         )
         return [UUID(str(actor_id)) for actor_id in rows.all()]
