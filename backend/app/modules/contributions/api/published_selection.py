@@ -10,13 +10,35 @@ from app.modules.compensation.api import CompensationInstrumentType
 
 
 @dataclass(frozen=True, slots=True)
+class PublishedContributionPolicyTerms:
+    """Published policy-level terms disclosed before a task size is selected."""
+
+    contribution_policy_version_id: UUID
+    accepted_submission: LockedContributionTerms
+    completed_review: LockedContributionTerms
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.contribution_policy_version_id, UUID):
+            raise ValueError("published contribution policy terms are invalid")
+        for value in (self.accepted_submission, self.completed_review):
+            if value == "unpaid":
+                continue
+            if (
+                type(value) is not tuple
+                or not value
+                or any(not isinstance(item, LockedCompensationAward) for item in value)
+            ):
+                raise ValueError("published contribution policy terms are invalid")
+
+
+@dataclass(frozen=True, slots=True)
 class PublishedContributionPolicySelection:
     """Current published selector and the exact participant-visible award terms."""
 
     project_id: UUID
     contribution_policy_id: UUID
     contribution_policy_version_id: UUID
-    terms: LockedCompensationTerms
+    terms: PublishedContributionPolicyTerms
 
 
 class PublishedContributionPolicyPort(Protocol):

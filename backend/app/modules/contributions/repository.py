@@ -30,7 +30,10 @@ from app.modules.contributions.models import (
     ContributionRule,
 )
 from app.modules.contributions.units.models import ProjectCompensationUnit, ProjectCompensationUnitCreationEvent
-from app.modules.contributions.policy_eligibility import reward_selection_facts
+from app.modules.contributions.policy_eligibility import (
+    published_policy_terms,
+    reward_selection_facts,
+)
 from app.core.financial_wire import format_award_quantity
 
 
@@ -142,40 +145,36 @@ class ContributionPolicyRepository:
         self, project_id: UUID
     ) -> PublishedContributionPolicySelection | None:
         """Read only one active aggregate's exact current published version."""
-        rows = (
-            await self._session.execute(
-                select(
-                    ContributionPolicy.project_id,
-                    ContributionPolicy.id,
-                    ContributionPolicyVersion.id,
-                )
-                .join(
-                    ContributionPolicyVersion,
-                    and_(
-                        ContributionPolicyVersion.id
-                        == ContributionPolicy.current_published_version_id,
-                        ContributionPolicyVersion.contribution_policy_id == ContributionPolicy.id,
-                        ContributionPolicyVersion.project_id == ContributionPolicy.project_id,
-                    ),
-                )
-                .where(
-                    ContributionPolicy.project_id == str(project_id),
-                    ContributionPolicy.status == "active",
-                    ContributionPolicyVersion.status == "published",
-                )
-                .limit(2)
-            )
-        ).all()
+        rows = (await self._session.execute(
+            select(ContributionPolicy.project_id, ContributionPolicy.id, ContributionPolicyVersion.id)
+            .join(ContributionPolicyVersion, and_(
+                ContributionPolicyVersion.id == ContributionPolicy.current_published_version_id,
+                ContributionPolicyVersion.contribution_policy_id == ContributionPolicy.id,
+                ContributionPolicyVersion.project_id == ContributionPolicy.project_id,
+            ))
+            .where(
+                ContributionPolicy.project_id == str(project_id),
+                ContributionPolicy.status == "active",
+                ContributionPolicyVersion.status == "published",
+            ).limit(2)
+        )).all()
         if not rows:
             return None
         if len(rows) != 1:
             raise ContributionPolicyUnavailable("contribution_policy_unavailable")
-        project, policy, version = rows[0]
-        terms = await self.read_locked_compensation_terms(project_id, (version,))
-        if len(terms) != 1 or terms[0].contribution_policy_version_id != version:
-            from app.modules.contributions.api import ContributionPolicyUnavailable
-            raise ContributionPolicyUnavailable("contribution_policy_unavailable")
-        return PublishedContributionPolicySelection(UUID(project), policy, version, terms[0])
+        project, policy, version_id = rows[0]
+        version = await self._session.scalar(
+            select(ContributionPolicyVersion).where(
+                ContributionPolicyVersion.project_id == str(project_id),
+                ContributionPolicyVersion.id == version_id,
+                ContributionPolicyVersion.status == "published",
+            ).options(selectinload(ContributionPolicyVersion.rules).selectinload(
+                ContributionRule.award_definitions,
+            )).execution_options(populate_existing=True)
+        )
+        return PublishedContributionPolicySelection(
+            UUID(project), policy, version_id, published_policy_terms(version)
+        )
 
     async def read_locked_compensation_terms(
         self, project_id: UUID, selections: tuple[LockedCompensationSelection, ...]
@@ -481,19 +480,13 @@ class ContributionPolicyRepository:
         event: ContributionPolicyLifecycleEvent,
     ) -> None:
         """Replace the complete draft graph and append its lifecycle event."""
-        rule_ids = select(ContributionRule.id).where(
+        rule_ids = select(ContributionRule.id).where(ContributionRule.contribution_policy_version_id == version.id)
+        await self._session.execute(delete(ContributionAwardDefinition).where(
+            ContributionAwardDefinition.contribution_rule_id.in_(rule_ids)
+        ))
+        await self._session.execute(delete(ContributionRule).where(
             ContributionRule.contribution_policy_version_id == version.id
-        )
-        await self._session.execute(
-            delete(ContributionAwardDefinition).where(
-                ContributionAwardDefinition.contribution_rule_id.in_(rule_ids)
-            )
-        )
-        await self._session.execute(
-            delete(ContributionRule).where(
-                ContributionRule.contribution_policy_version_id == version.id
-            )
-        )
+        ))
         self._session.add_all([*rules, *definitions])
         await self._session.flush()
         self._session.add(event)

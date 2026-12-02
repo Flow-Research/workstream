@@ -151,7 +151,6 @@ async def test_reviewer_award_definition_substitution(tmp_path, isolated_databas
         async with h.factory() as session:
             await insert_record(session, h.reviewer_record)
             (money,) = await award_values(session, h.reviewer_record)
-        async with h.factory() as session:
             for change in (
                 {"quantity": money["quantity"] + Decimal("0.000000000000000001")},
                 {"unit_code": "EUR"},

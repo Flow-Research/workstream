@@ -1183,6 +1183,7 @@ def test_lifecycle_input_covers_every_canonical_event_entity_pair() -> None:
             LifecycleAuditEventType.TASK_POST_SUBMIT_ROUTED,
             LifecycleAuditEventType.TASK_REVISION_CONTEXT_REPAIRED,
             LifecycleAuditEventType.TASK_REVISION_EXPIRED,
+            LifecycleAuditEventType.TASK_SKIPPED,
         },
         LifecycleAuditEntityType.REVIEW_QUEUE_ENTRY: {
             LifecycleAuditEventType.REVIEW_QUEUE_ENTRY_CREATED,
@@ -1304,7 +1305,7 @@ def test_lifecycle_input_covers_every_canonical_event_entity_pair() -> None:
                 transition = {
                     "reason": LifecycleAuditReason.STATE_CHANGED,
                     "from_status": "ready" if event_type is LifecycleAuditEventType.TASK_CLAIMED else "in_progress",
-                    "to_status": "in_progress",
+                    "to_status": "ready" if event_type is LifecycleAuditEventType.TASK_SKIPPED else "in_progress",
                     "task_reason": "Explicit task operation",
                 }
             if event_type is LifecycleAuditEventType.TASK_POST_SUBMIT_ROUTED:

@@ -176,7 +176,7 @@ def _guide_mutation_resources(project_id, guide_id, operation_id, digest):
     }
 
 
-def _service_matrix_inputs(context, action_id, derive_inputs):
+def _service_matrix_inputs(context, action_id):
     """Give each planned action valid input so the matrix reaches AUTH denial."""
     caller_input = PreparedAuthorizationInput(idempotency_key=new_record_id(), request_value={})
     scope = PreparedAuthorityScope(kind=PreparedAuthorityScopeKind.SYSTEM)
@@ -186,9 +186,7 @@ def _service_matrix_inputs(context, action_id, derive_inputs):
         ActionId.COMPENSATION_FULFILLMENT_SOURCE_READ,
     }:
         return _fulfillment_service_matrix_inputs(context, action_id)
-    if action_id is ActionId.PROJECT_SUBMISSION_ARTIFACT_POLICY_DERIVE:
-        caller_input, scope = derive_inputs()
-    elif action_id is ActionId.PROJECT_GUIDE_COMPILATION_REQUEST_AUTOMATIC:
+    if action_id is ActionId.PROJECT_GUIDE_COMPILATION_REQUEST_AUTOMATIC:
         # Historical input must parse before the inactive action's AUTH denial.
         # This does not enable automatic request admission.
         from app.modules.authorization.domain.guide_compilation import (

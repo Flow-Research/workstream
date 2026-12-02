@@ -83,12 +83,8 @@ from app.modules.authorization.domain.prepared_adapter_bindings import (
     prepared_adapter_binding_matches,
 )
 from app.modules.authorization.domain.prepared_service import (
-    project_setup_resource_matches,
     prepared_fixed_service_bindings,
     prepared_service_resource_scope,
-)
-from app.modules.authorization.domain.guide_compilation_projections import (
-    ProjectGuideProjectionResourceContext,
 )
 from app.modules.authorization.domain.prepared_guide_mutations import parse_prepared_guide_mutation
 from app.modules.authorization.prepared_proposal_replay import (

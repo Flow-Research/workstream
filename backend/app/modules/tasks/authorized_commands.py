@@ -336,7 +336,7 @@ class AuthorizedTaskCommands:
                 receipt=receipt, request_digest=digest,
             )
             facts = self._facts(task, assignment, operation, None)
-            recovered = self._replay.recover(receipt, digest, facts, task, assignment, reserved=reserved)
+            recovered = await self._replay.recover(receipt, digest, facts, task, assignment, reserved=reserved)
             if recovered is not None:
                 return recovered
             if task.status != "draft" or assignment is not None or any(
@@ -915,7 +915,7 @@ class AuthorizedTaskCommands:
                 receipt=receipt,
             )
             facts = self._facts(task, assignment, TaskAuthorityOperation.SKIP, reason, idempotency_key)
-            replayed = self._replay.recover(receipt, digest, facts, task, assignment, reserved=reserved)
+            replayed = await self._replay.recover(receipt, digest, facts, task, assignment, reserved=reserved)
             if replayed is not None:
                 if not isinstance(replayed, TaskWithAssignmentResponse):
                     raise RuntimeError("invalid skip response")

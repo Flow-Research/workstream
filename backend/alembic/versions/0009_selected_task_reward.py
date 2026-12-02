@@ -307,6 +307,56 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,public,pg_temp AS
  );
 $$;
     """)
+    op.execute("""
+CREATE OR REPLACE FUNCTION public.contribution_award_set_is_complete(record_uuid uuid)
+RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,public,pg_temp AS $$
+ SELECT public.accepted_submission_award_set_is_complete(record_uuid)
+   AND NOT EXISTS (
+     SELECT 1
+     FROM public.contribution_records record
+     WHERE record.id = record_uuid
+       AND record.contribution_type = 'completed_review'
+       AND (
+         EXISTS (
+           SELECT 1
+           FROM public.contribution_rules rule
+           JOIN public.contribution_award_definitions definition
+             ON definition.contribution_rule_id = rule.id
+            AND definition.contribution_policy_version_id = rule.contribution_policy_version_id
+            AND definition.project_id = rule.project_id
+            AND definition.contribution_type = rule.contribution_type
+           WHERE rule.contribution_policy_version_id = record.contribution_policy_version_id
+             AND rule.project_id = record.project_id
+             AND rule.contribution_type = record.contribution_type
+             AND NOT EXISTS (
+               SELECT 1
+               FROM public.compensation_awards award
+               WHERE award.contribution_record_id = record.id
+                 AND award.award_definition_id = definition.id
+             )
+         )
+         OR EXISTS (
+           SELECT 1
+           FROM public.compensation_awards award
+           WHERE award.contribution_record_id = record.id
+             AND NOT EXISTS (
+               SELECT 1
+               FROM public.contribution_rules rule
+               JOIN public.contribution_award_definitions definition
+                 ON definition.contribution_rule_id = rule.id
+                AND definition.contribution_policy_version_id = rule.contribution_policy_version_id
+                AND definition.project_id = rule.project_id
+                AND definition.contribution_type = rule.contribution_type
+               WHERE rule.contribution_policy_version_id = record.contribution_policy_version_id
+                 AND rule.project_id = record.project_id
+                 AND rule.contribution_type = record.contribution_type
+                 AND definition.id = award.award_definition_id
+             )
+         )
+       )
+   );
+$$;
+    """)
     _replace_function(
         "public.task_routing_context_valid(public.task_post_submit_routing_manifests)",
         "'contribution_policy_version_id',m.contribution_policy_version_id::text,",

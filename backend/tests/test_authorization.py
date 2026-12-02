@@ -4729,9 +4729,7 @@ async def test_project_setup_service_matrix_issues_no_handle_for_planned_actions
         service_identity=service_identity or ServiceIdentity.ARTIFACT_VERIFIER,
     )
 
-    context, caller_input, scope = _service_matrix_inputs(
-        context, action_id, _submission_policy_derive_prepare_inputs
-    )
+    context, caller_input, scope = _service_matrix_inputs(context, action_id)
     session = _PreparedTestSession()
     authorization, evidence = _runtime_service(context, session=session)
     facts = _ForbiddenMatrixActorLock()
@@ -4776,9 +4774,7 @@ async def test_project_setup_service_matrix_wrong_identity_denies_before_availab
         actor_kind=ActorKind.SERVICE,
         service_identity=wrong_identity,
     )
-    context, caller_input, scope = _service_matrix_inputs(
-        context, action_id, _submission_policy_derive_prepare_inputs
-    )
+    context, caller_input, scope = _service_matrix_inputs(context, action_id)
     session = _PreparedTestSession()
     authorization, evidence = _runtime_service(context, session=session)
     facts = _ForbiddenMatrixActorLock()

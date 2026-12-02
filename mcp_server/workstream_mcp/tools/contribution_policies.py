@@ -78,8 +78,6 @@ async def invoke(
         _INPUT_VALIDATORS[name].validate(arguments)
     except ValidationError as exc:
         return validation_failure(exc)
-    if not _valid_update_graph(arguments):
-        return adapter_failure("invalid_tool_input", status=400)
     if "limit" in arguments:
         arguments = {**arguments, "limit": int(arguments["limit"])}
     if name in _MUTATIONS:

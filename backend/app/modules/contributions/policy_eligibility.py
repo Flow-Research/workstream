@@ -163,3 +163,40 @@ def reward_selection_facts(version, checked: RewardSelectionRequest) -> RewardSe
         quantity=format_award_quantity(selected.quantity),
         adapter_binding_id=selected.adapter_binding_id,
     )
+
+
+def published_policy_terms(version):
+    """Build complete policy-level published terms for guide activation disclosure."""
+    from app.modules.contributions.api.published_selection import (
+        LockedCompensationAward,
+        PublishedContributionPolicyTerms,
+    )
+
+    if version is None:
+        raise ContributionPolicyUnavailable("contribution_policy_unavailable")
+    rules = {rule.contribution_type: rule for rule in version.rules}
+    accepted = rules.get("accepted_submission")
+    reviewer = rules.get("completed_review")
+    if accepted is None or reviewer is None:
+        raise ContributionPolicyUnavailable("contribution_policy_unavailable")
+
+    def _terms_for(rule):
+        if rule.compensation_mode == "unpaid":
+            return "unpaid"
+        return tuple(
+            LockedCompensationAward(
+                CompensationInstrumentType(d.instrument_type),
+                d.unit_code,
+                format_award_quantity(d.quantity),
+            )
+            for d in sorted(
+                rule.award_definitions,
+                key=lambda item: (item.task_size or "", item.instrument_type, item.unit_code),
+            )
+        )
+
+    return PublishedContributionPolicyTerms(
+        contribution_policy_version_id=version.id,
+        accepted_submission=_terms_for(accepted),
+        completed_review=_terms_for(reviewer),
+    )

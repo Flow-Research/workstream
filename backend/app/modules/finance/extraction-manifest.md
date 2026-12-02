@@ -7,7 +7,7 @@ a standalone service later without schema or protocol redesign.
 ## 1. Owned Persistent State
 
 All Finance state resides exclusively in 19 `public.finance_*` tables created by
-[0009_finance_storage.py](../../../alembic/versions/0009_finance_storage.py)
+[0012_finance_storage.py](../../../alembic/versions/0012_finance_storage.py)
 and mapped in [models.py](models.py):
 
 - Configuration & custody: `finance_source_instances`, `finance_source_bindings`, `finance_project_execution`

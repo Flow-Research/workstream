@@ -68,7 +68,9 @@ def review_decision_service(session, *, feedback_email_enabled: bool = False):
 
     return ReviewDecisionService(
         session,
-        reviewer_contributions=reviewer_contribution_participant(session),
+        reviewer_contributions=reviewer_contribution_participant(
+            session, fulfillment_current_custody(session)
+        ),
         acceptance=final_acceptance_participant(session),
         outbox=outbox_append(session),
         human_revision_hook=human_needs_revision_hook(),

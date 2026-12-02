@@ -145,7 +145,10 @@
       },
       "locked_policy_context_hash": "sha256:6666666666666666666666666666666666666666666666666666666666666666",
       "packet_sha256": "sha256:f2906043a657a5b513767cfd552c88301775c6f663c5d483765d499cb1b3192d",
-      "storage_scheme": "s3"
+      "storage_scheme": "s3",
+      "task_size": "small",
+      "contribution_policy_version_id": "01a1cf4c-d6c8-7890-8bdf-eb0e12879149",
+      "contribution_award_definition_id": null
     }
   },
   "lease_expires_at": "2026-11-12T16:07:14.438757+00:00",
@@ -157,7 +160,7 @@
       "operation": "execute_pre",
       "run_id": "01a1d081-904a-7cd6-bf45-c036db3e8925",
       "source_operation_id": "01a1d081-904c-7af4-86de-39b1eaf72a71",
-      "request_digest": "sha256:481aacdca19ea1b3dea7d6ad72c726cfc1ff33a23fb852d9eb09bc0de4b7f72f",
+      "request_digest": "sha256:afa25774ddfa09d1ac75e2330eace4cbc7dd7db6de4dfe31a1d9a314ce5a8586",
       "source_sha256": "sha256:1367a097f9992e93c264eb38bed1ab998a8bd482b3490fe267341785bcfa32db",
       "profile_sha256": "sha256:44c6f836848e2d7f1c500919dc24448ca9d17817b8914a03a185f449c62cdb3e",
       "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -209,7 +212,7 @@
     },
     "execution": {
       "schema_version": "workstream.selected_pre_submit_execution.v2",
-      "request_digest": "sha256:481aacdca19ea1b3dea7d6ad72c726cfc1ff33a23fb852d9eb09bc0de4b7f72f",
+      "request_digest": "sha256:afa25774ddfa09d1ac75e2330eace4cbc7dd7db6de4dfe31a1d9a314ce5a8586",
       "lease_id": "01a1d081-904e-76d9-8737-92b55ae577fc",
       "lease_generation": 1,
       "observed_source": {
@@ -292,10 +295,10 @@
           "requirement_id": "project.archive_rules",
           "registry_entry_id": "01a1d081-9007-7185-bd6f-999eb02663a5",
           "registry_entry_digest": "sha256:2666891954c7e14a486c548a5395991ee5ff92a353495a43baee729779282e2d",
-          "request_digest": "sha256:bcfe1e32990cc814b8471c2e0d2626f14fc6a6653bf4d92320d9a27dc01612b6",
+          "request_digest": "sha256:7aefa68b385ae6eaa1583e5c63c44b10346690e4940bdd462fa422d1fd268c7f",
           "result": {
             "schema_version": "external_checker_result.v1",
-            "request_digest": "sha256:bcfe1e32990cc814b8471c2e0d2626f14fc6a6653bf4d92320d9a27dc01612b6",
+            "request_digest": "sha256:7aefa68b385ae6eaa1583e5c63c44b10346690e4940bdd462fa422d1fd268c7f",
             "registry_entry_id": "01a1d081-9007-7185-bd6f-999eb02663a5",
             "registry_entry_digest": "sha256:2666891954c7e14a486c548a5395991ee5ff92a353495a43baee729779282e2d",
             "phase": "pre_submit",
@@ -303,7 +306,7 @@
             "verdict": "passed",
             "findings": [],
             "infrastructure_failure_code": null,
-            "result_digest": "sha256:15fbdcc75b46c4cbe09282128b87efb0163d02c364f86c44531bbcc3ce11fda0"
+            "result_digest": "sha256:5368ba1939f38d20aeebfc878504d06653e20917f764d4570295cb997c43cdef"
           },
           "isolation": {
             "repository": "registry.example/workstream/checker",
