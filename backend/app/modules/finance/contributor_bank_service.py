@@ -9,7 +9,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+import logging
 import re
+from typing import Literal
 import unicodedata
 from uuid import UUID
 
@@ -22,6 +24,11 @@ from app.interfaces.finance_payout import (
     BankDirectoryEntry,
     FinancePayoutAdapter,
     FinancePayoutError,
+)
+from app.interfaces.submission_feedback_email import (
+    SubmissionFeedbackEmail,
+    SubmissionFeedbackEmailAdapter,
+    is_single_mailbox,
 )
 from app.modules.finance.crypto import (
     DestinationCryptoError,
@@ -41,6 +48,8 @@ from app.modules.finance.models import (
     FinancePayeeDestinationVersion,
     FinancePayeeProjectProfile,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _now() -> datetime:
@@ -406,6 +415,48 @@ async def revoke_contributor_bank_account(
     row.updated_at = now
     await session.flush()
     return _to_view(row)
+
+
+async def notify_contributor_bank_account_change(
+    *,
+    email_adapter: SubmissionFeedbackEmailAdapter | None,
+    recipient_email: str | None,
+    action: Literal["added", "default_changed", "revoked"],
+    view: ContributorBankAccountView,
+) -> None:
+    """Send a best-effort masked security alert email on payout bank account mutations."""
+    if email_adapter is None or not is_single_mailbox(recipient_email):
+        return
+    action_labels = {
+        "added": ("Payout bank account added", "A new payout bank account was added to your Workstream profile."),
+        "default_changed": ("Default payout bank account changed", "Your default payout bank account on Workstream was updated."),
+        "revoked": ("Payout bank account removed", "A payout bank account was removed from your Workstream profile."),
+    }
+    subject_prefix, summary = action_labels[action]
+    subject = f"[Workstream Security] {subject_prefix}"
+    text_body = (
+        f"{summary}\n\n"
+        f"Account: {view.masked_label}\n"
+        f"Bank: {view.bank_name}\n"
+        f"Account Holder: {view.account_name}\n"
+        f"Default: {'Yes' if view.is_default else 'No'}\n"
+        f"Recorded At (UTC): {_now().isoformat()}\n\n"
+        "If you did not make this change, revoke the account immediately and contact support.\n"
+    )
+    try:
+        await email_adapter.send(
+            SubmissionFeedbackEmail(
+                event_id=new_record_id(),
+                recipient=recipient_email,
+                subject=subject,
+                text=text_body,
+            )
+        )
+    except Exception:
+        logger.warning(
+            "Failed to deliver contributor bank account security alert email",
+            extra={"action": action, "bank_account_id": str(view.bank_account_id)},
+        )
 
 
 async def get_default_contributor_bank_account(

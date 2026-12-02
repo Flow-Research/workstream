@@ -15,15 +15,18 @@ from app.api.deps.finance import (
     get_finance_encryption_key,
     get_finance_payout_adapter,
     get_finance_source_instance_id,
+    get_optional_finance_email_adapter,
     require_human_contributor,
 )
 from app.core.api_controls import ApiErrorResponse
 from app.db.session import get_db_session, get_session_factory
 from app.interfaces.finance_payout import FinancePayoutAdapter
+from app.interfaces.submission_feedback_email import SubmissionFeedbackEmailAdapter
 from app.modules.finance.contributor_bank_service import (
     add_contributor_bank_account,
     list_contributor_bank_accounts,
     list_supported_banks,
+    notify_contributor_bank_account_change,
     revoke_contributor_bank_account,
     set_default_contributor_bank_account,
 )
@@ -88,6 +91,9 @@ async def add_my_bank_account(
     source_instance_id: Annotated[UUID, Depends(get_finance_source_instance_id)],
     enc: Annotated[tuple[str, bytes], Depends(get_finance_encryption_key)],
     payout_adapter: Annotated[FinancePayoutAdapter, Depends(get_finance_payout_adapter)],
+    email_adapter: Annotated[
+        SubmissionFeedbackEmailAdapter | None, Depends(get_optional_finance_email_adapter)
+    ],
 ) -> ContributorBankAccountResponse:
     """Verify NUBAN via Paystack, encrypt recipient, and save as contributor payout account."""
     key_id, key_bytes = enc
@@ -107,6 +113,12 @@ async def add_my_bank_account(
         )
     except FinanceError as exc:
         raise finance_http_error(exc) from None
+    await notify_contributor_bank_account_change(
+        email_adapter=email_adapter,
+        recipient_email=actor.email,
+        action="added",
+        view=view,
+    )
     return ContributorBankAccountResponse(**asdict(view))
 
 
@@ -119,6 +131,9 @@ async def set_my_default_bank_account(
     actor: Annotated[FinanceCallerPrincipal, Depends(require_human_contributor)],
     source_instance_id: Annotated[UUID, Depends(get_finance_source_instance_id)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    email_adapter: Annotated[
+        SubmissionFeedbackEmailAdapter | None, Depends(get_optional_finance_email_adapter)
+    ],
 ) -> ContributorBankAccountResponse:
     """Atomically set one of the contributor's active bank accounts as their sole default."""
     try:
@@ -131,6 +146,12 @@ async def set_my_default_bank_account(
             )
     except FinanceError as exc:
         raise finance_http_error(exc) from None
+    await notify_contributor_bank_account_change(
+        email_adapter=email_adapter,
+        recipient_email=actor.email,
+        action="default_changed",
+        view=view,
+    )
     return ContributorBankAccountResponse(**asdict(view))
 
 
@@ -143,6 +164,9 @@ async def revoke_my_bank_account(
     actor: Annotated[FinanceCallerPrincipal, Depends(require_human_contributor)],
     source_instance_id: Annotated[UUID, Depends(get_finance_source_instance_id)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    email_adapter: Annotated[
+        SubmissionFeedbackEmailAdapter | None, Depends(get_optional_finance_email_adapter)
+    ],
 ) -> ContributorBankAccountResponse:
     """Soft-revoke one of the contributor's bank accounts without erasing historical audit."""
     try:
@@ -155,4 +179,10 @@ async def revoke_my_bank_account(
             )
     except FinanceError as exc:
         raise finance_http_error(exc) from None
+    await notify_contributor_bank_account_change(
+        email_adapter=email_adapter,
+        recipient_email=actor.email,
+        action="revoked",
+        view=view,
+    )
     return ContributorBankAccountResponse(**asdict(view))

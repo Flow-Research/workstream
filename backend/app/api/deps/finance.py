@@ -24,8 +24,13 @@ from app.api.deps.authorization import (
 from app.core.api_controls import StructuredHTTPException
 from app.core.config import Settings
 from app.db.session import get_db_session
+from app.adapters.submission_feedback_email import submission_feedback_email_factory
 from app.interfaces.finance_payout import PAYSTACK_PROVIDER, FinancePayoutAdapter
 from app.interfaces.fulfillment_currentness import FulfillmentSourceCurrentnessPort
+from app.interfaces.submission_feedback_email import (
+    RESEND_PROVIDER,
+    SubmissionFeedbackEmailAdapter,
+)
 from app.modules.actors.api.service_identities import ServiceIdentity
 
 
@@ -39,6 +44,7 @@ class FinanceCallerPrincipal:
     service_identity: str | None
     grant_id: UUID | None = None
     display_name: str | None = None
+    email: str | None = None
 
 
 def finance_http_error(exc: FinanceError) -> StructuredHTTPException:
@@ -112,6 +118,22 @@ def get_finance_payout_adapter(request: Request) -> FinancePayoutAdapter:
             error_message="Finance payout provider is not configured.",
             retryable=True,
         ) from None
+
+
+def get_optional_finance_email_adapter(
+    request: Request,
+) -> SubmissionFeedbackEmailAdapter | None:
+    """Return the configured Resend email adapter when available, else None."""
+    override = getattr(request.app.state, "finance_email_adapter", None)
+    if override is not None:
+        return override
+    settings: Settings = request.app.state.settings
+    if settings.resend_api_key_file is None:
+        return None
+    try:
+        return submission_feedback_email_factory(settings).create(RESEND_PROVIDER)
+    except Exception:
+        return None
 
 
 def get_paystack_webhook_secrets(request: Request) -> tuple[str, tuple[str, ...], str | None]:
@@ -197,6 +219,7 @@ async def require_human_contributor(
         kind=kind_val,
         service_identity=svc_val,
         display_name=getattr(resolved.profile, "display_name", None),
+        email=getattr(resolved.profile, "email", None),
     )
     if principal.kind != "human":
         raise StructuredHTTPException(

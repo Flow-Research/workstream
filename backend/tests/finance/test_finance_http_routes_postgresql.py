@@ -122,12 +122,20 @@ async def test_finance_me_bank_accounts_http_postgresql(
             assert (await client.get("/api/v1/finance/me/bank-accounts")).status_code == 401
             assert (await client.get(f"/api/v1/finance/admin/obligations?project_id={new_record_id()}")).status_code == 401
 
+            sent_emails: list[object] = []
+
+            class _RecordingEmailAdapter:
+                async def send(self, message) -> None:
+                    sent_emails.append(message)
+
+            app.state.finance_email_adapter = _RecordingEmailAdapter()
             app.dependency_overrides[require_human_contributor] = lambda: FinanceCallerPrincipal(
                 actor_id=contributor_id,
                 identity_link_id=link_id,
                 kind="human",
                 service_identity=None,
                 display_name="Ada Lovelace",
+                email="ada@example.test",
             )
             banks_resp = await client.get("/api/v1/finance/me/banks")
             assert banks_resp.status_code == 200 and len(banks_resp.json()["items"]) == 2
@@ -157,6 +165,19 @@ async def test_finance_me_bank_accounts_http_postgresql(
 
             rev = await client.delete(f"/api/v1/finance/me/bank-accounts/{b2['bank_account_id']}")
             assert rev.status_code == 200 and rev.json()["status"] == "revoked"
+
+            # Verify masked security alert emails were sent on add (x2), default switch, and revoke
+            assert len(sent_emails) == 4
+            assert [m.subject for m in sent_emails] == [
+                "[Workstream Security] Payout bank account added",
+                "[Workstream Security] Payout bank account added",
+                "[Workstream Security] Default payout bank account changed",
+                "[Workstream Security] Payout bank account removed",
+            ]
+            for m in sent_emails:
+                assert m.recipient == "ada@example.test"
+                assert "0123456789" not in m.text and "9988776655" not in m.text
+                assert "RCP_" not in m.text
     finally:
         await engine.dispose()
 
