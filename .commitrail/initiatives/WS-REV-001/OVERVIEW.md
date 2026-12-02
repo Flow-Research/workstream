@@ -29,13 +29,13 @@ This is the pre-review admission fact, not REV activation or implementation
 of review/revision behavior. The downstream owner contracts remain separate.
 
 - Disposition: Complete
-- Delivered human-review runtime (`HR-A` through `HR-F`):
-  - [HR-A](WS-REV-001-HR-A.md): `ReviewPolicy` `return_to_ready`-only hardening, canonical lock order, `review_command_requests` / `submission_finding_responses` tables, dual-source `FinalAcceptance` and reviewer award-set SQL guards (`0004_human_review_foundation`).
-  - [HR-B](WS-REV-001-HR-B.md): Coverage-only `not_evaluated` Operator hold and source-specific checker retry (`0005_coverage_hold_and_retry`).
-  - [HR-C](WS-REV-001-HR-C.md): Durable `HumanReviewAdmissionRequested` admission, `HumanReviewService` queue/offer/claim/release/preference/context/packet streaming, and periodic lease/preference expiry.
-  - [HR-D](WS-REV-001-HR-D.md): Atomic `ReviewDecisionService` (`accept`, `needs_revision`, `reject`), `ReviewerContributionParticipant` (`completed_review`), shared `FinalAcceptance` on `accept`, and branded email notification only on human `needs_revision` when revisions remain.
-  - [HR-E](WS-REV-001-HR-E.md): Dual-source human-review revision preparation/exhaustion (`0006_human_revision_responses`) and contributor `finding_responses` intake (`multipart/form-data` + upload authorization JSON).
-  - [HR-F](WS-REV-001-HR-F.md): 11 public & Operator HTTP routes, Celery outbox/expiry workers, source-aware `JointLifecycleController` readiness, Go CLI `workstream review` / `operations review` commands, and 8 MCP review tools (including bounded 1 MiB `Range` 206 `workstream_review_packet_read`).
+- Delivered human-review runtime ([WS-REV-001-HR01](WS-REV-001-HR01.md), `HR-A` through `HR-F`):
+  - `HR-A`: `ReviewPolicy` `return_to_ready`-only hardening, canonical lock order, `review_command_requests` / `submission_finding_responses` tables, dual-source `FinalAcceptance` and reviewer award-set SQL guards (`0004_human_review_foundation`).
+  - `HR-B`: Coverage-only `not_evaluated` Operator hold and source-specific checker retry (`0005_coverage_hold_and_retry`).
+  - `HR-C`: Durable `HumanReviewAdmissionRequested` admission, `HumanReviewService` queue/offer/claim/release/preference/context/packet streaming, and periodic lease/preference expiry.
+  - `HR-D`: Atomic `ReviewDecisionService` (`accept`, `needs_revision`, `reject`), `ReviewerContributionParticipant` (`completed_review`), shared `FinalAcceptance` on `accept`, and branded email notification only on human `needs_revision` when revisions remain.
+  - `HR-E`: Dual-source human-review revision preparation/exhaustion (`0006_human_revision_responses`) and contributor `finding_responses` intake (`multipart/form-data` + upload authorization JSON).
+  - `HR-F`: 11 public & Operator HTTP routes, Celery outbox/expiry workers, source-aware `JointLifecycleController` readiness, Go CLI `workstream review` / `operations review` commands, and 8 MCP review tools (including bounded 1 MiB `Range` 206 `workstream_review_packet_read`).
 - Delivered prerequisite: [ART-07A1](../WS-ART-001/WS-ART-001-07A1.md) supplies
   metadata-only packet types. REV-03B packets, REV-04A Review storage, REV-04B
   FinalAcceptance storage, CON-03C contribution/award storage, REV-12A1 disabled
