@@ -31,12 +31,14 @@ from app.modules.finance.contributor_bank_service import (
     set_default_contributor_bank_account,
 )
 from app.modules.finance.errors import FinanceError
+from app.modules.finance.payout_batch_service import get_contributor_earnings_summary
 from app.modules.finance.schemas import (
     BankDirectoryItemResponse,
     BankDirectoryResponse,
     ContributorBankAccountAddRequest,
     ContributorBankAccountListResponse,
     ContributorBankAccountResponse,
+    ContributorEarningsSummaryResponse,
 )
 
 router = APIRouter(
@@ -44,6 +46,21 @@ router = APIRouter(
     tags=["finance-contributor"],
     responses={code: {"model": ApiErrorResponse} for code in (401, 403, 404, 409, 422, 503)},
 )
+
+
+@router.get("/earnings", response_model=ContributorEarningsSummaryResponse)
+async def get_my_earnings_summary(
+    actor: Annotated[FinanceCallerPrincipal, Depends(require_human_contributor)],
+    source_instance_id: Annotated[UUID, Depends(get_finance_source_instance_id)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> ContributorEarningsSummaryResponse:
+    """Return the authenticated contributor's accrued pending, in-flight, and paid NGN earnings."""
+    summary = await get_contributor_earnings_summary(
+        session,
+        source_instance_id=source_instance_id,
+        contributor_id=actor.actor_id,
+    )
+    return ContributorEarningsSummaryResponse(**asdict(summary))
 
 
 @router.get("/banks", response_model=BankDirectoryResponse)

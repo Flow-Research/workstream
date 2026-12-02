@@ -145,6 +145,10 @@ class FinanceProjectExecutionRequest(_ClosedModel):
     source_instance_id: UUID
     enabled: bool
     expected_revision: int = Field(ge=1)
+    payout_cadence: Literal["immediate", "weekly"] | None = None
+    payout_cutoff_weekday: int | None = Field(default=None, ge=0, le=6)
+    payout_cutoff_hour_utc: int | None = Field(default=None, ge=0, le=23)
+    payout_cutoff_minute_utc: int | None = Field(default=None, ge=0, le=59)
 
 
 class FinanceProjectExecutionResponse(_ClosedModel):
@@ -153,6 +157,69 @@ class FinanceProjectExecutionResponse(_ClosedModel):
     project_id: UUID
     enabled: bool
     revision: int
+    payout_cadence: Literal["immediate", "weekly"]
+    payout_cutoff_weekday: int
+    payout_cutoff_hour_utc: int
+    payout_cutoff_minute_utc: int
+
+
+class FinancePayoutBatchPayeeSummary(_ClosedModel):
+    payee_id: UUID
+    contributor_id: UUID | None
+    masked_label: str | None
+    obligation_count: int
+    total_payout_kobo: int
+    obligation_ids: list[UUID]
+
+
+class FinancePayoutBatchPreviewResponse(_ClosedModel):
+    project_id: UUID
+    payout_cadence: Literal["immediate", "weekly"]
+    window_start: datetime
+    window_end: datetime
+    cutoff_at: datetime
+    currency: Literal["NGN"] = "NGN"
+    total_obligations: int
+    total_payees: int
+    total_payout_kobo: int
+    payees: list[FinancePayoutBatchPayeeSummary]
+
+
+class FinancePayoutBatchReleaseRequest(_ClosedModel):
+    cutoff_at: datetime | None = None
+    max_total_kobo: int | None = Field(default=None, ge=1)
+    verification_reference: str | None = Field(default=None, max_length=200)
+    prior_payment_checked: bool = True
+    prior_payment_result: str = Field(default="not_fulfilled", min_length=1, max_length=64)
+
+
+class FinancePayoutBatchReleaseItem(_ClosedModel):
+    obligation_id: UUID
+    authorization_id: UUID
+    attempt_id: UUID
+    payout_kobo: int
+    replay: bool
+
+
+class FinancePayoutBatchReleaseResponse(_ClosedModel):
+    project_id: UUID
+    cutoff_at: datetime
+    currency: Literal["NGN"] = "NGN"
+    authorized_count: int
+    replayed_count: int
+    total_authorized_kobo: int
+    items: list[FinancePayoutBatchReleaseItem]
+
+
+class ContributorEarningsSummaryResponse(_ClosedModel):
+    currency: Literal["NGN"] = "NGN"
+    accrued_pending_kobo: int
+    in_flight_kobo: int
+    paid_kobo: int
+    pending_obligation_count: int
+    in_flight_obligation_count: int
+    paid_obligation_count: int
+    next_payout_cutoff_at: datetime
 
 
 # --- §11.5 Arrangements ---

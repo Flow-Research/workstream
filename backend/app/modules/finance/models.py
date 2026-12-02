@@ -20,6 +20,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -109,6 +110,10 @@ class FinanceProjectExecution(Base):
     __table_args__ = (
         _uuid7_check("id"),
         CheckConstraint("revision > 0", name="revision_positive"),
+        CheckConstraint("payout_cadence in ('immediate','weekly')", name="payout_cadence"),
+        CheckConstraint("payout_cutoff_weekday between 0 and 6", name="cutoff_weekday"),
+        CheckConstraint("payout_cutoff_hour_utc between 0 and 23", name="cutoff_hour"),
+        CheckConstraint("payout_cutoff_minute_utc between 0 and 59", name="cutoff_minute"),
         UniqueConstraint("source_instance_id", "project_id", name="uq_finance_project_exec_scope"),
     )
 
@@ -118,6 +123,18 @@ class FinanceProjectExecution(Base):
     )
     project_id: Mapped[UUID] = mapped_column(Uuid(), nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    payout_cadence: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default=text("'weekly'")
+    )
+    payout_cutoff_weekday: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, server_default=text("3")
+    )
+    payout_cutoff_hour_utc: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, server_default=text("23")
+    )
+    payout_cutoff_minute_utc: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, server_default=text("59")
+    )
     revision: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("1"))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("clock_timestamp()")

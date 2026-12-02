@@ -232,6 +232,10 @@ class FinanceConfigService:
         project_id: UUID,
         enabled: bool,
         expected_revision: int,
+        payout_cadence: str | None = None,
+        payout_cutoff_weekday: int | None = None,
+        payout_cutoff_hour_utc: int | None = None,
+        payout_cutoff_minute_utc: int | None = None,
     ) -> FinanceProjectExecution:
         """Toggle project Finance execution switch; enabling requires active binding + published rule (§11.4)."""
         row = await self._session.scalar(
@@ -273,6 +277,14 @@ class FinanceConfigService:
                     "Enabling project execution requires at least one published Finance rule.",
                 )
         row.enabled = enabled
+        if payout_cadence is not None:
+            row.payout_cadence = payout_cadence
+        if payout_cutoff_weekday is not None:
+            row.payout_cutoff_weekday = payout_cutoff_weekday
+        if payout_cutoff_hour_utc is not None:
+            row.payout_cutoff_hour_utc = payout_cutoff_hour_utc
+        if payout_cutoff_minute_utc is not None:
+            row.payout_cutoff_minute_utc = payout_cutoff_minute_utc
         row.revision += 1
         row.updated_at = _now()
         await self._session.flush()

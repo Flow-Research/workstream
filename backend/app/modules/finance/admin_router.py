@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -37,6 +38,10 @@ from app.modules.finance.models import (
     FinanceTransferAttempt,
     FinanceTransferObservation,
 )
+from app.modules.finance.payout_batch_service import (
+    preview_project_payout_batch,
+    release_project_payout_batch,
+)
 from app.modules.finance.schemas import (
     FinanceArrangementCreateRequest,
     FinanceArrangementResponse,
@@ -55,6 +60,11 @@ from app.modules.finance.schemas import (
     FinancePayeeCreateRequest,
     FinancePayeeResponse,
     FinancePayeeSuspensionRequest,
+    FinancePayoutBatchPayeeSummary,
+    FinancePayoutBatchPreviewResponse,
+    FinancePayoutBatchReleaseItem,
+    FinancePayoutBatchReleaseRequest,
+    FinancePayoutBatchReleaseResponse,
     FinancePlanReplaceRequest,
     FinanceProjectExecutionRequest,
     FinanceProjectExecutionResponse,
@@ -233,6 +243,10 @@ async def set_project_execution(
                 project_id=project_id,
                 enabled=body.enabled,
                 expected_revision=body.expected_revision,
+                payout_cadence=body.payout_cadence,
+                payout_cutoff_weekday=body.payout_cutoff_weekday,
+                payout_cutoff_hour_utc=body.payout_cutoff_hour_utc,
+                payout_cutoff_minute_utc=body.payout_cutoff_minute_utc,
             )
     except FinanceError as exc:
         raise finance_http_error(exc) from None
@@ -242,6 +256,107 @@ async def set_project_execution(
         project_id=row.project_id,
         enabled=row.enabled,
         revision=row.revision,
+        payout_cadence=row.payout_cadence,
+        payout_cutoff_weekday=row.payout_cutoff_weekday,
+        payout_cutoff_hour_utc=row.payout_cutoff_hour_utc,
+        payout_cutoff_minute_utc=row.payout_cutoff_minute_utc,
+    )
+
+
+@router.get(
+    "/projects/{project_id}/payout-batches/preview",
+    response_model=FinancePayoutBatchPreviewResponse,
+)
+async def preview_payout_batch(
+    project_id: UUID,
+    _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
+    source_instance_id: Annotated[UUID, Depends(get_finance_source_instance_id)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    cutoff_at: Annotated[datetime | None, Query()] = None,
+) -> FinancePayoutBatchPreviewResponse:
+    """Preview planned NGN bank obligations up to the weekly cutoff before approving disbursement."""
+    try:
+        preview = await preview_project_payout_batch(
+            session,
+            source_instance_id=source_instance_id,
+            project_id=project_id,
+            cutoff_at=cutoff_at,
+        )
+    except FinanceError as exc:
+        raise finance_http_error(exc) from None
+    return FinancePayoutBatchPreviewResponse(
+        project_id=preview.project_id,
+        payout_cadence=preview.payout_cadence,
+        window_start=preview.window_start,
+        window_end=preview.window_end,
+        cutoff_at=preview.cutoff_at,
+        total_obligations=preview.total_obligations,
+        total_payees=preview.total_payees,
+        total_payout_kobo=preview.total_payout_kobo,
+        payees=[
+            FinancePayoutBatchPayeeSummary(
+                payee_id=p.payee_id,
+                contributor_id=p.contributor_id,
+                masked_label=p.masked_label,
+                obligation_count=p.obligation_count,
+                total_payout_kobo=p.total_payout_kobo,
+                obligation_ids=list(p.obligation_ids),
+            )
+            for p in preview.payees
+        ],
+    )
+
+
+@router.post(
+    "/projects/{project_id}/payout-batches/release",
+    response_model=FinancePayoutBatchReleaseResponse,
+    status_code=202,
+)
+async def release_payout_batch(
+    project_id: UUID,
+    body: FinancePayoutBatchReleaseRequest,
+    actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
+    source_instance_id: Annotated[UUID, Depends(get_finance_source_instance_id)],
+    settings: Annotated[Settings, Depends(get_finance_settings)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> FinancePayoutBatchReleaseResponse:
+    """Atomically authorize all eligible planned NGN bank obligations up to cutoff_at."""
+    try:
+        async with session.begin():
+            result = await release_project_payout_batch(
+                session,
+                source_instance_id=source_instance_id,
+                project_id=project_id,
+                cutoff_at=body.cutoff_at,
+                max_total_kobo=body.max_total_kobo,
+                verification_reference=body.verification_reference,
+                prior_payment_checked=body.prior_payment_checked,
+                prior_payment_result=body.prior_payment_result,
+                authorizer_actor_id=actor.actor_id,
+                authorizer_identity_link_id=actor.identity_link_id,
+                authorizer_grant_id=actor.grant_id or new_record_id(),
+                min_transfer_kobo=settings.finance_paystack_min_transfer_kobo,
+                max_transfer_kobo=settings.finance_paystack_max_transfer_kobo,
+                provider_account_key=f"paystack:{settings.finance_paystack_expected_domain}",
+            )
+    except FinanceError as exc:
+        raise finance_http_error(exc) from None
+    return FinancePayoutBatchReleaseResponse(
+        project_id=result.project_id,
+        cutoff_at=result.cutoff_at,
+        authorized_count=result.authorized_count,
+        replayed_count=result.replayed_count,
+        total_authorized_kobo=result.total_authorized_kobo,
+        items=[
+            FinancePayoutBatchReleaseItem(
+                obligation_id=item.obligation_id,
+                authorization_id=item.authorization_id,
+                attempt_id=item.attempt_id,
+                payout_kobo=item.payout_kobo,
+                replay=item.replay,
+            )
+            for item in result.items
+        ],
     )
 
 
