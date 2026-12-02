@@ -178,10 +178,10 @@ async def enqueue_admin_grant_welcome_email(
             )
         )
     elif scope_type == "system":
-        from app.adapters.auth import send_system_admin_grant_welcome_email
+        from app.adapters.auth import schedule_system_admin_grant_welcome_email
 
-        background_tasks.add_task(  # type: ignore[attr-defined]
-            send_system_admin_grant_welcome_email,
+        schedule_system_admin_grant_welcome_email(
+            background_tasks,
             grant_id=grant_id,
             actor_profile_id=actor_profile_id,
             role=role,

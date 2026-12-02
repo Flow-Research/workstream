@@ -333,3 +333,61 @@ def test_submission_upload_tab_whitespace_header_requires_content_length():
         submission_intake_headers(Request(scope), uuid4())
     assert exc_info.value.status_code == 422
     assert exc_info.value.error_code == "submission_packet_invalid"
+
+
+def test_system_admin_welcome_email_routes_to_feedback_queue_when_celery_configured(monkeypatch):
+    from app.adapters.auth import schedule_system_admin_grant_welcome_email
+    from app.core.config import Settings, get_settings
+    from app.workers.outbox_topology import FEEDBACK_EMAIL_QUEUE
+
+    monkeypatch.setenv("WORKSTREAM_CELERY_BROKER_URL", "redis://127.0.0.1:6379/0")
+    get_settings.cache_clear()
+    try:
+        from app.workers import outbox
+
+        grant_id, actor_id = uuid4(), uuid4()
+        dispatched: list[tuple[tuple[str, ...], str]] = []
+        bg_calls: list[tuple[object, dict[str, object]]] = []
+
+        class _Bg:
+            def add_task(self, fn, **kwargs):
+                bg_calls.append((fn, kwargs))
+
+        monkeypatch.setattr(
+            outbox.send_system_admin_welcome_email,
+            "apply_async",
+            lambda *, args, queue: dispatched.append((args, queue)),
+        )
+        monkeypatch.setattr(
+            "app.core.config.get_settings",
+            lambda: Settings(
+                environment="test",
+                submission_feedback_email_enabled=True,
+                celery_broker_url="redis://127.0.0.1:6379/0",
+                celery_task_always_eager=False,
+            ),
+        )
+        schedule_system_admin_grant_welcome_email(
+            _Bg(), grant_id=grant_id, actor_profile_id=actor_id, role="project_manager",
+        )
+        assert dispatched == []
+        assert len(bg_calls) == 1
+        bg_fn, bg_kwargs = bg_calls.pop()
+        bg_fn(**bg_kwargs)
+        assert dispatched == [((str(grant_id), str(actor_id), "project_manager"), FEEDBACK_EMAIL_QUEUE)]
+
+        monkeypatch.setattr(
+            "app.core.config.get_settings",
+            lambda: Settings(
+                environment="test",
+                submission_feedback_email_enabled=True,
+                celery_broker_url=None,
+            ),
+        )
+        schedule_system_admin_grant_welcome_email(
+            _Bg(), grant_id=grant_id, actor_profile_id=actor_id, role="project_manager",
+        )
+        assert len(bg_calls) == 1
+        assert bg_calls[0][1]["role"] == "project_manager"
+    finally:
+        get_settings.cache_clear()

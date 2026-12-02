@@ -221,6 +221,7 @@ def test_every_registered_workstream_task_has_one_explicit_queue(monkeypatch):
         "workstream.outbox.deliver_event": "workstream.outbox",
         "workstream.outbox.finalize_submission": "workstream.submission_finalization",
         "workstream.outbox.send_submission_feedback_email": "workstream.submission_feedback_email",
+        "workstream.outbox.send_system_admin_welcome_email": "workstream.submission_feedback_email",
         "workstream.artifacts.sweep_submission_sources": "workstream.source_cleanup",
     }
     try:

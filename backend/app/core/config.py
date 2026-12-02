@@ -110,6 +110,7 @@ class Settings(BaseSettings):
     dev_auth_issuer: str | None = None
     flow_auth_local_hmac_secret: str | None = None
     token_issuer: str | None = None
+    submission_feedback_email_enabled: bool = False
     resend_api_key_file: Path | None = None
     token_audience: str = "workstream"
     token_jwks_url: str | None = None
@@ -565,11 +566,6 @@ class Settings(BaseSettings):
         return init_settings, env_settings, dotenv_settings, file_secret_settings
 
     @property
-    def submission_feedback_email_enabled(self) -> bool:
-        """Return whether submission feedback email delivery is enabled."""
-        return self.resend_api_key_file is not None
-
-    @property
     def api_rate_limit_key_secret(self) -> SecretStr | None:
         """Return the validated, redacted rate-control key setting."""
         return self._api_rate_limit_key_secret
@@ -769,6 +765,11 @@ class Settings(BaseSettings):
                 raise ValueError("checker model proxy socket must be absolute")
             if self.artifact_store_backend == "disabled":
                 raise ValueError("checker model proxy requires enabled artifact storage")
+        if (
+            self.resend_api_key_file is not None
+            and "submission_feedback_email_enabled" not in self.model_fields_set
+        ):
+            self.submission_feedback_email_enabled = True
         if self.artifact_store_backend == "disabled":
             if (
                 self.submission_source_cleanup_profile is not None
