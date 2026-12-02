@@ -64,6 +64,13 @@ def upgrade() -> None:
     )
     op.execute(
         """
+        CREATE UNIQUE INDEX uq_finance_contributor_active_bank_fingerprint
+        ON public.finance_contributor_bank_accounts (source_instance_id, contributor_id, recipient_fingerprint)
+        WHERE status = 'active'
+        """
+    )
+    op.execute(
+        """
         CREATE INDEX ix_finance_contributor_banks_lookup
         ON public.finance_contributor_bank_accounts (source_instance_id, contributor_id, status)
         """

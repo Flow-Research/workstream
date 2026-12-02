@@ -170,6 +170,12 @@ async def add_contributor_bank_account(
                     )
                 ).all()
             )
+            for acct in existing_actives:
+                if acct.recipient_fingerprint == fingerprint:
+                    raise FinanceConflictError(
+                        "BANK_ACCOUNT_ALREADY_EXISTS",
+                        "This bank account is already saved on your profile.",
+                    )
             make_default = set_as_default or len(existing_actives) == 0
             now = _now()
             if make_default:

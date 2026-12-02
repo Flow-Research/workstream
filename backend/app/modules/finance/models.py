@@ -814,6 +814,14 @@ class FinanceContributorBankAccount(Base):
             postgresql_where=text("is_default = true and status = 'active'"),
         ),
         Index(
+            "uq_finance_contributor_active_bank_fingerprint",
+            "source_instance_id",
+            "contributor_id",
+            "recipient_fingerprint",
+            unique=True,
+            postgresql_where=text("status = 'active'"),
+        ),
+        Index(
             "ix_finance_contributor_banks_lookup",
             "source_instance_id",
             "contributor_id",

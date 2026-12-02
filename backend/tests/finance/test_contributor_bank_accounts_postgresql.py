@@ -36,6 +36,7 @@ async def test_contributor_bank_accounts_lifecycle_and_single_default_postgresql
 
     bank_map = {"058": "Guaranty Trust Bank", "044": "Access Bank", "057": "Zenith Bank"}
     recipient_counter = {"n": 0}
+    recipient_by_account: dict[tuple[str, str], int] = {}
 
     def paystack_handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/bank":
@@ -63,9 +64,12 @@ async def test_contributor_bank_accounts_lifecycle_and_single_default_postgresql
             )
         if request.url.path == "/transferrecipient":
             body = json.loads(request.content.decode("utf-8"))
-            recipient_counter["n"] += 1
-            n = recipient_counter["n"]
             code = body["bank_code"]
+            key = (code, body["account_number"])
+            if key not in recipient_by_account:
+                recipient_counter["n"] += 1
+                recipient_by_account[key] = recipient_counter["n"]
+            n = recipient_by_account[key]
             return httpx.Response(
                 201,
                 json={
@@ -181,6 +185,24 @@ async def test_contributor_bank_accounts_lifecycle_and_single_default_postgresql
                     == "RCP_contrib_0002"
                 )
 
+        # Duplicate active bank account is rejected with 409 conflict
+        from app.modules.finance.errors import FinanceConflictError
+
+        with pytest.raises(FinanceConflictError) as dup_exc:
+            await add_contributor_bank_account(
+                session_factory,
+                source_instance_id=src_id,
+                contributor_id=contributor_id,
+                bank_code="058",
+                account_number="0123456789",
+                set_as_default=True,
+                encryption_key=enc_key,
+                encryption_key_id="k1",
+                payout_adapter=adapter,
+            )
+        assert dup_exc.value.code == "BANK_ACCOUNT_ALREADY_EXISTS"
+        assert dup_exc.value.status_code == 409
+
         # Soft-revoke acct2 clears default and leaves row auditable
         async with session_factory() as session:
             async with session.begin():
@@ -195,6 +217,20 @@ async def test_contributor_bank_accounts_lifecycle_and_single_default_postgresql
                     session, source_instance_id=src_id, contributor_id=contributor_id
                 )
                 assert len(active_after) == 2
+
+        # Re-adding a previously revoked account succeeds cleanly
+        readded = await add_contributor_bank_account(
+            session_factory,
+            source_instance_id=src_id,
+            contributor_id=contributor_id,
+            bank_code="044",
+            account_number="9876543210",
+            set_as_default=False,
+            encryption_key=enc_key,
+            encryption_key_id="k1",
+            payout_adapter=adapter,
+        )
+        assert readded.status == "active" and readded.account_last4 == "3210"
     finally:
         await engine.dispose()
 
