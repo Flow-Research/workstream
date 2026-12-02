@@ -800,6 +800,25 @@ async def send_system_admin_grant_welcome_email(
         return
 
 
+def _publish_system_admin_welcome_email(
+    *,
+    grant_id: UUID,
+    actor_profile_id: UUID,
+    role: str,
+) -> None:
+    """Publish a system-scoped admin welcome task after the API transaction commits."""
+    from app.workers.outbox import send_system_admin_welcome_email
+    from app.workers.outbox_topology import FEEDBACK_EMAIL_QUEUE
+
+    try:
+        send_system_admin_welcome_email.apply_async(
+            args=(str(grant_id), str(actor_profile_id), role),
+            queue=FEEDBACK_EMAIL_QUEUE,
+        )
+    except Exception:
+        return
+
+
 def schedule_system_admin_grant_welcome_email(
     background_tasks: object,
     *,
@@ -807,21 +826,17 @@ def schedule_system_admin_grant_welcome_email(
     actor_profile_id: UUID,
     role: str,
 ) -> None:
-    """Route system-scoped admin welcome emails to the exclusive email worker when Celery is configured."""
+    """Route system-scoped admin welcome emails to the exclusive email worker post-commit."""
     from app.core.config import get_settings
 
     settings = get_settings()
     if settings.celery_broker_url is not None and not settings.celery_task_always_eager:
-        from app.workers.outbox import send_system_admin_welcome_email
-        from app.workers.outbox_topology import FEEDBACK_EMAIL_QUEUE
-
-        try:
-            send_system_admin_welcome_email.apply_async(
-                args=(str(grant_id), str(actor_profile_id), role),
-                queue=FEEDBACK_EMAIL_QUEUE,
-            )
-        except Exception:
-            return
+        background_tasks.add_task(  # type: ignore[attr-defined]
+            _publish_system_admin_welcome_email,
+            grant_id=grant_id,
+            actor_profile_id=actor_profile_id,
+            role=role,
+        )
         return
     background_tasks.add_task(  # type: ignore[attr-defined]
         send_system_admin_grant_welcome_email,
