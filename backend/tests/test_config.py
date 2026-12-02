@@ -840,6 +840,14 @@ def test_submission_feedback_email_enabled_derives_from_key_file(tmp_path: Path)
     assert disabled.submission_feedback_email_enabled is False
     enabled = Settings(environment="test", resend_api_key_file=tmp_path / "resend-key")
     assert enabled.submission_feedback_email_enabled is True
+    publisher_only = Settings(environment="test", submission_feedback_email_enabled=True)
+    assert publisher_only.submission_feedback_email_enabled is True
+    explicit_off = Settings(
+        environment="test",
+        submission_feedback_email_enabled=False,
+        resend_api_key_file=tmp_path / "resend-key",
+    )
+    assert explicit_off.submission_feedback_email_enabled is False
 
 
 def test_submission_source_cleanup_profile_defaults_and_derives_upload_principal(
