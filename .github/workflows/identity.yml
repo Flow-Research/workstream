@@ -1,27 +1,16 @@
-name: Flow Identity provider
+name: Workstream identity consumer checks
 
 on:
   pull_request:
     paths:
-      - 'deploy/identity/**'
       - 'packages/external-services/**'
       - 'mcp_server/workstream_mcp/oauth.py'
       - 'mcp_server/workstream_mcp/adapters/keycloak.py'
-      - 'scripts/identity_protocol_probe.py'
+      - 'mcp_server/tests/test_oauth_*.py'
       - 'cli/**'
-      - 'scripts/identity_browser_runner.py'
-      - 'scripts/test_identity_browser_runner.py'
-      - 'scripts/test_identity_provider.py'
-      - 'scripts/test_identity_signup.py'
-      - 'scripts/identity_mail_fixture.py'
-      - '.github/requirements/identity-browser.*'
-      - 'scripts/test_keycloak_configuration.py'
-      - 'scripts/test_identity_bootstrap.py'
-      - 'deploy/hosted/bootstrap-identity.py'
       - 'deploy/hosted/initialize-local-data.py'
       - 'scripts/test_hosted_release_config.py'
       - 'scripts/test_hosted_local_data_initialization.py'
-      - 'deploy/hosted/compose.identity.yml'
       - 'deploy/hosted/compose.yml'
       - 'deploy/hosted/release.env.example'
       - 'deploy/hosted/preflight.py'
@@ -32,7 +21,6 @@ on:
       - 'backend/app/adapters/auth/flow.py'
       - 'backend/pyproject.toml'
       - 'backend/uv.lock'
-      - '.dockerignore'
       - '.github/workflows/identity.yml'
   workflow_dispatch:
 
@@ -40,9 +28,9 @@ permissions:
   contents: read
 
 jobs:
-  issuer:
+  consumer:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
@@ -71,29 +59,12 @@ jobs:
           go test -mod=readonly ./internal/login ./internal/command
           go build -mod=readonly -o "$RUNNER_TEMP/workstream" ./cmd/workstream
           "$RUNNER_TEMP/workstream" login --help
-      - name: Build pinned Keycloak identity image
-        run: docker build --file deploy/identity/Dockerfile --tag workstream-keycloak:test .
-      - name: Verify configuration and deployment boundaries
-        run: backend/.venv/bin/python -m unittest scripts.test_keycloak_configuration scripts.test_identity_browser_runner scripts.test_identity_bootstrap scripts.test_hosted_release_config scripts.test_hosted_local_data_initialization.HostedLocalDataInitializationTests -q
-      - name: Prove real provider login, exchange, renewal and restart
+      - name: Verify MCP OAuth consumer boundary
         env:
-          PYTHONPATH: .:backend:mcp_server
-        run: backend/.venv/bin/python scripts/test_identity_provider.py -q
-      - name: Install frozen browser qualification tools
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y libnss3-tools
-          uv venv "$RUNNER_TEMP/identity-browser" --python 3.12
-          uv pip install --python "$RUNNER_TEMP/identity-browser/bin/python" --require-hashes -r .github/requirements/identity-browser.txt
-          command -v google-chrome
-      - name: Prove verified signup and password recovery through the browser
-        shell: bash
-        run: |
-          set -euo pipefail
-          export PYTHONPATH="$RUNNER_TEMP/identity-browser/lib/python3.12/site-packages:.:backend:mcp_server"
-          backend/.venv/bin/python -m unittest scripts.test_identity_signup.IdentitySignupTests.test_verified_signup_and_password_recovery -q
+          PYTHONPATH: mcp_server:packages/external-services
+        run: backend/.venv/bin/pytest --noconftest mcp_server/tests/test_oauth_provider.py -q
+      - name: Verify hosted configuration boundaries
+        run: backend/.venv/bin/python -m unittest scripts.test_hosted_release_config scripts.test_hosted_local_data_initialization.HostedLocalDataInitializationTests -q
       - name: Prove public ingress routing with the pinned Caddy binary
         shell: bash
         run: |

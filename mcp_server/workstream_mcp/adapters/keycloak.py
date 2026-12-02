@@ -21,6 +21,7 @@ from workstream_mcp.oauth import (
 _ACCESS_TYPE = "urn:ietf:params:oauth:token-type:access_token"
 _MAX_TOKEN_BYTES = 16_384
 _MAX_RESPONSE_BYTES = 65_536
+_SUPPORTED_ALGS = {"RS256": "RSA", "ES256": "EC", "EdDSA": "OKP"}
 
 
 class KeycloakCredentials:
@@ -81,23 +82,26 @@ class KeycloakCredentials:
             items = document.get("keys")
             if not isinstance(items, list) or not 1 <= len(items) <= 16:
                 raise IdentityUnavailable
-            keys: dict[str, Any] = {}
+            keys: dict[str, tuple[str, Any]] = {}
             try:
                 for item in items:
                     if not isinstance(item, dict):
                         raise ValueError
                     # A provider may publish encryption or other algorithm keys.
-                    if item.get("use") != "sig" or item.get("alg") != "RS256":
+                    alg = item.get("alg")
+                    if item.get("use") != "sig" or alg not in _SUPPORTED_ALGS:
                         continue
                     name = item.get("kid")
                     if not isinstance(name, str) or not 1 <= len(name) <= 128 or name in keys:
                         raise ValueError
-                    if item.get("kty") != "RSA":
+                    if item.get("kty") != _SUPPORTED_ALGS[alg]:
                         raise ValueError
                     key = jwt.PyJWK.from_dict(item).key
-                    if not 2048 <= key.key_size <= 8192:
+                    if alg == "RS256" and not 2048 <= key.key_size <= 8192:
                         raise ValueError
-                    keys[name] = key
+                    if alg == "ES256" and getattr(getattr(key, "curve", None), "name", None) != "secp256r1":
+                        raise ValueError
+                    keys[name] = (alg, key)
             except (ValueError, TypeError, jwt.PyJWTError, AttributeError):
                 raise IdentityUnavailable from None
             if not keys:
@@ -112,8 +116,9 @@ class KeycloakCredentials:
             raise InvalidCredential
         try:
             header = jwt.get_unverified_header(token)
+            alg = header.get("alg")
             if (
-                header.get("alg") != "RS256"
+                alg not in _SUPPORTED_ALGS
                 or header.get("crit")
                 or "jku" in header
                 or "jwk" in header
@@ -122,11 +127,13 @@ class KeycloakCredentials:
             kid = header.get("kid")
             if not isinstance(kid, str) or not 1 <= len(kid) <= 128:
                 raise InvalidCredential
-            key = await self._key(kid)
+            key_alg, key = await self._key(kid)
+            if key_alg != alg:
+                raise InvalidCredential
             claims = jwt.decode(
                 token,
                 key,
-                algorithms=["RS256"],
+                algorithms=[alg],
                 issuer=self._settings.issuer,
                 audience=list(audiences),
                 options={

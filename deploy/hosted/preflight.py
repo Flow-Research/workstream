@@ -44,7 +44,6 @@ TRIAL_KEYS = (
 MODEL_OPENAI_COMPOSE_PATH = Path(__file__).with_name("compose.model-openai.yml")
 MODEL_OPENROUTER_COMPOSE_PATH = Path(__file__).with_name("compose.model-openrouter.yml")
 MCP_COMPOSE_PATH = Path(__file__).with_name("compose.mcp.yml")
-IDENTITY_COMPOSE_PATH = Path(__file__).with_name("compose.identity.yml")
 LOCAL_DATA_COMPOSE_PATH = Path(__file__).with_name("compose.local-data.yml")
 LOCAL_DATA_KEYS = (
     "WORKSTREAM_POSTGRES_IMAGE", "WORKSTREAM_REDIS_IMAGE",
@@ -52,12 +51,6 @@ LOCAL_DATA_KEYS = (
     "WORKSTREAM_POSTGRES_PASSWORD_FILE", "WORKSTREAM_REDIS_CONFIG_FILE",
     "WORKSTREAM_POSTGRES_INIT_SQL_FILE",
 )
-IDENTITY_KEYS = (
-    "FLOW_IDENTITY_IMAGE", "FLOW_IDENTITY_HOSTNAME",
-    "FLOW_IDENTITY_DATABASE_PASSWORD_FILE", "FLOW_IDENTITY_TLS_CERT_FILE",
-    "FLOW_IDENTITY_TLS_KEY_FILE", "FLOW_IDENTITY_PROXY_ADDRESS",
-)
-IDENTITY_FILE_KEYS = IDENTITY_KEYS[2:5]
 MCP_OAUTH_KEYS = ("WORKSTREAM_MCP_RESOURCE_URL", "WORKSTREAM_MCP_EXCHANGE_SECRET_FILE")
 GITHUB_COMPOSE_PATH = Path(__file__).with_name("compose.github.yml")
 GITHUB_APP_KEYS = (
@@ -356,7 +349,6 @@ OPTIONAL_RELEASE_KEYS = (
     *PROJECT_AGENT_OPTIONAL_KEYS,
     *LOCAL_DATA_KEYS,
     "WORKSTREAM_MCP_IMAGE",
-    *IDENTITY_KEYS,
     *MCP_OAUTH_KEYS,
     *GITHUB_APP_KEYS,
     "WORKSTREAM_DEPLOYMENT_ROOT",
@@ -436,35 +428,6 @@ def _positive_decimal(values: dict[str, str], key: str) -> Decimal:
     return value
 
 
-def validate_identity_environment(values: dict[str, str]) -> None:
-    if not any(key in values for key in IDENTITY_KEYS):
-        return
-    for key in IDENTITY_KEYS:
-        _required(values, key)
-    if not values.get("WORKSTREAM_POSTGRES_IMAGE"):
-        raise PreflightError("the hosted identity provider requires local PostgreSQL")
-    if not IMAGE_REFERENCE.fullmatch(values["FLOW_IDENTITY_IMAGE"]):
-        raise PreflightError("identity image must be digest-qualified")
-    hostname = values["FLOW_IDENTITY_HOSTNAME"]
-    if (len(hostname) > 253 or not re.fullmatch(
-            r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+", hostname)
-            or any(len(label) > 63 for label in hostname.split("."))):
-        raise PreflightError("identity hostname must be a canonical DNS name")
-    issuer = f"https://{hostname}/realms/flow"
-    if (values.get("WORKSTREAM_TOKEN_ISSUER") != issuer
-            or values.get("WORKSTREAM_TOKEN_AUDIENCE") != "workstream-api"
-            or values.get("WORKSTREAM_TOKEN_JWKS_URL") != issuer + "/protocol/openid-connect/certs"
-            or values.get("WORKSTREAM_TOKEN_ALGORITHMS") != "RS256"):
-        raise PreflightError("Keycloak and Workstream verifier pins must match")
-    try:
-        proxy = ipaddress.ip_address(values["FLOW_IDENTITY_PROXY_ADDRESS"])
-        if proxy.is_unspecified or proxy.is_multicast:
-            raise ValueError
-    except ValueError as exc:
-        raise PreflightError("identity proxy trust requires one observed IP, not a subnet") from exc
-    _identity_file_paths(values, IDENTITY_FILE_KEYS)
-
-
 def _identity_file_paths(values: dict[str, str], keys: tuple[str, ...]) -> None:
     paths = [Path(_required(values, key)) for key in keys]
     hosted = deployment_paths(values)
@@ -498,7 +461,7 @@ def validate_mcp_environment(values: dict[str, str]) -> None:
 
 
 def validate_identity_host_inputs(values: dict[str, str]) -> None:
-    keys = list(IDENTITY_FILE_KEYS) if values.get("FLOW_IDENTITY_IMAGE") else []
+    keys: list[str] = []
     if values.get("WORKSTREAM_MCP_IMAGE"):
         keys.append("WORKSTREAM_MCP_EXCHANGE_SECRET_FILE")
     protected = [Path(values[key]) for key in keys]
@@ -538,7 +501,6 @@ def validate_environment(values: dict[str, str]) -> None:
         )
     if "WORKSTREAM_MCP_IMAGE" in values and not IMAGE_REFERENCE.fullmatch(values["WORKSTREAM_MCP_IMAGE"]):
         raise PreflightError("MCP image must be digest-qualified")
-    validate_identity_environment(values)
     validate_mcp_environment(values)
     validate_local_data_environment(values)
     if values.get(RESEND_KEY_FILE):
@@ -1043,8 +1005,6 @@ def _compose_file_arguments(values: dict[str, str]) -> list[str]:
         arguments.extend(("--file", str(LOCAL_DATA_COMPOSE_PATH)))
     if values.get("WORKSTREAM_MCP_IMAGE"):
         arguments.extend(("--file", str(MCP_COMPOSE_PATH)))
-    if values.get("FLOW_IDENTITY_IMAGE"):
-        arguments.extend(("--file", str(IDENTITY_COMPOSE_PATH)))
     if values.get(GITHUB_APP_KEYS[0]):
         arguments.extend(("--file", str(GITHUB_COMPOSE_PATH)))
     if values.get(RESEND_KEY_FILE):
@@ -1097,19 +1057,6 @@ def run_compose(
         compose_arguments = ["up", "--detach", "--no-deps", "--wait",
                              "--wait-timeout", "120", "postgres", "redis"]
         command_timeout = 150
-    elif compose_arguments == ["start", "identity"]:
-        if not values.get("FLOW_IDENTITY_IMAGE"):
-            raise PreflightError("identity startup requires the Keycloak overlay")
-        compose_arguments = [
-            "up",
-            "--detach",
-            "--no-deps",
-            "--wait",
-            "--wait-timeout",
-            "360",
-            "identity",
-        ]
-        command_timeout = 390
     elif compose_arguments == ["migrate"]:
         compose_arguments = [
             "run",
@@ -1148,7 +1095,7 @@ def run_compose(
     selected_services = set(compose_arguments) & {
         "postgres", "redis",
         "api", "mcp", *ALL_HOSTED_WORKERS,
-        "beat", "model-proxy", "identity",
+        "beat", "model-proxy",
         "guide-document-parser",
     }
     targets_api = not selected_services or "api" in selected_services or (
@@ -1173,8 +1120,6 @@ def run_compose(
             ]
             if values.get("WORKSTREAM_POSTGRES_IMAGE"):
                 compose_arguments.extend(("postgres", "redis"))
-            if values.get("FLOW_IDENTITY_IMAGE"):
-                compose_arguments.append("identity")
             if values["WORKSTREAM_MODEL_PROXY_ENABLED"] == "true":
                 compose_arguments.append("model-proxy")
         else:
@@ -1346,8 +1291,6 @@ def run_shutdown(environment_path: Path, values: dict[str, str]) -> int:
     if values["WORKSTREAM_MODEL_PROXY_ENABLED"] == "true":
         phases.append(["stop", "--timeout", "7320", "model-proxy"])
     phases.append(["stop", "guide-document-parser"])
-    if values.get("FLOW_IDENTITY_IMAGE"):
-        phases.append(["stop", "identity"])
     if values.get("WORKSTREAM_POSTGRES_IMAGE"):
         phases.append(["stop", "--timeout", "60", "redis", "postgres"])
     for arguments in phases:
@@ -1471,67 +1414,11 @@ def _validate_exact_bind_mounts(
             )
 
 
-def identity_healthcheck() -> list[str]:
-    return ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/9000; "
-            "printf 'GET /health/ready HTTP/1.0\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3; "
-            'IFS= read -r status <&3; [[ "$$status" == *\' 200 \'* ]]']
-
-
 def validate_identity_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
     services = rendered["services"]
     for service in services.values():
         if service.get("extra_hosts"):
             raise PreflightError("identity resolution must use the configured public DNS")
-    if not values.get("FLOW_IDENTITY_IMAGE"):
-        return
-    bridge = rendered.get("networks", {}).get("default", {})
-    if (bridge.get("driver", "bridge") != "bridge" or bridge.get("internal", False)
-            or bridge.get("ipam") or set(bridge) - {"name", "driver", "ipam", "internal"}):
-        raise PreflightError("identity requires the private publishing bridge")
-    issuer = services["identity"]
-    expected_environment = {
-        "KC_DB": "postgres", "KC_DB_URL": "jdbc:postgresql://postgres:5432/flow_identity",
-        "KC_DB_USERNAME": "flow_identity", "KC_DB_PASSWORD_FILE": "/run/identity/database-password",
-        "KC_DB_POOL_INITIAL_SIZE": "1", "KC_DB_POOL_MIN_SIZE": "1", "KC_DB_POOL_MAX_SIZE": "10",
-        "KC_HOSTNAME": "https://" + values["FLOW_IDENTITY_HOSTNAME"],
-        "KC_HOSTNAME_STRICT": "true", "KC_HOSTNAME_BACKCHANNEL_DYNAMIC": "false",
-        "KC_PROXY_HEADERS": "xforwarded", "KC_PROXY_TRUSTED_ADDRESSES": values["FLOW_IDENTITY_PROXY_ADDRESS"],
-        "KC_HTTPS_CERTIFICATE_FILE": "/run/identity/tls-cert.pem",
-        "KC_HTTPS_CERTIFICATE_KEY_FILE": "/run/identity/tls-key.pem",
-        "KC_CACHE": "local", "KC_HTTP_MANAGEMENT_SCHEME": "http",
-        "JAVA_OPTS_KC_HEAP": "-XX:MaxRAMPercentage=60 -XX:InitialRAMPercentage=30",
-    }
-    if (issuer.get("image") != values["FLOW_IDENTITY_IMAGE"]
-            or issuer.get("user") != "1000:1000"
-            or issuer.get("environment") != expected_environment
-            or issuer.get("command") or issuer.get("entrypoint") or issuer.get("secrets")
-            or issuer.get("network_mode") or issuer.get("privileged") or issuer.get("devices")
-            or issuer.get("restart") != "on-failure:5"
-            or str(issuer.get("mem_limit")) != "1610612736"
-            or str(issuer.get("memswap_limit")) != "1610612736"
-            or issuer.get("cpus") != 1 or issuer.get("pids_limit") != 256
-            or issuer.get("init") is not True or issuer.get("pull_policy") != "always"
-            or issuer.get("stop_grace_period") != "1m0s"
-            or issuer.get("networks") != {"default": None}):
-        raise PreflightError("Keycloak process differs from its bounded profile")
-    if issuer.get("tmpfs") != [
-        "/tmp:uid=1000,gid=1000,mode=0700,size=134217728,noexec,nosuid,nodev",
-        "/opt/keycloak/data:uid=1000,gid=1000,mode=0700,size=134217728,nosuid,nodev",
-    ]:
-        raise PreflightError("Keycloak temporary storage must be private and bounded")
-    if issuer.get("healthcheck") != {"test": identity_healthcheck(), "interval": "10s",
-                                      "timeout": "5s", "retries": 12, "start_period": "3m0s"}:
-        raise PreflightError("Keycloak must use its private readiness endpoint")
-    ports = issuer.get("ports", [])
-    if (len(ports) != 1 or ports[0].get("host_ip") != "127.0.0.1"
-            or str(ports[0].get("published")) != "18443" or ports[0].get("target") != 8443
-            or ports[0].get("protocol") != "tcp"):
-        raise PreflightError("Keycloak upstream TLS must remain loopback-only")
-    _validate_exact_bind_mounts("identity", issuer, {
-        "/run/identity/database-password": (values["FLOW_IDENTITY_DATABASE_PASSWORD_FILE"], True),
-        "/run/identity/tls-cert.pem": (values["FLOW_IDENTITY_TLS_CERT_FILE"], True),
-        "/run/identity/tls-key.pem": (values["FLOW_IDENTITY_TLS_KEY_FILE"], True),
-    })
 
 
 def validate_mcp_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
@@ -1617,8 +1504,6 @@ def validate_compose(rendered: dict[str, Any], values: dict[str, str]) -> None:
     model_proxy_enabled = values["WORKSTREAM_MODEL_PROXY_ENABLED"] == "true"
     if model_proxy_enabled:
         expected_services.add("model-proxy")
-    if values.get("FLOW_IDENTITY_IMAGE"):
-        expected_services.add("identity")
     if values.get("WORKSTREAM_MCP_IMAGE"):
         expected_services.add("mcp")
     if values.get("WORKSTREAM_POSTGRES_IMAGE"):
