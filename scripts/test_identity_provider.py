@@ -236,8 +236,18 @@ class IdentityProviderTests(unittest.TestCase):
         ordinary = self.probe.request(endpoint, {"grant_type": "password", "client_id": "workstream-api-login",
             "username": email, "password": password, "scope": "workstream:access workstream-api-audience"}, form=True)
         self.assertIn("access_token", ordinary)
-        for ordinary_client, audience_scope in (("workstream-cli-login", "workstream-api-audience"),
-                                                ("workstream-mcp-proof", "workstream-mcp-audience")):
+        cli_offline = self.probe.login(
+            "workstream-cli-login", "workstream-api-audience", email, password,
+            scopes="workstream:access workstream-api-audience offline_access",
+        )
+        self.assertIn("offline_access", cli_offline["scope"].split())
+        self.assertGreater(cli_offline["refresh_expires_in"], 0)
+        self.assertLessEqual(cli_offline["refresh_expires_in"], 90 * 24 * 60 * 60)
+        self.probe.request("/realms/flow/protocol/openid-connect/revoke", {
+            "client_id": "workstream-cli-login", "token_type_hint": "refresh_token",
+            "token": cli_offline["refresh_token"],
+        }, form=True)
+        for ordinary_client, audience_scope in (("workstream-mcp-proof", "workstream-mcp-audience"),):
             control = self.probe.login(ordinary_client, audience_scope, email, password)
             self.assertIn("access_token", control)
             try:
@@ -264,7 +274,27 @@ class IdentityProviderTests(unittest.TestCase):
         verify_access(tokens["access_token"], tokens_received_at)
         self.assertGreater(tokens["refresh_expires_in"], 0)
         self.assertLessEqual(tokens["refresh_expires_in"], 90 * 24 * 60 * 60)
-        self.probe.request("/admin/realms/flow/users/" + user["id"] + "/logout", token=self.operator, method="POST")
+        # End every online browser session explicitly rather than calling
+        # /users/{id}/logout, which sets user.notBefore to the current second
+        # and races with the offline token's iat when the second boundary ticks.
+        online_sessions = self.probe.request(
+            "/admin/realms/flow/users/" + user["id"] + "/sessions",
+            token=self.operator,
+        )
+        self.assertTrue(online_sessions, "Expected at least one online browser session before logout")
+        for session in online_sessions:
+            self.probe.request(
+                "/admin/realms/flow/sessions/" + session["id"],
+                token=self.operator,
+                method="DELETE",
+            )
+        self.assertEqual(
+            self.probe.request(
+                "/admin/realms/flow/users/" + user["id"] + "/sessions",
+                token=self.operator,
+            ),
+            [],
+        )
         renewed = self.probe.request(endpoint, {"grant_type": "refresh_token", "client_id": client_id,
             "refresh_token": tokens["refresh_token"]}, form=True)
         verify_access(renewed["access_token"], int(time.time()))

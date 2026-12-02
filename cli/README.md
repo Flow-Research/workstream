@@ -18,9 +18,26 @@ invited email and password and change a temporary password if required. Then run
 `workstream whoami` or any authorized command. No repository login helper is needed.
 
 The CLI stores credentials in the operating system credential store and refreshes
-them when needed. Linux requires an unlocked Secret Service; macOS uses Keychain
-and Windows uses Credential Manager. No plaintext fallback is provided. Run
-`workstream logout` to remove the login and close its refresh session.
+short-lived 5-minute access tokens automatically using single-use rotating
+refresh tokens (`offline_access`: up to 30 days idle / 90 days max). Linux
+requires an unlocked Secret Service; macOS uses Keychain and Windows uses
+Credential Manager. No silent plaintext fallback is provided.
+
+For headless Unix environments (Linux containers, remote SSH, or sandboxed AI
+agents without a browser or OS keychain), run OAuth 2.0 Device Authorization
+Grant with the explicit opt-in `0600` file store (Windows always uses Credential
+Manager):
+
+```bash
+export WORKSTREAM_CREDENTIAL_STORE=file
+workstream login --device --store file
+```
+
+Open the displayed Flow Identity URL on any browser, enter the one-time code,
+and approve the session. Subsequent commands read and refresh the `0600` session
+file when `WORKSTREAM_CREDENTIAL_STORE=file` is set (or pass `--store file` to
+`logout` / `auth token`). Run `workstream logout` to remove the login and close
+its refresh session.
 
 `workstream auth token` explicitly prints a current API bearer token for your own
 API client. Treat that output as a secret. API-only users can instead use the

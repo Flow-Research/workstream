@@ -84,6 +84,14 @@ def browser_client(client_id: str, callback: str, audience_scope: str) -> dict:
     return result
 
 
+def cli_client() -> dict:
+    """Enable browser S256 PKCE, Device Authorization Grant, and optional offline refresh for the standalone CLI."""
+    client = browser_client("workstream-cli-login", "http://127.0.0.1:17843/callback", "workstream-api-audience")
+    client["optionalClientScopes"].append("offline_access")
+    client["attributes"]["oauth2.device.authorization.grant.enabled"] = "true"
+    return client
+
+
 def swagger_client(api_origin: str = "https://workstream.flowresearch.tech") -> dict:
     """Register the API documentation browser with one exact callback and origin."""
     parsed = urlsplit(api_origin)
@@ -206,7 +214,7 @@ def realm() -> dict:
         ],
         "scopeMappings": [{"clientScope": "offline_access", "roles": ["offline_access"]}],
         "clients": [
-            browser_client("workstream-cli-login", "http://127.0.0.1:17843/callback", "workstream-api-audience"),
+            cli_client(),
             browser_client("workstream-mcp-proof", "http://127.0.0.1:17844/callback", "workstream-mcp-audience"),
             swagger_client(), direct_api_client(), exchange, api,
         ],
