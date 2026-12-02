@@ -40,7 +40,7 @@ async def _evaluate(h, *, verdict, findings):
     return result, run
 
 
-async def test_coverage_gap_goes_to_review_when_human_review_is_required(
+async def test_coverage_gap_holds_not_evaluated_when_human_review_is_required(
     tmp_path, isolated_database_env,
 ):
     async with material_fixture(
@@ -48,8 +48,8 @@ async def test_coverage_gap_goes_to_review_when_human_review_is_required(
         human_review_required=True,
     ) as h:
         _, run = await _evaluate(h, verdict="passed", findings=(COVERAGE, WARNING))
-        # A reviewer judges what the checker could not; nothing is auto-accepted.
-        assert (run.status, run.routing_recommendation) == ("completed", "allow_review")
+        # Coverage-only inability holds at evaluation_pending (not_evaluated) for Operator recovery.
+        assert (run.status, run.routing_recommendation) == ("completed", "not_evaluated")
         assert run.completion_event_id is not None
         async with h.factory() as session:
             stored = list(await session.scalars(select(CheckerResultFinding).where(
@@ -78,7 +78,7 @@ async def test_coverage_gap_goes_to_review_when_human_review_is_required(
                 assert counts[h.request.submission_id] == (0, 1, 1)
 
 
-async def test_coverage_gap_returns_to_contributor_without_human_review(
+async def test_coverage_gap_holds_not_evaluated_without_human_review(
     tmp_path, isolated_database_env,
 ):
     async with material_fixture(
@@ -86,8 +86,8 @@ async def test_coverage_gap_returns_to_contributor_without_human_review(
         human_review_required=False,
     ) as h:
         _, run = await _evaluate(h, verdict="passed", findings=(COVERAGE,))
-        # Under a false ReviewPolicy a passing verdict with a coverage gap never accepts.
-        assert (run.status, run.routing_recommendation) == ("completed", "needs_revision")
+        # Under a false ReviewPolicy a coverage-only run also holds at not_evaluated.
+        assert (run.status, run.routing_recommendation) == ("completed", "not_evaluated")
         assert (run.passed_count, run.failed_count) == (1, 0)
         assert run.completion_event_id is not None
 
@@ -145,30 +145,22 @@ async def test_findings_are_immutable_and_bound_to_the_stored_result(
                 await session.flush()
 
 
-async def test_coverage_return_spends_no_revision_round(tmp_path, isolated_database_env):
+async def test_coverage_hold_keeps_task_and_submission_evaluation_pending(tmp_path, isolated_database_env):
     async with remediation_source(
-        tmp_path, isolated_database_env, human_review_required=False, findings=(COVERAGE,),
+        tmp_path, isolated_database_env, recommendation="not_evaluated",
+        human_review_required=False, findings=(COVERAGE,),
     ) as h:
-        async with h.factory() as session, session.begin():
-            routed = await task_post_submit_outcome(session, h.factory).apply(
-                h.envelope, current_generation=None,
-            )
-        assert routed.routing_recommendation == "needs_revision"
-        assert routed.final_acceptance_id is None
+        assert (h.run.status, h.run.routing_recommendation) == ("completed", "not_evaluated")
         async with h.factory() as session:
             outcome = (await session.execute(text("""
-                SELECT s.attempt_status, s.status_reason, s.decided_at=m.created_at,
-                  p.next_revision_round, t.status
+                SELECT s.attempt_status, s.status_reason, t.status,
+                  (SELECT count(*) FROM public.task_post_submit_routing_manifests m WHERE m.submission_id=s.id),
+                  (SELECT count(*) FROM public.task_revision_preparations p WHERE p.submission_id=s.id)
                 FROM public.submissions s
-                JOIN public.task_post_submit_routing_manifests m ON m.submission_id=s.id
-                JOIN public.task_revision_preparations p ON p.routing_manifest_id=m.id
                 JOIN public.workstream_tasks t ON t.id=s.task_id
                 WHERE s.id=:id
             """), {"id": h.request.submission_id})).one()
-        # The contributor gets the work back; the next attempt is still round zero.
-        assert outcome == (
-            "needs_revision", "checker_coverage_incomplete", True, 0, "needs_revision",
-        )
+        assert outcome == ("evaluation_pending", None, "evaluation_pending", 0, 0)
 
 
 async def test_genuine_failure_with_coverage_gap_spends_the_normal_round_and_window(
@@ -200,19 +192,14 @@ async def test_genuine_failure_with_coverage_gap_spends_the_normal_round_and_win
         assert outcome == ("needs_revision", None, True, 1, True, True)
 
 
-async def test_coverage_gap_routes_to_review_pending_when_review_is_required(
+async def test_coverage_gap_holds_evaluation_pending_when_review_is_required(
     tmp_path, isolated_database_env,
 ):
     async with remediation_source(
-        tmp_path, isolated_database_env, recommendation="allow_review",
+        tmp_path, isolated_database_env, recommendation="not_evaluated",
         human_review_required=True, findings=(COVERAGE,),
     ) as h:
-        async with h.factory() as session, session.begin():
-            routed = await task_post_submit_outcome(session, h.factory).apply(
-                h.envelope, current_generation=None,
-            )
-        assert routed.routing_recommendation == "allow_review"
-        assert routed.final_acceptance_id is None
+        assert (h.run.status, h.run.routing_recommendation) == ("completed", "not_evaluated")
         async with h.factory() as session:
             outcome = (await session.execute(text("""
                 SELECT s.attempt_status, s.status_reason, s.decided_at,
@@ -220,8 +207,8 @@ async def test_coverage_gap_routes_to_review_pending_when_review_is_required(
                 FROM public.submissions s JOIN public.workstream_tasks t ON t.id=s.task_id
                 WHERE s.id=:id
             """), {"id": h.request.submission_id})).one()
-        # Awaiting a reviewer is not a decision: no time, no reason, no acceptance.
-        assert outcome == ("review_pending", None, None, 0, "review_pending")
+        # Coverage-only inability stays evaluation_pending for Operator recovery.
+        assert outcome == ("evaluation_pending", None, None, 0, "evaluation_pending")
 
 
 

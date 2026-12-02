@@ -267,11 +267,49 @@ def test_welcome_email_cli_commands_match_current_cli_surface():
         project_name="Terminus 3",
     )
     assert f"workstream task ready {project_id}" in sub.text
-    assert f"workstream project tasks {project_id}" in rev.text
+    assert f"workstream review current --project-id {project_id}" in rev.text
     assert "workstream operations task list <PROJECT_ID>" in op.text
     assert "workstream admin role-grants --scope system" in aa.text
     assert f"workstream audit task locked-context {project_id} <TASK_ID>" in audit.text
     assert audit.subject == "Audit Authority Access Granted — Terminus 3"
+
+
+def test_welcome_and_feedback_emails_include_dark_mode_readability_styles():
+    from app.modules.tasks.post_submit_routing.feedback_email import _render_feedback_html
+
+    project_id = uuid4()
+    welcome_html = build_welcome_email(
+        event_id=uuid4(),
+        recipient="sub@example.com",
+        project_id=project_id,
+        project_name="Terminus 3",
+        role="submitter",
+    ).html
+    admin_html = build_admin_role_welcome_email(
+        event_id=uuid4(),
+        recipient="pm@example.com",
+        role="project_manager",
+        scope_type="system",
+    ).html
+    feedback_html = _render_feedback_html(
+        badge="Action Required",
+        badge_bg="#fef3c7",
+        badge_fg="#92400e",
+        heading="Revisions Needed",
+        summary="Please address the check findings.",
+        assignment_id=str(uuid4()),
+        cli_hint="workstream task status 123",
+    )
+    for rendered in (welcome_html, admin_html, feedback_html):
+        assert rendered is not None
+        assert '<meta name="color-scheme" content="light dark">' in rendered
+        assert "@media (prefers-color-scheme: dark)" in rendered
+        assert "[data-ogsc]" in rendered
+        assert "background-color:#0f172a;background:linear-gradient(" in rendered
+        assert "color:#f8fafc !important;" in rendered
+        assert "color:#e2e8f0 !important;" in rendered
+    assert "an authorized administrator granted you access" in (admin_html or "")
+    assert "Scope:</strong> System-wide (system)" in (admin_html or "")
 
 
 def test_submission_upload_tab_whitespace_header_requires_content_length():

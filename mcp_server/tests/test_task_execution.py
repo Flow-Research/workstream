@@ -46,6 +46,7 @@ def _arguments(name: str) -> dict[str, Any]:
         "task_screen": {"task_id": TASK_ID, "idempotency_key": KEY},
         "task_release": {"task_id": TASK_ID, "idempotency_key": KEY},
         "task_claim": {"task_id": TASK_ID, "idempotency_key": KEY},
+        "task_skip": {"task_id": TASK_ID, "idempotency_key": KEY},
         "task_work_context_get": {"task_id": TASK_ID},
         "task_assignment_get": {"assignment_id": ASSIGNMENT_ID},
         "project_contributor_guide_get": {"project_id": PROJECT_ID},
@@ -108,7 +109,7 @@ def _bound_response(name: str) -> dict[str, Any]:
         return {"task_id": TASK_ID}
     if name in {"task_screen", "task_release"}:
         return {"id": TASK_ID}
-    if name == "task_claim":
+    if name in {"task_claim", "task_skip"}:
         return {
             "task": {"id": TASK_ID, "status": "in_progress"},
             "assignment": {"task_id": TASK_ID},

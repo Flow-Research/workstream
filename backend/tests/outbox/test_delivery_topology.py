@@ -210,6 +210,7 @@ def test_every_registered_workstream_task_has_one_explicit_queue(monkeypatch):
         "workstream.project_setup.scan_post_policy_approvals": "workstream.project_control",
         "workstream.project_setup.cleanup_runtime_resources": "workstream.project_control",
         "workstream.tasks.scan_retained_revisions": "workstream.project_control",
+        "workstream.reviews.expire_leases_and_preferences": "workstream.outbox_scan",
         "workstream.artifacts.cleanup_stale_scratch": "workstream.artifacts",
         "workstream.artifacts.resolve_put_attempt": "workstream.artifacts",
         "workstream.artifacts.verify_object": "workstream.artifacts",

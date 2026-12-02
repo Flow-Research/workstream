@@ -5,8 +5,8 @@ import hashlib
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0008_fulfillment_evidence"
-down_revision = "0007_fulfillment_roots"
+revision = "0011_fulfillment_evidence"
+down_revision = "0010_fulfillment_roots"
 branch_labels = None
 depends_on = None
 

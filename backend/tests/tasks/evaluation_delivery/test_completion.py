@@ -304,10 +304,11 @@ async def test_production_registry_delivers_request_then_completion_exactly_once
             lambda *, sessions: h.service,
         )
         delivery = production_outbox_delivery(h.factory, worker_group="post")
-        assert delivery._registry.keys[-3:] == (
+        assert delivery._registry.keys[-4:] == (
             (REQUEST_EVENT, 1),
             (COMPLETION_EVENT, 1),
             (POST_SUBMIT_DELIVERY_RECONCILIATION_EVENT, 1),
+            ("HumanReviewAdmissionRequested", 1),
         )
 
         request_receipt = await delivery.deliver(

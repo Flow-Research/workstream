@@ -1,7 +1,7 @@
 """Add weekly payout cadence and cutoff configuration to finance_project_execution.
 
-Revision ID: 0012_weekly_payout_cadence
-Revises: 0011_contributor_bank_accounts
+Revision ID: 0015_weekly_payout_cadence
+Revises: 0014_contributor_bank_accounts
 Create Date: 2026-12-02
 """
 
@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0012_weekly_payout_cadence"
-down_revision = "0011_contributor_bank_accounts"
+revision = "0015_weekly_payout_cadence"
+down_revision = "0014_contributor_bank_accounts"
 branch_labels = None
 depends_on = None
 
@@ -38,4 +38,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    raise NotImplementedError("0012_weekly_payout_cadence is forward-only")
+    raise NotImplementedError("0015_weekly_payout_cadence is forward-only")

@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "b71387930e210484409886f5cfffd4d3134dfee855e5a166f9bd4851891ffca5",
+  "canonical_sha256": "55263980c40028ca764e32559361671cacc2fab7fe2bd1aa0c4d2f0d9becea45",
   "components": {
     "schemas": {
       "ApiError": {
@@ -109,6 +109,29 @@
         "title": "ApiViolation",
         "type": "object"
       },
+      "SubmissionFindingResponseInput": {
+        "additionalProperties": false,
+        "description": "Contributor response to one human review finding on a revision submission.",
+        "properties": {
+          "finding_id": {
+            "format": "uuid",
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "response_text": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Response Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding_id",
+          "response_text"
+        ],
+        "title": "SubmissionFindingResponseInput",
+        "type": "object"
+      },
       "SubmissionUploadAuthorizationRequest": {
         "additionalProperties": false,
         "description": "Metadata-only request to authorize one exact direct raw-ZIP submission upload.",
@@ -135,6 +158,15 @@
               }
             ],
             "title": "Feedback"
+          },
+          "finding_responses": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SubmissionFindingResponseInput"
+            },
+            "maxItems": 100,
+            "title": "Finding Responses",
+            "type": "array"
           },
           "sha256": {
             "pattern": "^sha256:[0-9a-f]{64}$",

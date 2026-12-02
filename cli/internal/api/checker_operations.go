@@ -225,7 +225,8 @@ type CheckerRetrySource struct {
 	SourceResultDigest       string   `json:"source_result_digest"`
 	SourceFinalizeEvidenceID string   `json:"source_finalize_evidence_id"`
 	SourceGeneration         *big.Int `json:"source_generation"`
-	FailureCode              string   `json:"failure_code"`
+	RetrySourceKind          string   `json:"retry_source_kind"`
+	FailureCode              *string  `json:"failure_code"`
 }
 
 type CheckerRetrySuccessor struct {
@@ -262,13 +263,23 @@ type CheckerRetryReceipt struct {
 }
 
 func validCheckerSource(raw json.RawMessage, source *CheckerRetrySource, project, run string) bool {
-	_, err := contextObject(raw, source, []string{
-		"project_id", "task_id", "submission_id", "submission_version", "source_run_id", "source_request_id", "source_request_digest", "source_result_id", "source_result_digest", "source_finalize_evidence_id", "source_generation", "failure_code",
+	parts, err := contextObject(raw, source, []string{
+		"project_id", "task_id", "submission_id", "submission_version", "source_run_id", "source_request_id", "source_request_digest", "source_result_id", "source_result_digest", "source_finalize_evidence_id", "source_generation", "retry_source_kind",
 	}, nil)
-	if err != nil || !sameUUID(source.ProjectID, project) || (run != "" && !sameUUID(source.SourceRunID, run)) ||
+	if err != nil || !requiredNullable(parts, "failure_code") || !sameUUID(source.ProjectID, project) || (run != "" && !sameUUID(source.SourceRunID, run)) ||
 		!boundedInteger(source.SubmissionVersion, 1, 2_147_483_647) || !boundedInteger(source.SourceGeneration, 1, 2_147_483_647) ||
-		!contextPolicyDigest.MatchString(source.SourceRequestDigest) || !contextPolicyDigest.MatchString(source.SourceResultDigest) ||
-		utf8.RuneCountInString(source.FailureCode) < 1 || utf8.RuneCountInString(source.FailureCode) > 100 {
+		!contextPolicyDigest.MatchString(source.SourceRequestDigest) || !contextPolicyDigest.MatchString(source.SourceResultDigest) {
+		return false
+	}
+	if source.RetrySourceKind == "infrastructure_failure" {
+		if source.FailureCode == nil || utf8.RuneCountInString(*source.FailureCode) < 1 || utf8.RuneCountInString(*source.FailureCode) > 100 {
+			return false
+		}
+	} else if source.RetrySourceKind == "coverage_incomplete" {
+		if source.FailureCode != nil {
+			return false
+		}
+	} else {
 		return false
 	}
 	for _, id := range []string{source.TaskID, source.SubmissionID, source.SourceRunID, source.SourceRequestID, source.SourceResultID, source.SourceFinalizeEvidenceID} {

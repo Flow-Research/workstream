@@ -46,3 +46,30 @@ func TestTokenCommandHonorsConfiguredAPIOrigin(t *testing.T) {
 		t.Fatal("credential leaked")
 	}
 }
+
+func TestInvalidCredentialStoreModeRejected(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config"))
+	var out, errs bytes.Buffer
+	result := Run([]string{"login", "--device", "--store", "plaintext"}, &out, &errs, func(string) string { return "" }, "test")
+	if result == 0 || out.Len() != 0 {
+		t.Fatal("accepted invalid --store mode")
+	}
+	if !bytes.Contains(errs.Bytes(), []byte("keychain or file")) {
+		t.Fatalf("unexpected error: %s", errs.String())
+	}
+
+	out.Reset()
+	errs.Reset()
+	result = Run([]string{"auth", "token"}, &out, &errs, func(name string) string {
+		if name == "WORKSTREAM_CREDENTIAL_STORE" {
+			return "bogus"
+		}
+		return ""
+	}, "test")
+	if result == 0 || out.Len() != 0 {
+		t.Fatal("accepted invalid WORKSTREAM_CREDENTIAL_STORE")
+	}
+	if !bytes.Contains(errs.Bytes(), []byte("keychain or file")) {
+		t.Fatalf("unexpected error: %s", errs.String())
+	}
+}

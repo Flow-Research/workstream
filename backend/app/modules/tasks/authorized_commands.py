@@ -899,6 +899,67 @@ class AuthorizedTaskCommands:
                 raise TaskAssignmentConflict("task already has an active assignment") from exc
             raise
 
+    async def skip(
+        self, task_id: UUID, reason: str | None = None, *, idempotency_key: UUID,
+    ) -> TaskWithAssignmentResponse:
+        """Voluntarily release one active pre-submit assignment and return the task to ready."""
+        async with self._session.begin():
+            receipt, digest, reserved = await self._replay.reserve(
+                self._actor_id, TaskAuthorityOperation.SKIP, idempotency_key, task_id, reason,
+            )
+            task, assignment, decision_id = await self._locked_task(
+                task_id,
+                TaskAuthorityOperation.SKIP,
+                reason,
+                idempotency_key=idempotency_key,
+                receipt=receipt,
+            )
+            facts = self._facts(task, assignment, TaskAuthorityOperation.SKIP, reason, idempotency_key)
+            replayed = self._replay.recover(receipt, digest, facts, task, assignment, reserved=reserved)
+            if replayed is not None:
+                if not isinstance(replayed, TaskWithAssignmentResponse):
+                    raise RuntimeError("invalid skip response")
+                return replayed
+            if (
+                task.status != "in_progress"
+                or assignment is None
+                or assignment.status != "active"
+                or assignment.released_at is not None
+                or assignment.contributor_id != str(self._actor_id)
+                or task.assigned_to != str(self._actor_id)
+            ):
+                raise TaskAssignmentConflict("task does not have an active assignment owned by the caller")
+            if await self._repo.has_submission(task_id):
+                raise TaskTransitionBlocked("cannot skip a task that already has a submission")
+            if task.active_submission_operation_id is not None:
+                raise TaskTransitionBlocked("cannot skip a task while a submission upload is in progress")
+            assignment.status = "skipped"
+            assignment.released_at = func.clock_timestamp()
+            task.status = "ready"
+            task.assigned_to = None
+            await self._session.flush()
+            await self._audit.record(TaskTransitionFacts(
+                operation=TaskAuthorityOperation.SKIP,
+                project_id=UUID(task.project_id),
+                task_id=UUID(task.id),
+                assignment_id=UUID(assignment.id),
+                actor_profile_id=self._actor_id,
+                authorization_decision_id=decision_id.decision_id,
+                from_status="in_progress",
+                to_status="ready",
+                reason=reason,
+            ))
+            await self._session.flush()
+            await self._session.refresh(task)
+            await self._session.refresh(assignment)
+            response = TaskWithAssignmentResponse(
+                task=self._contexts.task_response_for_authority(task, can_manage=False),
+                assignment=AssignmentResponse.model_validate(assignment),
+            )
+            self._replay.complete(receipt, assignment, facts, response)
+            await self._session.flush()
+        return response
+
     async def contributor_detail(self, task_id: UUID) -> ContributorTaskDetail:
         return await self._read_task_projection(task_id, TaskAuthorityOperation.READ)
 

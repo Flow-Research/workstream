@@ -3,8 +3,8 @@
 from alembic import op
 from sqlalchemy import text
 
-revision = "0006_selected_task_reward"
-down_revision = "0005_task_size"
+revision = "0009_selected_task_reward"
+down_revision = "0008_task_size"
 branch_labels = None
 depends_on = None
 

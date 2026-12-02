@@ -21,7 +21,23 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 _BASELINE_REVISION = "0001_v01_baseline"
-_CURRENT_HEAD_REVISION = "0011_contributor_bank_accounts"
+_SUPPORTED_PRIOR_REVISIONS = (
+    "0002_submission_upload_auth",
+    "0003_guide_doc_upload_auth",
+    "0004_contributor_task_skip",
+    "0004_human_review_foundation",
+    "0005_coverage_hold_and_retry",
+    "0006_human_revision_responses",
+    "0007_sized_reward_policy",
+    "0008_task_size",
+    "0009_selected_task_reward",
+    "0010_fulfillment_roots",
+    "0011_fulfillment_evidence",
+    "0012_finance_storage",
+    "0013_finance_authority",
+    "0014_contributor_bank_accounts",
+)
+_CURRENT_HEAD_REVISION = "0015_weekly_payout_cadence"
 _RECREATE_GUIDANCE = (
     "Workstream v0.1 requires a fresh database; recreate this database before "
     "running the 0001_v01_baseline migration"
@@ -56,15 +72,7 @@ def do_run_migrations(connection: Connection) -> None:
         if revisions not in (
             (),
             (_BASELINE_REVISION,),
-            ("0002_submission_upload_auth",),
-            ("0003_guide_doc_upload_auth",),
-            ("0004_sized_reward_policy",),
-            ("0005_task_size",),
-            ("0006_selected_task_reward",),
-            ("0007_fulfillment_roots",),
-            ("0008_fulfillment_evidence",),
-            ("0009_finance_storage",),
-            ("0010_finance_authority",),
+            *((rev,) for rev in _SUPPORTED_PRIOR_REVISIONS),
             (_CURRENT_HEAD_REVISION,),
         ):
             raise RuntimeError(_RECREATE_GUIDANCE)

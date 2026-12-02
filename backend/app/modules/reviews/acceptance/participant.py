@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from collections.abc import Callable
 
 from pydantic import ValidationError
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.contributions.api import (
@@ -37,6 +38,7 @@ class FinalAcceptanceParticipant:
         contributions: Callable[[JointLifecycleMutationFence], SubmitterParticipationPort],
     ) -> None:
         """Compose TASK and CON participants using the same held REV fence."""
+        self._session = session
         self._fence = PostgresJointLifecycleMutationFence(session)
         self._tasks = tasks
         self._contributions = contributions
@@ -78,7 +80,34 @@ class FinalAcceptanceParticipant:
         if prepared.locked_review_policy_id != source.policy_context_ref:
             raise FinalAcceptanceConflict("final_acceptance_conflict")
         if source.acceptance_source == "human_review":
-            raise FinalAcceptanceConflict("human acceptance authority remains unavailable")
+            valid_human = await self._session.scalar(
+                text(
+                    """
+                    SELECT 1
+                    FROM public.reviews r
+                    JOIN public.review_decision_requests req ON req.review_id = r.id
+                    WHERE r.id = :review_id
+                      AND r.project_id = :project_id
+                      AND r.task_id = :task_id
+                      AND r.submission_id = :submission_id
+                      AND r.reviewer_id = :recorded_by
+                      AND r.locked_review_policy_id = :policy_id
+                      AND r.decision = 'accept'
+                      AND req.authorization_decision_event_id = :auth_event_id
+                    """
+                ),
+                {
+                    "review_id": source.source_review_id,
+                    "project_id": str(source.project_id),
+                    "task_id": str(source.task_id),
+                    "submission_id": str(source.submission_id),
+                    "recorded_by": str(source.recorded_by),
+                    "policy_id": str(source.policy_context_ref),
+                    "auth_event_id": source.source_authorization_decision_id,
+                },
+            )
+            if valid_human is None:
+                raise FinalAcceptanceConflict("human acceptance source mismatch")
         else:
             await tasks.require_routing_source(
                 task,

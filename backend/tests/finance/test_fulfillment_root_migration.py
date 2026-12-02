@@ -47,13 +47,13 @@ def test_fulfillment_root_migration_fresh_and_0071_upgrade(isolated_database_env
     with migration_lock():
         asyncio.run(_verify_test_database_schema(isolated_database_env))
         asyncio.run(_drop_test_database_schema(isolated_database_env))
-        command.upgrade(config, "0006_selected_task_reward")
+        command.upgrade(config, "0009_selected_task_reward")
         before = asyncio.run(_snapshot(isolated_database_env))
         command.upgrade(config, "head")
         asyncio.run(_verify_test_database_schema(isolated_database_env))
         after = asyncio.run(_snapshot(isolated_database_env))
         assert after[0]["compensation_fulfillment_roots"] == []
-        assert after[0]["alembic_version"] == ['{"version_num":"0012_weekly_payout_cadence"}']
+        assert after[0]["alembic_version"] == ['{"version_num":"0015_weekly_payout_cadence"}']
         _assert_preserved_0071_rows(before, after)
         command.upgrade(config, "head")
         assert asyncio.run(_snapshot(isolated_database_env)) == after
@@ -123,7 +123,7 @@ async def test_upgrade_preserves_reviewer_awards_and_exact_transition_replay(
     with migration_lock():
         await db_session.dispose_engine()
         await _drop_test_database_schema(isolated_database_env)
-        await asyncio.to_thread(command.upgrade, _alembic_config(), "0006_selected_task_reward")
+        await asyncio.to_thread(command.upgrade, _alembic_config(), "0009_selected_task_reward")
         await db_session.dispose_engine()
         admin = await admin_access.signed.actor("reviewer-upgrade-admin", roles=("viewer",))
         operator = await admin_access.signed.actor("reviewer-upgrade-operator", roles=("viewer",))
@@ -184,7 +184,7 @@ async def test_fulfillment_root_migration_refuses_retained_award_without_rewrite
     with migration_lock():
         await db_session.dispose_engine()
         await _drop_test_database_schema(isolated_database_env)
-        await asyncio.to_thread(command.upgrade, _alembic_config(), "0006_selected_task_reward")
+        await asyncio.to_thread(command.upgrade, _alembic_config(), "0009_selected_task_reward")
         await db_session.dispose_engine()
         admin = await admin_access.signed.actor("root-migration-admin", roles=("viewer",))
         operator = await admin_access.signed.actor("root-migration-operator", roles=("viewer",))

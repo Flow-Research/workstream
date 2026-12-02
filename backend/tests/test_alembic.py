@@ -91,18 +91,23 @@ def test_v01_graph_has_one_root_and_head() -> None:
 
     assert [revision.revision for revision in revisions] == [
         HEAD_REVISION,
-        "0010_finance_authority",
-        "0009_finance_storage",
-        "0008_fulfillment_evidence",
-        "0007_fulfillment_roots",
-        "0006_selected_task_reward",
-        "0005_task_size",
-        "0004_sized_reward_policy",
+        "0014_contributor_bank_accounts",
+        "0013_finance_authority",
+        "0012_finance_storage",
+        "0011_fulfillment_evidence",
+        "0010_fulfillment_roots",
+        "0009_selected_task_reward",
+        "0008_task_size",
+        "0007_sized_reward_policy",
+        "0006_human_revision_responses",
+        "0005_coverage_hold_and_retry",
+        "0004_human_review_foundation",
+        "0004_contributor_task_skip",
         "0003_guide_doc_upload_auth",
         "0002_submission_upload_auth",
         BASELINE_REVISION,
     ]
-    assert HEAD_REVISION == "0011_contributor_bank_accounts"
+    assert HEAD_REVISION == "0015_weekly_payout_cadence"
     assert script.get_heads() == [HEAD_REVISION]
     assert script.get_bases() == [BASELINE_REVISION]
 
@@ -736,3 +741,17 @@ def test_fresh_head_installs_guide_creation_custody(
             await connection.close()
 
     assert asyncio.run(creation_guards()) == 3
+
+
+def test_0006_human_revision_and_responses_empty_downgrade_and_reupgrade(
+    isolated_database_env: str, migration_lock
+) -> None:
+    """0006, 0005, and 0004 downgrade cleanly on empty new tables and re-upgrade identically."""
+    before = asyncio.run(_database_snapshot(isolated_database_env))
+    assert before["versions"] == ["0006_human_revision_responses"]
+    with migration_lock():
+        command.downgrade(_alembic_config(), "0003_guide_doc_upload_auth")
+        downgraded = asyncio.run(_database_snapshot(isolated_database_env))
+        assert downgraded["versions"] == ["0003_guide_doc_upload_auth"]
+        command.upgrade(_alembic_config(), "head")
+    assert asyncio.run(_database_snapshot(isolated_database_env)) == before

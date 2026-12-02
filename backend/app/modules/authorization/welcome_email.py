@@ -241,7 +241,6 @@ def build_admin_role_welcome_email(
         )
         resolved_cli = [cmd.replace("<PROJECT_ID>", str(project_id)) for cmd in cli_commands]
         scope_label = safe_name
-        scope_id = str(project_id)
     else:
         subject = f"System {label} Access Granted"
         heading = f"System {label} Access Active"
@@ -252,7 +251,6 @@ def build_admin_role_welcome_email(
         )
         resolved_cli = cli_commands
         scope_label = "System-wide"
-        scope_id = "system"
 
     html_body = _render_html(
         badge=f"{label} · {scope_type.title()} Scope",
@@ -264,13 +262,9 @@ def build_admin_role_welcome_email(
         cli_commands=resolved_cli,
         project_name=scope_label,
         project_id=project_id if project_id is not None else event_id,
+        is_system_scope=project_id is None,
+        granter_label="an authorized administrator",
     )
-    if project_id is None:
-        html_body = html_body.replace(
-            f'<strong style="color:#0f172a;">Project:</strong> {html.escape(scope_label)}<br/>'
-            f'<strong style="color:#0f172a;">Project ID:</strong> <span style="font-family:monospace;">{html.escape(str(event_id))}</span>',
-            f'<strong style="color:#0f172a;">Scope:</strong> {html.escape(scope_label)} ({html.escape(scope_id)})',
-        )
     text = (
         f"{heading}\n\n"
         f"{intro}\n\n"
@@ -364,6 +358,36 @@ class AdminRoleGrantWelcomeEmailHandler:
         return HandlerOutcome.ACKNOWLEDGE
 
 
+_EMAIL_HEAD = (
+    "<head>"
+    '<meta charset="utf-8">'
+    '<meta name="viewport" content="width=device-width,initial-scale=1">'
+    '<meta name="color-scheme" content="light dark">'
+    '<meta name="supported-color-schemes" content="light dark">'
+    "<style>"
+    ":root{color-scheme:light dark;supported-color-schemes:light dark;}"
+    "@media (prefers-color-scheme: dark){"
+    ".ws-bg{background-color:#0b1120 !important;}"
+    ".ws-card{background-color:#111827 !important;border-color:#1f2937 !important;}"
+    ".ws-title,.ws-strong{color:#f8fafc !important;}"
+    ".ws-text{color:#e2e8f0 !important;}"
+    ".ws-muted{color:#cbd5e1 !important;}"
+    ".ws-divider{border-bottom-color:#334155 !important;}"
+    ".ws-meta,.ws-footer{background-color:#1e293b !important;border-color:#334155 !important;color:#cbd5e1 !important;}"
+    ".ws-code{background-color:#020617 !important;border:1px solid #334155 !important;}"
+    "}"
+    "[data-ogsb] .ws-bg{background-color:#0b1120 !important;}"
+    "[data-ogsb] .ws-card{background-color:#111827 !important;border-color:#1f2937 !important;}"
+    "[data-ogsc] .ws-title,[data-ogsc] .ws-strong{color:#f8fafc !important;}"
+    "[data-ogsc] .ws-text{color:#e2e8f0 !important;}"
+    "[data-ogsc] .ws-muted{color:#cbd5e1 !important;}"
+    "[data-ogsb] .ws-meta,[data-ogsb] .ws-footer{background-color:#1e293b !important;border-color:#334155 !important;}"
+    "[data-ogsc] .ws-meta,[data-ogsc] .ws-footer{color:#cbd5e1 !important;}"
+    "</style>"
+    "</head>"
+)
+
+
 def _render_html(
     *,
     badge: str,
@@ -375,25 +399,40 @@ def _render_html(
     cli_commands: list[str],
     project_name: str,
     project_id: UUID,
+    is_system_scope: bool = False,
+    granter_label: str = "an authorized Project Manager",
 ) -> str:
-    """Render a clean, table-safe HTML email with strict escaping."""
+    """Render a clean, table-safe, dark-mode-readable HTML email with strict escaping."""
     steps_html = "".join(
-        f'<tr><td style="padding:10px 0;border-bottom:1px solid #e2e8f0;vertical-align:top;">'
-        f'<div style="font-size:14px;font-weight:600;color:#0f172a;margin-bottom:2px;">{html.escape(title)}</div>'
-        f'<div style="font-size:13px;line-height:1.5;color:#475569;">{html.escape(desc)}</div>'
+        f'<tr><td class="ws-divider" style="padding:10px 0;border-bottom:1px solid #e2e8f0;vertical-align:top;">'
+        f'<div class="ws-title" style="font-size:14px;font-weight:600;color:#0f172a;margin-bottom:2px;">{html.escape(title)}</div>'
+        f'<div class="ws-muted" style="font-size:13px;line-height:1.5;color:#475569;">{html.escape(desc)}</div>'
         f"</td></tr>"
         for title, desc in steps
     )
     cli_html = "\n".join(html.escape(cmd) for cmd in cli_commands)
+    if is_system_scope:
+        meta_html = (
+            f'<strong class="ws-strong" style="color:#0f172a;">Scope:</strong> '
+            f"{html.escape(project_name)} (system)"
+        )
+    else:
+        meta_html = (
+            f'<strong class="ws-strong" style="color:#0f172a;">Project:</strong> {html.escape(project_name)}<br/>'
+            f'<strong class="ws-strong" style="color:#0f172a;">Project ID:</strong> '
+            f'<span style="font-family:monospace;">{html.escape(str(project_id))}</span>'
+        )
     return (
-        '<!DOCTYPE html><html lang="en"><body style="margin:0;padding:0;background-color:#f1f5f9;'
+        f'<!DOCTYPE html><html lang="en">{_EMAIL_HEAD}'
+        '<body class="ws-bg" style="margin:0;padding:0;background-color:#f1f5f9;'
         'font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">'
-        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f1f5f9;padding:32px 16px;">'
+        f'<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">{html.escape(intro)}</div>'
+        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" class="ws-bg" style="background-color:#f1f5f9;padding:32px 16px;">'
         '<tr><td align="center">'
-        '<table role="presentation" width="600" cellspacing="0" cellpadding="0" '
+        '<table role="presentation" width="600" cellspacing="0" cellpadding="0" class="ws-card" '
         'style="max-width:600px;width:100%;background-color:#ffffff;border-radius:12px;overflow:hidden;'
         'border:1px solid #e2e8f0;box-shadow:0 4px 12px rgba(15,23,42,0.06);">'
-        '<tr><td style="background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%);padding:28px 32px;">'
+        '<tr><td style="background-color:#0f172a;background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%);padding:28px 32px;">'
         '<div style="font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#94a3b8;font-weight:600;">Workstream &middot; Flow Research</div>'
         f'<div style="margin-top:12px;"><span style="display:inline-block;padding:4px 10px;border-radius:999px;'
         f'background-color:{badge_bg};color:{badge_fg};font-size:11px;font-weight:700;letter-spacing:0.06em;'
@@ -401,22 +440,21 @@ def _render_html(
         f'<h1 style="margin:14px 0 0 0;font-size:22px;line-height:1.3;color:#ffffff;font-weight:700;">{html.escape(heading)}</h1>'
         "</td></tr>"
         '<tr><td style="padding:28px 32px;">'
-        f'<p style="margin:0 0 20px 0;font-size:15px;line-height:1.6;color:#334155;">{html.escape(intro)}</p>'
+        f'<p class="ws-text" style="margin:0 0 20px 0;font-size:15px;line-height:1.6;color:#334155;">{html.escape(intro)}</p>'
         '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:24px;">'
         f"{steps_html}"
         "</table>"
-        '<div style="background-color:#0f172a;border-radius:8px;padding:16px 18px;margin-bottom:20px;">'
+        '<div class="ws-code" style="background-color:#0f172a;border-radius:8px;padding:16px 18px;margin-bottom:20px;">'
         '<div style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:#94a3b8;margin-bottom:8px;font-weight:600;">Quick Start (CLI)</div>'
         f'<pre style="margin:0;font-family:\'SFMono-Regular\',Consolas,\'Liberation Mono\',Menlo,monospace;'
         f'font-size:12.5px;line-height:1.6;color:#e2e8f0;white-space:pre-wrap;word-break:break-all;">{cli_html}</pre>'
         "</div>"
-        '<div style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 16px;font-size:12px;color:#475569;">'
-        f'<strong style="color:#0f172a;">Project:</strong> {html.escape(project_name)}<br/>'
-        f'<strong style="color:#0f172a;">Project ID:</strong> <span style="font-family:monospace;">{html.escape(str(project_id))}</span>'
+        f'<div class="ws-meta" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 16px;font-size:12px;color:#475569;">'
+        f"{meta_html}"
         "</div>"
         "</td></tr>"
-        '<tr><td style="background-color:#f8fafc;border-top:1px solid #e2e8f0;padding:18px 32px;font-size:12px;color:#64748b;line-height:1.5;">'
-        "You received this notification because an authorized Project Manager granted you access in Workstream. "
+        '<tr><td class="ws-footer" style="background-color:#f8fafc;border-top:1px solid #e2e8f0;padding:18px 32px;font-size:12px;color:#64748b;line-height:1.5;">'
+        f"You received this notification because {html.escape(granter_label)} granted you access in Workstream. "
         "Connect using the Workstream CLI, MCP server, or API with your Flow Identity credentials."
         "</td></tr>"
         "</table></td></tr></table></body></html>"
@@ -441,13 +479,13 @@ def build_welcome_email(
             "submissions, and publish structured review decisions."
         )
         steps = [
-            ("1. Review the project guide", "Read the active guide, rubric, and acceptance criteria before picking up reviews."),
-            ("2. Browse queued submissions", "Check pending tasks and submissions from the CLI, MCP, or API."),
-            ("3. Record clear review decisions", "Submit accept, needs_revision, or reject decisions backed by concrete findings."),
+            ("1. Check your next review offer", "Run workstream review current to see your next eligible submission offer or active lease."),
+            ("2. Claim and inspect the review packet", "Claim the submission to lock an immutable review packet, then download the submission and guide."),
+            ("3. Record clear review decisions", "Submit accept, needs_revision, or reject decisions backed by concrete structured findings."),
         ]
         cli_commands = [
-            "workstream me projects",
-            f"workstream project tasks {project_id}",
+            f"workstream review current --project-id {project_id}",
+            "workstream review claim",
         ]
         html_body = _render_html(
             badge="Reviewer Access Active",

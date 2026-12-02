@@ -1,14 +1,17 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -17,10 +20,11 @@ import (
 // Project limits may enforce a smaller allowance.
 const MaxSubmissionZipBytes = 500 * 1024 * 1024
 
-// SubmissionInput carries the contributor's exact assignment and optional project feedback.
+// SubmissionInput carries the contributor's exact assignment, optional project feedback, and optional finding responses JSON.
 type SubmissionInput struct {
-	Assignment string
-	Feedback   *string
+	Assignment           string
+	Feedback             *string
+	FindingResponsesJSON []byte
 }
 
 const MaxSubmissionFeedbackBytes = 4096
@@ -109,9 +113,35 @@ func (c *Client) SubmitSubmission(ctx context.Context, task, key string, input S
 	if input.Feedback != nil {
 		headers.Set("X-Submission-Feedback", *input.Feedback)
 	}
+	var body io.Reader = io.NewSectionReader(source, 0, initial.Size())
+	contentLength := initial.Size()
+	contentType := "application/zip"
+	if len(input.FindingResponsesJSON) > 0 {
+		if !json.Valid(input.FindingResponsesJSON) {
+			return result, errors.New("--finding-responses-file must contain valid JSON")
+		}
+		var buf bytes.Buffer
+		mw := multipart.NewWriter(&buf)
+		if err := mw.WriteField("finding_responses", string(input.FindingResponsesJSON)); err != nil {
+			return result, err
+		}
+		part, err := mw.CreateFormFile("bundle", filepath.Base(source.Name()))
+		if err != nil {
+			return result, err
+		}
+		if _, err := io.Copy(part, io.NewSectionReader(source, 0, initial.Size())); err != nil {
+			return result, err
+		}
+		if err := mw.Close(); err != nil {
+			return result, err
+		}
+		body = bytes.NewReader(buf.Bytes())
+		contentLength = int64(buf.Len())
+		contentType = mw.FormDataContentType()
+	}
 	response, err := c.openBodyRequest(ctx, c.submissionHTTP, http.MethodPost,
 		"/api/v1/tasks/"+url.PathEscape(task)+"/submissions", "",
-		io.NewSectionReader(source, 0, initial.Size()), initial.Size(), key, "application/json", "application/zip", headers)
+		body, contentLength, key, "application/json", contentType, headers)
 	if err != nil {
 		return result, submissionFailure(err)
 	}

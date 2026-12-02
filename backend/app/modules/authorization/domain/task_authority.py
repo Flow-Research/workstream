@@ -23,6 +23,7 @@ TASK_MANAGER_READ_ACTIONS = frozenset({
 TASK_SUBMITTER_ACTIONS = frozenset(
     {
         ActionId.TASK_CLAIM,
+        ActionId.TASK_SKIP,
         ActionId.TASK_GUIDE_READ,
         ActionId.TASK_SUBMISSION_REQUIREMENTS_READ,
         ActionId.TASK_WORK_CONTEXT_READ,
@@ -186,16 +187,21 @@ def task_resource_guard(action: ActionId, resource: TaskAuthorityResourceContext
         and resource.assignment_contributor_id is None
     )
     if resource.replay_assignment_id is not None:
-        if (
-            resource.idempotency_key is None
-            or resource.replay_assignment_id != resource.assignment_id
-        ):
+        if resource.idempotency_key is None:
             return False
         if action is ActionId.TASK_CLAIM:
-            return resource.task_status in {"in_progress", "needs_revision", "evaluation_pending", "review_pending"} and own_assignment
+            return (
+                resource.replay_assignment_id == resource.assignment_id
+                and resource.task_status in {"in_progress", "needs_revision", "evaluation_pending", "review_pending"}
+                and own_assignment
+            )
+        if action is ActionId.TASK_SKIP:
+            return True
         return False
     if action is ActionId.TASK_CLAIM:
         return unassigned_ready
+    if action is ActionId.TASK_SKIP:
+        return resource.task_status == "in_progress" and own_assignment
     if action in TASK_CONTRIBUTOR_READ_ACTIONS:
         return unassigned_ready or own_assignment
     if action is ActionId.TASK_GUIDE_READ:

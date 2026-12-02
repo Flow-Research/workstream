@@ -1,7 +1,7 @@
 """Add global per-contributor NGN bank payout accounts with single active default.
 
-Revision ID: 0011_contributor_bank_accounts
-Revises: 0010_finance_authority
+Revision ID: 0014_contributor_bank_accounts
+Revises: 0013_finance_authority
 Create Date: 2026-11-30
 """
 
@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0011_contributor_bank_accounts"
-down_revision = "0010_finance_authority"
+revision = "0014_contributor_bank_accounts"
+down_revision = "0013_finance_authority"
 branch_labels = None
 depends_on = None
 
@@ -85,4 +85,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    raise NotImplementedError("0011_contributor_bank_accounts is forward-only")
+    raise NotImplementedError("0014_contributor_bank_accounts is forward-only")

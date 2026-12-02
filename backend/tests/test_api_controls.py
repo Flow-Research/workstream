@@ -488,7 +488,7 @@ def test_raw_submission_headers_preserve_declared_limit_without_optional_feedbac
     ([], [b"x-task-assignment-id"], 422, "submission_packet_invalid"),
     ([(b"idempotency-key", b"private-input")], [b"idempotency-key"], 422, "submission_packet_invalid"),
     ([(b"x-task-assignment-id", b"private-input")], [b"x-task-assignment-id"], 422, "submission_packet_invalid"),
-    ([(b"content-type", b"multipart/form-data")], [b"content-type"], 415, "submission_media_type_unsupported"),
+    ([(b"content-type", b"text/plain")], [b"content-type"], 415, "submission_media_type_unsupported"),
     ([(b"content-encoding", b"gzip")], [], 415, "submission_media_type_unsupported"),
     ([(b"content-length", b"12"), (b"transfer-encoding", b"chunked")], [], 422, "submission_packet_invalid"),
     ([(b"transfer-encoding", b"gzip, chunked")], [], 422, "submission_packet_invalid"),

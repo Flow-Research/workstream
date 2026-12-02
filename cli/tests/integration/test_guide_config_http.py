@@ -47,7 +47,7 @@ def review_reply(body=None, generation=1, predecessor=None):
             "max_active_review_leases_per_reviewer", 1
         ),
         "self_review_allowed": body.get("self_review_allowed", False),
-        "reject_policy": body.get("reject_policy", "close_task"),
+        "reject_policy": "return_to_ready",
         "finding_evidence_requirement": body.get(
             "finding_evidence_requirement", "optional"
         ),

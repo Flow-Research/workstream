@@ -180,7 +180,7 @@ def test_task_write_text_is_complete_and_escaped(cli):
 
 def test_task_write_arguments_fail_before_network(cli):
     with http_fixture() as (origin, _response, requests):
-        for action in ("claim",):
+        for action in ("claim", "skip"):
             for selector, key, flags in (
                 ("not-uuid", KEY, ()),
                 (TASK + "/start", KEY, ()),
@@ -366,7 +366,7 @@ def test_task_write_uncertainty_and_no_retry(cli):
 
 
 def test_task_posts_are_not_replayed_after_http2_goaway(cli, tmp_path):
-    for action in ("claim",):
+    for action in ("claim", "skip"):
         with goaway_fixture(tmp_path) as (origin, env, bodies, connections):
             result = cli(
                 origin,
@@ -394,3 +394,26 @@ def test_removed_task_start_command_sends_no_request(cli):
     with http_fixture() as (origin, _response, requests):
         assert_failure(invoke(cli, origin, "start"), "invalid_arguments", 2)
         assert requests == []
+
+
+def test_task_skip_sends_exact_request_and_renders_released_assignment(cli):
+    with http_fixture() as (origin, response, requests):
+        payload = body("claim")
+        payload["task"]["status"] = "ready"
+        payload["assignment"]["status"] = "skipped"
+        payload["assignment"]["released_at"] = "2026-08-12T10:15:00Z"
+        response["body"] = json.dumps(payload).encode()
+        result = invoke(
+            cli, origin, "skip", "--reason", "Missing context", output="text"
+        )
+        assert result.returncode == 0 and result.stderr == "", result.stderr
+        assert "Assignment status: skipped" in result.stdout
+        assert "Released at: 2026-08-12T10:15:00Z" in result.stdout
+        assert requests == [
+            ("POST", f"/api/v1/tasks/{TASK}/skip", "Bearer " + TOKEN),
+        ]
+        assert response["commands"][-1] == (
+            "application/json",
+            [KEY],
+            {"reason": "Missing context"},
+        )

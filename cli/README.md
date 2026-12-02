@@ -18,9 +18,26 @@ invited email and password and change a temporary password if required. Then run
 `workstream whoami` or any authorized command. No repository login helper is needed.
 
 The CLI stores credentials in the operating system credential store and refreshes
-them when needed. Linux requires an unlocked Secret Service; macOS uses Keychain
-and Windows uses Credential Manager. No plaintext fallback is provided. Run
-`workstream logout` to remove the login and close its refresh session.
+short-lived 5-minute access tokens automatically using single-use rotating
+refresh tokens (`offline_access`: up to 30 days idle / 90 days max). Linux
+requires an unlocked Secret Service; macOS uses Keychain and Windows uses
+Credential Manager. No silent plaintext fallback is provided.
+
+For headless Unix environments (Linux containers, remote SSH, or sandboxed AI
+agents without a browser or OS keychain), run OAuth 2.0 Device Authorization
+Grant with the explicit opt-in `0600` file store (Windows always uses Credential
+Manager):
+
+```bash
+export WORKSTREAM_CREDENTIAL_STORE=file
+workstream login --device --store file
+```
+
+Open the displayed Flow Identity URL on any browser, enter the one-time code,
+and approve the session. Subsequent commands read and refresh the `0600` session
+file when `WORKSTREAM_CREDENTIAL_STORE=file` is set (or pass `--store file` to
+`logout` / `auth token`). Run `workstream logout` to remove the login and close
+its refresh session.
 
 `workstream auth token` explicitly prints a current API bearer token for your own
 API client. Treat that output as a secret. API-only users can instead use the
@@ -217,6 +234,7 @@ the [terminal presentation contract](../docs/design/cli-terminal-experience.md).
 | `workstream me summary [--project UUID]` | `GET /api/v1/actors/me/summary` |
 | `workstream task show TASK_ID` | `GET /api/v1/tasks/TASK_ID` |
 | `workstream task claim TASK_ID --idempotency-key UUID` | `POST /api/v1/tasks/TASK_ID/claim` |
+| `workstream task skip TASK_ID --idempotency-key UUID` | `POST /api/v1/tasks/TASK_ID/skip` |
 | `workstream operations task list PROJECT_ID [--limit N] [--cursor TOKEN]` | `GET /api/v1/operations/projects/PROJECT_ID/tasks` |
 | `workstream operations task locked-context PROJECT_ID TASK_ID` | `GET /api/v1/operations/projects/PROJECT_ID/tasks/TASK_ID/locked-context` |
 | `workstream task context TASK_ID` | `GET /api/v1/tasks/TASK_ID/work-context` |
@@ -2321,3 +2339,27 @@ python cli/tests/journey/pre_qualification.py \
   "$WORKSTREAM_CLI_JOURNEY_EVIDENCE/pre-qualification-client.json" \
   "$OWNED_NATIVE_TRACE"
 ```
+
+## Human Review Workflow
+
+Reviewers with an active project `reviewer` role grant can inspect offers, claim
+immutable review packets, download locked submission/guide files, and submit
+`accept`, `needs_revision`, or `reject` decisions:
+
+```sh
+workstream review current --project-id PROJECT_ID
+workstream review claim --project-id PROJECT_ID --queue-entry-id UUID --idempotency-key UUID
+workstream review context LEASE_ID
+workstream review download-submission LEASE_ID --out submission.zip
+workstream review download-guide LEASE_ID INGEST_ID --out guide.md
+workstream review decide LEASE_ID --payload-file decision.json --idempotency-key UUID
+workstream review release LEASE_ID --reason "..." --idempotency-key UUID
+workstream review decline-preference QUEUE_ENTRY_ID --idempotency-key UUID
+workstream review chain TASK_ID [--limit 20] [--cursor CURSOR]
+```
+
+Operators can inspect and force-release active leases via
+`workstream operations review queue PROJECT_ID` and
+`workstream operations review force-release LEASE_ID --reason "..." --idempotency-key UUID`.
+Contributors resubmitting after a human `needs_revision` decision may attach
+structured finding responses via `workstream task submit --finding-responses-file responses.json`.

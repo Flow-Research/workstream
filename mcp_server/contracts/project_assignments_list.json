@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "46ed4bfe6d6dbc042392e054ee4a3167f46ff63f430b6780b368beb7e009e314",
+  "canonical_sha256": "ad48e68e661f627d5863389b926590d81807fd4719929bf9be7c1c8d3345239d",
   "components": {
     "schemas": {
       "ApiError": {
@@ -142,6 +142,7 @@
                 "enum": [
                   "revision_deadline_expired",
                   "revision_limit_reached",
+                  "human_review_rejected",
                   "checker_coverage_incomplete"
                 ],
                 "type": "string"
@@ -443,9 +444,11 @@
             "enum": [
               "active",
               "completed",
+              "skipped",
               "revision_expired",
               "revision_exhausted",
-              "authority_revoked"
+              "authority_revoked",
+              "review_rejected"
             ],
             "title": "Assignment Status",
             "type": "string"

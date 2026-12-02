@@ -27,7 +27,6 @@ class AwardDefinitionFacts(BaseModel):
     project_id: UUID
     contribution_policy_version_id: UUID
     contribution_type: Literal["accepted_submission"]
-
     instrument_type: CompensationInstrumentType
     unit_code: str = Field(min_length=1, max_length=32)
     quantity: _Quantity

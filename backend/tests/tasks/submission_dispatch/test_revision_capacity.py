@@ -222,64 +222,6 @@ async def test_two_revisions_then_public_and_sql_refusal(
             assert rows[2].supersedes_submission_id == rows[1].id
 
 
-async def test_coverage_return_spends_no_round_under_a_zero_revision_policy(
-    tmp_path, isolated_database_env, monkeypatch,
-):
-    """With no revisions allowed, a coverage return v1 still returns the work.
-
-    It neither exhausts nor spends round zero, so v2 is the initial attempt and
-    its genuine failure exhausts the assignment immediately. Counting the
-    coverage return would make v2 a round beyond the policy instead.
-    """
-    from types import SimpleNamespace
-    from app.modules.tasks.models import SubmissionDispatch
-    from tests.retained_material_fixtures import finalize_retained_intake
-    from app.modules.tasks.revision.models import TaskRevisionPreparation
-    from tests.tasks.submission_dispatch.test_revision_exhaustion import terminal_facts
-
-    async with remediation_source(
-        tmp_path, isolated_database_env, human_review_required=False, findings=COVERAGE_GAP,
-        max_revision_rounds=0,
-    ) as h:
-        await _fixture_revision_context(h)
-        async with h.factory() as session:
-            first = await session.get(TaskRevisionPreparation, h.revision_preparation_id)
-            assert (first.next_revision_round, first.max_revision_rounds) == (0, 0)
-            assert first.deadline_at is not None and first.outcome != "blocked"
-        route = f"/api/v1/tasks/{h.request.task_id}/submissions"
-        async with _client(h, monkeypatch, isolated_database_env) as client:
-            h.data = revision_archive(h.data)
-            settings, errors, calls = await _revision_http_runtime(h, client, tmp_path, monkeypatch, h.data)
-            headers = _revision_upload_headers(h)
-            response = await client.post(route, headers=headers, content=h.data)
-            assert response.status_code == 202, response.text
-            accepted = response.json()
-            assert accepted["status"] == "accepted" and accepted["replayed"] is False
-            assert len(calls) == 1 and not errors, errors
-            submission_id = await finalize_retained_intake(h.factory, SimpleNamespace(
-                operation_id=UUID(accepted["operation_id"]), store=h.store.wrapped,
-                namespace=h.namespace, settings=settings))
-            async with h.factory() as session:
-                h.created = (await session.get(SubmissionDispatch, submission_id)).result()
-                assert h.created.submission_version == 2
-            outcome = await _fail_current_submission(h, terminal=True)
-            receipt = await terminal_facts(h, outcome, expected_round=0)
-            async with h.factory() as session:
-                assert (await session.execute(text(
-                    "SELECT array_agg(attempt_status ORDER BY version), "
-                    "array_agg(coalesce(status_reason, '-') ORDER BY version), "
-                    "array_agg(decided_at ORDER BY version) FROM public.submissions"
-                ))).one() == (
-                    ["needs_revision", "rejected"],
-                    ["checker_coverage_incomplete", "revision_limit_reached"],
-                    [first.requested_at, receipt.exhausted_at],
-                )
-            replay = await client.post(route, headers=headers, content=h.data)
-            assert replay.status_code == 202, replay.text
-            assert replay.json() == dict(accepted, replayed=True)
-            assert len(calls) == 1
-
-
 def test_revision_projection_preserves_deadline_and_distinguishes_policy_changes():
     """JSON recovery preserves exact UUIDs, deadlines and bounded contributor changes."""
     from datetime import UTC, datetime, timedelta

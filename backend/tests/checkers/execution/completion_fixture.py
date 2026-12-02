@@ -23,7 +23,7 @@ async def completed_evidence(
     ``findings`` replaces the default single error finding; the verdict follows
     the contract (failed exactly when an error finding exists).
     """
-    if recommendation not in {"allow_review", "needs_revision"}:
+    if recommendation not in {"allow_review", "needs_revision", "not_evaluated"}:
         raise ValueError("selected completion recommendation is unsupported")
     failed = recommendation == "needs_revision"
     verdict = (

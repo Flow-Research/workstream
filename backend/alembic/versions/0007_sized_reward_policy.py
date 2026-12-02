@@ -5,8 +5,8 @@ import re
 from alembic import op
 from sqlalchemy import text
 
-revision = "0004_sized_reward_policy"
-down_revision = "0003_guide_doc_upload_auth"
+revision = "0007_sized_reward_policy"
+down_revision = "0006_human_revision_responses"
 branch_labels = None
 depends_on = None
 

@@ -23,7 +23,7 @@ from scripts.run_isolated_tests import LOOPBACK, NAME_RE, ROLE_RE
 DDL_LOCK_DIRECTORY = Path("/tmp")
 # Match the PostgreSQL 16 engine used by Backend CI. Catalog identity rendering
 # differs across major versions; regenerate only after comparing actual objects.
-EXPECTED_PUBLIC_SCHEMA_SHA256 = "9886f2396bfe5bad4fa2072140ce77d38b68580c77280d34060f9c65adfe4f29"
+EXPECTED_PUBLIC_SCHEMA_SHA256 = "c0bddbf4cd9a225e315f5724fcd91a97ce975936368d2289ad6ea519ecf6ed7c"
 PROTECTED_TEST_TABLES = (
     "alembic_version",
     "iso_4217_currency_codes",
@@ -157,7 +157,9 @@ RESETTABLE_TEST_TABLES = (
     "reviews",
     "review_findings",
     "finding_resolutions",
+    "submission_finding_responses",
     "review_decision_requests",
+    "review_command_requests",
     "review_packet_manifests",
     "review_packet_guide_items",
     "review_leases",
@@ -279,7 +281,9 @@ TRUNCATE_GUARDED_TABLES = (
     "reviews",
     "review_findings",
     "finding_resolutions",
+    "submission_finding_responses",
     "review_decision_requests",
+    "review_command_requests",
     "review_packet_manifests",
     "review_packet_guide_items",
     "review_leases",

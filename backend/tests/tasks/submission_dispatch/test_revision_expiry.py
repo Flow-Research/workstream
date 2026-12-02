@@ -30,7 +30,7 @@ from app.modules.tasks.api.revision_expiry import (
     TaskRevisionExpiryAuthorityFacts, revision_expiry_resource_digest,
 )
 from app.modules.tasks.revision.expiry_event import revision_expiry_event
-from app.modules.tasks.revision.models import TaskRevisionExpiration, TaskRevisionPreparation
+from app.modules.tasks.revision.models import TaskRevisionExpiration
 from app.modules.tasks.repository import TaskRepository
 from tests.auth_concurrency_support import wait_for_named_database_lock
 from tests.tasks.post_submit_routing.remediation_support import remediation_source, no_economic_effects
@@ -360,91 +360,6 @@ async def test_due_failure_auto_rejects_and_releases_with_immutable_receipt(
                 "SELECT public.task_revision_expired_assignment_current(:assignment,:submission)"
             ), {"assignment": h.request.assignment_id,
                  "submission": h.created.submission_id}) is True
-
-
-async def test_late_coverage_return_inherits_the_expired_window_and_expires_once(
-    tmp_path, isolated_database_env, monkeypatch,
-):
-    """A second coverage return routed after the first deadline is blocked, not stuck.
-
-    Both coverage sources share one deadline: the superseded first source's
-    expiry acknowledges without effect and only the second attempt is rejected.
-    """
-    from app.modules.tasks.models import SubmissionDispatch
-    from app.modules.artifacts.intake.models import SubmissionIntakeOperation
-    from tests.retained_material_fixtures import finalize_retained_intake
-    from tests.tasks.submission_dispatch.test_revision_capacity import (
-        COVERAGE_GAP, _fail_current_submission, _revision_http_runtime, _revision_upload_headers,
-    )
-
-    async with remediation_source(
-        tmp_path, isolated_database_env, human_review_required=False, findings=COVERAGE_GAP,
-    ) as h:
-        first_id = h.created.submission_id
-        first_source, first_window, first_event = await expire_retained_revision(
-            h, monkeypatch=monkeypatch, isolated_database_env=isolated_database_env,
-            deliver=False, window_seconds=75,
-        )
-        async with _client(h, monkeypatch, isolated_database_env) as client:
-            data = revision_archive(h.data)
-            settings, errors, calls = await _revision_http_runtime(h, client, tmp_path, monkeypatch, data)
-            created = await client.post(
-                f"/api/v1/tasks/{h.request.task_id}/submissions",
-                headers=_revision_upload_headers(h), content=data,
-            )
-            assert created.status_code == 202, created.text
-            assert len(calls) == 1 and not errors, errors
-        deadline = datetime.fromisoformat(first_window["deadline_at"])
-        assert datetime.fromisoformat(created.json()["accepted_at"].replace("Z", "+00:00")) < deadline
-        async with h.factory() as session:
-            remaining = (deadline - await session.scalar(select(func.clock_timestamp()))).total_seconds()
-        await asyncio.sleep(max(0, remaining) + 0.5)
-        submission_id = await finalize_retained_intake(h.factory, SimpleNamespace(
-            operation_id=UUID(created.json()["operation_id"]), store=h.store.wrapped,
-            namespace=h.namespace, settings=settings))
-        async with h.factory() as session:
-            h.created = (await session.get(SubmissionDispatch, submission_id)).result()
-            assert h.created.submission_version == 2
-            operation = await session.get(SubmissionIntakeOperation, UUID(created.json()["operation_id"]))
-            assert operation.finalized_submission_id == str(submission_id)
-            assert operation.finalized_at >= deadline
-        await _fail_current_submission(h, findings=COVERAGE_GAP, route=False)
-        second_source = await _fixture_revision_context(h)
-        async with h.factory() as session:
-            window = await session.get(TaskRevisionPreparation, h.revision_preparation_id)
-            # The inherited window has passed: routing commits a blocked preparation.
-            assert (window.outcome, window.blocked_reason, window.next_revision_round) == (
-                "blocked", "revision_deadline_expired", 0,
-            )
-            assert (window.requested_at, window.deadline_at) == (
-                datetime.fromisoformat(first_window["requested_at"]), deadline,
-            )
-            second_event = await session.scalar(select(OutboxEvent.event_id).where(
-                OutboxEvent.event_type == REVISION_EXPIRY_EVENT,
-                OutboxEvent.idempotency_key == f"task.revision.expire:{second_source}",
-            ))
-        for event_id in (first_event, second_event):
-            delivered = await h.expiry_delivery.deliver(
-                event_id, h.request.project_id, "shared-deadline-expiry",
-            )
-            assert delivered is not None
-            assert json.loads(delivered.outcome_json)["delivery_state"] == "acknowledged", (
-                delivered.outcome_json, getattr(h, "expiry_handler_error", None),
-            )
-        async with h.factory() as session:
-            receipts = (await session.scalars(select(TaskRevisionExpiration))).all()
-            assert [receipt.routing_manifest_id for receipt in receipts] == [second_source]
-            assert first_source != second_source
-            attempts = (await session.execute(text(
-                "SELECT id, attempt_status, status_reason FROM public.submissions ORDER BY version"
-            ))).all()
-            assert [(str(row[0]), row[1], row[2]) for row in attempts] == [
-                (str(first_id), "needs_revision", "checker_coverage_incomplete"),
-                (str(h.created.submission_id), "rejected", "revision_deadline_expired"),
-            ]
-            assert await session.scalar(text(
-                "SELECT status FROM public.workstream_tasks WHERE id=:id"
-            ), {"id": h.request.task_id}) == "ready"
 
 
 async def test_expiry_replays_one_receipt_when_effect_commits_before_ack(

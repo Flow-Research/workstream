@@ -143,10 +143,11 @@ def test_project_role_invalid_decisions_send_no_request(cli, tmp_path):
             b'{"reason":"first",' + json.dumps(INPUT)[1:].encode(),
         ]
         for key in INPUT:
-            invalid += [
-                json.dumps({k: v for k, v in INPUT.items() if k != key}).encode(),
-                json.dumps(INPUT | {key: None}).encode(),
-            ]
+            if key != "qualification":
+                invalid.append(
+                    json.dumps({k: v for k, v in INPUT.items() if k != key}).encode()
+                )
+            invalid.append(json.dumps(INPUT | {key: None}).encode())
         for key in QUALIFICATION:
             for value in (None, [None] if key.endswith("refs") else {}):
                 invalid.append(

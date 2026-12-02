@@ -6,8 +6,8 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
 
-revision = "0007_fulfillment_roots"
-down_revision = "0006_selected_task_reward"
+revision = "0010_fulfillment_roots"
+down_revision = "0009_selected_task_reward"
 branch_labels = None
 depends_on = None
 
@@ -251,10 +251,10 @@ def _lifecycle_custody():
                 ("t.generation>0 AND", "t.generation>0 AND "
                  "(t.phase<>'live' OR t.fulfillment_source_instance_id IS NOT NULL) AND"),
                 ("public.project_guide_projection_canonical_json(pg_catalog.jsonb_build_object(\n"
-                 "      'singleton_id',", "public.project_guide_projection_canonical_json("
+                 "              'singleton_id',", "public.project_guide_projection_canonical_json("
                  "pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(\n"
-                 "      'fulfillment_source_instance_id',t.fulfillment_source_instance_id::text,\n"
-                 "      'singleton_id',"),
+                 "              'fulfillment_source_instance_id',t.fulfillment_source_instance_id::text,\n"
+                 "              'singleton_id',"),
                 (f"'manifest','{_MANIFEST}')), 'UTF8'", f"'manifest','{_MANIFEST}'))), 'UTF8'"),
             )
             body = _edited(body, edits)

@@ -669,3 +669,10 @@ def accepted_submission_creation_service(session, *, settings, admissions):
         admissions=_ArtifactAdmissionAdapter(admissions), evaluations=evaluation_coordinator(session),
         events=outbox_append(session),
     )
+
+
+def human_needs_revision_hook():
+    """Expose TASK's atomic human-review needs_revision hook via its composition root."""
+    from app.modules.tasks.revision.human_revision import apply_human_needs_revision
+
+    return apply_human_needs_revision

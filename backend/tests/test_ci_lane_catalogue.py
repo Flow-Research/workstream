@@ -326,12 +326,12 @@ def test_semantic_family_membership_has_an_independent_fingerprint() -> None:
     """A catalogue-internal move across semantic families must fail this contract."""
     expected = {
         "shared": (
-            286,
-            "00050f9022a6587cda2e1ac4609577427c33ad3f982f71200a5126a6ad6b44be",
+            287,
+            "477e5bf5052ccc98963f6caf0951664fdd186e1c15c022be1531e9d3cc375ce1",
         ),
         "project": (
-            246,
-            "5f895010025e228403a282080ba5a22b312992ad743110f3b2506958b5f15a42",
+            251,
+            "4797fd06c9c5cd24f303677dad9ef769d1937dd3bbf2a55bf0f0b628c1335bb0",
         ),
         "task": (
             92,
@@ -398,9 +398,9 @@ def test_project_lane_ownership_has_an_independent_fingerprint() -> None:
         )
         + "\n"
     )
-    assert len(catalogue.PROJECT_PARTITIONED_MODULES) == 246
+    assert len(catalogue.PROJECT_PARTITIONED_MODULES) == 251
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        "cc4999972e2ccbd9672ff51fa8a48000918c958e2cf82152e7bdddc0d7849ff7"
+        "458ffbce7dc871741440d6a58b44d9688f28d3da1497380ccb1117801ea74bda"
     )
 
 

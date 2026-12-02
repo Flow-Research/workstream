@@ -71,6 +71,7 @@ def source():
         "source_result_digest": SHA,
         "source_finalize_evidence_id": EVIDENCE,
         "source_generation": 1,
+        "retry_source_kind": "infrastructure_failure",
         "failure_code": "external_checker_unavailable",
     }
 

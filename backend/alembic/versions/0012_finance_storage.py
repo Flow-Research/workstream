@@ -2,8 +2,8 @@
 
 from alembic import op
 
-revision = "0009_finance_storage"
-down_revision = "0008_fulfillment_evidence"
+revision = "0012_finance_storage"
+down_revision = "0011_fulfillment_evidence"
 branch_labels = None
 depends_on = None
 

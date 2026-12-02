@@ -302,6 +302,7 @@ ACTION_DEFINITIONS = (
         ActionOwner.TASK_CHECKER_CLEANUP,
     ),
     _active(ActionId.TASK_CLAIM, PermissionId.TASK_CLAIM, ActionOwner.TASK_PROJECT_GRANT),
+    _active(ActionId.TASK_SKIP, PermissionId.TASK_CLAIM, ActionOwner.TASK_PROJECT_GRANT),
     _active(
         ActionId.TASK_WORK_CONTEXT_READ,
         PermissionId.TASK_QUEUE_READ,

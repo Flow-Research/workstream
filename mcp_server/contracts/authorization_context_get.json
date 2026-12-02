@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "33f2c58b37240f3d7beaef2703ac938c03bb8ff3e2591105163e0284f0cc4555",
+  "canonical_sha256": "cfeda8142d10b60b414737b44c248c73fbdf4ce2530ad94193d5578e2db053b2",
   "components": {
     "schemas": {
       "ActionId": {
@@ -27,6 +27,7 @@
           "project.task.publish",
           "project.task.revision.repair",
           "task.claim",
+          "task.skip",
           "task.read",
           "task.submission_requirements.read",
           "project.task.read",
@@ -688,7 +689,6 @@
   "source": {
     "method": "GET",
     "openapi_version": "3.1.0",
-    "path": "/api/v1/actors/me/authorization-context",
-    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
+    "path": "/api/v1/actors/me/authorization-context"
   }
 }

@@ -148,7 +148,7 @@ async def test_review_contribution_foreign_source_substitutions(tmp_path, isolat
 
 async def test_reviewer_award_definition_substitution(tmp_path, isolated_database_env):
     async with reviewer_contribution_source(tmp_path, isolated_database_env, paid=True) as h:
-        async with h.factory() as session, session.begin():
+        async with h.factory() as session:
             await insert_record(session, h.reviewer_record)
             (money,) = await award_values(session, h.reviewer_record)
         async with h.factory() as session:
@@ -184,6 +184,7 @@ async def test_reviewer_award_definition_substitution(tmp_path, isolated_databas
             storage_settings=h.settings,
         ) as foreign:
             async with h.factory() as session:
+                await insert_record(session, h.reviewer_record)
                 foreign_money = (await award_values(session, foreign.reviewer_record))[0]
                 for change in (
                     {"project_id": foreign_money["project_id"]},
@@ -284,20 +285,24 @@ async def test_reviewer_source_and_award_uniqueness_race(
     async with reviewer_contribution_source(
         tmp_path, isolated_database_env, paid=kind == "award"
     ) as h:
-        async with h.factory() as session:
-            award = (await award_values(session, h.reviewer_record))[0] if kind == "award" else None
-            if award:
+        if kind == "award":
+            async with h.factory() as session, session.begin():
                 await insert_record(session, h.reviewer_record)
-                await session.commit()
-        first_id = h.reviewer_record.id if kind == "contribution" else award["id"]
+                awards = await award_values(session, h.reviewer_record)
+                for item in awards:
+                    await insert_award(session, item)
+            async with h.factory() as session:
+                with pytest.raises(DBAPIError, match="uq_.*"):
+                    async with session.begin():
+                        await insert_award(session, awards[0], id=new_record_id())
+                assert len(await rows(session, "compensation_awards")) == len(awards)
+            return
+        first_id = h.reviewer_record.id
         duplicate_id = new_record_id()
         ready = asyncio.Future()
 
         async def insert_candidate(session, identity):
-            if kind == "contribution":
-                await insert_record(session, h.reviewer_record, id=identity)
-            else:
-                await insert_award(session, award, id=identity)
+            await insert_record(session, h.reviewer_record, id=identity)
 
         async def competitor():
             async with h.factory() as session:

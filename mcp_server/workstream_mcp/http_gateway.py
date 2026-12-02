@@ -468,6 +468,7 @@ TASK_EXECUTION_OPERATIONS = {
         200,
     ),
     "task_claim": ("POST", "/api/v1/tasks/{task_id}/claim", 200),
+    "task_skip": ("POST", "/api/v1/tasks/{task_id}/skip", 200),
     "task_work_context_get": ("GET", "/api/v1/tasks/{task_id}/work-context", 200),
     "task_assignment_get": ("GET", "/api/v1/actors/me/assignments/{assignment_id}", 200),
     "project_contributor_guide_get": (
@@ -515,6 +516,7 @@ TASK_EXECUTION_OPERATIONS = {
 _TASK_EXECUTION_MUTATIONS = frozenset(
     {
         "task_claim",
+        "task_skip",
         "submission_upload_authorize",
     }
 )
@@ -902,12 +904,15 @@ class WorkstreamGateway:
             data.get(key) == value for key, value in expected.items()
         )
         if issue:
+            expected_actor = arguments["body"].get("target_actor_profile_id")
+            actor_matches = (
+                self._same_uuid(data.get("actor_profile_id"), expected_actor)
+                if expected_actor is not None
+                else self._is_uuid(data.get("actor_profile_id"))
+            )
             matches = (
                 matches
-                and self._same_uuid(
-                    data.get("actor_profile_id"),
-                    arguments["body"]["target_actor_profile_id"],
-                )
+                and actor_matches
                 and data.get("role") == arguments["body"]["role"]
             )
         else:
@@ -1720,7 +1725,7 @@ class WorkstreamGateway:
             )
         if name == "task_submission_requirements_get":
             return cls._same_uuid(data.get("task_id"), task_id)
-        if name == "task_claim":
+        if name in {"task_claim", "task_skip"}:
             task = data.get("task")
             assignment = data.get("assignment")
             return (
@@ -2242,6 +2247,14 @@ class WorkstreamGateway:
         ) == int(generation) + 1
 
     @staticmethod
+    def _is_uuid(candidate: object) -> bool:
+        try:
+            UUID(str(candidate))
+            return True
+        except (TypeError, ValueError):
+            return False
+
+    @staticmethod
     def _same_uuid(candidate: object, expected: str) -> bool:
         try:
             return UUID(str(candidate)) == UUID(expected)
@@ -2733,6 +2746,209 @@ class WorkstreamGateway:
             violations=violations,
             violations_truncated=violations_truncated,
         )
+
+    async def review_operation(
+        self,
+        name: str,
+        bearer: str,
+        arguments: dict[str, Any],
+        correlation_id: str | None = None,
+    ) -> GatewayResult:
+        """Forward one bounded human-review JSON operation to its exact public route."""
+        method = "GET"
+        path = ""
+        params: dict[str, str] | None = None
+        json_body: dict[str, Any] | None = None
+        idempotency_key: str | None = None
+        expected_statuses: tuple[int, ...] = (200,)
+        if name == "review_current":
+            path = "/api/v1/reviews/current"
+            if "project_id" in arguments:
+                params = {"project_id": arguments["project_id"]}
+        elif name == "review_claim":
+            method = "POST"
+            path = "/api/v1/reviews/claim"
+            idempotency_key = arguments["idempotency_key"]
+            json_body = {
+                k: arguments[k] for k in ("queue_entry_id", "project_id") if k in arguments
+            }
+            expected_statuses = (200, 201)
+        elif name == "review_context":
+            path = f"/api/v1/reviews/leases/{arguments['lease_id']}/context"
+        elif name == "review_release":
+            method = "POST"
+            path = f"/api/v1/reviews/leases/{arguments['lease_id']}/release"
+            idempotency_key = arguments["idempotency_key"]
+            json_body = {"reason": arguments["reason"]}
+        elif name == "review_decline_preference":
+            method = "POST"
+            path = f"/api/v1/reviews/queues/{arguments['queue_entry_id']}/decline-preference"
+            idempotency_key = arguments["idempotency_key"]
+            json_body = {}
+        elif name == "review_decide":
+            method = "POST"
+            path = f"/api/v1/reviews/leases/{quote(arguments['lease_id'], safe='')}/decision"
+            idempotency_key = arguments["idempotency_key"]
+            json_body = {
+                "decision": arguments["decision"],
+                "summary": arguments["summary"],
+                "findings": arguments.get("findings", []),
+                "resolutions": arguments.get("resolutions", []),
+            }
+            expected_statuses = (200, 201)
+        elif name == "review_chain":
+            path = f"/api/v1/tasks/{arguments['task_id']}/review-chain"
+            params = {}
+            if "limit" in arguments:
+                params["limit"] = str(arguments["limit"])
+            if "cursor" in arguments:
+                params["cursor"] = arguments["cursor"]
+            if not params:
+                params = None
+        else:
+            return GatewayResult(failure=SafeFailure("unknown_tool", status=404))
+
+        request_id = correlation_id or str(uuid4())
+        headers = {
+            "Authorization": bearer,
+            "Accept": "application/json",
+            "Accept-Encoding": "identity",
+            "X-Request-ID": request_id,
+        }
+        if idempotency_key is not None:
+            headers["Idempotency-Key"] = idempotency_key
+        if json_body is not None:
+            headers["Content-Type"] = "application/json"
+        try:
+            async with asyncio.timeout(self._settings.total_timeout_seconds):
+                async with self._slots:
+                    async with self._client.stream(
+                        method, path, headers=headers, params=params, json=json_body
+                    ) as resp:
+                        body = await self._bounded_body(resp)
+                        if resp.status_code not in expected_statuses:
+                            return GatewayResult(
+                                failure=self._api_failure(resp.status_code, body, request_id)
+                            )
+                        payload = json.loads(body)
+                        if not isinstance(payload, dict):
+                            return GatewayResult(
+                                failure=SafeFailure("invalid_api_response", status=502)
+                            )
+                        return GatewayResult(data=payload)
+        except TimeoutError:
+            return GatewayResult(
+                failure=SafeFailure("workstream_timeout", status=504, retryable=True)
+            )
+        except ResponseTooLarge:
+            if method != "GET":
+                return GatewayResult(
+                    failure=SafeFailure(
+                        "workstream_execution_uncertain",
+                        status=502,
+                        retryable=True,
+                        correlation_id=request_id,
+                    )
+                )
+            return GatewayResult(
+                failure=SafeFailure(
+                    "workstream_response_too_large",
+                    status=502,
+                    correlation_id=request_id,
+                )
+            )
+        except httpx.HTTPError:
+            return GatewayResult(
+                failure=SafeFailure("workstream_unavailable", status=503, retryable=True)
+            )
+        except ValueError:
+            return GatewayResult(failure=SafeFailure("invalid_api_response", status=502))
+
+    async def review_packet_read(
+        self,
+        bearer: str,
+        arguments: dict[str, Any],
+        correlation_id: str | None = None,
+    ) -> GatewayResult:
+        """Read one bounded HTTP 206 byte range (<= 1 MiB) from a locked review packet."""
+        import base64
+        import re
+
+        lease_id = arguments["lease_id"]
+        offset = int(arguments["offset"])
+        max_bytes = int(arguments["max_bytes"])
+        end = offset + max_bytes - 1
+        lease_seg = quote(lease_id, safe="")
+        if arguments["member_kind"] == "submission":
+            path = f"/api/v1/reviews/leases/{lease_seg}/packet/submission"
+        else:
+            ingest_seg = quote(arguments["ingest_id"], safe="")
+            path = f"/api/v1/reviews/leases/{lease_seg}/packet/guide-items/{ingest_seg}"
+        request_id = correlation_id or str(uuid4())
+        headers = {
+            "Authorization": bearer,
+            "Accept-Encoding": "identity",
+            "Range": f"bytes={offset}-{end}",
+            "X-Request-ID": request_id,
+        }
+        try:
+            async with asyncio.timeout(self._settings.total_timeout_seconds):
+                async with self._slots:
+                    async with self._client.stream("GET", path, headers=headers) as resp:
+                        if resp.status_code != 206:
+                            err_body = await self._bounded_body(resp)
+                            return GatewayResult(
+                                failure=self._api_failure(resp.status_code, err_body, request_id)
+                            )
+                        packet_id = resp.headers.get("X-Workstream-Review-Packet-Id", "")
+                        content_range = resp.headers.get("Content-Range", "")
+                        match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", content_range.strip())
+                        if not packet_id or match is None:
+                            return GatewayResult(
+                                failure=SafeFailure("invalid_api_response", status=502)
+                            )
+                        r_start, r_end, total = (int(match.group(i)) for i in (1, 2, 3))
+                        chunks = bytearray()
+                        async for piece in resp.aiter_bytes():
+                            if len(chunks) + len(piece) > max_bytes:
+                                return GatewayResult(
+                                    failure=SafeFailure("invalid_api_response", status=502)
+                                )
+                            chunks.extend(piece)
+                        raw = bytes(chunks)
+                        if r_start != offset or len(raw) != (r_end - r_start + 1):
+                            return GatewayResult(
+                                failure=SafeFailure("invalid_api_response", status=502)
+                            )
+                        return GatewayResult(
+                            data={
+                                "packet_manifest_id": packet_id,
+                                "content_type": resp.headers.get(
+                                    "Content-Type", "application/octet-stream"
+                                ),
+                                "offset": r_start,
+                                "bytes_returned": len(raw),
+                                "total_bytes": total,
+                                "eof": (r_end + 1) >= total,
+                                "data_base64": base64.b64encode(raw).decode("ascii"),
+                            }
+                        )
+        except TimeoutError:
+            return GatewayResult(
+                failure=SafeFailure("workstream_timeout", status=504, retryable=True)
+            )
+        except ResponseTooLarge:
+            return GatewayResult(
+                failure=SafeFailure(
+                    "workstream_response_too_large",
+                    status=502,
+                    correlation_id=request_id,
+                )
+            )
+        except httpx.HTTPError:
+            return GatewayResult(
+                failure=SafeFailure("workstream_unavailable", status=503, retryable=True)
+            )
 
 
 def create_http_client(settings: Settings) -> httpx.AsyncClient:

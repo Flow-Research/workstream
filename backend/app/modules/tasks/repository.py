@@ -10,7 +10,7 @@ from app.modules.tasks.api.transition_audit import TaskPolicyLineage
 from app.modules.checkers.api.external_policy import validate_stored_external_post_policy
 from uuid import UUID
 
-from sqlalchemy import Row, Select, and_, func, or_, select, tuple_
+from sqlalchemy import Row, Select, and_, func, or_, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.contributions.api import LockedCompensationTermsPort, LockedCompensationSelection
@@ -816,10 +816,28 @@ class TaskRepository:
             prior_assignment = await self._session.get(
                 TaskAssignment, latest_submission.task_assignment_id
             )
-            if (prior_assignment is None or prior_assignment.status not in {"revision_expired", "revision_exhausted"}
-                    or prior_assignment.released_at is None):
+            if (
+                prior_assignment is None
+                or prior_assignment.status not in {"revision_expired", "revision_exhausted", "review_rejected"}
+                or prior_assignment.released_at is None
+            ):
                 raise TaskSubmissionContextUnavailable("task_submission_context_invalid")
-            if await self._session.scalar(select(func.task_revision_released_assignment_current(
+            if prior_assignment.status == "review_rejected":
+                has_reject = await self._session.scalar(
+                    text(
+                        "SELECT 1 FROM public.reviews "
+                        "WHERE task_assignment_id = :aid AND submission_id = :sid "
+                        "AND decision = 'reject' AND completed_at = :at"
+                    ),
+                    {
+                        "aid": str(prior_assignment.id),
+                        "sid": str(latest_submission.id),
+                        "at": prior_assignment.released_at,
+                    },
+                )
+                if has_reject is None:
+                    raise TaskSubmissionContextUnavailable("task_submission_context_invalid")
+            elif await self._session.scalar(select(func.task_revision_released_assignment_current(
                 UUID(str(prior_assignment.id)), UUID(str(latest_submission.id)),
             ))) is not True:
                 raise TaskSubmissionContextUnavailable("task_submission_context_invalid")

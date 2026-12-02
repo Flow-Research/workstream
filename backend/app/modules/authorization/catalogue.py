@@ -166,6 +166,7 @@ class ActionId(StrEnum):
     PROJECT_TASK_PUBLISH = "project.task.publish"
     PROJECT_TASK_REVISION_REPAIR = "project.task.revision.repair"
     TASK_CLAIM = "task.claim"
+    TASK_SKIP = "task.skip"
     TASK_READ = "task.read"
     TASK_SUBMISSION_REQUIREMENTS_READ = "task.submission_requirements.read"
     PROJECT_TASK_READ = "project.task.read"
@@ -670,7 +671,7 @@ HISTORICAL_PERMISSION_IDS = PERMISSION_IDS - NEW_PERMISSION_IDS
 
 def _require_catalogue_counts() -> None:
     """Keep the closed action inventory and permission boundary exact."""
-    if len(PERMISSION_IDS) != 125 or len(ACTION_IDS) != 234:
+    if len(PERMISSION_IDS) != 125 or len(ACTION_IDS) != 235:
         raise RuntimeError("authorization catalogue count mismatch")
     if len(HISTORICAL_PERMISSION_IDS) != 49 or len(NEW_PERMISSION_IDS) != 76:
         raise RuntimeError("authorization permission boundary mismatch")
@@ -853,6 +854,7 @@ def _index_actions(
         if definition.availability is ActionAvailability.ACTIVE
     } != _ACTIVE_ACTION_BOUNDARY | CONTRIBUTION_READ_ACTIONS | CONTRIBUTOR_READ_ACTIONS | {
         ActionId.TASK_CLAIM,
+        ActionId.TASK_SKIP,
         ActionId.TASK_WORK_CONTEXT_READ,
         ActionId.TASK_GUIDE_READ,
         ActionId.PROJECT_TASK_WORK_CONTEXT_READ,

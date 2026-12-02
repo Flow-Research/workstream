@@ -679,7 +679,7 @@ async def policy_cases(drill, manager, groute, gpath, outsider):
     }
     defaults = {
         "review-policy": {"max_active_review_leases_per_reviewer": 1, "self_review_allowed": False,
-            "reject_policy": "close_task", "finding_evidence_requirement": "optional",
+            "finding_evidence_requirement": "optional",
             "requires_second_review": False, "allowed_decisions": ["accept", "needs_revision", "reject"],
             "minimum_finding_fields": []},
         "revision-policy": {"allowed_resubmission_states": ["needs_revision"],

@@ -406,3 +406,31 @@ async def test_admin_grant_transport_failure_is_uncertain_and_not_retried() -> N
         "status": 502,
         "correlation_id": CORRELATION_ID,
     }
+
+
+def test_admin_grant_issue_accepts_target_actor_email_and_rejects_ambiguous_selector(
+    adapter: Adapter,
+    call: Call,
+) -> None:
+    client, received, upstream = adapter
+    upstream["status"] = 201
+    upstream["json"] = {
+        "resource_type": "admin_role_grant",
+        "resource_id": GRANT_ID,
+        "version": 1,
+        "http_status": 201,
+    }
+    args = _issue_arguments()
+    args["body"] = {k: v for k, v in args["body"].items() if k != "target_actor_profile_id"}
+    args["body"]["target_actor_email"] = "alice@example.test"
+    ok = call(client, name="workstream_admin_grants_issue", arguments=args).json()["result"]
+    assert ok.get("isError") is not True
+    assert len(received) == 1
+    assert json.loads(received[0].content)["target_actor_email"] == "alice@example.test"
+
+    # Supplying both selectors must fail closed before upstream.
+    both = _issue_arguments()
+    both["body"] = {**both["body"], "target_actor_email": "alice@example.test"}
+    bad = call(client, name="workstream_admin_grants_issue", arguments=both).json()["result"]
+    assert bad["isError"] is True
+    assert len(received) == 1
