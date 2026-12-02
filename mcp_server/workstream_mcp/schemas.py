@@ -104,6 +104,12 @@ ADMIN_GRANT_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
                 "type": "object",
                 "properties": {
                     "target_actor_profile_id": _UUID_INPUT,
+                    "target_actor_email": {
+                        "type": "string",
+                        "minLength": 3,
+                        "maxLength": 320,
+                        "pattern": r"^[^\s@]+@[^\s@]+\.[^\s@]+$",
+                    },
                     "role": {
                         "type": "string",
                         "enum": [
@@ -118,8 +124,20 @@ ADMIN_GRANT_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
                     "scope_project_id": {"anyOf": [_UUID_INPUT, {"type": "null"}]},
                     "reason": _REASON_INPUT,
                 },
-                "required": ["target_actor_profile_id", "role", "scope_type", "reason"],
+                "required": ["role", "scope_type", "reason"],
                 "allOf": [
+                    {
+                        "oneOf": [
+                            {
+                                "required": ["target_actor_profile_id"],
+                                "not": {"required": ["target_actor_email"]},
+                            },
+                            {
+                                "required": ["target_actor_email"],
+                                "not": {"required": ["target_actor_profile_id"]},
+                            },
+                        ]
+                    },
                     {
                         "if": {"properties": {"scope_type": {"const": "project"}}},
                         "then": {
@@ -324,15 +342,29 @@ PROJECT_GRANT_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
                 "type": "object",
                 "properties": {
                     "target_actor_profile_id": _UUID_INPUT,
+                    "target_actor_email": {
+                        "type": "string",
+                        "minLength": 3,
+                        "maxLength": 320,
+                        "pattern": r"^[^\s@]+@[^\s@]+\.[^\s@]+$",
+                    },
                     "role": {"type": "string", "enum": ["submitter", "reviewer"]},
                     "qualification": _PROJECT_ROLE_QUALIFICATION_INPUT,
                     "reason": _REASON_INPUT,
                 },
                 "required": [
-                    "target_actor_profile_id",
                     "role",
-                    "qualification",
                     "reason",
+                ],
+                "oneOf": [
+                    {
+                        "required": ["target_actor_profile_id"],
+                        "not": {"required": ["target_actor_email"]},
+                    },
+                    {
+                        "required": ["target_actor_email"],
+                        "not": {"required": ["target_actor_profile_id"]},
+                    },
                 ],
                 "additionalProperties": False,
             },
@@ -507,7 +539,6 @@ POLICY_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
                     },
                     "max_active_review_leases_per_reviewer": {"const": 1},
                     "self_review_allowed": {"const": False},
-                    "reject_policy": {"const": "close_task"},
                     "finding_evidence_requirement": {
                         "type": "string",
                         "enum": [
@@ -864,6 +895,7 @@ TASK_EXECUTION_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
         "additionalProperties": False,
     },
     "task_claim": _task_transition_input(),
+    "task_skip": _task_transition_input(),
     "task_work_context_get": {
         "type": "object",
         "properties": _TASK_SELECTOR_PROPERTIES,

@@ -28,7 +28,7 @@ const DefaultAPI = "https://workstream.flowresearch.tech"
 const ClientID = "workstream-cli-login"
 const Callback = "http://127.0.0.1:17843/callback"
 
-var scopes = []string{"openid", "workstream:access", "workstream-api-audience"}
+var scopes = []string{"openid", "workstream:access", "workstream-api-audience", "offline_access"}
 var supportedSigningAlgs = []string{"RS256", "ES256", "EdDSA"}
 
 func origin(value string) (string, error) {
@@ -55,7 +55,10 @@ func sameOriginHTTPS(issuerURL, endpoint string) bool {
 }
 
 // Client performs one bounded request per credential operation, without redirects.
-type Client struct{ HTTP *http.Client }
+type Client struct {
+	HTTP  *http.Client
+	sleep func(context.Context, time.Duration) error
+}
 
 func NewClient() *Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -161,7 +164,9 @@ func (c *Client) verify(ctx context.Context, p *oidc.Provider, t *oauth2.Token, 
 	for _, scope := range strings.Fields(claims.Scope) {
 		scopeSet[scope] = true
 	}
-	if len(scopeSet) != 2 || !scopeSet["openid"] || !scopeSet["workstream:access"] {
+	validScopes := scopeSet["openid"] && scopeSet["workstream:access"] &&
+		(len(scopeSet) == 2 || (len(scopeSet) == 3 && scopeSet["offline_access"]))
+	if !validScopes {
 		return "", errors.New("API credential has invalid access scopes")
 	}
 	t.Expiry = token.Expiry
@@ -245,17 +250,17 @@ func (c *Client) Logout(ctx context.Context, store Store) error {
 		if issuer(s.Issuer) != nil {
 			return errors.New("local login removed; invalid issuer prevented remote logout")
 		}
-		logoutEndpoint := s.Issuer + "/protocol/openid-connect/logout"
+		revokeEndpoint := s.Issuer + "/protocol/openid-connect/revoke"
 		if p, _, err := c.provider(ctx, s.Issuer); err == nil {
 			var metadata struct {
-				EndSession string `json:"end_session_endpoint"`
+				Revocation string `json:"revocation_endpoint"`
 			}
-			if p.Claims(&metadata) == nil && sameOriginHTTPS(s.Issuer, metadata.EndSession) {
-				logoutEndpoint = metadata.EndSession
+			if p.Claims(&metadata) == nil && sameOriginHTTPS(s.Issuer, metadata.Revocation) {
+				revokeEndpoint = metadata.Revocation
 			}
 		}
-		data := url.Values{"client_id": {ClientID}, "refresh_token": {s.Token.RefreshToken}}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, logoutEndpoint, strings.NewReader(data.Encode()))
+		data := url.Values{"client_id": {ClientID}, "token_type_hint": {"refresh_token"}, "token": {s.Token.RefreshToken}}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, revokeEndpoint, strings.NewReader(data.Encode()))
 		if err != nil {
 			return errors.New("local login removed; remote logout unavailable")
 		}

@@ -1,0 +1,144 @@
+"""Tests for MCP human review tools and bounded HTTP Range packet reads."""
+
+from __future__ import annotations
+
+import base64
+
+import httpx
+import pytest
+
+from workstream_mcp.config import Settings
+from workstream_mcp.http_gateway import WorkstreamGateway
+from workstream_mcp.tools import reviews
+
+PROJECT_ID = "0194f0f0-0000-7000-8000-000000000000"
+LEASE_ID = "0194f0f0-0000-7000-8000-000000000001"
+IDEM_KEY = "0194f0f0-0000-7000-8000-000000000002"
+PACKET_ID = "0194f0f0-0000-7000-8000-000000000003"
+FINDING_ID = "0194f0f0-0000-7000-8000-000000000004"
+
+
+def _gateway_with_transport(handler) -> WorkstreamGateway:
+    settings = Settings(api_url="https://api.example.test")
+    client = httpx.AsyncClient(
+        base_url="https://api.example.test",
+        transport=httpx.MockTransport(handler),
+    )
+    return WorkstreamGateway(settings, client)
+
+
+def test_review_tool_definitions_present():
+    names = {tool.name for tool in reviews.definitions()}
+    assert names == {
+        "workstream_review_current",
+        "workstream_review_claim",
+        "workstream_review_context",
+        "workstream_review_release",
+        "workstream_review_decline_preference",
+        "workstream_review_decide",
+        "workstream_review_chain",
+        "workstream_review_packet_read",
+    }
+
+
+@pytest.mark.anyio
+async def test_review_current_and_decide():
+    import json
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/reviews/current":
+            assert request.url.params["project_id"] == PROJECT_ID
+            return httpx.Response(200, json={"selection": "none"})
+        if request.url.path == f"/api/v1/reviews/leases/{LEASE_ID}/decision":
+            assert request.headers["Idempotency-Key"] == IDEM_KEY
+            sent = json.loads(request.content.decode("utf-8"))
+            assert sent == {
+                "decision": "accept",
+                "summary": "All checks and guide criteria satisfied.",
+                "findings": [],
+                "resolutions": [
+                    {
+                        "finding_id": FINDING_ID,
+                        "result": "resolved",
+                        "rationale": "Edge case test added.",
+                    }
+                ],
+            }
+            return httpx.Response(201, json={"decision": "accept", "review_id": PACKET_ID})
+        return httpx.Response(404, json={"error": {"code": "not_found", "message": "not found"}})
+
+    gw = _gateway_with_transport(handler)
+    res = await reviews.invoke(
+        gw, "workstream_review_current", "Bearer tok", None, {"project_id": PROJECT_ID}
+    )
+    assert not res.is_error
+    assert res.structured_content == {"selection": "none"}
+
+    res2 = await reviews.invoke(
+        gw,
+        "workstream_review_decide",
+        "Bearer tok",
+        None,
+        {
+            "lease_id": LEASE_ID,
+            "idempotency_key": IDEM_KEY,
+            "decision": "accept",
+            "summary": "All checks and guide criteria satisfied.",
+            "resolutions": [
+                {
+                    "finding_id": FINDING_ID,
+                    "result": "resolved",
+                    "rationale": "Edge case test added.",
+                }
+            ],
+        },
+    )
+    assert not res2.is_error
+    assert res2.structured_content["decision"] == "accept"
+
+
+@pytest.mark.anyio
+async def test_review_packet_read_enforces_206_range_and_1mib_limit():
+    chunk = b"PK\x03\x04hello-world!"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == f"/api/v1/reviews/leases/{LEASE_ID}/packet/submission"
+        assert request.headers["Range"] == "bytes=0-15"
+        return httpx.Response(
+            206,
+            content=chunk,
+            headers={
+                "Content-Type": "application/zip",
+                "Content-Range": f"bytes 0-{len(chunk) - 1}/{len(chunk)}",
+                "X-Workstream-Review-Packet-Id": PACKET_ID,
+            },
+        )
+
+    gw = _gateway_with_transport(handler)
+    res = await reviews.invoke(
+        gw,
+        "workstream_review_packet_read",
+        "Bearer tok",
+        None,
+        {"lease_id": LEASE_ID, "member_kind": "submission", "offset": 0, "max_bytes": 16},
+    )
+    assert not res.is_error
+    body = res.structured_content
+    assert body["packet_manifest_id"] == PACKET_ID
+    assert body["eof"] is True
+    assert base64.b64decode(body["data_base64"]) == chunk
+
+    # Rejects max_bytes > 1 MiB at input schema boundary.
+    too_large = await reviews.invoke(
+        gw,
+        "workstream_review_packet_read",
+        "Bearer tok",
+        None,
+        {
+            "lease_id": LEASE_ID,
+            "member_kind": "submission",
+            "offset": 0,
+            "max_bytes": reviews.MAX_REVIEW_PACKET_READ_BYTES + 1,
+        },
+    )
+    assert too_large.is_error

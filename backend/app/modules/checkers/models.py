@@ -479,6 +479,11 @@ class CheckerRetryReceipt(Base):
     __table_args__ = (
         CheckConstraint("(get_byte(uuid_send(id), 6) >> 4) = 7 and (get_byte(uuid_send(id), 8) & 192) = 128", name="id_uuid7"),
         CheckConstraint("successor_generation = source_generation + 1 and source_generation > 0", name="generation"),
+        CheckConstraint(
+            "(retry_source_kind = 'infrastructure_failure' and failure_code is not null) or "
+            "(retry_source_kind = 'coverage_incomplete' and failure_code is null)",
+            name="source_kind",
+        ),
         CheckConstraint("length(reason) between 1 and 500 and reason !~ '[[:cntrl:]]'", name="reason"),
         CheckConstraint("source_request_digest ~ '^sha256:[0-9a-f]{64}$' and source_result_digest ~ '^sha256:[0-9a-f]{64}$' and successor_request_digest ~ '^sha256:[0-9a-f]{64}$' and resource_digest ~ '^sha256:[0-9a-f]{64}$'", name="digests"),
         CheckConstraint("octet_length(resource_json) <= 8192 and resource_json = public.project_guide_projection_canonical_json(resource_json::jsonb) and resource_digest = 'sha256:' || encode(sha256(convert_to(resource_json, 'UTF8')), 'hex')", name="resource_json_digest"),
@@ -512,7 +517,10 @@ class CheckerRetryReceipt(Base):
     source_result_digest: Mapped[str] = mapped_column(String(71), nullable=False)
     source_finalize_evidence_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("audit_events.id"), nullable=False)
     source_generation: Mapped[int] = mapped_column(Integer, nullable=False)
-    failure_code: Mapped[str] = mapped_column(String(100), nullable=False)
+    retry_source_kind: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="infrastructure_failure", server_default="infrastructure_failure"
+    )
+    failure_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
     successor_run_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
     successor_request_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
     successor_request_digest: Mapped[str] = mapped_column(String(71), nullable=False)

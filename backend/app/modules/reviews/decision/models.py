@@ -183,6 +183,7 @@ class ReviewDecisionRequest(Base):
         UniqueConstraint("project_id", "reviewer_id", "idempotency_key"),
         UniqueConstraint("operation_id"),
         UniqueConstraint("review_id"),
+        UniqueConstraint("authorization_decision_event_id", name="uq_review_decision_requests_auth_event"),
         CheckConstraint("request_digest ~ '^sha256:[0-9a-f]{64}$'", name="request_digest"),
     )
 
@@ -201,3 +202,14 @@ class ReviewDecisionRequest(Base):
         nullable=False,
     )
     request_digest: Mapped[str] = mapped_column(String(71), nullable=False)
+    authorization_decision_event_id: Mapped[str | None] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey(
+            "audit_events.id",
+            name="fk_review_decision_requests_auth_event",
+            ondelete="RESTRICT",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        nullable=True,
+    )

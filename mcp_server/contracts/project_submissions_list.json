@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "aca8eaa1f78207426c9277acb714d00297103651df0795f079dd5851288fe2f1",
+  "canonical_sha256": "c789ed57b0e9557311db32b138dd98b68bfdbb9d2ff4bc0c78e0be812c10b369",
   "components": {
     "schemas": {
       "ApiError": {
@@ -150,6 +150,7 @@
                 "enum": [
                   "revision_deadline_expired",
                   "revision_limit_reached",
+                  "human_review_rejected",
                   "checker_coverage_incomplete"
                 ],
                 "type": "string"

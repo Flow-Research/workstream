@@ -472,6 +472,8 @@ class SubmissionUploadAuthorization(Base):
     byte_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
     sha256: Mapped[str] = mapped_column(String(71), nullable=False)
     feedback: Mapped[str | None] = mapped_column(String(4096), nullable=True)
+    finding_responses_json: Mapped[list | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    finding_responses_sha256: Mapped[str | None] = mapped_column(String(71), nullable=True)
     metadata_sha256: Mapped[str] = mapped_column(String(71), nullable=False)
     token_hash: Mapped[str] = mapped_column(String(71), nullable=False)
     generation: Mapped[int] = mapped_column(BigInteger, nullable=False)

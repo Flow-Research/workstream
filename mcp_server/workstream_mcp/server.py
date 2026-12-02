@@ -41,6 +41,7 @@ from workstream_mcp.tools import (
     policies,
     project_grants,
     projects,
+    reviews,
     task_execution,
     task_operations,
     workspace_reads,
@@ -136,6 +137,7 @@ def create_app(settings: Settings) -> Starlette:
     checker_artifact_definitions = checker_artifacts.definitions()
     task_execution_definitions = task_execution.definitions()
     task_operation_definitions = task_operations.definitions()
+    review_definitions = reviews.definitions()
     gateway: WorkstreamGateway | None = None
     credentials: McpCredentials | None = None
     metadata_url = str(build_resource_metadata_url(AnyHttpUrl(settings.oauth.resource)))
@@ -162,6 +164,7 @@ def create_app(settings: Settings) -> Starlette:
                 *checker_artifact_definitions,
                 *task_execution_definitions,
                 *task_operation_definitions,
+                *review_definitions,
             ]
         )
 
@@ -185,6 +188,7 @@ def create_app(settings: Settings) -> Starlette:
             *checker_artifacts.TOOL_NAMES,
             *task_execution.TOOL_NAMES,
             *task_operations.TOOL_NAMES,
+            *reviews.TOOL_NAMES,
         }:
             return adapter_failure("unknown_tool", status=404)
         arguments = params.arguments if params.arguments is not None else {}
@@ -255,6 +259,10 @@ def create_app(settings: Settings) -> Starlette:
             )
         if params.name in task_operations.TOOL_NAMES:
             return await task_operations.invoke(
+                gateway, params.name, bearer, correlation_id, arguments
+            )
+        if params.name in reviews.TOOL_NAMES:
+            return await reviews.invoke(
                 gateway, params.name, bearer, correlation_id, arguments
             )
         return await invoke_context(gateway, bearer, correlation_id, arguments)

@@ -267,11 +267,49 @@ def test_welcome_email_cli_commands_match_current_cli_surface():
         project_name="Terminus 3",
     )
     assert f"workstream task ready {project_id}" in sub.text
-    assert f"workstream project tasks {project_id}" in rev.text
+    assert f"workstream review current --project-id {project_id}" in rev.text
     assert "workstream operations task list <PROJECT_ID>" in op.text
     assert "workstream admin role-grants --scope system" in aa.text
     assert f"workstream audit task locked-context {project_id} <TASK_ID>" in audit.text
     assert audit.subject == "Audit Authority Access Granted — Terminus 3"
+
+
+def test_welcome_and_feedback_emails_include_dark_mode_readability_styles():
+    from app.modules.tasks.post_submit_routing.feedback_email import _render_feedback_html
+
+    project_id = uuid4()
+    welcome_html = build_welcome_email(
+        event_id=uuid4(),
+        recipient="sub@example.com",
+        project_id=project_id,
+        project_name="Terminus 3",
+        role="submitter",
+    ).html
+    admin_html = build_admin_role_welcome_email(
+        event_id=uuid4(),
+        recipient="pm@example.com",
+        role="project_manager",
+        scope_type="system",
+    ).html
+    feedback_html = _render_feedback_html(
+        badge="Action Required",
+        badge_bg="#fef3c7",
+        badge_fg="#92400e",
+        heading="Revisions Needed",
+        summary="Please address the check findings.",
+        assignment_id=str(uuid4()),
+        cli_hint="workstream task status 123",
+    )
+    for rendered in (welcome_html, admin_html, feedback_html):
+        assert rendered is not None
+        assert '<meta name="color-scheme" content="light dark">' in rendered
+        assert "@media (prefers-color-scheme: dark)" in rendered
+        assert "[data-ogsc]" in rendered
+        assert "background-color:#0f172a;background:linear-gradient(" in rendered
+        assert "color:#f8fafc !important;" in rendered
+        assert "color:#e2e8f0 !important;" in rendered
+    assert "an authorized administrator granted you access" in (admin_html or "")
+    assert "Scope:</strong> System-wide (system)" in (admin_html or "")
 
 
 def test_submission_upload_tab_whitespace_header_requires_content_length():
@@ -295,3 +333,61 @@ def test_submission_upload_tab_whitespace_header_requires_content_length():
         submission_intake_headers(Request(scope), uuid4())
     assert exc_info.value.status_code == 422
     assert exc_info.value.error_code == "submission_packet_invalid"
+
+
+def test_system_admin_welcome_email_routes_to_feedback_queue_when_celery_configured(monkeypatch):
+    from app.adapters.auth import schedule_system_admin_grant_welcome_email
+    from app.core.config import Settings, get_settings
+    from app.workers.outbox_topology import FEEDBACK_EMAIL_QUEUE
+
+    monkeypatch.setenv("WORKSTREAM_CELERY_BROKER_URL", "redis://127.0.0.1:6379/0")
+    get_settings.cache_clear()
+    try:
+        from app.workers import outbox
+
+        grant_id, actor_id = uuid4(), uuid4()
+        dispatched: list[tuple[tuple[str, ...], str]] = []
+        bg_calls: list[tuple[object, dict[str, object]]] = []
+
+        class _Bg:
+            def add_task(self, fn, **kwargs):
+                bg_calls.append((fn, kwargs))
+
+        monkeypatch.setattr(
+            outbox.send_system_admin_welcome_email,
+            "apply_async",
+            lambda *, args, queue: dispatched.append((args, queue)),
+        )
+        monkeypatch.setattr(
+            "app.core.config.get_settings",
+            lambda: Settings(
+                environment="test",
+                submission_feedback_email_enabled=True,
+                celery_broker_url="redis://127.0.0.1:6379/0",
+                celery_task_always_eager=False,
+            ),
+        )
+        schedule_system_admin_grant_welcome_email(
+            _Bg(), grant_id=grant_id, actor_profile_id=actor_id, role="project_manager",
+        )
+        assert dispatched == []
+        assert len(bg_calls) == 1
+        bg_fn, bg_kwargs = bg_calls.pop()
+        bg_fn(**bg_kwargs)
+        assert dispatched == [((str(grant_id), str(actor_id), "project_manager"), FEEDBACK_EMAIL_QUEUE)]
+
+        monkeypatch.setattr(
+            "app.core.config.get_settings",
+            lambda: Settings(
+                environment="test",
+                submission_feedback_email_enabled=True,
+                celery_broker_url=None,
+            ),
+        )
+        schedule_system_admin_grant_welcome_email(
+            _Bg(), grant_id=grant_id, actor_profile_id=actor_id, role="project_manager",
+        )
+        assert len(bg_calls) == 1
+        assert bg_calls[0][1]["role"] == "project_manager"
+    finally:
+        get_settings.cache_clear()

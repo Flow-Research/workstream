@@ -40,6 +40,38 @@ func addContributorTaskWrites(task *cobra.Command, client func() (*api.Client, e
 	cmd.Flags().StringVar(&key, "idempotency-key", "", "Caller-supplied UUID; retain it for an exact manual retry")
 	cmd.Flags().StringVar(&reason, "reason", "", "Optional transition reason (at most 1000 characters)")
 	task.AddCommand(cmd)
+
+	var skipKey, skipReason string
+	skipCmd := &cobra.Command{
+		Use: "skip TASK_ID --idempotency-key UUID", Short: "Voluntarily skip your active unsubmitted task assignment and return the task to ready", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			var note *string
+			if cmd.Flags().Changed("reason") {
+				note = &skipReason
+			}
+			apiClient, err := client()
+			if err != nil {
+				return err
+			}
+			result, err := apiClient.SkipTask(cmd.Context(), args[0], skipKey, note)
+			if err != nil {
+				return err
+			}
+			if *output == "json" {
+				return writeJSON(stdout, result.Raw)
+			}
+			if err := writeMutationTask(stdout, result.Value.Task); err != nil {
+				return err
+			}
+			a := result.Value.Assignment
+			_, err = fmt.Fprintf(stdout, "Assignment: %s\nAssignment task: %s\nAssignment project: %s\nSubmitter policy: %s\nContributor: %s\nAssigned by: %s\nAssigned at: %s\nAccepted at: %s\nReleased at: %s\nAssignment status: %s\n",
+				safeText(a.ID), safeText(a.TaskID), safeText(a.ProjectID), safeText(a.SubmitterContributionPolicyVersionID), safeText(a.ContributorID), safeText(a.AssignedBy), safeText(a.AssignedAt), safeText(a.AcceptedAt), optional(a.ReleasedAt), safeText(a.Status))
+			return err
+		},
+	}
+	skipCmd.Flags().StringVar(&skipKey, "idempotency-key", "", "Caller-supplied UUID; retain it for an exact manual retry")
+	skipCmd.Flags().StringVar(&skipReason, "reason", "", "Optional transition reason (at most 1000 characters)")
+	task.AddCommand(skipCmd)
 }
 
 func writeMutationTask(w io.Writer, t api.MutationTask) error {

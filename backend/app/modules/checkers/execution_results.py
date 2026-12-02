@@ -31,18 +31,24 @@ def classify_result(
 ) -> ResultClassification:
     """Validate every selected member before deriving policy-governed routing.
 
-    A coverage gap (``coverage_incomplete`` without errors) never auto-accepts:
-    with human review it goes to a reviewer, otherwise it returns to the
-    contributor. TASK records that return without spending a revision round.
+    A coverage gap (``coverage_incomplete`` without failed members) holds at
+    ``evaluation_pending`` (``not_evaluated``) under both review-policy modes
+    for Operator recovery; genuine failed members route to ``needs_revision``.
     """
+    _ = human_review_required
     result.validate_request(request)
     if result.outcome == "infrastructure_failed":
         return ResultClassification("not_evaluated", 0, 0, 0, 0)
     members = result.execution.external_members if result.execution else ()
     failed = sum(member.result.verdict == "failed" for member in members)
-    returned = failed or (coverage_gap_without_failure(result) and not human_review_required)
+    if failed > 0:
+        routing = "needs_revision"
+    elif coverage_gap_without_failure(result):
+        routing = "not_evaluated"
+    else:
+        routing = "allow_review"
     return ResultClassification(
-        "needs_revision" if returned else "allow_review",
+        routing,
         sum(member.result.verdict == "passed" for member in members),
         0,
         failed,
@@ -55,8 +61,8 @@ RESULT_STATUS_MESSAGES = {
     "warning": ("Check reported a warning.", "Review the project guide and check findings."),
     "failed": ("Project check failed.", "Review the project guide and check findings."),
     "coverage_incomplete": (
-        "Check could not evaluate part of the submission.",
-        "Make the listed files readable by the project checks, then resubmit.",
+        "Project checks could not complete evaluation. Operator recovery is pending.",
+        None,
     ),
 }
 

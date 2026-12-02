@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/zalando/go-keyring"
 	"golang.org/x/oauth2"
 )
 
@@ -76,8 +75,8 @@ func (c *Client) Login(ctx context.Context, store Store, issuerURL, apiURL strin
 		return err
 	}
 	return store.locked(func() error {
-		if _, err := keyring.Get(secretService, secretAccount); err != nil && !errors.Is(err, keyring.ErrNotFound) {
-			return errors.New("cannot access the OS credential store; unlock your desktop keychain before signing in")
+		if err := store.checkAvailable(); err != nil {
+			return err
 		}
 		p, config, err := c.provider(ctx, issuerURL)
 		if err != nil {

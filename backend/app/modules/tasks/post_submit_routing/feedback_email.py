@@ -19,6 +19,7 @@ from app.modules.tasks.post_submit_routing.models import TaskPostSubmitRoutingMa
 from app.modules.tasks.post_submit_routing.outcome import (
     FeedbackOutcome, routing_outcome_complete, submission_feedback_email_event,
 )
+from app.modules.tasks.revision.models import TaskRevisionPreparation
 from app.modules.tasks.revision.service import read_task_revision
 
 SUBMISSION_FEEDBACK_EMAIL_LIFETIME = timedelta(hours=12)
@@ -40,8 +41,13 @@ class TaskSubmissionFeedbackEmailHandler:
         """Stop at expiry and prevent foreign or obsolete effects before the HTTP call."""
         try:
             payload = json.loads(envelope.payload_json)
-            manifest_id = UUID(payload["routing_manifest_id"])
             outcome = payload["outcome"]
+        except (TypeError, ValueError, KeyError):
+            return HandlerOutcome.REJECT
+        if payload.get("source") == "human_review":
+            return await self._handle_human_review_feedback(envelope, payload, outcome)
+        try:
+            manifest_id = UUID(payload["routing_manifest_id"])
         except (TypeError, ValueError, KeyError):
             return HandlerOutcome.REJECT
         if outcome not in ("needs_revision", "rejected"):
@@ -61,6 +67,78 @@ class TaskSubmissionFeedbackEmailHandler:
             if recipient is None or not is_single_mailbox(recipient):
                 return HandlerOutcome.ACKNOWLEDGE
             message = _message(envelope.claim.event_id, manifest, outcome, recipient)
+        try:
+            await self._adapter.send(message)
+        except ExternalServiceAdapterError as error:
+            return HandlerOutcome.RETRY if error.retryable else HandlerOutcome.REJECT
+        return HandlerOutcome.ACKNOWLEDGE
+
+    async def _handle_human_review_feedback(
+        self, envelope: OutboxEventEnvelope, payload: dict, outcome: object,
+    ) -> HandlerOutcome:
+        """Send branded email ONLY for human needs_revision when revisions remain."""
+        if outcome != "needs_revision":
+            return HandlerOutcome.REJECT
+        try:
+            project_id = UUID(payload["project_id"])
+            task_id = UUID(payload["task_id"])
+            assignment_id = UUID(payload["assignment_id"])
+            submission_id = UUID(payload["submission_id"])
+            review_id = UUID(payload["review_id"])
+        except (TypeError, ValueError, KeyError):
+            return HandlerOutcome.REJECT
+        if (
+            envelope.claim.project_id != project_id
+            or envelope.aggregate_type != "submission"
+            or envelope.aggregate_id != submission_id
+            or envelope.idempotency_key != f"human-review-needs-revision-email:{review_id}"
+        ):
+            return HandlerOutcome.REJECT
+        observed = await self._observer.observe_invocation(envelope)
+        if (observed is None or not envelope.occurred_at <= observed.observed_at
+                < envelope.occurred_at + SUBMISSION_FEEDBACK_EMAIL_LIFETIME):
+            return HandlerOutcome.REJECT
+        async with self._sessions() as session:
+            await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+            prep = (await session.execute(select(TaskRevisionPreparation).where(
+                TaskRevisionPreparation.source_kind == "human_review",
+                TaskRevisionPreparation.source_review_id == str(review_id),
+                TaskRevisionPreparation.task_id == str(task_id),
+                TaskRevisionPreparation.assignment_id == str(assignment_id),
+                TaskRevisionPreparation.submission_id == str(submission_id),
+            ))).scalar_one_or_none()
+            if prep is None:
+                return HandlerOutcome.REJECT
+            latest = (await session.execute(select(
+                Submission.id, Submission.attempt_status, Submission.status_reason, Submission.contributor_id,
+            ).where(
+                Submission.task_assignment_id == str(assignment_id),
+            ).order_by(Submission.version.desc()).limit(1))).one_or_none()
+            if (
+                latest is None
+                or latest.id != str(submission_id)
+                or latest.attempt_status != "needs_revision"
+                or latest.status_reason is not None
+            ):
+                return HandlerOutcome.ACKNOWLEDGE
+            task = (await session.execute(select(
+                WorkstreamTask.status, WorkstreamTask.assigned_to, WorkstreamTask.active_submission_operation_id,
+            ).where(WorkstreamTask.id == str(task_id)))).one_or_none()
+            if (
+                task is None
+                or task.status != "needs_revision"
+                or task.assigned_to != latest.contributor_id
+                or task.active_submission_operation_id is not None
+            ):
+                return HandlerOutcome.ACKNOWLEDGE
+            if prep.outcome != "kept":
+                return HandlerOutcome.ACKNOWLEDGE
+            recipient = await self._recipient(session, project_id, UUID(latest.contributor_id))
+            if recipient is None or not is_single_mailbox(recipient):
+                return HandlerOutcome.ACKNOWLEDGE
+            message = _human_review_needs_revision_message(
+                envelope.claim.event_id, str(assignment_id), recipient,
+            )
         try:
             await self._adapter.send(message)
         except ExternalServiceAdapterError as error:
@@ -115,6 +193,33 @@ async def _current_outcome(
     return revision is not None and revision.disposition in {"ready", "context_blocked"}
 
 
+_FEEDBACK_EMAIL_HEAD = (
+    "<head>"
+    '<meta charset="utf-8">'
+    '<meta name="viewport" content="width=device-width,initial-scale=1">'
+    '<meta name="color-scheme" content="light dark">'
+    '<meta name="supported-color-schemes" content="light dark">'
+    "<style>"
+    ":root{color-scheme:light dark;supported-color-schemes:light dark;}"
+    "@media (prefers-color-scheme: dark){"
+    ".ws-bg{background-color:#0b1120 !important;}"
+    ".ws-card{background-color:#111827 !important;border-color:#1f2937 !important;}"
+    ".ws-strong{color:#f8fafc !important;}"
+    ".ws-text{color:#e2e8f0 !important;}"
+    ".ws-meta,.ws-footer{background-color:#1e293b !important;border-color:#334155 !important;color:#cbd5e1 !important;}"
+    ".ws-code{background-color:#020617 !important;border:1px solid #334155 !important;}"
+    "}"
+    "[data-ogsb] .ws-bg{background-color:#0b1120 !important;}"
+    "[data-ogsb] .ws-card{background-color:#111827 !important;border-color:#1f2937 !important;}"
+    "[data-ogsc] .ws-strong{color:#f8fafc !important;}"
+    "[data-ogsc] .ws-text{color:#e2e8f0 !important;}"
+    "[data-ogsb] .ws-meta,[data-ogsb] .ws-footer{background-color:#1e293b !important;border-color:#334155 !important;}"
+    "[data-ogsc] .ws-meta,[data-ogsc] .ws-footer{color:#cbd5e1 !important;}"
+    "</style>"
+    "</head>"
+)
+
+
 def _render_feedback_html(
     *,
     badge: str,
@@ -125,16 +230,18 @@ def _render_feedback_html(
     assignment_id: str,
     cli_hint: str,
 ) -> str:
-    """Render a clean, table-safe HTML feedback notification."""
+    """Render a clean, table-safe, dark-mode-readable HTML feedback notification."""
     return (
-        '<!DOCTYPE html><html lang="en"><body style="margin:0;padding:0;background-color:#f1f5f9;'
+        f'<!DOCTYPE html><html lang="en">{_FEEDBACK_EMAIL_HEAD}'
+        '<body class="ws-bg" style="margin:0;padding:0;background-color:#f1f5f9;'
         'font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">'
-        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f1f5f9;padding:32px 16px;">'
+        f'<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">{html.escape(summary)}</div>'
+        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" class="ws-bg" style="background-color:#f1f5f9;padding:32px 16px;">'
         '<tr><td align="center">'
-        '<table role="presentation" width="600" cellspacing="0" cellpadding="0" '
+        '<table role="presentation" width="600" cellspacing="0" cellpadding="0" class="ws-card" '
         'style="max-width:600px;width:100%;background-color:#ffffff;border-radius:12px;overflow:hidden;'
         'border:1px solid #e2e8f0;box-shadow:0 4px 12px rgba(15,23,42,0.06);">'
-        '<tr><td style="background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%);padding:28px 32px;">'
+        '<tr><td style="background-color:#0f172a;background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%);padding:28px 32px;">'
         '<div style="font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#94a3b8;font-weight:600;">Workstream &middot; Flow Research</div>'
         f'<div style="margin-top:12px;"><span style="display:inline-block;padding:4px 10px;border-radius:999px;'
         f'background-color:{badge_bg};color:{badge_fg};font-size:11px;font-weight:700;letter-spacing:0.06em;'
@@ -142,20 +249,54 @@ def _render_feedback_html(
         f'<h1 style="margin:14px 0 0 0;font-size:22px;line-height:1.3;color:#ffffff;font-weight:700;">{html.escape(heading)}</h1>'
         "</td></tr>"
         '<tr><td style="padding:28px 32px;">'
-        f'<p style="margin:0 0 20px 0;font-size:15px;line-height:1.6;color:#334155;">{html.escape(summary)}</p>'
-        '<div style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px 16px;margin-bottom:20px;font-size:13px;color:#475569;line-height:1.7;">'
-        f'<strong style="color:#0f172a;">Assignment:</strong> <span style="font-family:monospace;">{html.escape(assignment_id)}</span>'
+        f'<p class="ws-text" style="margin:0 0 20px 0;font-size:15px;line-height:1.6;color:#334155;">{html.escape(summary)}</p>'
+        '<div class="ws-meta" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px 16px;margin-bottom:20px;font-size:13px;color:#475569;line-height:1.7;">'
+        f'<strong class="ws-strong" style="color:#0f172a;">Assignment:</strong> <span style="font-family:monospace;">{html.escape(assignment_id)}</span>'
         "</div>"
-        '<div style="background-color:#0f172a;border-radius:8px;padding:16px 18px;">'
+        '<div class="ws-code" style="background-color:#0f172a;border-radius:8px;padding:16px 18px;">'
         '<div style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:#94a3b8;margin-bottom:8px;font-weight:600;">Inspect Feedback (CLI)</div>'
         f'<pre style="margin:0;font-family:\'SFMono-Regular\',Consolas,\'Liberation Mono\',Menlo,monospace;'
         f'font-size:12.5px;line-height:1.6;color:#e2e8f0;white-space:pre-wrap;word-break:break-all;">{html.escape(cli_hint)}</pre>'
         "</div>"
         "</td></tr>"
-        '<tr><td style="background-color:#f8fafc;border-top:1px solid #e2e8f0;padding:18px 32px;font-size:12px;color:#64748b;line-height:1.5;">'
+        '<tr><td class="ws-footer" style="background-color:#f8fafc;border-top:1px solid #e2e8f0;padding:18px 32px;font-size:12px;color:#64748b;line-height:1.5;">'
         "Inspect the full check findings and revision deadline using the CLI, API, or MCP."
         "</td></tr>"
         "</table></td></tr></table></body></html>"
+    )
+
+
+def _human_review_needs_revision_message(
+    event_id: UUID, assignment_id: str, recipient: str,
+) -> SubmissionFeedbackEmail:
+    hint = f"workstream task status {assignment_id}"
+    subject = "Action Required — Human Reviewer Requested Revisions"
+    status = (
+        f"A human reviewer has reviewed your submission on assignment {assignment_id} and "
+        "requested revisions before it can be accepted. Inspect the reviewer's findings, "
+        "address each item, and resubmit before the revision deadline."
+    )
+    html_body = _render_feedback_html(
+        badge="Human Review · Needs Revision",
+        badge_bg="#fef3c7",
+        badge_fg="#92400e",
+        heading="Reviewer Requested Revisions on Your Submission",
+        summary=status,
+        assignment_id=assignment_id,
+        cli_hint=hint,
+    )
+    text = (
+        f"{subject}\n\n"
+        f"{status}\n\n"
+        f"Assignment: {assignment_id}\n"
+        f"Inspect feedback: {hint}\n"
+    )
+    return SubmissionFeedbackEmail(
+        event_id=event_id,
+        recipient=recipient,
+        subject=subject,
+        text=text,
+        html=html_body,
     )
 
 

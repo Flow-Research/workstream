@@ -45,26 +45,38 @@ def test_second_review_is_false_in_input_and_immutable_lineage():
 
 
 def test_v1_exact_hash_and_v2_modes_are_distinct():
-    values = _review_payload().model_dump(exclude={"human_review_required"})
+    # Historical close_task policies preserve their exact stored v1 and v2 digests.
+    legacy_values = {
+        **_review_payload().model_dump(exclude={"human_review_required"}),
+        "reject_policy": "close_task",
+    }
     legacy_hash = canonical_json_hash(
-        {"domain": "workstream.review_policy.v1", "semantics": values}
+        {"domain": "workstream.review_policy.v1", "semantics": legacy_values}
     )
-    current = ReviewPolicySemantics.model_validate(values)
+    legacy_current = ReviewPolicySemantics.model_validate(legacy_values)
     assert legacy_hash == "sha256:82f8328a9f177d2449a95da4a5a806d7d5bfc086a2c872a6e49d8f1f058c6274"
-    assert policy_digest("review", current) == (
+    assert policy_digest("review", legacy_current) == (
         "sha256:e34f508e9e70e107d55271e1656f759d35b16b96a5a72c6ba87d28f2e5ee05de"
     )
-    assert policy_digest("review", current, review_semantics_format="v1") == legacy_hash
+    assert policy_digest("review", legacy_current, review_semantics_format="v1") == legacy_hash
     require_complete_policy(
         kind="review",
         status="complete",
         policy_hash=legacy_hash,
-        semantic_values=values,
+        semantic_values=legacy_values,
         review_semantics_format="v1",
     )
+    # New policies omit reject_policy on input and synthesize return_to_ready.
+    with pytest.raises(ValidationError, match="reject_policy"):
+        ReviewPolicyInput.model_validate({**_review_payload().model_dump(), "reject_policy": "close_task"})
+    with pytest.raises(ValidationError, match="reject_policy"):
+        ReviewPolicyInput.model_validate({**_review_payload().model_dump(), "reject_policy": "return_to_ready"})
+    values = _review_payload().model_dump(exclude={"human_review_required"})
+    current = ReviewPolicySemantics.model_validate(values)
+    assert current.reject_policy == "return_to_ready"
     false = ReviewPolicySemantics.model_validate({**values, "human_review_required": False})
-    assert len({legacy_hash, policy_digest("review", current), policy_digest("review", false)}) == 3
-    for semantics in (current, false):
+    assert len({legacy_hash, policy_digest("review", legacy_current), policy_digest("review", current), policy_digest("review", false)}) == 4
+    for semantics in (legacy_current, current, false):
         require_complete_policy(
             kind="review",
             status="complete",

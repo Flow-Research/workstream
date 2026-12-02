@@ -232,6 +232,9 @@ def api_environment() -> dict[str, str]:
         "WORKSTREAM_API_RATE_LIMIT_KEY_SECRET",
         base64.b64encode(os.urandom(32)).decode("ascii"),
     )
+    # The single-actor drill issues >30 admin mutations when CI runs under 60s;
+    # keep rate control active while giving the drill enough per-window headroom.
+    env.setdefault("WORKSTREAM_API_ADMIN_MUTATION_RATE_LIMIT", "120")
     env.setdefault(
         "WORKSTREAM_PAGINATION_CURSOR_HMAC_SECRET",
         base64.b64encode(os.urandom(32)).decode("ascii"),
@@ -607,7 +610,6 @@ async def configure_policy_boundaries(
             "review_lease_duration_seconds": 1800,
             "max_active_review_leases_per_reviewer": 1,
             "self_review_allowed": False,
-            "reject_policy": "close_task",
             "finding_evidence_requirement": "optional",
             "requires_second_review": False,
             "allowed_decisions": ["accept", "needs_revision", "reject"],

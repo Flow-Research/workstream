@@ -28,14 +28,20 @@ Current upstream dependency: [ARCH-04E canonical `allow_review`](../WS-ARCH-001/
 This is the pre-review admission fact, not REV activation or implementation
 of review/revision behavior. The downstream owner contracts remain separate.
 
-- Disposition: Planned
+- Disposition: Complete
+- Delivered human-review runtime ([WS-REV-001-HR01](WS-REV-001-HR01.md), `HR-A` through `HR-F`):
+  - `HR-A`: `ReviewPolicy` `return_to_ready`-only hardening, canonical lock order, `review_command_requests` / `submission_finding_responses` tables, dual-source `FinalAcceptance` and reviewer award-set SQL guards (`0004_human_review_foundation`).
+  - `HR-B`: Coverage-only `not_evaluated` Operator hold and source-specific checker retry (`0005_coverage_hold_and_retry`).
+  - `HR-C`: Durable `HumanReviewAdmissionRequested` admission, `HumanReviewService` queue/offer/claim/release/preference/context/packet streaming, and periodic lease/preference expiry.
+  - `HR-D`: Atomic `ReviewDecisionService` (`accept`, `needs_revision`, `reject`), `ReviewerContributionParticipant` (`completed_review`), shared `FinalAcceptance` on `accept`, and branded email notification only on human `needs_revision` when revisions remain.
+  - `HR-E`: Dual-source human-review revision preparation/exhaustion (`0006_human_revision_responses`) and contributor `finding_responses` intake (`multipart/form-data` + upload authorization JSON).
+  - `HR-F`: 11 public & Operator HTTP routes, Celery outbox/expiry workers, source-aware `JointLifecycleController` readiness, Go CLI `workstream review` / `operations review` commands, and 8 MCP review tools (including bounded 1 MiB `Range` 206 `workstream_review_packet_read`).
 - Delivered prerequisite: [ART-07A1](../WS-ART-001/WS-ART-001-07A1.md) supplies
   metadata-only packet types. REV-03B packets, REV-04A Review storage, REV-04B
   FinalAcceptance storage, CON-03C contribution/award storage, REV-12A1 disabled
   fencing, hidden AUTH preparation, CON-07 hidden submitter participation and
-  REV-04C hidden FinalAcceptance/TASK/CON composition are
-  delivered. Mandatory persisted custody accompanies the first authorized atomic
-  consequence at 04E2-B. No packet resolver or human runtime is live.
+  REV-04C hidden FinalAcceptance/TASK/CON composition provided the storage and
+  fencing prerequisites now exercised by the delivered `HR-A`..`HR-F` human-review runtime.
 
 - Completed boundary: queue admission and ReviewLease persistence through 03A2,
   plus normalized immutable packets through 03B, Review sources through 04A
@@ -50,12 +56,11 @@ of review/revision behavior. The downstream owner contracts remain separate.
 - Delivered storage: [REV-03B](../WS-REV-001/WS-REV-001-03B.md) freezes exact
   lease packets with normalized live guide ingests; no resolver or byte authority.
   [REV-04A](../WS-REV-001/WS-REV-001-04A.md) adds complete immutable Review, findings, resolutions and completed request storage; no decision runtime.
-- Local proof: the first-layer public/worker drill passed across public entry,
-  supported false-guide activation and selected production manifest under
-  scripted approved-guide preconditions. Next usable boundary: intended
-  hosted identity and infrastructure operation.
-  Setup-fault handling is later safety work. The delivered remediation handoff is independent of REV/CON;
-  live human review/revision and payment delivery stay deferred.
+- Local proof: both the automated false-policy public/worker drill and the
+  `HR-A`..`HR-F` human-review end-to-end backend/API/CLI/MCP verification passed
+  locally against real PostgreSQL. Next usable boundary: hosted deployment
+  qualification of the human-review surface; setup-fault handling and payment
+  fulfillment delivery remain separate.
 - Governing sources: `docs/spec_review_lifecycle.md`,
   `docs/engineering/review_authorization_action_custody.md`, code, migrations,
   and tests.

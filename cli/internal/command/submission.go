@@ -34,16 +34,24 @@ func postSubmissionMessage(code *string, held bool) string {
 
 func addSubmissionCommands(root, task *cobra.Command, client func() (*api.Client, error), output *string, stdout io.Writer) {
 	{
-		var assignment, feedback, path, key string
+		var assignment, feedback, path, key, findingResponsesPath string
 		cmd := &cobra.Command{Use: "submit TASK_ID", Short: "Submit one ZIP for initial work or revision", Args: cobra.ExactArgs(1)}
 		cmd.Flags().StringVar(&assignment, "assignment", "", "Required active task-assignment UUID")
 		cmd.Flags().StringVar(&feedback, "feedback", "", "Optional project feedback, up to 4096 printable ASCII bytes without leading or trailing whitespace")
 		cmd.Flags().StringVar(&path, "file", "", "Required regular ZIP; keep unchanged for explicit replay")
 		cmd.Flags().StringVar(&key, "idempotency-key", "", "Required caller-owned UUID; never retried automatically")
+		cmd.Flags().StringVar(&findingResponsesPath, "finding-responses-file", "", "Optional path to JSON array of human review finding responses")
 		cmd.RunE = func(cmd *cobra.Command, args []string) error {
 			input := api.SubmissionInput{Assignment: assignment}
 			if cmd.Flags().Changed("feedback") {
 				input.Feedback = &feedback
+			}
+			if cmd.Flags().Changed("finding-responses-file") {
+				rawResp, err := os.ReadFile(findingResponsesPath)
+				if err != nil {
+					return commandError{"file_io_error", "unable to read --finding-responses-file"}
+				}
+				input.FindingResponsesJSON = rawResp
 			}
 			c, err := client()
 			if err != nil {

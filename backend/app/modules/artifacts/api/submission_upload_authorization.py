@@ -11,6 +11,7 @@ from app.modules.artifacts.api.submission_archive import MAXIMUM_SUBMISSION_ZIP_
 from app.modules.artifacts.api.submission_intake import (
     MAXIMUM_SUBMISSION_FEEDBACK_BYTES,
     Sha256,
+    SubmissionFindingResponseInput,
 )
 
 
@@ -23,6 +24,9 @@ class SubmissionUploadAuthorizationRequest(BaseModel):
     byte_count: StrictInt = Field(ge=1, le=MAXIMUM_SUBMISSION_ZIP_BYTES)
     sha256: Sha256
     feedback: str | None = Field(default=None, max_length=MAXIMUM_SUBMISSION_FEEDBACK_BYTES)
+    finding_responses: tuple[SubmissionFindingResponseInput, ...] = Field(
+        default=(), max_length=100
+    )
 
     @field_validator("feedback")
     @classmethod

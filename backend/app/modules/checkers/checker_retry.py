@@ -7,7 +7,7 @@ import json
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import select, tuple_
+from sqlalchemy import and_, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.hashing import canonical_json_hash
@@ -36,7 +36,10 @@ from app.modules.checkers.api.execution import (
     EvaluationTaskGuard,
     REQUEST_EVENT,
 )
-from app.modules.checkers.api.evaluation_contract import PostSubmissionExecutionRequest
+from app.modules.checkers.api.evaluation_contract import (
+    PostSubmissionExecutionRequest,
+    coverage_gap_without_failure,
+)
 from app.modules.checkers.api.selected_post_submit import make_selected_post_submit_request
 from app.modules.checkers import execution_coordination
 from app.modules.checkers.execution_coordination import EvaluationCoordinator
@@ -107,6 +110,56 @@ def require_finalized_infrastructure_source(
     return request, source
 
 
+def require_retryable_terminal_source(
+    run: CheckerRun,
+) -> tuple[PostSubmissionExecutionRequest, CheckerRetrySource]:
+    """Require a finalized infrastructure_failed or completed coverage-only hold."""
+    if (
+        run.finalize_evidence_id is None
+        or run.result_json is None
+        or run.result_digest is None
+    ):
+        raise CheckerRetrySourceUnavailable("checker_retry_source_unavailable")
+    if run.status == "infrastructure_failed":
+        return require_finalized_infrastructure_source(run)
+    if (
+        run.status != "completed"
+        or run.routing_recommendation != "not_evaluated"
+        or run.completion_event_id is None
+        or run.failure_code is not None
+    ):
+        raise CheckerRetrySourceUnavailable("checker_retry_source_unavailable")
+    try:
+        request = stored_request(run)
+        result = stored_result(run)
+    except CheckerExecutionUnavailable as exc:
+        raise CheckerRetryOperationUnavailable("checker_retry_evidence_unavailable") from exc
+    if result.outcome != "completed" or not coverage_gap_without_failure(result):
+        raise CheckerRetrySourceUnavailable("checker_retry_source_unavailable")
+    if request.evaluation_generation != run.evaluation_generation:
+        raise CheckerRetryOperationUnavailable("checker_retry_evidence_unavailable")
+    try:
+        source = CheckerRetrySource(
+            project_id=request.project_id,
+            task_id=request.task_id,
+            assignment_id=request.assignment_id,
+            submission_id=request.submission_id,
+            submission_version=request.submission_version,
+            source_run_id=UUID(run.id),
+            source_request_id=request.evaluation_request_id,
+            source_request_digest=request.request_sha256,
+            source_result_id=UUID(run.result_id),
+            source_result_digest=run.result_digest,
+            source_finalize_evidence_id=UUID(run.finalize_evidence_id),
+            source_generation=run.evaluation_generation,
+            retry_source_kind="coverage_incomplete",
+            failure_code=None,
+        )
+    except (TypeError, ValueError) as exc:
+        raise CheckerRetryOperationUnavailable("checker_retry_evidence_unavailable") from exc
+    return request, source
+
+
 def _source_from_receipt(receipt: CheckerRetryReceipt) -> CheckerRetrySource:
     try:
         return CheckerRetrySource(
@@ -122,6 +175,7 @@ def _source_from_receipt(receipt: CheckerRetryReceipt) -> CheckerRetrySource:
             source_result_digest=receipt.source_result_digest,
             source_finalize_evidence_id=UUID(receipt.source_finalize_evidence_id),
             source_generation=receipt.source_generation,
+            retry_source_kind=receipt.retry_source_kind,
             failure_code=receipt.failure_code,
         )
     except (TypeError, ValueError) as exc:
@@ -314,6 +368,7 @@ class CheckerRetryService:
                 CheckerRun.result_digest.label("source_result_digest"),
                 CheckerRun.finalize_evidence_id.label("source_finalize_evidence_id"),
                 CheckerRun.evaluation_generation.label("source_generation"),
+                CheckerRun.status.label("source_status"),
                 CheckerRun.failure_code.label("failure_code"),
                 CheckerRun.created_at.label("created_at"),
                 CheckerRun.completed_at.label("completed_at"),
@@ -338,13 +393,23 @@ class CheckerRetryService:
             .where(
                 CheckerRun.project_id == str(query.project_id),
                 CheckerRun.phase == "post_submission",
-                CheckerRun.status == "infrastructure_failed",
                 CheckerRun.finalize_evidence_id.is_not(None),
                 CheckerRun.result_json.is_not(None),
                 CheckerRun.result_digest.is_not(None),
-                CheckerRun.completion_event_id.is_(None),
-                CheckerRun.failure_code.is_not(None),
                 CheckerRun.completed_at.is_not(None),
+                or_(
+                    and_(
+                        CheckerRun.status == "infrastructure_failed",
+                        CheckerRun.completion_event_id.is_(None),
+                        CheckerRun.failure_code.is_not(None),
+                    ),
+                    and_(
+                        CheckerRun.status == "completed",
+                        CheckerRun.routing_recommendation == "not_evaluated",
+                        CheckerRun.completion_event_id.is_not(None),
+                        CheckerRun.failure_code.is_(None),
+                    ),
+                ),
             )
         )
         if after is not None:
@@ -378,6 +443,11 @@ class CheckerRetryService:
                 source_result_digest=row.source_result_digest,
                 source_finalize_evidence_id=UUID(row.source_finalize_evidence_id),
                 source_generation=row.source_generation,
+                retry_source_kind=(
+                    "infrastructure_failure"
+                    if row.source_status == "infrastructure_failed"
+                    else "coverage_incomplete"
+                ),
                 failure_code=row.failure_code,
             )
             state: Literal["eligible", "retried", "not_current"]
@@ -503,7 +573,7 @@ class CheckerRetryService:
         )
         if source_run is None:
             raise CheckerRetrySourceUnavailable("checker_retry_source_unavailable")
-        locked_request, source = require_finalized_infrastructure_source(source_run)
+        locked_request, source = require_retryable_terminal_source(source_run)
         if locked_request != source_request:
             raise CheckerRetrySourceUnavailable("checker_retry_source_unavailable")
         if existing is not None:
@@ -573,6 +643,7 @@ class CheckerRetryService:
                 source_result_digest=source.source_result_digest,
                 source_finalize_evidence_id=str(source.source_finalize_evidence_id),
                 source_generation=source.source_generation,
+                retry_source_kind=source.retry_source_kind,
                 failure_code=source.failure_code,
                 successor_run_id=str(successor.run_id),
                 successor_request_id=str(successor.request_id),

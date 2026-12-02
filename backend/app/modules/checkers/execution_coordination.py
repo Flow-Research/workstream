@@ -24,6 +24,7 @@ from app.modules.checkers.api.execution import (
 )
 from app.modules.checkers.api.evaluation_contract import (
     PostSubmissionExecutionRequest,
+    coverage_gap_without_failure,
     validate_execution_request,
 )
 from app.modules.checkers.api.delivery_reconciliation import (
@@ -145,12 +146,26 @@ class EvaluationCoordinator:
             raise CheckerRetrySourceUnavailable("checker_retry_source_unavailable")
         if terminal_source_id is not None and abandonment_event_id is None:
             if (
-                prior.status != "infrastructure_failed"
-                or prior.finalize_evidence_id is None
-                or prior.result_json is None or prior.result_digest is None
-                or prior.completion_event_id is not None
-                or stored_result(prior).outcome != "infrastructure_failed"
+                prior.finalize_evidence_id is None
+                or prior.result_json is None
+                or prior.result_digest is None
             ):
+                raise CheckerRetrySourceUnavailable("checker_retry_source_unavailable")
+            prior_result = stored_result(prior)
+            valid_infra = (
+                prior.status == "infrastructure_failed"
+                and prior.completion_event_id is None
+                and prior_result.outcome == "infrastructure_failed"
+            )
+            valid_coverage_hold = (
+                not automatic_retry
+                and prior.status == "completed"
+                and prior.routing_recommendation == "not_evaluated"
+                and prior.completion_event_id is not None
+                and prior_result.outcome == "completed"
+                and coverage_gap_without_failure(prior_result)
+            )
+            if not (valid_infra or valid_coverage_hold):
                 raise CheckerRetrySourceUnavailable("checker_retry_source_unavailable")
         expected = 1 if prior is None else prior.evaluation_generation + 1
         if request.evaluation_generation != expected:

@@ -44,12 +44,27 @@ class _IntakeValue(BaseModel):
 MAXIMUM_SUBMISSION_FEEDBACK_BYTES = 4096
 
 
+class SubmissionFindingResponseInput(_IntakeValue):
+    """Contributor response to one human review finding on a revision submission."""
+
+    finding_id: UUID
+    response_text: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("response_text")
+    @classmethod
+    def nonempty_response_text(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("response_text must contain non-whitespace text")
+        return value
+
+
 class SubmissionIntakeMetadata(_IntakeValue):
     """Caller inputs only. TASK selects predecessor and revision context."""
 
     task_id: UUID
     assignment_id: UUID
     feedback: str | None = Field(default=None, max_length=MAXIMUM_SUBMISSION_FEEDBACK_BYTES)
+    finding_responses: tuple[SubmissionFindingResponseInput, ...] = Field(default=(), max_length=100)
 
     @field_validator("feedback")
     @classmethod
@@ -61,11 +76,26 @@ class SubmissionIntakeMetadata(_IntakeValue):
             raise ValueError("feedback must be printable ASCII without leading or trailing whitespace")
         return value
 
+    @field_validator("finding_responses")
+    @classmethod
+    def unique_finding_ids(
+        cls, value: tuple[SubmissionFindingResponseInput, ...],
+    ) -> tuple[SubmissionFindingResponseInput, ...]:
+        seen: set[UUID] = set()
+        for item in value:
+            if item.finding_id in seen:
+                raise ValueError("finding_responses cannot contain duplicate finding_id values")
+            seen.add(item.finding_id)
+        return value
+
     def metadata_sha256(self) -> str:
         """Hash the caller's inputs independently of the server's selection."""
+        payload = self.model_dump(mode="json")
+        if not self.finding_responses:
+            payload.pop("finding_responses", None)
         return canonical_json_hash({
             "schema_version": "workstream.submission_intake_metadata.v2",
-            **self.model_dump(mode="json"),
+            **payload,
         })
 
 

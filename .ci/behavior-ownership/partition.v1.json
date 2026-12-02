@@ -342,6 +342,10 @@
     },
     {
       "group": "lifecycle",
+      "target": "backend/app/api/routes/reviews.py"
+    },
+    {
+      "group": "lifecycle",
       "target": "backend/app/api/submission_intake.py"
     },
     {
@@ -727,6 +731,10 @@
     {
       "group": "artifacts",
       "target": "backend/app/modules/artifacts/repository.py"
+    },
+    {
+      "group": "artifacts",
+      "target": "backend/app/modules/artifacts/review_packet_service.py"
     },
     {
       "group": "artifacts",
@@ -1662,6 +1670,10 @@
     },
     {
       "group": "lifecycle",
+      "target": "backend/app/modules/contributions/api/reviewer_participation.py"
+    },
+    {
+      "group": "lifecycle",
       "target": "backend/app/modules/contributions/api/source_reads.py"
     },
     {
@@ -1727,6 +1739,10 @@
     {
       "group": "lifecycle",
       "target": "backend/app/modules/contributions/records/repository.py"
+    },
+    {
+      "group": "lifecycle",
+      "target": "backend/app/modules/contributions/records/reviewer_participant.py"
     },
     {
       "group": "lifecycle",
@@ -2174,6 +2190,10 @@
     },
     {
       "group": "lifecycle",
+      "target": "backend/app/modules/reviews/admission_delivery.py"
+    },
+    {
+      "group": "lifecycle",
       "target": "backend/app/modules/reviews/api/acceptance.py"
     },
     {
@@ -2186,11 +2206,19 @@
     },
     {
       "group": "lifecycle",
+      "target": "backend/app/modules/reviews/api/public.py"
+    },
+    {
+      "group": "lifecycle",
       "target": "backend/app/modules/reviews/decision/models.py"
     },
     {
       "group": "lifecycle",
       "target": "backend/app/modules/reviews/decision/schemas.py"
+    },
+    {
+      "group": "lifecycle",
+      "target": "backend/app/modules/reviews/decision/service.py"
     },
     {
       "group": "lifecycle",
@@ -2227,6 +2255,10 @@
     {
       "group": "lifecycle",
       "target": "backend/app/modules/reviews/schemas.py"
+    },
+    {
+      "group": "lifecycle",
+      "target": "backend/app/modules/reviews/service.py"
     },
     {
       "group": "lifecycle",
@@ -2482,6 +2514,10 @@
     },
     {
       "group": "lifecycle",
+      "target": "backend/app/modules/tasks/revision/human_revision.py"
+    },
+    {
+      "group": "lifecycle",
       "target": "backend/app/modules/tasks/revision/models.py"
     },
     {
@@ -2607,6 +2643,10 @@
     {
       "group": "lifecycle",
       "target": "backend/app/workers/project_setup_topology.py"
+    },
+    {
+      "group": "lifecycle",
+      "target": "backend/app/workers/reviews.py"
     },
     {
       "group": "shared",
@@ -2781,7 +2821,7 @@
       "target": "backend/scripts/validate_test_lane_evidence.py"
     }
   ],
-  "authority_digest": "6b4940e64e363b31f38d56214182fb24dc60128bce67aec9921441d11e980af9",
+  "authority_digest": "52887d77b56f892e857f71b2a79bc21797de82a5868f040613499f2802b2d77c",
   "protected_base_commit": "7676ce4347db0c9694962a9b587a20765e16eac6",
   "schema": "workstream.behavior-ownership-partition.v1"
 }

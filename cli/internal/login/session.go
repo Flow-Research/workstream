@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/gofrs/flock"
 	"github.com/zalando/go-keyring"
@@ -18,6 +19,13 @@ import (
 
 const secretService = "workstream-cli"
 const secretAccount = "participant"
+
+const (
+	// StoreModeKeychain persists credentials in the OS keychain (default).
+	StoreModeKeychain = "keychain"
+	// StoreModeFile persists credentials in an opt-in 0600 file for headless environments.
+	StoreModeFile = "file"
+)
 
 // Session binds one credential to its issuing identity and destination API.
 type Session struct {
@@ -28,18 +36,80 @@ type Session struct {
 	RefreshUncertain bool          `json:"refresh_uncertain"`
 }
 
-// Store uses the operating system credential store, never a plaintext fallback.
-type Store struct{ Directory string }
+// Store uses the OS credential store by default, or an explicit opt-in 0600 file when Mode is StoreModeFile.
+type Store struct {
+	Directory string
+	Mode      string
+}
 
 func DefaultStore() (Store, error) {
+	return StoreForMode(StoreModeKeychain)
+}
+
+func StoreForMode(mode string) (Store, error) {
+	normalized := strings.ToLower(strings.TrimSpace(mode))
+	if normalized == "" {
+		normalized = StoreModeKeychain
+	}
+	if normalized != StoreModeKeychain && normalized != StoreModeFile {
+		return Store{}, errors.New("credential store must be keychain or file")
+	}
+	if normalized == StoreModeFile && !fileStoreSupported {
+		return Store{}, errors.New("file credential store is not supported on Windows; use the default Windows Credential Manager")
+	}
 	root, err := os.UserConfigDir()
 	if err != nil {
 		return Store{}, errors.New("cannot locate the user configuration directory")
 	}
-	return Store{Directory: filepath.Join(root, "workstream")}, nil
+	return Store{Directory: filepath.Join(root, "workstream"), Mode: normalized}, nil
+}
+
+func (s Store) isFileMode() (bool, error) {
+	switch s.Mode {
+	case "", StoreModeKeychain:
+		return false, nil
+	case StoreModeFile:
+		if !fileStoreSupported {
+			return false, errors.New("file credential store is not supported on Windows; use the default Windows Credential Manager")
+		}
+		return true, nil
+	default:
+		return false, errors.New("credential store must be keychain or file")
+	}
+}
+
+func (s Store) filePath() string {
+	return filepath.Join(s.Directory, "session.dat")
+}
+
+func (s Store) checkAvailable() error {
+	fileMode, err := s.isFileMode()
+	if err != nil {
+		return err
+	}
+	if fileMode {
+		info, err := os.Lstat(s.filePath())
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return errors.New("cannot inspect saved login file")
+		}
+		if !info.Mode().IsRegular() || !ownedPrivate(info, true) {
+			return errors.New("saved login file must be a private regular file owned by you")
+		}
+		return nil
+	}
+	if _, err := keyring.Get(secretService, secretAccount); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+		return errors.New("cannot access the OS credential store; unlock your desktop keychain or opt in to --store file for headless environments")
+	}
+	return nil
 }
 
 func (s Store) locked(action func() error) error {
+	if _, err := s.isFileMode(); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(s.Directory, 0700); err != nil {
 		return errors.New("cannot create private login directory")
 	}
@@ -65,14 +135,52 @@ func (s Store) locked(action func() error) error {
 }
 
 func (s Store) read() (*Session, error) {
+	fileMode, err := s.isFileMode()
+	if err != nil {
+		return nil, err
+	}
+	if fileMode {
+		return s.readFile()
+	}
 	raw, err := keyring.Get(secretService, secretAccount)
 	if errors.Is(err, keyring.ErrNotFound) {
 		return nil, errors.New("not signed in; run workstream login")
 	}
 	if err != nil {
-		return nil, errors.New("cannot access the OS credential store; unlock your desktop keychain")
+		return nil, errors.New("cannot access the OS credential store; unlock your desktop keychain or opt in to WORKSTREAM_CREDENTIAL_STORE=file for headless environments")
 	}
 	return decodeSession(raw)
+}
+
+func (s Store) readFile() (*Session, error) {
+	path := s.filePath()
+	info, err := os.Lstat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, errors.New("not signed in; run workstream login --device --store file")
+		}
+		return nil, errors.New("cannot inspect saved login file")
+	}
+	if !info.Mode().IsRegular() || !ownedPrivate(info, true) {
+		return nil, errors.New("saved login file must be a private regular file owned by you")
+	}
+	if info.Size() > 65536 {
+		return nil, errors.New("invalid saved session; run workstream login")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, errors.New("cannot read saved login file")
+	}
+	defer file.Close()
+	openedInfo, err := file.Stat()
+	if err != nil || !os.SameFile(info, openedInfo) || !openedInfo.Mode().IsRegular() || !ownedPrivate(openedInfo, true) {
+		return nil, errors.New("saved login file changed unsafely during read")
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, 65537))
+	if err != nil || len(raw) > 65536 {
+		return nil, errors.New("invalid saved session; run workstream login")
+	}
+	return decodeSession(strings.TrimSpace(string(raw)))
 }
 
 func decodeSession(raw string) (*Session, error) {
@@ -121,9 +229,16 @@ func encodeSession(session *Session) (string, error) {
 }
 
 func (s Store) save(session *Session) error {
+	fileMode, err := s.isFileMode()
+	if err != nil {
+		return err
+	}
 	data, err := encodeSession(session)
 	if err != nil {
 		return err
+	}
+	if fileMode {
+		return s.saveFile(data)
 	}
 	if err = keyring.Set(secretService, secretAccount, data); err != nil {
 		if errors.Is(err, keyring.ErrSetDataTooBig) {
@@ -134,8 +249,64 @@ func (s Store) save(session *Session) error {
 	return nil
 }
 
+func (s Store) saveFile(data string) error {
+	path := s.filePath()
+	if info, err := os.Lstat(path); err == nil {
+		if !info.Mode().IsRegular() || !ownedPrivate(info, true) {
+			return errors.New("saved login file must be a private regular file owned by you")
+		}
+	} else if !os.IsNotExist(err) {
+		return errors.New("cannot inspect saved login file")
+	}
+	tmpPath := filepath.Join(s.Directory, ".session."+randomValue()+".tmp")
+	file, err := os.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return errors.New("cannot create private login file")
+	}
+	cleanup := func() { _ = os.Remove(tmpPath) }
+	if _, err = io.WriteString(file, data); err != nil {
+		_ = file.Close()
+		cleanup()
+		return errors.New("cannot write private login file")
+	}
+	if err = file.Sync(); err != nil {
+		_ = file.Close()
+		cleanup()
+		return errors.New("cannot flush private login file")
+	}
+	if err = file.Close(); err != nil {
+		cleanup()
+		return errors.New("cannot close private login file")
+	}
+	if err = os.Rename(tmpPath, path); err != nil {
+		cleanup()
+		return errors.New("cannot replace saved login file")
+	}
+	dir, err := os.Open(s.Directory)
+	if err != nil {
+		return errors.New("cannot open login directory for sync")
+	}
+	syncErr := dir.Sync()
+	closeErr := dir.Close()
+	if syncErr != nil || closeErr != nil {
+		return errors.New("cannot synchronize login directory")
+	}
+	return nil
+}
+
 func (s Store) remove() error {
-	err := keyring.Delete(secretService, secretAccount)
+	fileMode, err := s.isFileMode()
+	if err != nil {
+		return err
+	}
+	if fileMode {
+		err = os.Remove(s.filePath())
+		if err != nil && !os.IsNotExist(err) {
+			return errors.New("cannot remove saved login file")
+		}
+		return nil
+	}
+	err = keyring.Delete(secretService, secretAccount)
 	if err != nil && !errors.Is(err, keyring.ErrNotFound) {
 		return errors.New("cannot remove session from the OS credential store")
 	}

@@ -12,6 +12,7 @@ from app.modules.tasks.models import SubmissionDispatch
 def creation_request_digest(request: SubmissionCreationRequest) -> str:
     """Bind all caller facts; admission remains the replay namespace."""
     body = asdict(request)
+    body.pop("finding_responses", None)
     if request.summary is None and request.contributor_attestation is None:
         body.pop("summary")
         body.pop("contributor_attestation")

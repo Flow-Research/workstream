@@ -300,6 +300,7 @@ async def _operator_discovery(admin_access, h, discovery_path):
         "source_result_digest": item["source"]["source_result_digest"],
         "source_finalize_evidence_id": item["source"]["source_finalize_evidence_id"],
         "source_generation": 1,
+        "retry_source_kind": "infrastructure_failure",
         "failure_code": "material_unavailable",
     }
     assert all(

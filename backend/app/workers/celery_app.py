@@ -9,7 +9,7 @@ from app.workers.outbox_topology import (
     OUTBOX_DELIVERY_TASK, OUTBOX_QUEUE, OUTBOX_SCAN_TASK, OUTBOX_SCAN_QUEUE,
     FINALIZATION_DELIVERY_TASK, FINALIZATION_QUEUE, is_finalization_worker_process,
     is_outbox_scan_worker_process, FEEDBACK_EMAIL_DELIVERY_TASK, FEEDBACK_EMAIL_QUEUE,
-    is_feedback_email_worker_process,
+    SYSTEM_ADMIN_WELCOME_EMAIL_TASK, is_feedback_email_worker_process,
 )
 from app.workers.source_cleanup_topology import (
     SOURCE_CLEANUP_QUEUE, SOURCE_CLEANUP_TASK, SOURCE_CLEANUP_SCHEDULE,
@@ -56,15 +56,18 @@ PROJECT_GUIDE_COMPILATION_TASK = "workstream.project_setup.compile_project_guide
 POST_POLICY_DERIVATION_TASK = "workstream.project_setup.derive_post_policy"
 POST_POLICY_SCAN_TASK = "workstream.project_setup.scan_post_policy_approvals"
 RETAINED_REVISION_SCAN_TASK = "workstream.tasks.scan_retained_revisions"
+REVIEW_EXPIRY_SCAN_TASK = "workstream.reviews.expire_leases_and_preferences"
 GUIDE_RUNTIME_CLEANUP_TASK = "workstream.project_setup.cleanup_runtime_resources"
 OBSERVED_TASK_NAMES = frozenset(
     {
         OUTBOX_DELIVERY_TASK,
         FINALIZATION_DELIVERY_TASK,
         FEEDBACK_EMAIL_DELIVERY_TASK,
+        SYSTEM_ADMIN_WELCOME_EMAIL_TASK,
         SOURCE_CLEANUP_TASK,
         OUTBOX_SCAN_TASK,
         RETAINED_REVISION_SCAN_TASK,
+        REVIEW_EXPIRY_SCAN_TASK,
         POST_POLICY_DERIVATION_TASK,
         POST_POLICY_SCAN_TASK,
         PROJECT_GUIDE_COMPILATION_TASK,
@@ -82,6 +85,7 @@ WORKSTREAM_TASK_ROUTES = {
     POST_POLICY_DERIVATION_TASK: {"queue": PROJECT_CONTROL_QUEUE},
     POST_POLICY_SCAN_TASK: {"queue": PROJECT_CONTROL_QUEUE},
     RETAINED_REVISION_SCAN_TASK: {"queue": PROJECT_CONTROL_QUEUE},
+    REVIEW_EXPIRY_SCAN_TASK: {"queue": OUTBOX_SCAN_QUEUE},
     GUIDE_RUNTIME_CLEANUP_TASK: {"queue": PROJECT_CONTROL_QUEUE},
     ARTIFACT_SCRATCH_CLEANUP_TASK: {"queue": ARTIFACT_WORK_QUEUE},
     ARTIFACT_PUT_RESOLUTION_TASK: {"queue": ARTIFACT_WORK_QUEUE},
@@ -93,6 +97,7 @@ WORKSTREAM_TASK_ROUTES = {
     OUTBOX_DELIVERY_TASK: {"queue": OUTBOX_QUEUE},
     FINALIZATION_DELIVERY_TASK: {"queue": FINALIZATION_QUEUE},
     FEEDBACK_EMAIL_DELIVERY_TASK: {"queue": FEEDBACK_EMAIL_QUEUE},
+    SYSTEM_ADMIN_WELCOME_EMAIL_TASK: {"queue": FEEDBACK_EMAIL_QUEUE},
     SOURCE_CLEANUP_TASK: {"queue": SOURCE_CLEANUP_QUEUE},
 }
 
@@ -175,6 +180,7 @@ def create_celery_app() -> Celery:
             "app.workers.project_setup",
             "app.workers.post_policy",
             "app.workers.outbox",
+            "app.workers.reviews",
             "app.workers.revision_recovery",
         ],
     )
@@ -212,6 +218,9 @@ def create_celery_app() -> Celery:
             },
             "retained-revision-recovery": {
                 "task": RETAINED_REVISION_SCAN_TASK, "schedule": 60.0,
+            },
+            "review-lease-preference-expiry": {
+                "task": REVIEW_EXPIRY_SCAN_TASK, "schedule": 60.0,
             },
             "post-policy-approval-recovery": {
                 "task": POST_POLICY_SCAN_TASK,

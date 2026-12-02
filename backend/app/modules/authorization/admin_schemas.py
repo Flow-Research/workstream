@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from app.modules.authorization.catalogue import PermissionId
 from app.modules.authorization.schemas import AdminRole, AdminScope
@@ -20,7 +20,26 @@ def _bounded_reason(value: str) -> str:
     return value
 
 
+def _target_actor_email(value: str) -> str:
+    normalized = value.strip()
+    if (
+        not 3 <= len(normalized) <= 320
+        or any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in normalized)
+        or normalized.count("@") != 1
+    ):
+        raise ValueError("target_actor_email must be a valid email address")
+    local, domain = normalized.split("@", 1)
+    if not local or not domain or "." not in domain:
+        raise ValueError("target_actor_email must be a valid email address")
+    return normalized
+
+
 Reason = Annotated[str, Field(min_length=1, pattern=r"^[^\x00]*$"), AfterValidator(_bounded_reason)]
+TargetActorEmail = Annotated[
+    str,
+    Field(min_length=3, max_length=320),
+    AfterValidator(_target_actor_email),
+]
 
 
 class PermissionDefinitionResponse(BaseModel):
@@ -65,11 +84,26 @@ class AdminRoleGrantIssueBody(BaseModel):
         "scope_project_id": "01900000-0000-7000-8000-000000000002",
         "reason": "Manage tasks for the project.",
     }]})
-    target_actor_profile_id: UUID = Field(description="Workstream actor profile ID of the grant recipient.")
+    target_actor_profile_id: UUID | None = Field(
+        default=None,
+        description="Workstream actor profile ID of the grant recipient. Supply either target_actor_profile_id or target_actor_email.",
+    )
+    target_actor_email: TargetActorEmail | None = Field(
+        default=None,
+        description="Verified Flow Identity email of the grant recipient. Supply either target_actor_profile_id or target_actor_email.",
+    )
     role: AdminRole
     scope_type: AdminScope = Field(description="Access Administrator and Operator require system scope.")
     scope_project_id: UUID | None = Field(default=None, description="Supply the project ID for project scope. Omit it for system scope.")
     reason: Reason = Field(description="Reason for issuing the grant, in 1 to 500 UTF-8 bytes.")
+
+    @model_validator(mode="after")
+    def _validate_target_selector(self) -> AdminRoleGrantIssueBody:
+        if (self.target_actor_profile_id is None) == (self.target_actor_email is None):
+            raise ValueError(
+                "supply exactly one of target_actor_profile_id or target_actor_email"
+            )
+        return self
 
 
 class AdminRoleGrantRevokeBody(BaseModel):
