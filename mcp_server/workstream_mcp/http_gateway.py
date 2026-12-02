@@ -2723,7 +2723,7 @@ class WorkstreamGateway:
         params: dict[str, str] | None = None
         json_body: dict[str, Any] | None = None
         idempotency_key: str | None = None
-        expected_statuses = (200,)
+        expected_statuses: tuple[int, ...] = (200,)
         if name == "review_current":
             path = "/api/v1/reviews/current"
             if "project_id" in arguments:
