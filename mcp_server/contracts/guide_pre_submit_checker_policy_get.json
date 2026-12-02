@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "759925454bfac0612c308a03ecdc38c7c398d76548b593a9e4b8d3f431a756e3",
+  "canonical_sha256": "6e3fb8b6e8706d097f366f81a218a4e8a847ff9a46c98e94f08250ae8ce345d1",
   "components": {
     "schemas": {
       "ApiError": {
@@ -152,6 +152,7 @@
             "type": "string"
           },
           "effective_policy_hash": {
+            "title": "Effective Policy Hash",
             "type": "string"
           },
           "effective_policy_id": {
