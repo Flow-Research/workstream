@@ -262,7 +262,7 @@ def main() -> None:
                 "workstream_submission_operation_get",
                 "workstream_submission_upload_authorize",
             } <= set(names)
-            assert names[-22:] == [
+            assert names[-30:] == [
                 "workstream_projects_list",
                 "workstream_service_actor_create",
                 "workstream_task_import_batch_create",
@@ -285,6 +285,14 @@ def main() -> None:
                 "workstream_project_model_recovery_child_create",
                 "workstream_task_import_source_content_get",
                 "workstream_task_import_source_get",
+                "workstream_review_current",
+                "workstream_review_claim",
+                "workstream_review_context",
+                "workstream_review_release",
+                "workstream_review_decline_preference",
+                "workstream_review_decide",
+                "workstream_review_chain",
+                "workstream_review_packet_read",
             ]
             params = {"name": "workstream_profile_get", "arguments": {}}
             for caller in ("alice", "bob"):
