@@ -1054,7 +1054,7 @@ async def issue_admin_role_grant(
     actor_profile_id = UUID(resolved.profile.id)
     issuer = _configured_issuer(verifier) if payload.target_actor_email is not None else None
     target_actor_id, target_email_ambiguous = await _database_call(
-        session, resolve_grant_target_actor_id(ActorRepository(session).find_active_human_ids_by_verified_email, target_actor_profile_id=payload.target_actor_profile_id, target_actor_email=payload.target_actor_email, caller_actor_profile_id=actor_profile_id, issuer=issuer),
+        session, resolve_grant_target_actor_id(ActorRepository(session).find_active_human_ids_by_email, target_actor_profile_id=payload.target_actor_profile_id, target_actor_email=payload.target_actor_email, caller_actor_profile_id=actor_profile_id, issuer=issuer),
     )
     canonical = _issue_request(payload, target_actor_id=target_actor_id)
     service = AdminRoleGrantService(session)
@@ -1250,7 +1250,7 @@ async def issue_project_role_grant(
     actor_id = UUID(resolved.profile.id)
     issuer = _configured_issuer(verifier) if payload.target_actor_email is not None else None
     target_actor_id, target_email_ambiguous = await _database_call(
-        session, resolve_grant_target_actor_id(ActorRepository(session).find_active_human_ids_by_verified_email, target_actor_profile_id=payload.target_actor_profile_id, target_actor_email=payload.target_actor_email, caller_actor_profile_id=actor_id, issuer=issuer),
+        session, resolve_grant_target_actor_id(ActorRepository(session).find_active_human_ids_by_email, target_actor_profile_id=payload.target_actor_profile_id, target_actor_email=payload.target_actor_email, caller_actor_profile_id=actor_id, issuer=issuer),
     )
     canonical = ProjectRoleGrantIssueRequest(
         operation=AuthorityOperation.PROJECT_ROLE_GRANT_ISSUE, project_id=project_id,

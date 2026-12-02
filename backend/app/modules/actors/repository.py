@@ -34,14 +34,14 @@ class ActorRepository:
             )
         )
 
-    async def find_active_human_ids_by_verified_email(
+    async def find_active_human_ids_by_email(
         self,
         email: str,
         *,
         issuer: str | None = None,
         limit: int = 2,
     ) -> list[UUID]:
-        """Find active human actor IDs owning one verified issuer email."""
+        """Find active human actor IDs owning one issuer-observed Flow Identity email."""
         normalized = email.strip().lower()
         predicates = [
             ActorProfile.actor_kind == "human",
@@ -50,7 +50,6 @@ class ActorRepository:
             func.lower(ActorProfile.contact_email) == normalized,
             ActorIdentityLink.subject_kind == "human",
             ActorIdentityLink.status == "active",
-            ActorIdentityLink.email_verified.is_(True),
         ]
         if issuer is not None:
             predicates.append(ActorIdentityLink.issuer == issuer)
