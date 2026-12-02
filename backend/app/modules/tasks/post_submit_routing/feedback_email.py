@@ -263,11 +263,11 @@ def _human_review_needs_revision_message(
         f"Inspect feedback: {hint}\n"
     )
     return SubmissionFeedbackEmail(
-        recipient_email=recipient,
+        event_id=event_id,
+        recipient=recipient,
         subject=subject,
         text=text,
         html=html_body,
-        idempotency_key=f"submission-feedback-email:{event_id}",
     )
 
 

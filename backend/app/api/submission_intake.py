@@ -151,6 +151,8 @@ def submission_intake_headers(request: Request, task_id: UUID) -> SubmissionInta
         )
     if transfer is not None and (length is not None or transfer.strip().lower() != "chunked"):
         _reject("submission_packet_invalid", 422, "transfer-encoding", "Use chunked transfer without Content-Length, or supply Content-Length alone.")
+    if is_multipart and length is None:
+        _reject("submission_packet_invalid", 422, "content-length", "Multipart submissions require an exact Content-Length header.")
     declared = None
     if length is not None:
         if not length or len(length) > 20 or any(char not in "0123456789" for char in length):

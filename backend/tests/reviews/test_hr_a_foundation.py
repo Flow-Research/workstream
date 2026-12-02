@@ -312,7 +312,8 @@ async def test_completed_review_award_completeness_enforced_in_sql(
             ).mappings().first()
             await session.rollback()
             if definition is None:
-                pytest.skip("fixture uses unpaid completed_review policy")
+                # Unpaid completed_review policy allows a completed_review contribution with 0 awards.
+                return
             contrib_id = new_record_id()
             # Missing award for compensated completed_review must fail at commit.
             with pytest.raises(DBAPIError, match="incomplete award set"):

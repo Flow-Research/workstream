@@ -410,7 +410,7 @@ class HumanReviewService:
                     packet_manifest_id=packet.id,
                     claimed_at=lease.claimed_at,
                     expires_at=lease.expires_at,
-                    status=lease.status,
+                    status="active",
                 ),
                 True,
             )
@@ -724,6 +724,7 @@ class HumanReviewService:
                     "idempotency_conflict",
                     "Idempotency-Key was already used with a different lease release request.",
                 )
+            await self._session.refresh(lease_meta)
             return (
                 LeaseReleaseReceipt(
                     lease_id=lease_meta.id,

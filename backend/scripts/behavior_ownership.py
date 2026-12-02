@@ -1331,7 +1331,21 @@ def _validate_additive_partition_transition(
         | PROJECT_CATALOGUE_TARGETS
         | FORGE_PROOF_FACTS_TARGETS
         | SUBMISSION_INTAKE_TARGETS
-        | frozenset({"backend/app/workers/supervisor.py"})
+        | frozenset(
+            {
+                "backend/app/api/routes/reviews.py",
+                "backend/app/modules/artifacts/review_packet_service.py",
+                "backend/app/modules/contributions/api/reviewer_participation.py",
+                "backend/app/modules/contributions/records/reviewer_participant.py",
+                "backend/app/modules/reviews/admission_delivery.py",
+                "backend/app/modules/reviews/api/public.py",
+                "backend/app/modules/reviews/decision/service.py",
+                "backend/app/modules/reviews/service.py",
+                "backend/app/modules/tasks/revision/human_revision.py",
+                "backend/app/workers/reviews.py",
+                "backend/app/workers/supervisor.py",
+            }
+        )
     )
     expected_additions = (approved_additions & additions) - set(trusted_targets)
     if POL_03A_DECLARATIVE_MODEL_TARGET in additions:

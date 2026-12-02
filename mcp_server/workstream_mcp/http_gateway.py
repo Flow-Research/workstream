@@ -2785,17 +2785,20 @@ class WorkstreamGateway:
         try:
             async with asyncio.timeout(self._settings.total_timeout_seconds):
                 async with self._slots:
-                    resp = await self._client.request(
+                    async with self._client.stream(
                         method, path, headers=headers, params=params, json=json_body
-                    )
-                    if resp.status_code not in expected_statuses:
-                        return GatewayResult(
-                            failure=self._api_error(resp.status_code, resp.content, resp.headers)
-                        )
-                    payload = resp.json()
-                    if not isinstance(payload, dict):
-                        return GatewayResult(failure=SafeFailure("invalid_api_response", status=502))
-                    return GatewayResult(data=payload)
+                    ) as resp:
+                        body = await self._bounded_body(resp)
+                        if resp.status_code not in expected_statuses:
+                            return GatewayResult(
+                                failure=self._api_failure(resp.status_code, body, request_id)
+                            )
+                        payload = json.loads(body)
+                        if not isinstance(payload, dict):
+                            return GatewayResult(
+                                failure=SafeFailure("invalid_api_response", status=502)
+                            )
+                        return GatewayResult(data=payload)
         except TimeoutError:
             return GatewayResult(
                 failure=SafeFailure("workstream_timeout", status=504, retryable=True)
@@ -2841,7 +2844,7 @@ class WorkstreamGateway:
                         if resp.status_code != 206:
                             err_body = await self._bounded_body(resp)
                             return GatewayResult(
-                                failure=self._api_error(resp.status_code, err_body, resp.headers)
+                                failure=self._api_failure(resp.status_code, err_body, request_id)
                             )
                         packet_id = resp.headers.get("X-Workstream-Review-Packet-Id", "")
                         content_range = resp.headers.get("Content-Range", "")
@@ -2866,7 +2869,9 @@ class WorkstreamGateway:
                         return GatewayResult(
                             data={
                                 "packet_manifest_id": packet_id,
-                                "content_type": resp.headers.get("Content-Type", "application/octet-stream"),
+                                "content_type": resp.headers.get(
+                                    "Content-Type", "application/octet-stream"
+                                ),
                                 "offset": r_start,
                                 "bytes_returned": len(raw),
                                 "total_bytes": total,

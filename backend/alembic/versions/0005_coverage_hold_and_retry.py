@@ -398,7 +398,7 @@ def upgrade() -> None:
                 'request_id',r.successor_request_id::text,'request_digest',r.successor_request_digest,
                 'evaluation_generation',r.successor_generation,'attempt_id',r.successor_run_id::text,
                 'result_id',r.successor_result_id::text,'source_run_id',r.source_run_id::text,
-                'retry_receipt_id',r.id::text)
+                'source_result_digest',r.source_result_digest,'retry_receipt_id',r.id::text)
           THEN RETURN false; END IF;
           RETURN true;
         END $$;
@@ -693,7 +693,7 @@ def downgrade() -> None:
                 'request_id',r.successor_request_id::text,'request_digest',r.successor_request_digest,
                 'evaluation_generation',r.successor_generation,'attempt_id',r.successor_run_id::text,
                 'result_id',r.successor_result_id::text,'source_run_id',r.source_run_id::text,
-                'retry_receipt_id',r.id::text)
+                'source_result_digest',r.source_result_digest,'retry_receipt_id',r.id::text)
           THEN RETURN false; END IF;
           RETURN true;
         END $$;

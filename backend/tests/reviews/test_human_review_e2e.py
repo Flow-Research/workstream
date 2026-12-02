@@ -396,6 +396,56 @@ async def test_human_review_reject_returns_task_to_ready_with_no_email(
             assert int(email_count or 0) == 0
 
 
+async def _extra_audit_events(factory, exclude_id: UUID, limit: int) -> list[UUID]:
+    async with factory() as session:
+        rows = (
+            await session.execute(
+                text(
+                    "SELECT id FROM public.audit_events "
+                    "WHERE id <> :used ORDER BY created_at DESC LIMIT :lim"
+                ),
+                {"used": str(exclude_id), "lim": limit},
+            )
+        ).scalars().all()
+        await session.rollback()
+    return [UUID(str(r)) for r in rows]
+
+
+async def _reclaim_lease(h, *, reviewer_id: UUID, link_id: UUID, queue_id: UUID, auth_id: UUID):
+    async with h.factory() as session:
+        async with session.begin():
+            lease, _ = await human_review_service(session).claim(
+                reviewer_profile_id=reviewer_id,
+                identity_link_id=link_id,
+                queue_entry_id=queue_id,
+                project_id=h.request.project_id,
+                idempotency_key=new_record_id(),
+                authorization_decision_event_id=auth_id,
+            )
+    return lease
+
+
+async def _submit_decision(
+    h, *, lease_id: UUID, reviewer_id: UUID, auth_id: UUID, body: ReviewDecisionRequestBody,
+    idempotency_key: UUID | None = None, feedback_email_enabled: bool = True,
+):
+    async with h.factory() as session:
+        async with session.begin():
+            gen = await session.scalar(
+                text("SELECT generation FROM public.joint_lifecycle_release_control LIMIT 1")
+            )
+            return await review_decision_service(
+                session, feedback_email_enabled=feedback_email_enabled
+            ).decide(
+                lease_id=lease_id,
+                reviewer_profile_id=reviewer_id,
+                idempotency_key=idempotency_key or new_record_id(),
+                payload=body,
+                authorization_decision_event_id=auth_id,
+                expected_lifecycle_generation=int(gen or 0),
+            )
+
+
 async def test_human_review_needs_revision_emits_branded_email_and_release_requeues(
     tmp_path, isolated_database_env
 ):
@@ -404,22 +454,9 @@ async def test_human_review_needs_revision_emits_branded_email_and_release_reque
         tmp_path / "rev_open", isolated_database_env, human_review_required=True
     ) as h:
         reviewer_id, link_id, auth_event_id, lease_id, _packet_id = await _admit_and_claim(h)
-
-        # 1. Voluntary release re-queues the submission and denies further context reads.
-        async with h.factory() as session:
-            extra_events = (
-                await session.execute(
-                    text(
-                        "SELECT id FROM public.audit_events "
-                        "WHERE id <> :used ORDER BY created_at DESC LIMIT 3"
-                    ),
-                    {"used": str(auth_event_id)},
-                )
-            ).scalars().all()
-            release_auth_id = UUID(str(extra_events[0]))
-            reclaim_auth_id = UUID(str(extra_events[1]))
-            decide_auth_id = UUID(str(extra_events[2]))
-            await session.rollback()
+        release_auth_id, reclaim_auth_id, decide_auth_id = await _extra_audit_events(
+            h.factory, auth_event_id, 3
+        )
 
         async with h.factory() as session:
             async with session.begin():
@@ -431,8 +468,7 @@ async def test_human_review_needs_revision_emits_branded_email_and_release_reque
                     idempotency_key=new_record_id(),
                     authorization_decision_event_id=release_auth_id,
                 )
-        assert not replayed
-        assert rel.status == "released"
+        assert not replayed and rel.status == "released"
         async with h.factory() as session:
             with pytest.raises(ReviewDomainError) as exc_info:
                 await human_review_service(session).get_context(
@@ -440,29 +476,21 @@ async def test_human_review_needs_revision_emits_branded_email_and_release_reque
                 )
             assert exc_info.value.status_code == 409
 
-        # Periodic expiry sweep runs cleanly with 0 overdue leases.
         async with h.factory() as session:
             async with session.begin():
                 sweep = await expire_due_review_work(session)
         assert sweep["expired_leases"] == 0
 
-        # 2. Re-claim and submit needs_revision (revisions remain -> branded email emitted).
         async with h.factory() as session:
             cur2 = await human_review_service(session).current_work(
                 project_id=h.request.project_id, reviewer_profile_id=reviewer_id
             )
             assert cur2.selection == "offer" and cur2.offer is not None
             reclaim_queue_id = cur2.offer.queue_entry_id
-        async with h.factory() as session:
-            async with session.begin():
-                lease2, _ = await human_review_service(session).claim(
-                    reviewer_profile_id=reviewer_id,
-                    identity_link_id=link_id,
-                    queue_entry_id=reclaim_queue_id,
-                    project_id=h.request.project_id,
-                    idempotency_key=new_record_id(),
-                    authorization_decision_event_id=reclaim_auth_id,
-                )
+        lease2 = await _reclaim_lease(
+            h, reviewer_id=reviewer_id, link_id=link_id,
+            queue_id=reclaim_queue_id, auth_id=reclaim_auth_id,
+        )
         body = ReviewDecisionRequestBody(
             decision="needs_revision",
             summary="Missing unit test for edge case.",
@@ -475,35 +503,21 @@ async def test_human_review_needs_revision_emits_branded_email_and_release_reque
                 )
             ],
         )
-        async with h.factory() as session:
-            async with session.begin():
-                gen = await session.scalar(
-                    text("SELECT generation FROM public.joint_lifecycle_release_control LIMIT 1")
-                )
-                receipt, _ = await review_decision_service(
-                    session, feedback_email_enabled=True
-                ).decide(
-                    lease_id=lease2.lease_id,
-                    reviewer_profile_id=reviewer_id,
-                    idempotency_key=new_record_id(),
-                    payload=body,
-                    authorization_decision_event_id=decide_auth_id,
-                    expected_lifecycle_generation=int(gen or 0),
-                )
+        receipt, _ = await _submit_decision(
+            h, lease_id=lease2.lease_id, reviewer_id=reviewer_id,
+            auth_id=decide_auth_id, body=body,
+        )
         assert receipt.decision == "needs_revision"
         assert receipt.submission_outcome == "needs_revision"
         assert receipt.task_status == "needs_revision"
-        assert receipt.revision is not None
-        assert receipt.revision.disposition == "ready"
+        assert receipt.revision is not None and receipt.revision.disposition == "ready"
         assert receipt.revision.preparation_id is not None
 
-        # Verify TaskRevisionPreparation row is durably persisted for email & replay.
         async with h.factory() as session:
             prep_row = (
                 await session.execute(
                     text(
-                        "SELECT id, source_kind, source_review_id, preparation_sha256 "
-                        "FROM public.task_revision_preparations "
+                        "SELECT id, preparation_sha256 FROM public.task_revision_preparations "
                         "WHERE source_kind = 'human_review' AND source_review_id = :rid"
                     ),
                     {"rid": receipt.review_id},
@@ -511,116 +525,72 @@ async def test_human_review_needs_revision_emits_branded_email_and_release_reque
             ).mappings().one()
             assert UUID(str(prep_row["id"])) == receipt.revision.preparation_id
             assert prep_row["preparation_sha256"] == receipt.revision.preparation_sha256
-
             row = (
                 await session.execute(
                     text(
                         "SELECT payload::text AS payload_json FROM public.outbox_events "
-                        "WHERE event_type = 'SubmissionFeedbackEmailRequested' "
-                        "AND aggregate_id = :sid"
+                        "WHERE event_type = 'SubmissionFeedbackEmailRequested' AND aggregate_id = :sid"
                     ),
                     {"sid": str(h.request.submission_id)},
                 )
             ).mappings().one()
             payload = json.loads(row["payload_json"])
-            assert payload["source"] == "human_review"
-            assert payload["outcome"] == "needs_revision"
+            assert payload["source"] == "human_review" and payload["outcome"] == "needs_revision"
 
 
-async def test_human_review_invariants_guards_and_cap_exhaustion(
-    tmp_path,
-    isolated_database_env,
-    monkeypatch,
+async def test_human_review_guards_force_release_and_expiry(
+    tmp_path, isolated_database_env, monkeypatch
 ) -> None:
-    """Prove self-review guard, cross-project concealment, force_release, overdue expiry,
-    idempotency payload conflict, and human revision cap exhaustion with zero email emission."""
+    """Prove cross-project concealment, Operator force_release, self-review guard, and overdue expiry."""
     async with authorized_routing_source(
-        tmp_path / "rev_inv",
-        isolated_database_env,
-        human_review_required=True,
-        max_revision_rounds=0,
+        tmp_path / "rev_inv", isolated_database_env, human_review_required=True,
     ) as h:
-        reviewer_id, link_id, auth_event_id, lease1_id, _packet_id = await _admit_and_claim(h)
+        reviewer_id, link_id, auth_event_id, lease1_id, _ = await _admit_and_claim(h)
+        claim_auth_1, claim_auth_2, force_auth = await _extra_audit_events(
+            h.factory, auth_event_id, 3
+        )
         async with h.factory() as session:
             sub_contributor = await session.scalar(
                 text("SELECT contributor_id FROM public.submissions WHERE id = :sid"),
                 {"sid": str(h.request.submission_id)},
             )
-            extra_events = (
-                await session.execute(
-                    text(
-                        "SELECT id FROM public.audit_events "
-                        "WHERE id <> :used ORDER BY created_at DESC LIMIT 5"
-                    ),
-                    {"used": str(auth_event_id)},
-                )
-            ).scalars().all()
-            claim_auth_1 = UUID(str(extra_events[0]))
-            claim_auth_2 = UUID(str(extra_events[1]))
-            claim_auth_3 = UUID(str(extra_events[2]))
-            force_auth = UUID(str(extra_events[3]))
-            decide_auth = UUID(str(extra_events[4]))
-
-            # 1. Cross-project current_work conceals active lease as "none".
-            other_project_cur = await human_review_service(session).current_work(
-                project_id=new_record_id(),
-                reviewer_profile_id=reviewer_id,
+            other = await human_review_service(session).current_work(
+                project_id=new_record_id(), reviewer_profile_id=reviewer_id,
             )
-            assert other_project_cur.selection == "none"
-
+            assert other.selection == "none"
             admin_page = await human_review_service(session).list_admin_queue(
                 project_id=h.request.project_id, limit=50
             )
             assert len(admin_page.items) == 1
             queue_id = admin_page.items[0].queue_entry_id
 
-        # 2. Operator force_release closes lease and requeues submission.
         async with h.factory() as session:
             async with session.begin():
                 forced, _ = await human_review_service(session).release(
-                    lease_id=lease1_id,
-                    reviewer_profile_id=reviewer_id,
-                    identity_link_id=link_id,
-                    reason="Operator handoff test",
-                    idempotency_key=new_record_id(),
-                    authorization_decision_event_id=force_auth,
-                    force=True,
+                    lease_id=lease1_id, reviewer_profile_id=reviewer_id, identity_link_id=link_id,
+                    reason="Operator handoff test", idempotency_key=new_record_id(),
+                    authorization_decision_event_id=force_auth, force=True,
                 )
-        assert forced.status == "revoked"
-        assert forced.close_reason == "admin_override"
+        assert forced.status == "revoked" and forced.close_reason == "admin_override"
 
-        # 3. Self-review prohibition: submitter cannot see offer or claim own submission.
         async with h.factory() as session:
             self_cur = await human_review_service(session).current_work(
-                project_id=h.request.project_id,
-                reviewer_profile_id=UUID(str(sub_contributor)),
+                project_id=h.request.project_id, reviewer_profile_id=UUID(str(sub_contributor)),
             )
             assert self_cur.selection == "none"
-
         async with h.factory() as session:
             async with session.begin():
                 with pytest.raises(ReviewDomainError) as self_exc:
                     await human_review_service(session).claim(
-                        reviewer_profile_id=UUID(str(sub_contributor)),
-                        identity_link_id=link_id,
-                        queue_entry_id=queue_id,
-                        project_id=h.request.project_id,
-                        idempotency_key=new_record_id(),
-                        authorization_decision_event_id=claim_auth_1,
+                        reviewer_profile_id=UUID(str(sub_contributor)), identity_link_id=link_id,
+                        queue_entry_id=queue_id, project_id=h.request.project_id,
+                        idempotency_key=new_record_id(), authorization_decision_event_id=claim_auth_1,
                     )
                 assert self_exc.value.code == "review_offer_changed"
 
-        # 4. Re-claim and verify expire_due_review_work expires an overdue lease cleanly.
-        async with h.factory() as session:
-            async with session.begin():
-                lease2, _ = await human_review_service(session).claim(
-                    reviewer_profile_id=reviewer_id,
-                    identity_link_id=link_id,
-                    queue_entry_id=queue_id,
-                    project_id=h.request.project_id,
-                    idempotency_key=new_record_id(),
-                    authorization_decision_event_id=claim_auth_2,
-                )
+        lease2 = await _reclaim_lease(
+            h, reviewer_id=reviewer_id, link_id=link_id, queue_id=queue_id, auth_id=claim_auth_2,
+        )
         from app.modules.reviews.service import HumanReviewService
 
         future_now = lease2.expires_at + timedelta(seconds=5)
@@ -635,19 +605,17 @@ async def test_human_review_invariants_guards_and_cap_exhaustion(
                     sweep = await expire_due_review_work(session)
         assert sweep["expired_leases"] == 1
 
-        # 5. Re-claim and decide needs_revision under locked max_revision_rounds=0
-        #    -> exhausted with 0 emails, and verify idempotency conflict.
-        async with h.factory() as session:
-            async with session.begin():
-                lease3, _ = await human_review_service(session).claim(
-                    reviewer_profile_id=reviewer_id,
-                    identity_link_id=link_id,
-                    queue_entry_id=queue_id,
-                    project_id=h.request.project_id,
-                    idempotency_key=new_record_id(),
-                    authorization_decision_event_id=claim_auth_3,
-                )
 
+async def test_human_review_cap_exhaustion_and_idempotency_conflict(
+    tmp_path, isolated_database_env
+) -> None:
+    """Prove human revision cap exhaustion emits zero emails and idempotency key conflict fails."""
+    async with authorized_routing_source(
+        tmp_path / "rev_cap", isolated_database_env,
+        human_review_required=True, max_revision_rounds=0,
+    ) as h:
+        reviewer_id, _link_id, auth_event_id, lease_id, _ = await _admit_and_claim(h)
+        (decide_auth,) = await _extra_audit_events(h.factory, auth_event_id, 1)
         decide_key = new_record_id()
         body = ReviewDecisionRequestBody(
             decision="needs_revision",
@@ -661,31 +629,18 @@ async def test_human_review_invariants_guards_and_cap_exhaustion(
                 )
             ],
         )
-        async with h.factory() as session:
-            async with session.begin():
-                gen = await session.scalar(
-                    text("SELECT generation FROM public.joint_lifecycle_release_control LIMIT 1")
-                )
-                receipt, _ = await review_decision_service(
-                    session, feedback_email_enabled=True
-                ).decide(
-                    lease_id=lease3.lease_id,
-                    reviewer_profile_id=reviewer_id,
-                    idempotency_key=decide_key,
-                    payload=body,
-                    authorization_decision_event_id=decide_auth,
-                    expected_lifecycle_generation=int(gen or 0),
-                )
+        receipt, _ = await _submit_decision(
+            h, lease_id=lease_id, reviewer_id=reviewer_id,
+            auth_id=decide_auth, body=body, idempotency_key=decide_key,
+        )
         assert receipt.decision == "needs_revision"
         assert receipt.task_status == "ready"
         assert receipt.assignment_status == "revision_exhausted"
         assert receipt.submission_outcome == "rejected"
         assert receipt.submission_reason == "revision_limit_reached"
-        assert receipt.revision is not None
-        assert receipt.revision.disposition == "exhausted"
+        assert receipt.revision is not None and receipt.revision.disposition == "exhausted"
         assert receipt.revision.exhaustion_id is not None
 
-        # Verify exhaustion row persisted and ZERO feedback emails emitted on cap exhaustion.
         async with h.factory() as session:
             exh_count = await session.scalar(
                 text(
@@ -698,29 +653,18 @@ async def test_human_review_invariants_guards_and_cap_exhaustion(
             email_count = await session.scalar(
                 text(
                     "SELECT count(*) FROM public.outbox_events "
-                    "WHERE event_type = 'SubmissionFeedbackEmailRequested' "
-                    "AND aggregate_id = :sid"
+                    "WHERE event_type = 'SubmissionFeedbackEmailRequested' AND aggregate_id = :sid"
                 ),
                 {"sid": str(h.request.submission_id)},
             )
             assert email_count == 0
 
-        # 6. Reusing the same decision idempotency key with a different payload raises conflict.
-        async with h.factory() as session:
-            async with session.begin():
-                gen = await session.scalar(
-                    text("SELECT generation FROM public.joint_lifecycle_release_control LIMIT 1")
-                )
-                with pytest.raises(ReviewDomainError) as conflict_exc:
-                    await review_decision_service(session).decide(
-                        lease_id=lease3.lease_id,
-                        reviewer_profile_id=reviewer_id,
-                        idempotency_key=decide_key,
-                        payload=ReviewDecisionRequestBody(
-                            decision="accept",
-                            summary="Different decision on same key.",
-                        ),
-                        authorization_decision_event_id=decide_auth,
-                        expected_lifecycle_generation=int(gen or 0),
-                    )
-                assert conflict_exc.value.code == "idempotency_conflict"
+        with pytest.raises(ReviewDomainError) as conflict_exc:
+            await _submit_decision(
+                h, lease_id=lease_id, reviewer_id=reviewer_id, auth_id=decide_auth,
+                idempotency_key=decide_key, feedback_email_enabled=False,
+                body=ReviewDecisionRequestBody(
+                    decision="accept", summary="Different decision on same key."
+                ),
+            )
+        assert conflict_exc.value.code == "idempotency_conflict"

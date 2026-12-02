@@ -11,6 +11,7 @@ from app.core.identifiers import new_record_id
 from app.modules.compensation.api.awards import (
     AwardContributionFacts,
     AwardDefinitionFacts,
+    CompensationInstrumentType,
     CompleteAwardSetPort,
     CompleteAwardSetRequest,
 )
@@ -114,7 +115,7 @@ class ReviewerContributionParticipant:
                         project_id=UUID(d.project_id),
                         contribution_policy_version_id=d.contribution_policy_version_id,
                         contribution_type="completed_review",
-                        instrument_type=d.instrument_type,
+                        instrument_type=CompensationInstrumentType(d.instrument_type),
                         unit_code=d.unit_code,
                         quantity=d.quantity,
                         adapter_binding_id=d.adapter_binding_id,

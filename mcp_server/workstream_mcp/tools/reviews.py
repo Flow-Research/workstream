@@ -144,9 +144,14 @@ REVIEW_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
 _DESCRIPTIONS = {
     "review_current": "Inspect your active review lease or next eligible submission offer.",
     "review_claim": "Claim a queued submission offer and lock an immutable review packet.",
-    "review_context": "Inspect the locked review context, packet manifest, and prior findings for your active lease.",
+    "review_context": (
+        "Inspect the locked review context, packet manifest, and prior findings "
+        "for your active lease."
+    ),
     "review_release": "Voluntarily release your active review lease back to the review queue.",
-    "review_decline_preference": "Decline an active reviewer preference without resetting queue age.",
+    "review_decline_preference": (
+        "Decline an active reviewer preference without resetting queue age."
+    ),
     "review_decide": "Submit an immutable accept, needs_revision, or reject review decision.",
     "review_chain": "Read the bounded human review history chain for a task.",
     "review_packet_read": (
@@ -212,7 +217,8 @@ async def invoke(
     if outcome.failure is not None:
         return outcome.failure.result()
     payload = outcome.data
-    assert payload is not None
+    if payload is None:
+        return adapter_failure("invalid_api_response", status=502)
     content: list[ContentBlock] = [
         TextContent(type="text", text=_UNTRUSTED_DATA_NOTICE),
         TextContent(type="text", text=json.dumps(payload, separators=(",", ":"))),

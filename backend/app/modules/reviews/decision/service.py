@@ -173,6 +173,11 @@ class ReviewDecisionService:
                     "Completed decision request is missing its Review record.",
                     status_code=503,
                 )
+            if str(stored_review.review_lease_id) != str(lease_id):
+                raise ReviewDomainError(
+                    "idempotency_conflict",
+                    "Idempotency-Key was already used for a different review lease.",
+                )
             candidate_digest = self._build_request_digest(
                 stored_review=stored_review, payload=payload
             )
