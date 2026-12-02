@@ -1,9 +1,9 @@
 {
-  "canonical_sha256": "ad1856fb92c04ed0985f35b962381af2fd53652117b68cc519172b22ae2794d9",
+  "canonical_sha256": "50b8d5b5072eed16a7a716cf2c603aa0ba3a5dc16be55fbf19970a66b6255b5a",
   "components": {
     "schemas": {
       "AdminRole": {
-        "description": "Closed administrative role tokens.",
+        "type": "string",
         "enum": [
           "access_administrator",
           "operator",
@@ -12,10 +12,73 @@
           "audit_authority"
         ],
         "title": "AdminRole",
-        "type": "string"
+        "description": "Closed administrative role tokens."
       },
       "AdminRoleGrantIssueBody": {
+        "properties": {
+          "target_actor_profile_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Actor Profile Id",
+            "description": "Workstream actor profile ID of the grant recipient. Supply either target_actor_profile_id or target_actor_email."
+          },
+          "target_actor_email": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 320,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Actor Email",
+            "description": "Verified Flow Identity email of the grant recipient. Supply either target_actor_profile_id or target_actor_email."
+          },
+          "role": {
+            "$ref": "#/components/schemas/AdminRole"
+          },
+          "scope_type": {
+            "$ref": "#/components/schemas/AdminScope",
+            "description": "Access Administrator and Operator require system scope."
+          },
+          "scope_project_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope Project Id",
+            "description": "Supply the project ID for project scope. Omit it for system scope."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Reason",
+            "description": "Reason for issuing the grant, in 1 to 500 UTF-8 bytes."
+          }
+        },
         "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role",
+          "scope_type",
+          "reason"
+        ],
+        "title": "AdminRoleGrantIssueBody",
         "description": "Request body for one administrative grant issuance.",
         "examples": [
           {
@@ -25,98 +88,55 @@
             "scope_type": "project",
             "target_actor_profile_id": "01900000-0000-7000-8000-000000000001"
           }
-        ],
-        "properties": {
-          "reason": {
-            "description": "Reason for issuing the grant, in 1 to 500 UTF-8 bytes.",
-            "minLength": 1,
-            "pattern": "^[^\\x00]*$",
-            "title": "Reason",
-            "type": "string"
-          },
-          "role": {
-            "$ref": "#/components/schemas/AdminRole"
-          },
-          "scope_project_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Supply the project ID for project scope. Omit it for system scope.",
-            "title": "Scope Project Id"
-          },
-          "scope_type": {
-            "$ref": "#/components/schemas/AdminScope",
-            "description": "Access Administrator and Operator require system scope."
-          },
-          "target_actor_profile_id": {
-            "description": "Workstream actor profile ID of the grant recipient.",
-            "format": "uuid",
-            "title": "Target Actor Profile Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "target_actor_profile_id",
-          "role",
-          "scope_type",
-          "reason"
-        ],
-        "title": "AdminRoleGrantIssueBody",
-        "type": "object"
+        ]
       },
       "AdminScope": {
-        "description": "Administrative grant scope tokens.",
+        "type": "string",
         "enum": [
           "system",
           "project"
         ],
         "title": "AdminScope",
-        "type": "string"
+        "description": "Administrative grant scope tokens."
       },
       "ApiError": {
-        "additionalProperties": false,
-        "description": "Canonical machine-readable API error.",
         "properties": {
           "code": {
-            "title": "Code",
-            "type": "string"
+            "type": "string",
+            "title": "Code"
           },
-          "correlation_id": {
-            "title": "Correlation Id",
-            "type": "string"
+          "message": {
+            "type": "string",
+            "title": "Message"
           },
           "details": {
             "additionalProperties": true,
-            "title": "Details",
-            "type": "object"
+            "type": "object",
+            "title": "Details"
           },
-          "message": {
-            "title": "Message",
-            "type": "string"
+          "correlation_id": {
+            "type": "string",
+            "title": "Correlation Id"
           },
           "retryable": {
-            "title": "Retryable",
-            "type": "boolean"
+            "type": "boolean",
+            "title": "Retryable"
           },
           "violations": {
             "items": {
               "$ref": "#/components/schemas/ApiViolation"
             },
+            "type": "array",
             "maxItems": 20,
-            "title": "Violations",
-            "type": "array"
+            "title": "Violations"
           },
           "violations_truncated": {
-            "title": "Violations Truncated",
-            "type": "boolean"
+            "type": "boolean",
+            "title": "Violations Truncated"
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "code",
           "message",
@@ -127,96 +147,96 @@
           "violations_truncated"
         ],
         "title": "ApiError",
-        "type": "object"
+        "description": "Canonical machine-readable API error."
       },
       "ApiErrorResponse": {
-        "additionalProperties": false,
-        "description": "One canonical error envelope.",
         "properties": {
           "error": {
             "$ref": "#/components/schemas/ApiError"
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "error"
         ],
         "title": "ApiErrorResponse",
-        "type": "object"
+        "description": "One canonical error envelope."
       },
       "ApiViolation": {
-        "additionalProperties": false,
-        "description": "One safe correction to a declared input field or indexed item.",
         "properties": {
-          "code": {
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "Code",
-            "type": "string"
-          },
-          "message": {
-            "maxLength": 256,
-            "minLength": 1,
-            "title": "Message",
-            "type": "string"
-          },
           "path": {
             "items": {
               "anyOf": [
                 {
-                  "maxLength": 64,
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 64
                 },
                 {
+                  "type": "integer",
                   "maximum": 2147483647.0,
-                  "minimum": 0.0,
-                  "type": "integer"
+                  "minimum": 0.0
                 }
               ]
             },
+            "type": "array",
             "maxItems": 8,
-            "title": "Path",
-            "type": "array"
+            "title": "Path"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Message"
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "path",
           "code",
           "message"
         ],
         "title": "ApiViolation",
-        "type": "object"
+        "description": "One safe correction to a declared input field or indexed item."
       },
       "AuthorityMutationResponse": {
-        "additionalProperties": false,
-        "description": "Stable bounded response reference for an authority mutation.",
         "properties": {
-          "http_status": {
-            "enum": [
-              200,
-              201
-            ],
-            "title": "Http Status",
-            "type": "integer"
+          "resource_type": {
+            "type": "string",
+            "const": "admin_role_grant",
+            "title": "Resource Type"
           },
           "resource_id": {
+            "type": "string",
             "format": "uuid",
-            "title": "Resource Id",
-            "type": "string"
-          },
-          "resource_type": {
-            "const": "admin_role_grant",
-            "title": "Resource Type",
-            "type": "string"
+            "title": "Resource Id"
           },
           "version": {
+            "type": "integer",
             "enum": [
               1,
               2
             ],
-            "title": "Version",
-            "type": "integer"
+            "title": "Version"
+          },
+          "http_status": {
+            "type": "integer",
+            "enum": [
+              200,
+              201
+            ],
+            "title": "Http Status"
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "resource_type",
           "resource_id",
@@ -224,59 +244,69 @@
           "http_status"
         ],
         "title": "AuthorityMutationResponse",
-        "type": "object"
+        "description": "Stable bounded response reference for an authority mutation."
       }
     }
   },
   "operation": {
+    "tags": [
+      "authorization"
+    ],
+    "summary": "Issue Admin Role Grant",
     "description": "Grant an administrative role to an existing actor. For project scope, supply scope_project_id. For system scope, omit it.",
     "operationId": "issue_admin_role_grant_api_v1_admin_role_grants_post",
+    "security": [
+      {
+        "HTTPBearer": []
+      }
+    ],
     "parameters": [
       {
-        "in": "header",
         "name": "Idempotency-Key",
+        "in": "header",
         "required": true,
         "schema": {
+          "type": "string",
           "format": "uuid",
-          "title": "Idempotency-Key",
-          "type": "string"
+          "title": "Idempotency-Key"
         }
       },
       {
-        "in": "header",
         "name": "X-Request-ID",
+        "in": "header",
         "required": false,
         "schema": {
+          "type": "string",
           "format": "uuid",
-          "maxLength": 36,
           "minLength": 36,
-          "type": "string"
+          "maxLength": 36
         }
       },
       {
-        "in": "header",
         "name": "X-Correlation-ID",
+        "in": "header",
         "required": false,
         "schema": {
+          "type": "string",
           "format": "uuid",
-          "maxLength": 36,
           "minLength": 36,
-          "type": "string"
+          "maxLength": 36
         }
       }
     ],
     "requestBody": {
+      "required": true,
       "content": {
         "application/json": {
           "schema": {
             "$ref": "#/components/schemas/AdminRoleGrantIssueBody"
           }
         }
-      },
-      "required": true
+      }
     },
     "responses": {
       "201": {
+        "description": "Successful Response",
         "content": {
           "application/json": {
             "schema": {
@@ -284,167 +314,77 @@
             }
           }
         },
-        "description": "Successful Response",
         "headers": {
-          "X-Correlation-ID": {
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
           "X-Request-ID": {
             "required": true,
             "schema": {
-              "format": "uuid",
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
         }
       },
       "400": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/ApiErrorResponse"
-            }
-          }
-        },
         "description": "Invalid request.",
         "headers": {
-          "X-Correlation-ID": {
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
           "X-Request-ID": {
             "required": true,
             "schema": {
-              "format": "uuid",
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
             }
           }
-        }
-      },
-      "401": {
+        },
         "content": {
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/ApiErrorResponse"
-            }
-          }
-        },
-        "description": "Authentication failed.",
-        "headers": {
-          "WWW-Authenticate": {
-            "schema": {
-              "type": "string"
-            }
-          },
-          "X-Correlation-ID": {
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          "X-Request-ID": {
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        }
-      },
-      "403": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/ApiErrorResponse"
-            }
-          }
-        },
-        "description": "Permission denied.",
-        "headers": {
-          "X-Correlation-ID": {
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          "X-Request-ID": {
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        }
-      },
-      "422": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/ApiErrorResponse"
-            }
-          }
-        },
-        "description": "Validation Error",
-        "headers": {
-          "X-Correlation-ID": {
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          "X-Request-ID": {
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
-        }
-      },
-      "429": {
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/ApiErrorResponse"
-            }
-          }
-        },
-        "description": "Request rate limit reached.",
-        "headers": {
-          "Retry-After": {
-            "description": "When supplied, wait this many seconds before retrying.",
-            "schema": {
-              "minimum": 1,
-              "type": "integer"
-            }
-          },
-          "X-Correlation-ID": {
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          "X-Request-ID": {
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
             }
           }
         }
       },
       "500": {
+        "description": "Internal server error.",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        }
+      },
+      "422": {
+        "description": "Validation Error",
         "content": {
           "application/json": {
             "schema": {
@@ -452,60 +392,140 @@
             }
           }
         },
-        "description": "Internal server error.",
         "headers": {
-          "X-Correlation-ID": {
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
           "X-Request-ID": {
             "required": true,
             "schema": {
-              "format": "uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "401": {
+        "description": "Authentication failed.",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "WWW-Authenticate": {
+            "schema": {
               "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        }
+      },
+      "403": {
+        "description": "Permission denied.",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
+            }
+          }
+        }
+      },
+      "429": {
+        "description": "Request rate limit reached.",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "Retry-After": {
+            "description": "When supplied, wait this many seconds before retrying.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiErrorResponse"
             }
           }
         }
       },
       "503": {
+        "description": "Identity verification unavailable.",
+        "headers": {
+          "X-Request-ID": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "X-Correlation-ID": {
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
         "content": {
           "application/json": {
             "schema": {
               "$ref": "#/components/schemas/ApiErrorResponse"
             }
           }
-        },
-        "description": "Identity verification unavailable.",
-        "headers": {
-          "X-Correlation-ID": {
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          "X-Request-ID": {
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          }
         }
       }
     },
-    "security": [
-      {
-        "HTTPBearer": []
-      }
-    ],
-    "summary": "Issue Admin Role Grant",
-    "tags": [
-      "authorization"
-    ],
     "x-workstream-action-id": "admin_role_grant.issue"
   },
   "schema_version": 1,

@@ -14,7 +14,7 @@ from app.modules.tasks.api.submission_history import (
     SubmissionAttemptStatus, SubmissionFindingCounts, SubmissionFindingCountsPort, SubmissionStatusReason,
 )
 
-AssignmentStatus = Literal["active", "completed", "revision_expired", "revision_exhausted", "authority_revoked"]
+AssignmentStatus = Literal["active", "completed", "skipped", "revision_expired", "revision_exhausted", "authority_revoked"]
 AssignmentState = Literal["active", "closed"]
 RevisionDisposition = Literal[
     "ready", "context_blocked", "revision_limit_reached", "revision_deadline_expired",

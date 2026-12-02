@@ -91,10 +91,11 @@ def test_v01_graph_has_one_root_and_head() -> None:
 
     assert [revision.revision for revision in revisions] == [
         HEAD_REVISION,
+        "0003_guide_doc_upload_auth",
         "0002_submission_upload_auth",
         BASELINE_REVISION,
     ]
-    assert HEAD_REVISION == "0003_guide_doc_upload_auth"
+    assert HEAD_REVISION == "0004_contributor_task_skip"
     assert script.get_heads() == [HEAD_REVISION]
     assert script.get_bases() == [BASELINE_REVISION]
 

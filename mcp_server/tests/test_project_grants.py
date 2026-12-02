@@ -437,3 +437,37 @@ def test_project_grant_public_denial_is_safe(adapter: Adapter, call: Call) -> No
     assert "candidate details" not in serialized
     assert "private-token" not in serialized
     assert len(received) == 1
+
+
+def test_project_grant_issue_accepts_target_actor_email_and_rejects_both_selectors(
+    adapter: Adapter,
+    call: Call,
+) -> None:
+    client, received, upstream = adapter
+    upstream["status"] = 201
+    upstream["json"] = {
+        "id": GRANT_ID,
+        "qualification_snapshot_id": "01900000-0000-7000-8000-000000000099",
+        "project_id": PROJECT_ID,
+        "actor_profile_id": ACTOR_ID,
+        "role": "submitter",
+        "status": "active",
+        "version": 1,
+    }
+    args = _issue_arguments()
+    args["body"] = {
+        k: v
+        for k, v in args["body"].items()
+        if k not in {"target_actor_profile_id", "qualification"}
+    }
+    args["body"]["target_actor_email"] = "bob@example.test"
+    ok = call(client, name="workstream_project_grants_issue", arguments=args).json()["result"]
+    assert ok.get("isError") is not True
+    assert len(received) == 1
+    assert json.loads(received[0].content)["target_actor_email"] == "bob@example.test"
+
+    both = _issue_arguments()
+    both["body"] = {**both["body"], "target_actor_email": "bob@example.test"}
+    bad = call(client, name="workstream_project_grants_issue", arguments=both).json()["result"]
+    assert bad["isError"] is True
+    assert len(received) == 1

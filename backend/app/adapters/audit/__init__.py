@@ -45,6 +45,7 @@ class _TaskTransitionAudit:
             TaskAuthorityOperation.CREATE: LifecycleAuditEventType.TASK_CREATED,
             TaskAuthorityOperation.PUBLISH: LifecycleAuditEventType.TASK_PUBLISHED,
             TaskAuthorityOperation.CLAIM: LifecycleAuditEventType.TASK_CLAIMED,
+            TaskAuthorityOperation.SKIP: LifecycleAuditEventType.TASK_SKIPPED,
         }[facts.operation]
         await self._participant.add_event(LifecycleAuditEventInput(
             event_id=new_record_id(), entity_type=LifecycleAuditEntityType.TASK, entity_id=facts.task_id,

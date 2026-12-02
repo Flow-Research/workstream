@@ -65,7 +65,7 @@ class TaskCommandReceipt(Base):
             name="fk_task_command_assignment",
         ),
         CheckConstraint(
-            "action_id in ('task.claim','task.start','operations.task.start_override',"
+            "action_id in ('task.claim','task.skip','task.start','operations.task.start_override',"
             "'project.task.create','project.task.edit_draft','project.task.screen','project.task.release','project.task.publish')",
             name="task_command_action",
         ),
@@ -75,7 +75,7 @@ class TaskCommandReceipt(Base):
         CheckConstraint(
             "(status='pending' and assignment_id is null and contributor_id is null "
             "and locked_context_hash is null and response is null and committed_at is null) or "
-            "(status='committed' and ((action_id in ('task.claim','task.start','operations.task.start_override') "
+            "(status='committed' and ((action_id in ('task.claim','task.skip','task.start','operations.task.start_override') "
             "and assignment_id is not null and contributor_id is not null) or "
             "(action_id in ('project.task.create','project.task.edit_draft','project.task.screen','project.task.release','project.task.publish') "
             "and assignment_id is null and contributor_id is null)) "
@@ -86,7 +86,7 @@ class TaskCommandReceipt(Base):
         CheckConstraint(
             "status='pending' or action_id in ('project.task.create','project.task.edit_draft','project.task.screen','project.task.release','project.task.publish') "
             "or (action_id='operations.task.start_override' and actor_profile_id<>contributor_id) "
-            "or (action_id in ('task.claim','task.start') and actor_profile_id=contributor_id)",
+            "or (action_id in ('task.claim','task.skip','task.start') and actor_profile_id=contributor_id)",
             name="task_command_contributor",
         ),
     )
