@@ -480,6 +480,21 @@ def downgrade() -> None:
     """Revert HR-B coverage hold and retry_source_kind changes cleanly to 0004."""
     op.execute(
         """
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM public.checker_retry_receipts WHERE retry_source_kind <> 'infrastructure_failed')
+               OR EXISTS (
+                   SELECT 1 FROM public.checker_runs
+                   WHERE status = 'coverage_hold' OR routing_recommendation = 'coverage_hold'
+               ) THEN
+                RAISE EXCEPTION 'cannot downgrade 0005_coverage_hold_and_retry while coverage_hold rows exist'
+                    USING ERRCODE = '23514';
+            END IF;
+        END $$;
+        """
+    )
+    op.execute(
+        """
         CREATE OR REPLACE FUNCTION public.require_checker_failed_supersession_receipt() RETURNS trigger
             LANGUAGE plpgsql
             SET search_path TO 'pg_catalog', 'public', 'pg_temp'

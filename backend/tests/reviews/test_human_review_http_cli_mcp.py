@@ -79,7 +79,7 @@ async def _exercise_http_fallback(
     rev_h = {"Authorization": f"Bearer {rev_token}"}
     op_h = {"Authorization": f"Bearer {op_token}"}
     async with httpx.AsyncClient(base_url=api_origin, timeout=30.0) as client:
-        q = await client.get(f"/api/v1/operations/projects/{project_id}/review-queue", headers=op_h)
+        q = await client.get(f"/api/v1/admin/projects/{project_id}/reviews/queue", headers=op_h)
         assert q.status_code == 200 and len(q.json()["items"]) == 1
         queue_id = q.json()["items"][0]["queue_entry_id"]
 
@@ -118,7 +118,7 @@ async def _exercise_http_fallback(
             headers={**rev_h, "Idempotency-Key": str(new_record_id())},
         )
         fr = await client.post(
-            f"/api/v1/operations/review-leases/{c2.json()['lease_id']}/force-release",
+            f"/api/v1/admin/reviews/leases/{c2.json()['lease_id']}/force-release",
             json={"reason": "HTTP operator override"},
             headers={**op_h, "Idempotency-Key": str(new_record_id())},
         )

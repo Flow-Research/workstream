@@ -791,9 +791,157 @@ def upgrade() -> None:
         """
     )
 
+    op.execute(
+        """
+        CREATE OR REPLACE FUNCTION public.joint_lifecycle_transition_valid(
+            t public.joint_lifecycle_transitions
+        ) RETURNS boolean
+            LANGUAGE sql STABLE
+            SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+            AS $$
+         SELECT coalesce(
+          t.generation>0 AND t.generation=(t.facts_json->'command'->>'expected_generation')::bigint+1
+          AND t.operation_id::text=t.facts_json->'command'->>'operation_id'
+          AND t.singleton_id::text=t.facts_json->'command'->>'singleton_id'
+          AND t.previous_phase=t.facts_json->'command'->>'current_phase'
+          AND t.phase=t.facts_json->'command'->>'target_phase'
+          AND (t.previous_phase,t.phase) IN (('disabled','shadow'),('shadow','live'),('shadow','disabled'),('live','draining'),('draining','disabled'))
+          AND t.created_at < (t.facts_json->'command'->>'deadline')::timestamptz
+          AND t.facts_json->'command'->>'reviewed_manifest_digest'='sha256:3a6704c3c79c243f5a032f2db9c4f47080716dfef86928f53e0f20b4d6047273'
+          AND (t.phase<>'live' OR NOT EXISTS (
+            SELECT 1 FROM public.final_acceptances f
+            LEFT JOIN public.task_post_submit_routing_manifests m
+              ON f.acceptance_source='task_post_submit_route' AND m.id=f.source_routing_manifest_id
+            LEFT JOIN public.reviews r
+              ON f.acceptance_source='human_review' AND r.id=f.source_review_id
+            LEFT JOIN public.review_decision_requests req
+              ON req.review_id=r.id
+            WHERE (f.acceptance_source='task_post_submit_route'
+              AND (m.id IS NULL OR NOT public.task_routing_receipt_valid(m)))
+            OR (f.acceptance_source='human_review'
+              AND (r.id IS NULL OR r.decision<>'accept' OR req.id IS NULL
+              OR req.authorization_decision_event_id IS NULL
+              OR req.authorization_decision_event_id IS DISTINCT FROM f.source_authorization_decision_id))
+          ))
+          AND t.facts_json->>'observations_digest'='sha256:' || pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
+            public.project_guide_projection_canonical_json(pg_catalog.jsonb_build_object(
+              'singleton_id',t.singleton_id::text,'generation',t.generation-1,'phase',t.previous_phase,
+              'retained_pre_authority_acceptance',EXISTS(
+                SELECT 1 FROM public.final_acceptances f
+                LEFT JOIN public.task_post_submit_routing_manifests m
+                  ON f.acceptance_source='task_post_submit_route' AND m.id=f.source_routing_manifest_id
+                LEFT JOIN public.reviews r
+                  ON f.acceptance_source='human_review' AND r.id=f.source_review_id
+                LEFT JOIN public.review_decision_requests req
+                  ON req.review_id=r.id
+                WHERE (f.acceptance_source='task_post_submit_route'
+                  AND (m.id IS NULL OR NOT public.task_routing_receipt_valid(m)))
+                OR (f.acceptance_source='human_review'
+                  AND (r.id IS NULL OR r.decision<>'accept' OR req.id IS NULL
+                  OR req.authorization_decision_event_id IS NULL
+                  OR req.authorization_decision_event_id IS DISTINCT FROM f.source_authorization_decision_id))
+              ),
+              'manifest','sha256:3a6704c3c79c243f5a032f2db9c4f47080716dfef86928f53e0f20b4d6047273')), 'UTF8')), 'hex')
+          AND t.resource_context_digest='sha256:' || pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
+            public.project_guide_projection_canonical_json(pg_catalog.jsonb_build_object('resource_context',
+              pg_catalog.jsonb_build_object('action_id','review.lifecycle.activation.manage',
+                'resource_type','joint_lifecycle_control','resource_id',t.singleton_id::text,'facts',t.facts_json))), 'UTF8')), 'hex')
+          AND EXISTS (
+            SELECT 1 FROM public.audit_events a
+            JOIN public.admin_role_grants g ON g.id::text=a.matched_grant_id
+            JOIN public.actor_profiles p ON p.id::text=a.actor_id
+            JOIN public.actor_identity_links l ON l.actor_profile_id=p.id
+            WHERE a.id=t.authorization_decision_event_id
+              AND a.event_domain='authority' AND a.event_type='SensitiveAuthorizationAllowed'
+              AND a.actor_ref_kind='actor_profile' AND p.actor_kind='human' AND p.status='active'
+              AND p.id::text=t.facts_json->'command'->>'actor_profile_id'
+              AND l.id::text=t.facts_json->'command'->>'identity_link_id' AND l.status='active'
+              AND g.target_actor_profile_id=p.id AND g.role='operator' AND g.status='active'
+              AND g.scope_type='system' AND g.scope_project_id IS NULL
+              AND a.action_id='review.lifecycle.activation.manage' AND a.permission_id='operations.reconcile.run'
+              AND a.request_id IS NOT NULL AND a.correlation_id=t.operation_id
+              AND a.project_id IS NULL AND a.resource_type='joint_lifecycle_control' AND a.resource_id=t.singleton_id::text
+              AND a.target_ref_kind='joint_lifecycle_control' AND a.target_ref_id=t.singleton_id::text
+              AND a.denial_code IS NULL AND a.after_facts::jsonb=pg_catalog.jsonb_build_object(
+                'allowed',true,'resource_context_digest',t.resource_context_digest)
+          ),false)
+        $$;
+        """
+    )
+
 
 def downgrade() -> None:
     """Revert HR-A schema and SQL guard additions cleanly to 0003_guide_doc_upload_auth."""
+    op.execute(
+        """
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM public.submission_finding_responses)
+               OR EXISTS (SELECT 1 FROM public.review_command_requests)
+               OR EXISTS (SELECT 1 FROM public.review_decision_requests)
+               OR EXISTS (SELECT 1 FROM public.finding_resolutions)
+               OR EXISTS (SELECT 1 FROM public.review_findings)
+               OR EXISTS (SELECT 1 FROM public.reviews)
+               OR EXISTS (SELECT 1 FROM public.review_packet_manifests)
+               OR EXISTS (SELECT 1 FROM public.review_leases)
+               OR EXISTS (SELECT 1 FROM public.review_queue_entries)
+               OR EXISTS (SELECT 1 FROM public.final_acceptances WHERE acceptance_source = 'human_review')
+               OR EXISTS (SELECT 1 FROM public.contribution_records WHERE contribution_type = 'completed_review') THEN
+                RAISE EXCEPTION 'cannot downgrade 0004_human_review_foundation while human-review rows exist'
+                    USING ERRCODE = '23514';
+            END IF;
+        END $$;
+        """
+    )
+    op.execute(
+        """
+        CREATE OR REPLACE FUNCTION public.joint_lifecycle_transition_valid(
+            t public.joint_lifecycle_transitions
+        ) RETURNS boolean
+            LANGUAGE sql STABLE
+            SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+            AS $$
+         SELECT coalesce(
+          t.generation>0 AND t.generation=(t.facts_json->'command'->>'expected_generation')::bigint+1
+          AND t.operation_id::text=t.facts_json->'command'->>'operation_id'
+          AND t.singleton_id::text=t.facts_json->'command'->>'singleton_id'
+          AND t.previous_phase=t.facts_json->'command'->>'current_phase'
+          AND t.phase=t.facts_json->'command'->>'target_phase'
+          AND (t.previous_phase,t.phase) IN (('disabled','shadow'),('shadow','live'),('shadow','disabled'),('live','draining'),('draining','disabled'))
+          AND t.created_at < (t.facts_json->'command'->>'deadline')::timestamptz
+          AND t.facts_json->'command'->>'reviewed_manifest_digest'='sha256:3a6704c3c79c243f5a032f2db9c4f47080716dfef86928f53e0f20b4d6047273'
+          AND (t.phase<>'live' OR NOT EXISTS (SELECT 1 FROM public.final_acceptances f LEFT JOIN public.task_post_submit_routing_manifests m ON m.id=f.source_routing_manifest_id WHERE m.id IS NULL OR NOT public.task_routing_receipt_valid(m)))
+          AND t.facts_json->>'observations_digest'='sha256:' || pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
+            public.project_guide_projection_canonical_json(pg_catalog.jsonb_build_object(
+              'singleton_id',t.singleton_id::text,'generation',t.generation-1,'phase',t.previous_phase,
+              'retained_pre_authority_acceptance',EXISTS(SELECT 1 FROM public.final_acceptances f LEFT JOIN public.task_post_submit_routing_manifests m ON m.id=f.source_routing_manifest_id WHERE m.id IS NULL OR NOT public.task_routing_receipt_valid(m)),
+              'manifest','sha256:3a6704c3c79c243f5a032f2db9c4f47080716dfef86928f53e0f20b4d6047273')), 'UTF8')), 'hex')
+          AND t.resource_context_digest='sha256:' || pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
+            public.project_guide_projection_canonical_json(pg_catalog.jsonb_build_object('resource_context',
+              pg_catalog.jsonb_build_object('action_id','review.lifecycle.activation.manage',
+                'resource_type','joint_lifecycle_control','resource_id',t.singleton_id::text,'facts',t.facts_json))), 'UTF8')), 'hex')
+          AND EXISTS (
+            SELECT 1 FROM public.audit_events a
+            JOIN public.admin_role_grants g ON g.id::text=a.matched_grant_id
+            JOIN public.actor_profiles p ON p.id::text=a.actor_id
+            JOIN public.actor_identity_links l ON l.actor_profile_id=p.id
+            WHERE a.id=t.authorization_decision_event_id
+              AND a.event_domain='authority' AND a.event_type='SensitiveAuthorizationAllowed'
+              AND a.actor_ref_kind='actor_profile' AND p.actor_kind='human' AND p.status='active'
+              AND p.id::text=t.facts_json->'command'->>'actor_profile_id'
+              AND l.id::text=t.facts_json->'command'->>'identity_link_id' AND l.status='active'
+              AND g.target_actor_profile_id=p.id AND g.role='operator' AND g.status='active'
+              AND g.scope_type='system' AND g.scope_project_id IS NULL
+              AND a.action_id='review.lifecycle.activation.manage' AND a.permission_id='operations.reconcile.run'
+              AND a.request_id IS NOT NULL AND a.correlation_id=t.operation_id
+              AND a.project_id IS NULL AND a.resource_type='joint_lifecycle_control' AND a.resource_id=t.singleton_id::text
+              AND a.target_ref_kind='joint_lifecycle_control' AND a.target_ref_id=t.singleton_id::text
+              AND a.denial_code IS NULL AND a.after_facts::jsonb=pg_catalog.jsonb_build_object(
+                'allowed',true,'resource_context_digest',t.resource_context_digest)
+          ),false)
+        $$;
+        """
+    )
     op.execute(
         "DROP TRIGGER IF EXISTS submission_finding_responses_no_truncate "
         "ON public.submission_finding_responses"

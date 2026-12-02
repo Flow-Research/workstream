@@ -181,6 +181,7 @@ async def test_reviewer_award_definition_substitution(tmp_path, isolated_databas
             storage_settings=h.settings,
         ) as foreign:
             async with h.factory() as session:
+                await insert_record(session, h.reviewer_record)
                 foreign_money = (await award_values(session, foreign.reviewer_record))[0]
                 for change in (
                     {"project_id": foreign_money["project_id"]},

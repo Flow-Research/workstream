@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select, text
+from sqlalchemy import case, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -495,6 +495,9 @@ class HumanReviewService:
                 "Offered review queue entry is no longer available.",
             )
 
+        # Refresh DB clock after acquiring row locks so preference/lease checks use current time.
+        now = await self._db_now()
+
         # Expire stale preference if needed without resetting queued_at.
         if (
             queue.routing_mode == "preferred"
@@ -615,6 +618,7 @@ class HumanReviewService:
         )
         lease_id = new_record_id()
         packet_id = new_record_id()
+        now = await self._db_now()
         expires_at = now + timedelta(seconds=int(policy_ctx["review_lease_duration_seconds"]))
         try:
             lease = await self._queue_repo.add_lease(
@@ -1100,12 +1104,25 @@ class HumanReviewService:
                         SELECT f.id, f.review_id, f.item_order, f.finding_kind,
                                f.area, f.issue, f.required_fix
                         FROM public.review_findings f
-                        WHERE f.review_id = :review_id
+                        JOIN public.reviews r ON r.id = f.review_id
+                        WHERE r.task_assignment_id = :assignment_id
+                          AND r.submission_version < :version
                           AND f.finding_kind = 'blocking'
-                        ORDER BY f.item_order ASC
+                          AND NOT EXISTS (
+                              SELECT 1
+                              FROM public.finding_resolutions res
+                              JOIN public.reviews rr ON rr.id = res.review_id
+                              WHERE res.finding_id = f.id
+                                AND rr.submission_version < :version
+                                AND res.result IN ('resolved', 'not_applicable')
+                          )
+                        ORDER BY r.submission_version ASC, f.item_order ASC
                         """
                     ),
-                    {"review_id": prior_review["id"]},
+                    {
+                        "assignment_id": str(core["task_assignment_id"]),
+                        "version": int(core["submission_version"]),
+                    },
                 )
             ).mappings().all()
             outstanding_findings = [
@@ -1256,7 +1273,14 @@ class HumanReviewService:
             await self._session.scalars(
                 select(ReviewQueueEntry)
                 .where(ReviewQueueEntry.project_id == str(project_id))
-                .order_by(ReviewQueueEntry.first_queued_at.asc(), ReviewQueueEntry.id.asc())
+                .order_by(
+                    case(
+                        (ReviewQueueEntry.queue_state.in_(("pending", "leased")), 0),
+                        else_=1,
+                    ).asc(),
+                    ReviewQueueEntry.first_queued_at.asc(),
+                    ReviewQueueEntry.id.asc(),
+                )
                 .limit(limit)
             )
         ).all()

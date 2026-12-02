@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "47db0597100743b1891ca072d348ba2e83156df59935241ef1f42c87371fc0ed",
+  "canonical_sha256": "dae7f8ec1910fcb11b730192b9f78b75ddce9978de6984f0a26d87c15f169676",
   "components": {
     "schemas": {
       "ActiveGuidePreSubmitCheckerPolicyResponse": {
@@ -50,7 +50,6 @@
             "type": "string"
           },
           "effective_policy_hash": {
-            "title": "Effective Policy Hash",
             "type": "string"
           },
           "effective_policy_id": {
@@ -303,7 +302,6 @@
             "type": "object"
           },
           "effective_policy_hash": {
-            "title": "Effective Policy Hash",
             "type": "string"
           },
           "guide_id": {

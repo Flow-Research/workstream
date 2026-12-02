@@ -2803,6 +2803,23 @@ class WorkstreamGateway:
             return GatewayResult(
                 failure=SafeFailure("workstream_timeout", status=504, retryable=True)
             )
+        except ResponseTooLarge:
+            if method != "GET":
+                return GatewayResult(
+                    failure=SafeFailure(
+                        "workstream_execution_uncertain",
+                        status=502,
+                        retryable=True,
+                        correlation_id=request_id,
+                    )
+                )
+            return GatewayResult(
+                failure=SafeFailure(
+                    "workstream_response_too_large",
+                    status=502,
+                    correlation_id=request_id,
+                )
+            )
         except httpx.HTTPError:
             return GatewayResult(
                 failure=SafeFailure("workstream_unavailable", status=503, retryable=True)
@@ -2882,6 +2899,14 @@ class WorkstreamGateway:
         except TimeoutError:
             return GatewayResult(
                 failure=SafeFailure("workstream_timeout", status=504, retryable=True)
+            )
+        except ResponseTooLarge:
+            return GatewayResult(
+                failure=SafeFailure(
+                    "workstream_response_too_large",
+                    status=502,
+                    correlation_id=request_id,
+                )
             )
         except httpx.HTTPError:
             return GatewayResult(

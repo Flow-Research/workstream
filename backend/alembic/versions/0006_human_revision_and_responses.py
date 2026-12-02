@@ -102,6 +102,7 @@ def upgrade() -> None:
                 (finding_responses_json IS NOT NULL
                  AND jsonb_typeof(finding_responses_json) = 'array'
                  AND octet_length(finding_responses_json::text) <= 2097152
+                 AND finding_responses_sha256 IS NOT NULL
                  AND finding_responses_sha256 ~ '^sha256:[0-9a-f]{{64}}$')
             )
             """
@@ -177,13 +178,55 @@ def upgrade() -> None:
         "CREATE TRIGGER revision_exhaustion_insert_human BEFORE INSERT ON public.task_revision_exhaustions FOR EACH ROW WHEN (NEW.source_kind = 'human_review') EXECUTE FUNCTION public.guard_human_revision_exhaustion()",
         "DROP TRIGGER revision_exhaustion_closure ON public.task_revision_exhaustions",
         "CREATE CONSTRAINT TRIGGER revision_exhaustion_closure AFTER INSERT ON public.task_revision_exhaustions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.source_kind = 'checker_routing') EXECUTE FUNCTION public.guard_task_revision_exhaustion_closure()",
+        """
+        CREATE FUNCTION public.guard_human_revision_exhaustion_closure() RETURNS trigger
+            LANGUAGE plpgsql
+            SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+            AS $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1
+                FROM public.workstream_tasks t
+                JOIN public.task_assignments a ON a.id = NEW.assignment_id AND a.task_id = t.id
+                JOIN public.submissions s ON s.id = NEW.source_submission_id AND s.task_assignment_id = a.id
+                WHERE t.id = NEW.task_id
+                  AND t.status = 'ready'
+                  AND t.assigned_to IS NULL
+                  AND a.status = 'revision_exhausted'
+                  AND a.released_at = NEW.exhausted_at
+                  AND s.attempt_status = 'rejected'
+                  AND s.status_reason = 'revision_limit_reached'
+            ) THEN
+                RAISE EXCEPTION 'human revision exhaustion closure state mismatch' USING ERRCODE = '23514';
+            END IF;
+            RETURN NULL;
+        END $$
+        """,
+        "CREATE CONSTRAINT TRIGGER revision_exhaustion_closure_human AFTER INSERT ON public.task_revision_exhaustions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.source_kind = 'human_review') EXECUTE FUNCTION public.guard_human_revision_exhaustion_closure()",
     ):
         op.execute(stmt)
 
 
 def downgrade() -> None:
     """Revert HR-E dual-source revision columns and intake finding-response columns."""
+    op.execute(
+        """
+        DO $$
+        BEGIN
+            IF EXISTS (SELECT 1 FROM public.task_revision_preparations WHERE source_kind = 'human_review')
+               OR EXISTS (SELECT 1 FROM public.task_revision_exhaustions WHERE source_kind = 'human_review')
+               OR EXISTS (SELECT 1 FROM public.task_revision_expirations WHERE source_kind = 'human_review')
+               OR EXISTS (SELECT 1 FROM public.submission_intake_operations WHERE finding_responses_json IS NOT NULL)
+               OR EXISTS (SELECT 1 FROM public.submission_upload_authorizations WHERE finding_responses_json IS NOT NULL) THEN
+                RAISE EXCEPTION 'cannot downgrade 0006_human_revision_and_responses while human-review revision or finding-response rows exist'
+                    USING ERRCODE = '23514';
+            END IF;
+        END $$;
+        """
+    )
     for stmt in (
+        "DROP TRIGGER revision_exhaustion_closure_human ON public.task_revision_exhaustions",
+        "DROP FUNCTION public.guard_human_revision_exhaustion_closure()",
         "DROP TRIGGER revision_exhaustion_closure ON public.task_revision_exhaustions",
         "CREATE CONSTRAINT TRIGGER revision_exhaustion_closure AFTER INSERT ON public.task_revision_exhaustions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.guard_task_revision_exhaustion_closure()",
         "DROP TRIGGER revision_exhaustion_insert_human ON public.task_revision_exhaustions",
