@@ -2332,3 +2332,27 @@ python cli/tests/journey/pre_qualification.py \
   "$WORKSTREAM_CLI_JOURNEY_EVIDENCE/pre-qualification-client.json" \
   "$OWNED_NATIVE_TRACE"
 ```
+
+## Human Review Workflow
+
+Reviewers with an active project `reviewer` role grant can inspect offers, claim
+immutable review packets, download locked submission/guide files, and submit
+`accept`, `needs_revision`, or `reject` decisions:
+
+```sh
+workstream review current --project-id PROJECT_ID
+workstream review claim --project-id PROJECT_ID --queue-entry-id UUID --idempotency-key UUID
+workstream review context LEASE_ID
+workstream review download-submission LEASE_ID --out submission.zip
+workstream review download-guide LEASE_ID INGEST_ID --out guide.md
+workstream review decide LEASE_ID --payload-file decision.json --idempotency-key UUID
+workstream review release LEASE_ID --reason "..." --idempotency-key UUID
+workstream review decline-preference QUEUE_ENTRY_ID --idempotency-key UUID
+workstream review chain TASK_ID [--limit 20] [--cursor CURSOR]
+```
+
+Operators can inspect and force-release active leases via
+`workstream operations review queue PROJECT_ID` and
+`workstream operations review force-release LEASE_ID --reason "..." --idempotency-key UUID`.
+Contributors resubmitting after a human `needs_revision` decision may attach
+structured finding responses via `workstream task submit --finding-responses-file responses.json`.

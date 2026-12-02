@@ -2304,7 +2304,7 @@ def test_review_source_storage_addition_preserves_existing_ownership() -> None:
     retained = "backend/app/core/config.py"
     trusted = _partition([retained])
     ownership._validate_additive_partition_transition(_partition(sorted({retained, *expected})), trusted)
-    for neighbor in ("backend/app/modules/reviews/decision/service.py", "backend/app/modules/reviews/decision/authority.py"):
+    for neighbor in ("backend/app/modules/reviews/decision/unapproved.py", "backend/app/modules/reviews/decision/authority.py"):
         with pytest.raises(ownership.BehaviorOwnershipError, match="untrusted_partition_change"):
             ownership._validate_additive_partition_transition(_partition(sorted({retained, *expected, neighbor})), trusted)
 

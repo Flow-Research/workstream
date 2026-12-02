@@ -21,7 +21,10 @@ from app.modules.tasks.revision.models import TaskRevisionPreparation
 from app.modules.tasks.revision.exhaustion import exhaust_assignment
 from app.modules.tasks.post_submit_routing.models import TaskPostSubmitRoutingManifest
 from app.modules.tasks.api.routing_outcome import (
-    SUBMISSION_FEEDBACK_EMAIL_EVENT, RoutingAuthorityFacts, TaskRoutingOutcome,
+    HUMAN_REVIEW_ADMISSION_EVENT,
+    SUBMISSION_FEEDBACK_EMAIL_EVENT,
+    RoutingAuthorityFacts,
+    TaskRoutingOutcome,
 )
 from app.modules.tasks.post_submit_routing.requests import (
     TaskRoutingRequestUnavailable,
@@ -199,6 +202,27 @@ class TaskPostSubmitOutcome:
                     await record_attempt_outcome(
                         self._session, submission_id=source.source.submission_id,
                         task_id=source.source.task_id, outcome="review_pending",
+                    )
+                    await self._outbox.append(
+                        OutboxAppendInput(
+                            event_type=HUMAN_REVIEW_ADMISSION_EVENT,
+                            event_version=1,
+                            aggregate_type="submission",
+                            aggregate_id=source.source.submission_id,
+                            project_id=source.source.project_id,
+                            correlation_id=str(stored.id),
+                            idempotency_key=f"human-review-admission:{stored.id}",
+                            payload={
+                                "routing_manifest_id": str(stored.id),
+                                "project_id": str(source.source.project_id),
+                                "task_id": str(source.source.task_id),
+                                "task_assignment_id": str(source.source.assignment_id),
+                                "submission_id": str(source.source.submission_id),
+                                "submission_version": source.source.submission_version,
+                                "checker_run_id": str(source.source.checker_run_id),
+                                "contributor_id": str(source.source.contributor_id),
+                            },
+                        )
                     )
             else:
                 economic = await acceptance.participate(

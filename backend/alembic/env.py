@@ -21,14 +21,14 @@ if config.config_file_name is not None:
 target_metadata = Base.metadata
 
 _BASELINE_REVISION = "0001_v01_baseline"
-_CURRENT_HEAD_REVISION = "0004_contributor_task_skip"
-_SUPPORTED_STARTING_REVISIONS = (
-    (),
-    (_BASELINE_REVISION,),
-    ("0002_submission_upload_auth",),
-    ("0003_guide_doc_upload_auth",),
-    (_CURRENT_HEAD_REVISION,),
+_SUPPORTED_PRIOR_REVISIONS = (
+    "0002_submission_upload_auth",
+    "0003_guide_doc_upload_auth",
+    "0004_contributor_task_skip",
+    "0004_human_review_foundation",
+    "0005_coverage_hold_and_retry",
 )
+_CURRENT_HEAD_REVISION = "0006_human_revision_responses"
 _RECREATE_GUIDANCE = (
     "Workstream v0.1 requires a fresh database; recreate this database before "
     "running the 0001_v01_baseline migration"
@@ -60,7 +60,12 @@ def do_run_migrations(connection: Connection) -> None:
             .scalars()
             .all()
         )
-        if revisions not in _SUPPORTED_STARTING_REVISIONS:
+        if revisions not in (
+            (),
+            (_BASELINE_REVISION,),
+            *((rev,) for rev in _SUPPORTED_PRIOR_REVISIONS),
+            (_CURRENT_HEAD_REVISION,),
+        ):
             raise RuntimeError(_RECREATE_GUIDANCE)
     # The read-only preflight autobegins a SQLAlchemy transaction. End that
     # transaction before Alembic establishes the migration transaction;

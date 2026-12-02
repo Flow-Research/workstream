@@ -19,6 +19,7 @@ from app.modules.tasks.post_submit_routing.models import TaskPostSubmitRoutingMa
 from app.modules.tasks.post_submit_routing.outcome import (
     FeedbackOutcome, routing_outcome_complete, submission_feedback_email_event,
 )
+from app.modules.tasks.revision.models import TaskRevisionPreparation
 from app.modules.tasks.revision.service import read_task_revision
 
 SUBMISSION_FEEDBACK_EMAIL_LIFETIME = timedelta(hours=12)
@@ -40,8 +41,13 @@ class TaskSubmissionFeedbackEmailHandler:
         """Stop at expiry and prevent foreign or obsolete effects before the HTTP call."""
         try:
             payload = json.loads(envelope.payload_json)
-            manifest_id = UUID(payload["routing_manifest_id"])
             outcome = payload["outcome"]
+        except (TypeError, ValueError, KeyError):
+            return HandlerOutcome.REJECT
+        if payload.get("source") == "human_review":
+            return await self._handle_human_review_feedback(envelope, payload, outcome)
+        try:
+            manifest_id = UUID(payload["routing_manifest_id"])
         except (TypeError, ValueError, KeyError):
             return HandlerOutcome.REJECT
         if outcome not in ("needs_revision", "rejected"):
@@ -61,6 +67,78 @@ class TaskSubmissionFeedbackEmailHandler:
             if recipient is None or not is_single_mailbox(recipient):
                 return HandlerOutcome.ACKNOWLEDGE
             message = _message(envelope.claim.event_id, manifest, outcome, recipient)
+        try:
+            await self._adapter.send(message)
+        except ExternalServiceAdapterError as error:
+            return HandlerOutcome.RETRY if error.retryable else HandlerOutcome.REJECT
+        return HandlerOutcome.ACKNOWLEDGE
+
+    async def _handle_human_review_feedback(
+        self, envelope: OutboxEventEnvelope, payload: dict, outcome: object,
+    ) -> HandlerOutcome:
+        """Send branded email ONLY for human needs_revision when revisions remain."""
+        if outcome != "needs_revision":
+            return HandlerOutcome.REJECT
+        try:
+            project_id = UUID(payload["project_id"])
+            task_id = UUID(payload["task_id"])
+            assignment_id = UUID(payload["assignment_id"])
+            submission_id = UUID(payload["submission_id"])
+            review_id = UUID(payload["review_id"])
+        except (TypeError, ValueError, KeyError):
+            return HandlerOutcome.REJECT
+        if (
+            envelope.claim.project_id != project_id
+            or envelope.aggregate_type != "submission"
+            or envelope.aggregate_id != submission_id
+            or envelope.idempotency_key != f"human-review-needs-revision-email:{review_id}"
+        ):
+            return HandlerOutcome.REJECT
+        observed = await self._observer.observe_invocation(envelope)
+        if (observed is None or not envelope.occurred_at <= observed.observed_at
+                < envelope.occurred_at + SUBMISSION_FEEDBACK_EMAIL_LIFETIME):
+            return HandlerOutcome.REJECT
+        async with self._sessions() as session:
+            await session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+            prep = (await session.execute(select(TaskRevisionPreparation).where(
+                TaskRevisionPreparation.source_kind == "human_review",
+                TaskRevisionPreparation.source_review_id == str(review_id),
+                TaskRevisionPreparation.task_id == str(task_id),
+                TaskRevisionPreparation.assignment_id == str(assignment_id),
+                TaskRevisionPreparation.submission_id == str(submission_id),
+            ))).scalar_one_or_none()
+            if prep is None:
+                return HandlerOutcome.REJECT
+            latest = (await session.execute(select(
+                Submission.id, Submission.attempt_status, Submission.status_reason, Submission.contributor_id,
+            ).where(
+                Submission.task_assignment_id == str(assignment_id),
+            ).order_by(Submission.version.desc()).limit(1))).one_or_none()
+            if (
+                latest is None
+                or latest.id != str(submission_id)
+                or latest.attempt_status != "needs_revision"
+                or latest.status_reason is not None
+            ):
+                return HandlerOutcome.ACKNOWLEDGE
+            task = (await session.execute(select(
+                WorkstreamTask.status, WorkstreamTask.assigned_to, WorkstreamTask.active_submission_operation_id,
+            ).where(WorkstreamTask.id == str(task_id)))).one_or_none()
+            if (
+                task is None
+                or task.status != "needs_revision"
+                or task.assigned_to != latest.contributor_id
+                or task.active_submission_operation_id is not None
+            ):
+                return HandlerOutcome.ACKNOWLEDGE
+            if prep.outcome != "kept":
+                return HandlerOutcome.ACKNOWLEDGE
+            recipient = await self._recipient(session, project_id, UUID(latest.contributor_id))
+            if recipient is None or not is_single_mailbox(recipient):
+                return HandlerOutcome.ACKNOWLEDGE
+            message = _human_review_needs_revision_message(
+                envelope.claim.event_id, str(assignment_id), recipient,
+            )
         try:
             await self._adapter.send(message)
         except ExternalServiceAdapterError as error:
@@ -185,6 +263,40 @@ def _render_feedback_html(
         "Inspect the full check findings and revision deadline using the CLI, API, or MCP."
         "</td></tr>"
         "</table></td></tr></table></body></html>"
+    )
+
+
+def _human_review_needs_revision_message(
+    event_id: UUID, assignment_id: str, recipient: str,
+) -> SubmissionFeedbackEmail:
+    hint = f"workstream task status {assignment_id}"
+    subject = "Action Required — Human Reviewer Requested Revisions"
+    status = (
+        f"A human reviewer has reviewed your submission on assignment {assignment_id} and "
+        "requested revisions before it can be accepted. Inspect the reviewer's findings, "
+        "address each item, and resubmit before the revision deadline."
+    )
+    html_body = _render_feedback_html(
+        badge="Human Review · Needs Revision",
+        badge_bg="#fef3c7",
+        badge_fg="#92400e",
+        heading="Reviewer Requested Revisions on Your Submission",
+        summary=status,
+        assignment_id=assignment_id,
+        cli_hint=hint,
+    )
+    text = (
+        f"{subject}\n\n"
+        f"{status}\n\n"
+        f"Assignment: {assignment_id}\n"
+        f"Inspect feedback: {hint}\n"
+    )
+    return SubmissionFeedbackEmail(
+        event_id=event_id,
+        recipient=recipient,
+        subject=subject,
+        text=text,
+        html=html_body,
     )
 
 

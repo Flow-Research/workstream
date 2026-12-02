@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, model_validator
 
 SUBMISSION_FEEDBACK_EMAIL_EVENT = "SubmissionFeedbackEmailRequested"
+HUMAN_REVIEW_ADMISSION_EVENT = "HumanReviewAdmissionRequested"
 
 
 class TaskRoutingLifecycleDeferred(RuntimeError):

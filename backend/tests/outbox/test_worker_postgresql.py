@@ -257,6 +257,7 @@ async def test_production_registry_claims_only_registered_features(delivery_harn
         (REQUEST_EVENT, 1),
         (COMPLETION_EVENT, 1),
         (POST_SUBMIT_DELIVERY_RECONCILIATION_EVENT, 1),
+        ("HumanReviewAdmissionRequested", 1),
     )
     assert production._registry.can_retry_unknown("TaskRevisionExpiryRequested", 1)
     assert production._registry.can_retry_unknown("TaskRevisionExpired", 1)

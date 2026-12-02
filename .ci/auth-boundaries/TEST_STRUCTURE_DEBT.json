@@ -98,11 +98,11 @@
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "9bcbcfd55727200dfd5c4f7045580706d3a4cacfca716b628df878e662a33a10",
-      "end_line": 4295,
+      "content_sha256": "62865abdb202c82bb499c5d93dd2baab4fba30233318b31c494e645de2f44eb7",
+      "end_line": 4294,
       "hard_limit": 1200,
       "kind": "test_file",
-      "observed_lines": 4295,
+      "observed_lines": 4294,
       "path": "backend/tests/test_projects.py",
       "qualified_symbol": null,
       "removal_chunk": "WS-AUTH-003-CLOSE",
@@ -351,14 +351,14 @@
     {
       "capability": "oversized_authorization_structure",
       "content_sha256": "e723bd10cd20ba716fb75edda2a5b0c21a78dfce771efd55154834063c08b4b4",
-      "end_line": 2204,
+      "end_line": 2203,
       "hard_limit": 120,
       "kind": "test_function",
       "observed_lines": 128,
       "path": "backend/tests/test_projects.py",
       "qualified_symbol": "test_guide_mutation_service_executes_all_three_authorized_happy_paths",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 2077
+      "start_line": 2076
     },
     {
       "capability": "oversized_authorization_structure",

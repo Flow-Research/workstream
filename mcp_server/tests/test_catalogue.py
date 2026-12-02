@@ -39,6 +39,8 @@ from workstream_mcp.tools.profile import (
     get_definition,
     update_definition,
 )
+from workstream_mcp.tools.reviews import REVIEW_INPUT_SCHEMAS
+from workstream_mcp.tools.reviews import TOOL_NAMES as REVIEW_TOOL_NAMES
 from workstream_mcp.tools.task_execution import TOOL_NAMES as TASK_EXECUTION_TOOL_NAMES
 from workstream_mcp.tools.task_operations import TOOL_NAMES as TASK_OPERATION_TOOL_NAMES
 
@@ -149,6 +151,7 @@ def test_mcp_tool_listing_exposes_exactly_the_chunk_catalogue(
         *CHECKER_ARTIFACT_TOOL_NAMES,
         *TASK_EXECUTION_TOOL_NAMES,
         *TASK_OPERATION_TOOL_NAMES,
+        *REVIEW_TOOL_NAMES,
     ]
     assert [item["inputSchema"] for item in listed] == [
         EMPTY_INPUT_SCHEMA,
@@ -168,10 +171,13 @@ def test_mcp_tool_listing_exposes_exactly_the_chunk_catalogue(
         *(checker_artifact_input_schema(name) for name in CHECKER_ARTIFACT_CONTRACT_NAMES),
         *(TASK_EXECUTION_INPUT_SCHEMAS[name] for name in TASK_EXECUTION_CONTRACT_NAMES),
         *(task_operation_input_schema(name) for name in TASK_OPERATION_CONTRACT_NAMES),
+        *REVIEW_INPUT_SCHEMAS.values(),
     ]
-    assert [item["outputSchema"] for item in listed[-len(TASK_OPERATION_CONTRACT_NAMES) :]] == [
-        task_operation_output_schema(name) for name in TASK_OPERATION_CONTRACT_NAMES
-    ]
+    task_op_start = len(listed) - len(REVIEW_TOOL_NAMES) - len(TASK_OPERATION_CONTRACT_NAMES)
+    assert [
+        item["outputSchema"]
+        for item in listed[task_op_start : task_op_start + len(TASK_OPERATION_CONTRACT_NAMES)]
+    ] == [task_operation_output_schema(name) for name in TASK_OPERATION_CONTRACT_NAMES]
 
 
 def test_discover_exposes_tools_without_resources_or_prompts(

@@ -288,8 +288,10 @@ def _service_actor_request(
     )
 
 
-def _configured_issuer(verifier: AuthVerifier) -> str:
+def _configured_issuer(verifier: AuthVerifier | None) -> str:
     try:
+        if verifier is None:
+            raise AuthVerificationUnavailableError("Auth verifier unavailable")
         issuer = verifier.canonical_issuer()
         derive_service_identity_digest(issuer, "validation-anchor")
         return issuer
@@ -1045,8 +1047,8 @@ async def issue_admin_role_grant(
     idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     authorization: Annotated[AuthorizationService, Depends(get_authorization_service)],
-    verifier: Annotated[AuthVerifier, Depends(get_application_auth_verifier)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    verifier: Annotated[AuthVerifier | None, Depends(get_application_auth_verifier)] = None,
 ) -> AuthorityMutationResponse:
     """Grant an administrative role to an existing actor. For project scope, supply scope_project_id. For system scope, omit it."""
     actor_profile_id = UUID(resolved.profile.id)
@@ -1241,8 +1243,8 @@ async def issue_project_role_grant(
     idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
     resolved: Annotated[ResolvedActor, Depends(get_authorization_actor)],
     prepared: Annotated[PreparedAuthorizationService, Depends(get_prepared_authorization_service)],
-    verifier: Annotated[AuthVerifier, Depends(get_application_auth_verifier)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    verifier: Annotated[AuthVerifier | None, Depends(get_application_auth_verifier)] = None,
 ) -> ProjectRoleGrantMutationResponse:
     """Grant an actor a project participation role using the qualifications supplied for this project."""
     actor_id = UUID(resolved.profile.id)

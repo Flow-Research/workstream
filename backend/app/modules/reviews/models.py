@@ -334,3 +334,103 @@ class ReviewLease(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     close_reason: Mapped[str | None] = mapped_column(String(32))
+
+
+class ReviewCommandRequest(Base):
+    """Immutable completed-command provenance for non-decision review mutations."""
+
+    __tablename__ = "review_command_requests"
+    __table_args__ = (
+        UniqueConstraint("operation_id", name="uq_review_command_requests_operation"),
+        UniqueConstraint(
+            "authorization_decision_event_id",
+            name="uq_review_command_requests_auth_event",
+        ),
+        UniqueConstraint(
+            "project_id",
+            "actor_profile_id",
+            "action_id",
+            "idempotency_key",
+            name="uq_review_command_requests_key",
+        ),
+        ForeignKeyConstraint(
+            ["actor_identity_link_id", "actor_profile_id"],
+            ["actor_identity_links.id", "actor_identity_links.actor_profile_id"],
+            name="fk_review_command_requests_identity",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "(get_byte(uuid_send(id), 6) >> 4) = 7 and (get_byte(uuid_send(id), 8) & 192) = 128",
+            name="id_uuid7",
+        ),
+        CheckConstraint(
+            "(get_byte(uuid_send(operation_id), 6) >> 4) = 7 "
+            "and (get_byte(uuid_send(operation_id), 8) & 192) = 128",
+            name="operation_id_uuid7",
+        ),
+        CheckConstraint(
+            "action_id in ('review.claim','review.release',"
+            "'review.decline_preference','review.lease.force_release')",
+            name="action_id",
+        ),
+        CheckConstraint("request_digest ~ '^sha256:[0-9a-f]{64}$'", name="request_digest"),
+        CheckConstraint(
+            "(action_id = 'review.decline_preference' and lease_id is null "
+            "and result_routing_generation is not null and result_routing_generation > 0) or "
+            "(action_id <> 'review.decline_preference' and lease_id is not null "
+            "and result_routing_generation is null)",
+            name="action_shape",
+        ),
+        Index(
+            "uq_review_command_requests_claim_lease",
+            "lease_id",
+            unique=True,
+            postgresql_where=text("action_id = 'review.claim'"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(), primary_key=True)
+    operation_id: Mapped[UUID] = mapped_column(Uuid(), nullable=False)
+    action_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    project_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey("projects.id", name="fk_review_command_requests_project", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    actor_profile_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    actor_identity_link_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), nullable=False)
+    idempotency_key: Mapped[UUID] = mapped_column(Uuid(), nullable=False)
+    request_digest: Mapped[str] = mapped_column(String(71), nullable=False)
+    queue_entry_id: Mapped[UUID] = mapped_column(
+        Uuid(),
+        ForeignKey(
+            "review_queue_entries.id",
+            name="fk_review_command_requests_queue",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+    )
+    lease_id: Mapped[UUID | None] = mapped_column(
+        Uuid(),
+        ForeignKey(
+            "review_leases.id",
+            name="fk_review_command_requests_lease",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+    )
+    result_routing_generation: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    completed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("clock_timestamp()")
+    )
+    authorization_decision_event_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
+        ForeignKey(
+            "audit_events.id",
+            name="fk_review_command_requests_auth_event",
+            ondelete="RESTRICT",
+            deferrable=True,
+            initially="DEFERRED",
+        ),
+        nullable=False,
+    )

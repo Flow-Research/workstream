@@ -539,7 +539,6 @@ POLICY_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
                     },
                     "max_active_review_leases_per_reviewer": {"const": 1},
                     "self_review_allowed": {"const": False},
-                    "reject_policy": {"const": "close_task"},
                     "finding_evidence_requirement": {
                         "type": "string",
                         "enum": [

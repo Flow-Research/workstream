@@ -479,13 +479,13 @@ def build_welcome_email(
             "submissions, and publish structured review decisions."
         )
         steps = [
-            ("1. Review the project guide", "Read the active guide, rubric, and acceptance criteria before picking up reviews."),
-            ("2. Browse queued submissions", "Check pending tasks and submissions from the CLI, MCP, or API."),
-            ("3. Record clear review decisions", "Submit accept, needs_revision, or reject decisions backed by concrete findings."),
+            ("1. Check your next review offer", "Run workstream review current to see your next eligible submission offer or active lease."),
+            ("2. Claim and inspect the review packet", "Claim the submission to lock an immutable review packet, then download the submission and guide."),
+            ("3. Record clear review decisions", "Submit accept, needs_revision, or reject decisions backed by concrete structured findings."),
         ]
         cli_commands = [
-            "workstream me projects",
-            f"workstream project tasks {project_id}",
+            f"workstream review current --project-id {project_id}",
+            "workstream review claim",
         ]
         html_body = _render_html(
             badge="Reviewer Access Active",

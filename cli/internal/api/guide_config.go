@@ -40,7 +40,6 @@ type reviewPolicyInput struct {
 	ReviewLeaseDurationSeconds       *big.Int `json:"review_lease_duration_seconds"`
 	MaxActiveReviewLeasesPerReviewer *big.Int `json:"max_active_review_leases_per_reviewer"`
 	SelfReviewAllowed                *bool    `json:"self_review_allowed"`
-	RejectPolicy                     *string  `json:"reject_policy"`
 	FindingEvidenceRequirement       *string  `json:"finding_evidence_requirement"`
 	RequiresSecondReview             *bool    `json:"requires_second_review"`
 	AllowedDecisions                 []string `json:"allowed_decisions"`
@@ -201,7 +200,7 @@ func (c *Client) configurePolicy(ctx context.Context, project, guide string, bod
 		fields, err = configInputFields(body, &review, []string{"review_preference_window_seconds", "review_lease_duration_seconds"},
 			[]string{"allowed_decisions", "minimum_finding_fields"})
 		if err == nil && (!presentNonNull(fields, "human_review_required", "max_active_review_leases_per_reviewer", "self_review_allowed",
-			"reject_policy", "finding_evidence_requirement", "requires_second_review", "allowed_decisions", "minimum_finding_fields") ||
+			"finding_evidence_requirement", "requires_second_review", "allowed_decisions", "minimum_finding_fields") ||
 			review.ReviewPreferenceWindowSeconds == nil || review.ReviewLeaseDurationSeconds == nil) {
 			err = errors.New("invalid review input")
 		}
@@ -283,7 +282,7 @@ func validConfiguredReview(value PolicyConfigured, input reviewPolicyInput, fiel
 		value.ReviewPreferenceWindowSeconds == nil || value.ReviewPreferenceWindowSeconds.Sign() <= 0 ||
 		value.ReviewLeaseDurationSeconds == nil || value.ReviewLeaseDurationSeconds.Sign() <= 0 ||
 		value.MaxActiveReviewLeasesPerReviewer == nil || value.MaxActiveReviewLeasesPerReviewer.Cmp(big.NewInt(1)) != 0 ||
-		value.SelfReviewAllowed == nil || *value.SelfReviewAllowed || value.RejectPolicy == nil || *value.RejectPolicy != "close_task" ||
+		value.SelfReviewAllowed == nil || *value.SelfReviewAllowed || value.RejectPolicy == nil || *value.RejectPolicy != "return_to_ready" ||
 		value.FindingEvidenceRequirement == nil || !oneOf(*value.FindingEvidenceRequirement, "optional", "required_for_blocking", "required_for_all") ||
 		value.RequiresSecondReview == nil || *value.RequiresSecondReview ||
 		value.AllowedDecisions == nil || value.MinimumFindingFields == nil ||
@@ -306,9 +305,6 @@ func validConfiguredReview(value PolicyConfigured, input reviewPolicyInput, fiel
 		return false
 	}
 	if _, present := fields["self_review_allowed"]; present && *value.SelfReviewAllowed != *input.SelfReviewAllowed {
-		return false
-	}
-	if _, present := fields["reject_policy"]; present && *value.RejectPolicy != *input.RejectPolicy {
 		return false
 	}
 	if _, present := fields["finding_evidence_requirement"]; present && *value.FindingEvidenceRequirement != *input.FindingEvidenceRequirement {

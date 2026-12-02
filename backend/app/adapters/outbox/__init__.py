@@ -85,7 +85,11 @@ def production_outbox_delivery(
         REVISION_EXPIRY_EVENT, REVISION_EXPIRED_EVENT, REVISION_CONTEXT_BLOCKED_EVENT,
     )
     from app.core.config import get_settings
-    from app.modules.tasks.api.routing_outcome import SUBMISSION_FEEDBACK_EMAIL_EVENT
+    from app.modules.tasks.api.routing_outcome import (
+        HUMAN_REVIEW_ADMISSION_EVENT,
+        SUBMISSION_FEEDBACK_EMAIL_EVENT,
+    )
+    from app.adapters.reviews import human_review_admission_handler
 
     finalization_options = DeliveryOptions(lease_seconds=SUBMISSION_FINALIZATION_DELIVERY_LEASE_SECONDS)
     feedback_options = DeliveryOptions(lease_seconds=60, handler_timeout_seconds=20,
@@ -174,6 +178,11 @@ def production_outbox_delivery(
                 ),
             ),
         ),
+        (
+            HUMAN_REVIEW_ADMISSION_EVENT,
+            1,
+            human_review_admission_handler(session_factory),
+        ),
     ]
     welcome_key = ("ProjectRoleGrantWelcomeEmailRequested", 1)
     admin_welcome_key = ("AdminRoleGrantWelcomeEmailRequested", 1)
@@ -197,7 +206,7 @@ def production_outbox_delivery(
     feedback_keys = frozenset({feedback_key, welcome_key, admin_welcome_key})
     replay_safe = finalization_keys | feedback_keys | {
         (REVISION_EXPIRY_EVENT, 1), (REVISION_EXPIRED_EVENT, 1), (REVISION_CONTEXT_BLOCKED_EVENT, 1),
-        (REVISION_EXHAUSTED_EVENT, 1),
+        (REVISION_EXHAUSTED_EVENT, 1), (HUMAN_REVIEW_ADMISSION_EVENT, 1),
     }
     groups = {
         "finalization": finalization_keys, "feedback": feedback_keys,

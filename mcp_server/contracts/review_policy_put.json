@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "8746a24e98cf186384b66c2643c759d2605dc1dc778b1ba7f13535dde5ec4968",
+  "canonical_sha256": "829918df767475a4c771e2d682df11a994c3f36028dcb74e0ac252326d639fc6",
   "components": {
     "schemas": {
       "ApiError": {
@@ -157,12 +157,6 @@
             "maxItems": 50,
             "title": "Minimum Finding Fields",
             "type": "array"
-          },
-          "reject_policy": {
-            "const": "close_task",
-            "default": "close_task",
-            "title": "Reject Policy",
-            "type": "string"
           },
           "requires_second_review": {
             "const": false,

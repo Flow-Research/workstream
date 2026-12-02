@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "2d57c745881d8fb80b6b413f9a5047ebfde9b06aa558424f9aa1b4a75fe81d59",
+  "canonical_sha256": "89e1cdcc7c437efa5d31c4a6107c3bb30fb28ba7c59f81946383888a6c3473db",
   "components": {
     "schemas": {
       "ApiError": {
@@ -142,6 +142,7 @@
                 "enum": [
                   "revision_deadline_expired",
                   "revision_limit_reached",
+                  "human_review_rejected",
                   "checker_coverage_incomplete"
                 ],
                 "type": "string"
@@ -363,7 +364,8 @@
               "skipped",
               "revision_expired",
               "revision_exhausted",
-              "authority_revoked"
+              "authority_revoked",
+              "review_rejected"
             ],
             "title": "Assignment Status",
             "type": "string"
@@ -1152,7 +1154,8 @@
   "schema_version": 1,
   "source": {
     "method": "GET",
+    "openapi_version": "3.1.0",
     "path": "/api/v1/projects/{project_id}/assignments",
-    "openapi_version": "3.1.0"
+    "repository_sha": "e3832d3a5b39e0dddb06dd4e5529763ab6749ec8"
   }
 }

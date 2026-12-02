@@ -330,3 +330,17 @@ The historical [managed hosted qualification](https://github.com/Flow-Research/w
 records actual SDK calls with Rust-issued login tokens, CLI cross-client checks
 and restart behavior. It does not establish all-tool live coverage or native
 connector/OAuth support.
+
+### Human Review Tools
+
+The MCP server exposes 8 human-review tools over the public `/api/v1/reviews/*`
+and `/api/v1/tasks/{task_id}/review-chain` endpoints:
+
+- `workstream_review_current`
+- `workstream_review_claim`
+- `workstream_review_context`
+- `workstream_review_release`
+- `workstream_review_decline_preference`
+- `workstream_review_decide`
+- `workstream_review_chain`
+- `workstream_review_packet_read` (bounded single-range HTTP `206` reads up to 1 MiB per call, returning base64 bytes and verifying `X-Workstream-Review-Packet-Id`)

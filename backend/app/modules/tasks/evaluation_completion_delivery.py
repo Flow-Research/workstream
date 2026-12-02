@@ -37,12 +37,16 @@ class EvaluationCompletionHandler:
             or envelope.aggregate_id != completion.reference.attempt_id
             or envelope.claim.project_id != completion.project_id
             or completion.routing_recommendation
-            not in {"allow_review", "needs_revision"}
+            not in {"allow_review", "needs_revision", "not_evaluated"}
         ):
             return HandlerOutcome.REJECT
         observed = await self._observer.observe_invocation(envelope)
         if observed is None or observed.claim != envelope.claim:
             return HandlerOutcome.REJECT
+        if completion.routing_recommendation == "not_evaluated":
+            # Coverage-only completed evaluation holds Task/Submission at evaluation_pending
+            # for Operator recovery; do not create TASK routing, REV queue, or revision.
+            return HandlerOutcome.ACKNOWLEDGE
         try:
             async with self._sessions() as session, session.begin():
                 operation = self._outcomes(session)

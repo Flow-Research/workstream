@@ -33,7 +33,6 @@ class ReviewPolicyInput(BaseModel):
     review_lease_duration_seconds: int = Field(gt=0)
     max_active_review_leases_per_reviewer: Literal[1] = 1
     self_review_allowed: Literal[False] = False
-    reject_policy: Literal["close_task"] = "close_task"
     finding_evidence_requirement: Literal[
         "optional", "required_for_blocking", "required_for_all"
     ] = "optional"

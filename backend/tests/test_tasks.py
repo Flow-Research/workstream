@@ -619,7 +619,6 @@ async def create_policy_bundle_for_guide(
                 "review_lease_duration_seconds": 1800,
                 "max_active_review_leases_per_reviewer": 1,
                 "self_review_allowed": False,
-                "reject_policy": "close_task",
                 "finding_evidence_requirement": "optional",
                 "requires_second_review": False,
                 "allowed_decisions": ["accept", "needs_revision", "reject"],

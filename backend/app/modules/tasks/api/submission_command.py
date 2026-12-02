@@ -42,6 +42,7 @@ class SubmissionCreationRequest:
     summary: str | None = None
     contributor_attestation: str | None = None
     feedback: str | None = None
+    finding_responses: tuple[tuple[UUID, str], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -41,6 +41,14 @@ def feedback_selector(h):
         None,
         (
             {
+                "check_id": "quality.correctness",
+                "code": "quality.failed",
+                "level": "error",
+                "message": "Required assertion failed.",
+                "path": "src/main.py",
+                "line": 12,
+            },
+            {
                 "check_id": "coverage.files",
                 "code": "coverage.unreadable",
                 "level": "coverage_incomplete",

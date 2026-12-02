@@ -71,9 +71,21 @@ class JointLifecycleController:
             retained_acceptance = bool(
                 await self._session.scalar(
                     text(
-                        "SELECT EXISTS(SELECT 1 FROM public.final_acceptances f "
-                        "LEFT JOIN public.task_post_submit_routing_manifests m ON m.id=f.source_routing_manifest_id "
-                        "WHERE m.id IS NULL OR NOT public.task_routing_receipt_valid(m))"
+                        "SELECT EXISTS("
+                        "SELECT 1 FROM public.final_acceptances f "
+                        "LEFT JOIN public.task_post_submit_routing_manifests m "
+                        "  ON f.acceptance_source='task_post_submit_route' AND m.id=f.source_routing_manifest_id "
+                        "LEFT JOIN public.reviews r "
+                        "  ON f.acceptance_source='human_review' AND r.id=f.source_review_id "
+                        "LEFT JOIN public.review_decision_requests req "
+                        "  ON req.review_id=r.id "
+                        "WHERE (f.acceptance_source='task_post_submit_route' "
+                        "  AND (m.id IS NULL OR NOT public.task_routing_receipt_valid(m))) "
+                        "OR (f.acceptance_source='human_review' "
+                        "  AND (r.id IS NULL OR r.decision<>'accept' OR req.id IS NULL "
+                        "  OR req.authorization_decision_event_id IS NULL "
+                        "  OR req.authorization_decision_event_id IS DISTINCT FROM f.source_authorization_decision_id))"
+                        ")"
                     )
                 )
             )

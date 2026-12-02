@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "a9d27b8ea8c1514469c28fc5dbad3229c2f6a1585c1e63360c315f5fbdb41e28",
+  "canonical_sha256": "c8ac17e77bddc5496b7d882fdc5cba5b69ab4f4bd3549f0ae13d7c191bab42f6",
   "components": {
     "schemas": {
       "ApiError": {
@@ -114,14 +114,30 @@
         "description": "Bounded failed-run identity sufficient to select one recovery source.",
         "properties": {
           "failure_code": {
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Failure Code",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
           },
           "project_id": {
             "format": "uuid",
             "title": "Project Id",
+            "type": "string"
+          },
+          "retry_source_kind": {
+            "default": "infrastructure_failure",
+            "enum": [
+              "infrastructure_failure",
+              "coverage_incomplete"
+            ],
+            "title": "Retry Source Kind",
             "type": "string"
           },
           "source_finalize_evidence_id": {
@@ -188,8 +204,7 @@
           "source_result_id",
           "source_result_digest",
           "source_finalize_evidence_id",
-          "source_generation",
-          "failure_code"
+          "source_generation"
         ],
         "title": "CheckerRetryDiscoverySource",
         "type": "object"
