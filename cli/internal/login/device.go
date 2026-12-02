@@ -82,9 +82,12 @@ func (c *Client) LoginDevice(ctx context.Context, store Store, issuerURL, apiURL
 			return errors.New("identity provider does not advertise the trusted device authorization endpoint")
 		}
 
+		verifier := oauth2.GenerateVerifier()
 		form := url.Values{
-			"client_id": {ClientID},
-			"scope":     {strings.Join(scopes, " ")},
+			"client_id":             {ClientID},
+			"scope":                 {strings.Join(scopes, " ")},
+			"code_challenge":        {oauth2.S256ChallengeFromVerifier(verifier)},
+			"code_challenge_method": {"S256"},
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, metadata.DeviceEndpoint, strings.NewReader(form.Encode()))
 		if err != nil {
@@ -132,7 +135,7 @@ func (c *Client) LoginDevice(ctx context.Context, store Store, issuerURL, apiURL
 			if err := c.waitPoll(ctx, interval); err != nil {
 				return err
 			}
-			token, status, pollErr := c.pollDeviceToken(ctx, config.Endpoint.TokenURL, deviceResp.DeviceCode)
+			token, status, pollErr := c.pollDeviceToken(ctx, config.Endpoint.TokenURL, deviceResp.DeviceCode, verifier)
 			if pollErr != nil {
 				return pollErr
 			}
@@ -157,11 +160,12 @@ func (c *Client) LoginDevice(ctx context.Context, store Store, issuerURL, apiURL
 	})
 }
 
-func (c *Client) pollDeviceToken(ctx context.Context, tokenURL, deviceCode string) (*oauth2.Token, string, error) {
+func (c *Client) pollDeviceToken(ctx context.Context, tokenURL, deviceCode, verifier string) (*oauth2.Token, string, error) {
 	form := url.Values{
-		"grant_type":  {deviceGrantType},
-		"client_id":   {ClientID},
-		"device_code": {deviceCode},
+		"grant_type":    {deviceGrantType},
+		"client_id":     {ClientID},
+		"device_code":   {deviceCode},
+		"code_verifier": {verifier},
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
 	if err != nil {

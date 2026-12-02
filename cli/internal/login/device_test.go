@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/oauth2"
 )
 
 type deviceFixture struct {
@@ -24,6 +26,9 @@ type deviceFixture struct {
 	deviceCalls      int
 	lastDeviceScope  string
 	lastDeviceClient string
+	lastChallenge    string
+	lastMethod       string
+	lastVerifier     string
 	slept            []time.Duration
 }
 
@@ -64,6 +69,8 @@ func newDeviceFixture(t *testing.T) *deviceFixture {
 			r.ParseForm()
 			df.lastDeviceClient = r.Form.Get("client_id")
 			df.lastDeviceScope = r.Form.Get("scope")
+			df.lastChallenge = r.Form.Get("code_challenge")
+			df.lastMethod = r.Form.Get("code_challenge_method")
 			w.WriteHeader(df.deviceStatus)
 			body := map[string]any{
 				"device_code":               "secret-device-code-123",
@@ -93,6 +100,12 @@ func newDeviceFixture(t *testing.T) *deviceFixture {
 			if r.Form.Get("grant_type") != deviceGrantType || r.Form.Get("client_id") != ClientID {
 				w.WriteHeader(http.StatusBadRequest)
 				io.WriteString(w, `{"error":"invalid_request"}`)
+				return
+			}
+			df.lastVerifier = r.Form.Get("code_verifier")
+			if df.lastMethod != "S256" || df.lastChallenge == "" || oauth2.S256ChallengeFromVerifier(df.lastVerifier) != df.lastChallenge {
+				w.WriteHeader(http.StatusBadRequest)
+				io.WriteString(w, `{"error":"invalid_grant"}`)
 				return
 			}
 			if df.pollIndex < len(df.pollResponses) {
@@ -178,8 +191,8 @@ func TestLoginDeviceWithBackoffAndStoreLifecycle(t *testing.T) {
 	if !strings.Contains(printed, df.issuer+"/device") || !strings.Contains(printed, "ABCD-EFGH") {
 		t.Fatalf("missing verification prompt: %s", printed)
 	}
-	if strings.Contains(printed, "secret-device-code-123") {
-		t.Fatal("device_code leaked to output")
+	if strings.Contains(printed, "secret-device-code-123") || strings.Contains(printed, df.lastVerifier) {
+		t.Fatal("device_code or code_verifier leaked to output")
 	}
 
 	if runtime.GOOS != "windows" {
