@@ -446,7 +446,7 @@ def build_welcome_email(
             ("3. Record clear review decisions", "Submit accept, needs_revision, or reject decisions backed by concrete structured findings."),
         ]
         cli_commands = [
-            "workstream review current",
+            f"workstream review current --project-id {project_id}",
             "workstream review claim",
         ]
         html_body = _render_html(

@@ -660,7 +660,7 @@ class HumanReviewService:
                 queue_entry_id=queue.id,
                 lease_id=lease.id,
                 result_routing_generation=None,
-                authorization_decision_event_id=authorization_decision_event_id,
+                authorization_decision_event_id=str(authorization_decision_event_id),
             )
         )
         await self._session.flush()
@@ -778,7 +778,7 @@ class HumanReviewService:
                 queue_entry_id=queue.id,
                 lease_id=lease.id,
                 result_routing_generation=None,
-                authorization_decision_event_id=authorization_decision_event_id,
+                authorization_decision_event_id=str(authorization_decision_event_id),
             )
         )
         await self._session.flush()
@@ -871,7 +871,7 @@ class HumanReviewService:
                 queue_entry_id=queue.id,
                 lease_id=None,
                 result_routing_generation=queue.routing_generation,
-                authorization_decision_event_id=authorization_decision_event_id,
+                authorization_decision_event_id=str(authorization_decision_event_id),
             )
         )
         await self._session.flush()

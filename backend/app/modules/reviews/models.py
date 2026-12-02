@@ -423,8 +423,8 @@ class ReviewCommandRequest(Base):
     completed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=text("clock_timestamp()")
     )
-    authorization_decision_event_id: Mapped[UUID] = mapped_column(
-        Uuid(),
+    authorization_decision_event_id: Mapped[str] = mapped_column(
+        Uuid(as_uuid=False),
         ForeignKey(
             "audit_events.id",
             name="fk_review_command_requests_auth_event",

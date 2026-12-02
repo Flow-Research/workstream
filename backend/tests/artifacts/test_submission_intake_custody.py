@@ -429,7 +429,10 @@ async def test_sql_insert_cannot_substitute_bound_parents(intake, field, constra
                 project=values["project_id"], actor=str(intake.actor.actor_profile_id),
             ))
         metadata = SubmissionIntakeMetadata(task_id=intake.task, assignment_id=UUID(values[field]))
-        values["command_metadata"] = {**values["command_metadata"], **metadata.model_dump(mode="json")}
+        values["command_metadata"] = {
+            **values["command_metadata"],
+            **metadata.model_dump(mode="json", exclude={"finding_responses"}),
+        }
         values["metadata_sha256"] = metadata.metadata_sha256()
     with pytest.raises(DBAPIError, match=constraint):
         async with intake.factory.begin() as session:

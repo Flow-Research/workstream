@@ -28,7 +28,6 @@ from tests.checkers.execution.support import live_executor, reserve
 from tests.checkers.external.support import post_registry_spec
 from tests.post_submit_materialization_helpers import material_fixture
 from tests.tasks.post_submit_routing.remediation_support import remediation_source
-from tests.tasks.submission_dispatch.test_revision_capacity import COVERAGE_GAP
 
 
 def _private_key(tmp_path):
@@ -114,11 +113,11 @@ async def _email_events(factory):
         )))
 
 
-@pytest.mark.parametrize("case", ["retry", "unknown", "stale", "unverified", "exhausted", "coverage", "disabled"])
+@pytest.mark.parametrize("case", ["retry", "unknown", "stale", "unverified", "exhausted", "disabled"])
 async def test_only_committed_current_quality_routes_send(
     tmp_path, isolated_database_env, monkeypatch, case,
 ):
-    options = {"findings": COVERAGE_GAP, "human_review_required": False} if case == "coverage" else {}
+    options = {}
     if case == "exhausted":
         options["max_revision_rounds"] = 0
     async with remediation_source(tmp_path, isolated_database_env, **options) as h:

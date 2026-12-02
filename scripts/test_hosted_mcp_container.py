@@ -20,7 +20,7 @@ import uuid
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REVIEWED_TOOL_COUNT = 123
+REVIEWED_TOOL_COUNT = 131
 API_FIXTURE = r'''
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json

@@ -267,7 +267,7 @@ def test_welcome_email_cli_commands_match_current_cli_surface():
         project_name="Terminus 3",
     )
     assert f"workstream task ready {project_id}" in sub.text
-    assert f"workstream project tasks {project_id}" in rev.text
+    assert f"workstream review current --project-id {project_id}" in rev.text
     assert "workstream operations task list <PROJECT_ID>" in op.text
     assert "workstream admin role-grants --scope system" in aa.text
     assert f"workstream audit task locked-context {project_id} <TASK_ID>" in audit.text

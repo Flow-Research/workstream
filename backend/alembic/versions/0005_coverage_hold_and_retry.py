@@ -392,6 +392,8 @@ def upgrade() -> None:
             OR request_event.correlation_id IS DISTINCT FROM r.source_run_id::text
             OR request_event.causation_event_id IS NOT NULL
             OR request_event.idempotency_key IS DISTINCT FROM 'checker-retry:' || r.source_run_id::text
+            OR request_event.payload_digest IS DISTINCT FROM 'sha256:' || encode(sha256(convert_to(
+                public.project_guide_projection_canonical_json(request_event.payload), 'UTF8')), 'hex')
             OR request_event.payload::jsonb IS DISTINCT FROM jsonb_build_object(
                 'project_id',r.project_id::text,'task_id',r.task_id::text,
                 'submission_id',r.submission_id::text,'submission_version',r.submission_version,
@@ -687,6 +689,8 @@ def downgrade() -> None:
             OR request_event.correlation_id IS DISTINCT FROM r.source_run_id::text
             OR request_event.causation_event_id IS NOT NULL
             OR request_event.idempotency_key IS DISTINCT FROM 'checker-retry:' || r.source_run_id::text
+            OR request_event.payload_digest IS DISTINCT FROM 'sha256:' || encode(sha256(convert_to(
+                public.project_guide_projection_canonical_json(request_event.payload), 'UTF8')), 'hex')
             OR request_event.payload::jsonb IS DISTINCT FROM jsonb_build_object(
                 'project_id',r.project_id::text,'task_id',r.task_id::text,
                 'submission_id',r.submission_id::text,'submission_version',r.submission_version,

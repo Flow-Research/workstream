@@ -201,7 +201,12 @@ async def test_mounted_submission_keeps_feedback_optional_and_projects_retained_
     assert response.status_code == 202
     submitted = command.submit.await_args.args[0]
     assert submitted.feedback is None
-    assert set(type(submitted).model_fields) == {"task_id", "assignment_id", "feedback"}
+    assert set(type(submitted).model_fields) == {
+        "task_id",
+        "assignment_id",
+        "feedback",
+        "finding_responses",
+    }
     warnings = [item["warning_code"] for item in response.json()["pre_submission_results"]
                 if item["status"] == "warning"]
     assert warnings == ["submission_summary_missing", "submission_attestation_missing"]

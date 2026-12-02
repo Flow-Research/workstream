@@ -202,8 +202,8 @@ class ReviewDecisionRequest(Base):
         nullable=False,
     )
     request_digest: Mapped[str] = mapped_column(String(71), nullable=False)
-    authorization_decision_event_id: Mapped[UUID | None] = mapped_column(
-        Uuid(),
+    authorization_decision_event_id: Mapped[str | None] = mapped_column(
+        Uuid(as_uuid=False),
         ForeignKey(
             "audit_events.id",
             name="fk_review_decision_requests_auth_event",

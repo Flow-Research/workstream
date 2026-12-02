@@ -339,7 +339,7 @@ def _check_openapi_batches_and_models(ns: dict) -> None:
         operation = schema["paths"][path][method.lower()]
         assert operation["x-workstream-action-id"] == action
         assert operation["security"]
-    assert len(route_inventory) == 126
+    assert len(route_inventory) == 137
     contributor_journey_routes = {
         "GET /api/v1/actors/me/assignments/{assignment_id}",
         "GET /api/v1/projects/{project_id}/contributor-guide",
@@ -363,9 +363,9 @@ def _check_openapi_batches_and_models(ns: dict) -> None:
     retained_routes = sorted(set(route_inventory) - excluded)
     retained_protected = sorted(set(protected_inventory) - excluded)
     assert sha256("\n".join(retained_routes).encode()).hexdigest() == (
-        "4f9130c2c9ef58c4af8d48031e979cada99c338331081dc27996d91fc8830382"
+        "0df7d8ffb7bcbc6ae110db81b883c838aa7b0de65cda8f5ffa54a45a0d01f552"
     )
-    assert len(protected_inventory) == 125
+    assert len(protected_inventory) == 136
     ns.update(batch_actions=batch_actions, model_actions=model_actions, revision_repair=revision_repair, retained_protected=retained_protected)
 
 
@@ -389,7 +389,7 @@ def _check_openapi_hardening(ns: dict) -> None:
     assert declared_path(TaskDraftChanges, ("title",)) == ("title",)
     assert declared_path(PolicyRuleInput, ("definitions", 0, "unit_code")) == ("definitions", 0, "unit_code")
     assert sha256("\n".join(retained_protected).encode()).hexdigest() == (
-        "014714771a9105fc7fbae73a27956cd98968c4068dc827027519db5d08714f97"
+        "f0975e79869487b4dfb1dbc67e12f1afdbcb0fbd2ee97d16dab2801b35027f71"
     )
     assert "/api/v1/tasks/{task_id}/submission-precheck" not in schema["paths"]
     assignment_route = schema["paths"]["/api/v1/actors/me/assignments/{assignment_id}"]["get"]
@@ -552,6 +552,17 @@ def _expected_actions_part2(_ns: dict) -> dict:
         "POST /api/v1/projects/{project_id}/guides/{guide_id}/documents/{document_id}/upload-authorizations": (
             "artifact.guide_source.ingest"
         ),
+        "GET /api/v1/reviews/current": "review.queue.read",
+        "POST /api/v1/reviews/claim": "review.claim",
+        "GET /api/v1/reviews/leases/{lease_id}/context": "review.context.read",
+        "GET /api/v1/reviews/leases/{lease_id}/packet/submission": "review.context.read",
+        "GET /api/v1/reviews/leases/{lease_id}/packet/guide-items/{ingest_id}": "review.context.read",
+        "POST /api/v1/reviews/leases/{lease_id}/release": "review.release",
+        "POST /api/v1/reviews/queues/{queue_entry_id}/decline-preference": "review.decline_preference",
+        "POST /api/v1/reviews/leases/{lease_id}/decision": "review.decision",
+        "GET /api/v1/tasks/{task_id}/review-chain": "review.chain.read",
+        "GET /api/v1/admin/projects/{project_id}/reviews/queue": "review.queue.inspect",
+        "POST /api/v1/admin/reviews/leases/{lease_id}/force-release": "review.lease.force_release",
     }
 
 

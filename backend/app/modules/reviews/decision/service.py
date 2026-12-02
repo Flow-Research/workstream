@@ -461,7 +461,7 @@ class ReviewDecisionService:
                 idempotency_key=idempotency_key,
                 review_id=review_row.id,
                 request_digest=source_input.request_digest,
-                authorization_decision_event_id=authorization_decision_event_id,
+                authorization_decision_event_id=str(authorization_decision_event_id),
             )
         )
         # Consume lease and close queue.
