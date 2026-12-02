@@ -971,9 +971,9 @@ TASK_EXECUTION_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
                     "type": "object",
                     "properties": {
                         "finding_id": _UUID_INPUT,
-                        "response": {"type": "string", "minLength": 1, "maxLength": 4000},
+                        "response_text": {"type": "string", "minLength": 1, "maxLength": 4000},
                     },
-                    "required": ["finding_id", "response"],
+                    "required": ["finding_id", "response_text"],
                     "additionalProperties": False,
                 },
             },

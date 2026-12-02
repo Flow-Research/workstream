@@ -715,9 +715,11 @@ async def test_human_review_resubmission_context_and_deadline_expiry(
         assert receipt.task_status == "needs_revision"
         assert receipt.revision is not None and receipt.revision.disposition == "ready"
 
-        # 1. Contributor v2 lock_submission_context succeeds with human_review preparation.
+        # 1. Contributor v2 lock_submission_context and read_task_revisions succeed with human_review preparation.
         async with h.factory() as session:
             async with session.begin():
+                from app.modules.tasks.revision.service import RevisionSource, read_task_revisions
+
                 contributor_id = UUID(
                     str(
                         await session.scalar(
@@ -739,6 +741,12 @@ async def test_human_review_resubmission_context_and_deadline_expiry(
                 assert ctx.predecessor.submission_id == h.request.submission_id
                 assert ctx.revision_context is not None
                 assert ctx.revision_context.disposition == "ready"
+                revs = await read_task_revisions(
+                    session,
+                    (RevisionSource(task_id=str(h.request.task_id), assignment_id=str(h.request.assignment_id)),),
+                )
+                assert str(h.request.assignment_id) in revs
+                assert revs[str(h.request.assignment_id)].disposition == "ready"
 
         # 2. Fast-forward preparation deadline and verify periodic sweep expires it cleanly.
         async with h.factory() as session:

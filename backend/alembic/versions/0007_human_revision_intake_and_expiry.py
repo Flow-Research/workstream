@@ -42,6 +42,8 @@ def upgrade() -> None:
             r public.reviews%ROWTYPE;
             s public.submissions%ROWTYPE;
             p public.task_revision_preparations%ROWTYPE;
+            t public.workstream_tasks%ROWTYPE;
+            a public.task_assignments%ROWTYPE;
         BEGIN
             IF NEW.source_kind IS DISTINCT FROM 'human_review'
                OR NEW.source_review_id IS NULL
@@ -52,10 +54,14 @@ def upgrade() -> None:
             SELECT * INTO r FROM public.reviews WHERE id = NEW.source_review_id;
             SELECT * INTO s FROM public.submissions WHERE id = NEW.source_submission_id;
             SELECT * INTO p FROM public.task_revision_preparations WHERE id = NEW.root_preparation_id;
-            IF r.id IS NULL OR s.id IS NULL OR p.id IS NULL
+            SELECT * INTO t FROM public.workstream_tasks WHERE id = NEW.task_id;
+            SELECT * INTO a FROM public.task_assignments WHERE id = NEW.assignment_id;
+            IF r.id IS NULL OR s.id IS NULL OR p.id IS NULL OR t.id IS NULL OR a.id IS NULL
                OR r.decision IS DISTINCT FROM 'needs_revision'
                OR p.source_kind IS DISTINCT FROM 'human_review'
                OR p.source_review_id IS DISTINCT FROM r.id
+               OR p.outcome NOT IN ('kept', 'rebased')
+               OR p.blocked_reason IS NOT NULL
                OR p.preparation_sha256 IS DISTINCT FROM NEW.root_preparation_sha256
                OR NEW.head_preparation_id IS DISTINCT FROM NEW.root_preparation_id
                OR NEW.head_preparation_sha256 IS DISTINCT FROM NEW.root_preparation_sha256
@@ -66,6 +72,17 @@ def upgrade() -> None:
                OR NEW.contributor_id IS DISTINCT FROM s.contributor_id
                OR NEW.deadline_at IS DISTINCT FROM p.deadline_at
                OR NEW.expired_at < NEW.deadline_at
+               OR NEW.expired_at > clock_timestamp()
+               OR t.status IS DISTINCT FROM 'needs_revision'
+               OR t.assigned_to IS DISTINCT FROM NEW.contributor_id
+               OR a.task_id IS DISTINCT FROM NEW.task_id
+               OR a.contributor_id IS DISTINCT FROM NEW.contributor_id
+               OR a.status IS DISTINCT FROM 'active'
+               OR a.released_at IS NOT NULL
+               OR EXISTS (
+                   SELECT 1 FROM public.submissions later
+                   WHERE later.task_id = s.task_id AND later.version > s.version
+               )
                OR NEW.creation_xid IS DISTINCT FROM pg_current_xact_id()::text THEN
                 RAISE EXCEPTION 'human revision expiration lineage mismatch' USING ERRCODE = '23514';
             END IF;
@@ -294,6 +311,8 @@ def upgrade() -> None:
                      and p.assignment_id=new.assignment_id
                      and p.outcome in ('kept','rebased')
                      and p.blocked_reason is null
+                     and not exists(select 1 from public.task_revision_preparations child
+                       where child.predecessor_id=p.id)
                  )
                )
              )
@@ -720,6 +739,134 @@ def upgrade() -> None:
         EXCEPTION WHEN data_exception THEN
           RETURN false;
         END $$;
+        """
+    )
+
+    # 6. Allow require_submission_acceptance_current for human_review-rooted resubmissions.
+    op.execute(
+        """
+        CREATE OR REPLACE FUNCTION public.require_submission_acceptance_current(
+            o public.submission_intake_operations
+        ) RETURNS void
+            LANGUAGE plpgsql
+            SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+            AS $$
+        DECLARE p public.task_revision_preparations%ROWTYPE;
+        BEGIN
+         IF o.command_metadata ? 'feedback' AND NOT EXISTS (
+           SELECT 1 FROM public.workstream_tasks t WHERE t.id=o.task_id
+             AND public.submission_intake_task_snapshot(t)=o.locked_task_context
+         ) THEN RAISE EXCEPTION 'accepted task context changed' USING ERRCODE='23514'; END IF;
+         IF o.eligible_task_status='in_progress' THEN
+           IF o.accepted_context->'predecessor_submission_id' IS DISTINCT FROM 'null'::jsonb
+              OR o.accepted_context->'predecessor_submission_version' IS DISTINCT FROM 'null'::jsonb
+              OR o.accepted_context->'checker_remediation_manifest_id' IS DISTINCT FROM 'null'::jsonb
+              OR EXISTS(SELECT 1 FROM public.submissions WHERE task_assignment_id=o.assignment_id) THEN
+             RAISE EXCEPTION 'initial acceptance predecessor mismatch' USING ERRCODE='23514';
+           END IF;
+         ELSE
+           SELECT * INTO p FROM public.task_revision_preparations
+             WHERE id=(o.command_metadata->>'revision_preparation_id')::uuid;
+           IF p.id IS NULL OR p.task_id IS DISTINCT FROM o.task_id OR p.assignment_id IS DISTINCT FROM o.assignment_id
+              OR p.contributor_id IS DISTINCT FROM o.actor_profile_id
+              OR p.preparation_sha256 IS DISTINCT FROM o.command_metadata->>'revision_preparation_sha256'
+              OR p.submission_id::text IS DISTINCT FROM o.accepted_context->>'predecessor_submission_id'
+              OR to_jsonb(p.source_submission_version) IS DISTINCT FROM o.accepted_context->'predecessor_submission_version'
+              OR p.project_id IS DISTINCT FROM o.project_id
+              OR p.packet#>'{candidate,target,lineage}' IS DISTINCT FROM
+                 (SELECT public.revision_task_lineage(to_jsonb(t)) FROM public.workstream_tasks t WHERE t.id=o.task_id)
+              OR (
+                (p.source_kind='checker_routing' AND (
+                  p.routing_manifest_id::text IS DISTINCT FROM o.accepted_context->>'checker_remediation_manifest_id'
+                  OR NOT EXISTS (SELECT 1 FROM public.task_post_submit_routing_manifests m
+                     JOIN public.checker_submission_fences f ON f.submission_id=m.submission_id
+                     WHERE m.id=p.routing_manifest_id AND f.current_run_id=m.checker_run_id)
+                ))
+                OR (p.source_kind='human_review' AND (
+                  p.routing_manifest_id IS NOT NULL
+                  OR (o.accepted_context->>'checker_remediation_manifest_id') IS NULL
+                  OR NOT EXISTS (SELECT 1 FROM public.task_post_submit_routing_manifests m
+                     JOIN public.checker_submission_fences f ON f.submission_id=m.submission_id
+                     WHERE m.id::text=o.accepted_context->>'checker_remediation_manifest_id'
+                       AND m.project_id=p.project_id
+                       AND m.task_id=p.task_id
+                       AND m.assignment_id=p.assignment_id
+                       AND m.contributor_id=p.contributor_id
+                       AND m.submission_id=p.submission_id
+                       AND m.submission_version=p.source_submission_version
+                       AND m.routing_recommendation='allow_review'
+                       AND m.human_review_required IS TRUE
+                       AND f.current_run_id=m.checker_run_id)
+                ))
+              )
+              OR p.blocked_reason IS NOT NULL OR p.outcome NOT IN ('kept','rebased')
+              OR p.deadline_at IS NULL
+              OR p.next_revision_round>p.max_revision_rounds
+              OR EXISTS(SELECT 1 FROM public.task_revision_preparations WHERE predecessor_id=p.id)
+              OR EXISTS(SELECT 1 FROM public.submissions WHERE task_id=o.task_id AND version>p.source_submission_version) THEN
+             RAISE EXCEPTION 'revision acceptance is no longer eligible' USING ERRCODE='23514';
+           END IF;
+           IF p.deadline_at<=clock_timestamp() THEN
+             RAISE EXCEPTION 'revision acceptance deadline expired'
+               USING ERRCODE='23514', CONSTRAINT='ck_submission_revision_acceptance_deadline';
+           END IF;
+         END IF;
+        END $$;
+        """
+    )
+
+    # 7. Allow revision_preparation_source_current for human_review preparations.
+    op.execute(
+        """
+        CREATE OR REPLACE FUNCTION public.revision_preparation_source_current(
+            p public.task_revision_preparations
+        ) RETURNS boolean
+            LANGUAGE sql STABLE
+            SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+            AS $$
+         SELECT (
+           p.source_kind='checker_routing'
+           AND EXISTS (
+             SELECT 1 FROM public.task_post_submit_routing_manifests m
+             JOIN public.checker_submission_fences f ON f.submission_id=m.submission_id
+             JOIN public.submissions s ON s.id=m.submission_id
+             WHERE m.id=p.routing_manifest_id AND m.project_id=p.project_id
+               AND m.task_id=p.task_id AND m.assignment_id=p.assignment_id
+               AND m.contributor_id=p.contributor_id AND m.submission_id=p.submission_id
+               AND m.submission_version=p.source_submission_version
+               AND m.routing_recommendation='needs_revision'
+               AND f.current_run_id=m.checker_run_id
+               AND s.task_id=p.task_id AND s.version=p.source_submission_version
+               AND NOT EXISTS (SELECT 1 FROM public.submissions later
+                 WHERE later.task_id=p.task_id AND later.version>s.version)
+               AND NOT EXISTS (SELECT 1 FROM public.task_revision_preparations child
+                 WHERE child.predecessor_id=p.id)
+           )
+         ) OR (
+           p.source_kind='human_review'
+           AND p.routing_manifest_id IS NULL
+           AND EXISTS (
+             SELECT 1 FROM public.reviews r
+             JOIN public.task_post_submit_routing_manifests m ON m.submission_id=r.submission_id
+             JOIN public.checker_submission_fences f ON f.submission_id=m.submission_id
+             JOIN public.submissions s ON s.id=r.submission_id
+             WHERE r.id=p.source_review_id
+               AND r.decision='needs_revision'
+               AND m.project_id=p.project_id
+               AND m.task_id=p.task_id AND m.assignment_id=p.assignment_id
+               AND m.contributor_id=p.contributor_id AND m.submission_id=p.submission_id
+               AND m.submission_version=p.source_submission_version
+               AND m.routing_recommendation='allow_review'
+               AND m.human_review_required IS TRUE
+               AND f.current_run_id=m.checker_run_id
+               AND s.task_id=p.task_id AND s.version=p.source_submission_version
+               AND NOT EXISTS (SELECT 1 FROM public.submissions later
+                 WHERE later.task_id=p.task_id AND later.version>s.version)
+               AND NOT EXISTS (SELECT 1 FROM public.task_revision_preparations child
+                 WHERE child.predecessor_id=p.id)
+           )
+         );
+        $$;
         """
     )
 
@@ -1291,5 +1438,83 @@ def downgrade() -> None:
         EXCEPTION WHEN data_exception THEN
           RETURN false;
         END $$;
+        """
+    )
+    op.execute(
+        """
+        CREATE OR REPLACE FUNCTION public.require_submission_acceptance_current(
+            o public.submission_intake_operations
+        ) RETURNS void
+            LANGUAGE plpgsql
+            SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+            AS $$
+        DECLARE p public.task_revision_preparations%ROWTYPE;
+        BEGIN
+         IF o.command_metadata ? 'feedback' AND NOT EXISTS (
+           SELECT 1 FROM public.workstream_tasks t WHERE t.id=o.task_id
+             AND public.submission_intake_task_snapshot(t)=o.locked_task_context
+         ) THEN RAISE EXCEPTION 'accepted task context changed' USING ERRCODE='23514'; END IF;
+         IF o.eligible_task_status='in_progress' THEN
+           IF o.accepted_context->'predecessor_submission_id' IS DISTINCT FROM 'null'::jsonb
+              OR o.accepted_context->'predecessor_submission_version' IS DISTINCT FROM 'null'::jsonb
+              OR o.accepted_context->'checker_remediation_manifest_id' IS DISTINCT FROM 'null'::jsonb
+              OR EXISTS(SELECT 1 FROM public.submissions WHERE task_assignment_id=o.assignment_id) THEN
+             RAISE EXCEPTION 'initial acceptance predecessor mismatch' USING ERRCODE='23514';
+           END IF;
+         ELSE
+           SELECT * INTO p FROM public.task_revision_preparations
+             WHERE id=(o.command_metadata->>'revision_preparation_id')::uuid;
+           IF p.id IS NULL OR p.task_id IS DISTINCT FROM o.task_id OR p.assignment_id IS DISTINCT FROM o.assignment_id
+              OR p.contributor_id IS DISTINCT FROM o.actor_profile_id
+              OR p.preparation_sha256 IS DISTINCT FROM o.command_metadata->>'revision_preparation_sha256'
+              OR p.submission_id::text IS DISTINCT FROM o.accepted_context->>'predecessor_submission_id'
+              OR to_jsonb(p.source_submission_version) IS DISTINCT FROM o.accepted_context->'predecessor_submission_version'
+              OR p.routing_manifest_id::text IS DISTINCT FROM o.accepted_context->>'checker_remediation_manifest_id'
+              OR p.project_id IS DISTINCT FROM o.project_id
+              OR p.packet#>'{candidate,target,lineage}' IS DISTINCT FROM
+                 (SELECT public.revision_task_lineage(to_jsonb(t)) FROM public.workstream_tasks t WHERE t.id=o.task_id)
+              OR NOT EXISTS (SELECT 1 FROM public.task_post_submit_routing_manifests m
+                 JOIN public.checker_submission_fences f ON f.submission_id=m.submission_id
+                 WHERE m.id=p.routing_manifest_id AND f.current_run_id=m.checker_run_id)
+              OR p.blocked_reason IS NOT NULL OR p.outcome NOT IN ('kept','rebased')
+              OR p.deadline_at IS NULL
+              OR p.next_revision_round>p.max_revision_rounds
+              OR EXISTS(SELECT 1 FROM public.task_revision_preparations WHERE predecessor_id=p.id)
+              OR EXISTS(SELECT 1 FROM public.submissions WHERE task_id=o.task_id AND version>p.source_submission_version) THEN
+             RAISE EXCEPTION 'revision acceptance is no longer eligible' USING ERRCODE='23514';
+           END IF;
+           IF p.deadline_at<=clock_timestamp() THEN
+             RAISE EXCEPTION 'revision acceptance deadline expired'
+               USING ERRCODE='23514', CONSTRAINT='ck_submission_revision_acceptance_deadline';
+           END IF;
+         END IF;
+        END $$;
+        """
+    )
+    op.execute(
+        """
+        CREATE OR REPLACE FUNCTION public.revision_preparation_source_current(
+            p public.task_revision_preparations
+        ) RETURNS boolean
+            LANGUAGE sql STABLE
+            SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+            AS $$
+         SELECT EXISTS (
+           SELECT 1 FROM public.task_post_submit_routing_manifests m
+           JOIN public.checker_submission_fences f ON f.submission_id=m.submission_id
+           JOIN public.submissions s ON s.id=m.submission_id
+           WHERE m.id=p.routing_manifest_id AND m.project_id=p.project_id
+             AND m.task_id=p.task_id AND m.assignment_id=p.assignment_id
+             AND m.contributor_id=p.contributor_id AND m.submission_id=p.submission_id
+             AND m.submission_version=p.source_submission_version
+             AND m.routing_recommendation='needs_revision'
+             AND f.current_run_id=m.checker_run_id
+             AND s.task_id=p.task_id AND s.version=p.source_submission_version
+             AND NOT EXISTS (SELECT 1 FROM public.submissions later
+               WHERE later.task_id=p.task_id AND later.version>s.version)
+             AND NOT EXISTS (SELECT 1 FROM public.task_revision_preparations child
+               WHERE child.predecessor_id=p.id)
+         );
+        $$;
         """
     )

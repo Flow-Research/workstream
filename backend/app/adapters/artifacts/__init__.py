@@ -1088,7 +1088,10 @@ class ConfiguredUploadCredentialSubmissionCommand:
                     assignment_id=metadata.assignment_id,
                     feedback=metadata.feedback,
                     finding_responses=tuple(
-                        SubmissionFindingResponseInput.model_validate(item)
+                        SubmissionFindingResponseInput(
+                            finding_id=UUID(str(item["finding_id"])),
+                            response_text=str(item["response_text"]),
+                        )
                         for item in locator.finding_responses_json
                     ),
                 )

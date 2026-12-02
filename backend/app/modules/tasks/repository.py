@@ -850,10 +850,12 @@ class TaskRepository:
             if not candidates:
                 human_prep_exists = await self._session.scalar(
                     text(
-                        "SELECT 1 FROM public.task_revision_preparations "
-                        "WHERE source_kind = 'human_review' "
-                        "AND submission_id = :sid AND assignment_id = :aid "
-                        "AND outcome IN ('kept', 'rebased') AND blocked_reason IS NULL "
+                        "SELECT 1 FROM public.task_revision_preparations p "
+                        "WHERE p.source_kind = 'human_review' "
+                        "AND p.submission_id = :sid AND p.assignment_id = :aid "
+                        "AND p.outcome IN ('kept', 'rebased') AND p.blocked_reason IS NULL "
+                        "AND NOT EXISTS (SELECT 1 FROM public.task_revision_preparations child "
+                        "WHERE child.predecessor_id = p.id) "
                         "LIMIT 1"
                     ),
                     {"sid": str(latest_assignment_submission.id), "aid": str(assignment.id)},

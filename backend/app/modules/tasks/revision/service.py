@@ -253,9 +253,34 @@ async def project_current_revisions(session, rows) -> dict[UUID, ContributorRevi
         "FROM public.task_revision_preparations p WHERE p.id = ANY(CAST(:ids AS uuid[]))"
     ), {"ids": [str(row.id) for row in rows]})).all()}
     now = await session.scalar(select(func.clock_timestamp()))
+    human_sub_ids = [
+        str(row.submission_id) for row in rows
+        if getattr(row, "source_kind", "checker_routing") == "human_review"
+        and row.routing_manifest_id is None
+    ]
+    human_manifest_by_sub: dict[str, UUID] = {}
+    if human_sub_ids:
+        m = TaskPostSubmitRoutingManifest
+        m_rows = (await session.execute(
+            select(m.submission_id, m.id)
+            .distinct(m.submission_id)
+            .where(
+                m.submission_id.in_(human_sub_ids),
+                m.routing_recommendation == "allow_review",
+                m.human_review_required.is_(True),
+            )
+            .order_by(m.submission_id, m.evaluation_generation.desc())
+        )).all()
+        human_manifest_by_sub = {str(sub_id): UUID(str(mid)) for sub_id, mid in m_rows}
     views = {}
     for row in rows:
-        view = project_revision(row, now)
+        src_mid = (
+            human_manifest_by_sub.get(str(row.submission_id))
+            if getattr(row, "source_kind", "checker_routing") == "human_review"
+            and row.routing_manifest_id is None
+            else None
+        )
+        view = project_revision(row, now, source_routing_manifest_id=src_mid)
         if current.get(UUID(str(row.id))) is not True and view.disposition not in {
             "revision_limit_reached", "revision_deadline_expired",
         }:
@@ -286,22 +311,44 @@ async def read_task_revisions(
     latest = select(
         Submission.task_id, func.max(Submission.version).label("version"),
     ).where(Submission.task_id.in_([source.task_id for source in sources])).group_by(Submission.task_id).subquery()
+    source_pairs = [(source.task_id, source.assignment_id) for source in sources]
     manifest = TaskPostSubmitRoutingManifest
     manifest_ids = (await session.scalars(select(manifest.id).distinct(manifest.task_id).join(
         latest, (latest.c.task_id == manifest.task_id),
     ).join(
         Submission, (Submission.id == manifest.submission_id) & (Submission.version == latest.c.version),
     ).where(
-        tuple_(manifest.task_id, manifest.assignment_id).in_([
-            (source.task_id, source.assignment_id) for source in sources
-        ]),
+        tuple_(manifest.task_id, manifest.assignment_id).in_(source_pairs),
         manifest.routing_recommendation == "needs_revision",
     ).order_by(manifest.task_id, manifest.evaluation_generation.desc()))).all()
-    if not manifest_ids:
+    heads: list[TaskRevisionPreparation] = []
+    if manifest_ids:
+        heads.extend((await session.scalars(select(TaskRevisionPreparation).where(
+            TaskRevisionPreparation.routing_manifest_id.in_(list(manifest_ids)), _chain_head(),
+        ))).all())
+    covered_assignments = {str(head.assignment_id) for head in heads}
+    remaining_pairs = [pair for pair in source_pairs if str(pair[1]) not in covered_assignments]
+    if remaining_pairs:
+        human_heads = (await session.scalars(
+            select(TaskRevisionPreparation)
+            .join(latest, latest.c.task_id == TaskRevisionPreparation.task_id)
+            .join(
+                Submission,
+                (Submission.id == TaskRevisionPreparation.submission_id)
+                & (Submission.version == latest.c.version),
+            )
+            .where(
+                TaskRevisionPreparation.source_kind == "human_review",
+                tuple_(
+                    TaskRevisionPreparation.task_id,
+                    TaskRevisionPreparation.assignment_id,
+                ).in_(remaining_pairs),
+                _chain_head(),
+            )
+        )).all()
+        heads.extend(human_heads)
+    if not heads:
         return {}
-    heads = (await session.scalars(select(TaskRevisionPreparation).where(
-        TaskRevisionPreparation.routing_manifest_id.in_(list(manifest_ids)), _chain_head(),
-    ))).all()
     views = await project_current_revisions(session, tuple(heads))
     return {str(head.assignment_id): views[UUID(str(head.id))] for head in heads}
 
