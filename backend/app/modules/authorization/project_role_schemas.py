@@ -12,6 +12,7 @@ from app.modules.authorization.admin_schemas import TargetActorEmail
 from app.modules.authorization.schemas import (
     ProjectRole,
     ProjectRoleQualificationEvidence,
+    QualificationAvailabilitySnapshot,
 )
 
 _STRICT = ConfigDict(extra="forbid")
@@ -32,6 +33,20 @@ def _reason(value: str) -> str:
 Reason = Annotated[str, Field(min_length=1), AfterValidator(_reason)]
 
 
+def _default_qualification() -> ProjectRoleQualificationEvidence:
+    unavailable = QualificationAvailabilitySnapshot(
+        availability="unavailable",
+        reference_ids=[],
+        unavailable_reason="not_collected",
+    )
+    return ProjectRoleQualificationEvidence(
+        skills_snapshot=unavailable,
+        reputation_snapshot=unavailable,
+        prior_project_work_refs=[],
+        external_expertise_refs=[],
+    )
+
+
 class ProjectRoleGrantIssueBody(BaseModel):
     """Request body for one project-role grant issuance."""
 
@@ -46,7 +61,10 @@ class ProjectRoleGrantIssueBody(BaseModel):
         description="Verified Flow Identity email of the grant recipient. Supply either target_actor_profile_id or target_actor_email.",
     )
     role: ProjectRole
-    qualification: ProjectRoleQualificationEvidence
+    qualification: ProjectRoleQualificationEvidence = Field(
+        default_factory=_default_qualification,
+        description="Optional qualification evidence snapshot; defaults to unavailable (not_collected) when omitted.",
+    )
     reason: Reason
 
     @model_validator(mode="after")

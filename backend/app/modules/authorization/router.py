@@ -50,12 +50,10 @@ from app.modules.authorization.admin_schemas import (
 from app.modules.authorization.admin_service import (
     AdminRoleGrantService,
     LastAccessAdministratorConflict,
-)
-from app.modules.authorization.catalogue import ActionId
-from app.modules.authorization.target_resolution import (
     reject_ambiguous_target_email,
     resolve_grant_target_actor_id,
 )
+from app.modules.authorization.catalogue import ActionId
 from app.modules.authorization.kernel import AuthorizationService
 from app.modules.authorization.pagination import (
     AuthorizationReadCursorCodec,

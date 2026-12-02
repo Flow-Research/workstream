@@ -60,7 +60,7 @@ func TestIssueAdminAndProjectGrantsByTargetActorEmail(t *testing.T) {
 		t.Fatal("expected IssueAdminGrant with both selectors to fail")
 	}
 
-	projBody := json.RawMessage(`{"target_actor_email":"bob@example.test","role":"submitter","qualification":{"skills_snapshot":{"availability":"unavailable","reference_ids":[],"unavailable_reason":"not_collected"},"reputation_snapshot":{"availability":"unavailable","reference_ids":[],"unavailable_reason":"not_collected"},"prior_project_work_refs":[],"external_expertise_refs":[]},"reason":"Grant submitter by email"}`)
+	projBody := json.RawMessage(`{"target_actor_email":"bob@example.test","role":"submitter","reason":"Grant submitter by email"}`)
 	receipt, err := client.IssueProjectRole(context.Background(), projectID, projBody, key)
 	if err != nil {
 		t.Fatalf("IssueProjectRole by email failed: %v", err)

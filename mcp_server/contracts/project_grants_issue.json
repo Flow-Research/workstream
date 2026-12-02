@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "068634877866967c8c529f034f46c858503292820772767b3c095669e368b342",
+  "canonical_sha256": "30b96e91738658d1d9aa4ab5c8f6ae91a7ac70a940f0ea175e18f1a53b0da0a2",
   "components": {
     "schemas": {
       "ApiError": {
@@ -151,7 +151,8 @@
             "$ref": "#/components/schemas/ProjectRole"
           },
           "qualification": {
-            "$ref": "#/components/schemas/ProjectRoleQualificationEvidence"
+            "$ref": "#/components/schemas/ProjectRoleQualificationEvidence",
+            "description": "Optional qualification evidence snapshot; defaults to unavailable (not_collected) when omitted."
           },
           "reason": {
             "type": "string",
@@ -163,7 +164,6 @@
         "type": "object",
         "required": [
           "role",
-          "qualification",
           "reason"
         ],
         "title": "ProjectRoleGrantIssueBody",

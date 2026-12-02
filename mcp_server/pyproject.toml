@@ -148,6 +148,7 @@ packages = ["workstream_mcp"]
 "contracts/submission_upload_authorize.json" = "workstream_mcp/contracts/submission_upload_authorize.json"
 "contracts/task_assignment_get.json" = "workstream_mcp/contracts/task_assignment_get.json"
 "contracts/task_claim.json" = "workstream_mcp/contracts/task_claim.json"
+"contracts/task_skip.json" = "workstream_mcp/contracts/task_skip.json"
 "contracts/task_get.json" = "workstream_mcp/contracts/task_get.json"
 "contracts/task_guide_document_content_get.json" = "workstream_mcp/contracts/task_guide_document_content_get.json"
 "contracts/task_import_batch_create.json" = "workstream_mcp/contracts/task_import_batch_create.json"

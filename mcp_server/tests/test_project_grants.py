@@ -455,7 +455,11 @@ def test_project_grant_issue_accepts_target_actor_email_and_rejects_both_selecto
         "version": 1,
     }
     args = _issue_arguments()
-    args["body"] = {k: v for k, v in args["body"].items() if k != "target_actor_profile_id"}
+    args["body"] = {
+        k: v
+        for k, v in args["body"].items()
+        if k not in {"target_actor_profile_id", "qualification"}
+    }
     args["body"]["target_actor_email"] = "bob@example.test"
     ok = call(client, name="workstream_project_grants_issue", arguments=args).json()["result"]
     assert ok.get("isError") is not True

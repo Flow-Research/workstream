@@ -354,7 +354,6 @@ PROJECT_GRANT_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
                 },
                 "required": [
                     "role",
-                    "qualification",
                     "reason",
                 ],
                 "oneOf": [

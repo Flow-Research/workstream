@@ -117,9 +117,14 @@ func validateRoleQualification(fields map[string]json.RawMessage, value *roleQua
 // IssueProjectRole sends one caller-supplied decision; only AUTH may grant it.
 func (c *Client) IssueProjectRole(ctx context.Context, project string, body json.RawMessage, key string) (Result[ProjectRoleReceipt], error) {
 	var input projectRoleIssueInput
-	fields, err := contextObject(body, &input, []string{"role", "qualification", "reason"}, nil)
-	if len(body) == 0 || len(body) > MaxGuideInputBytes || err != nil || !validTargetActorSelector(input.TargetActorProfileID, input.TargetActorEmail) || !validProjectRole(input.Role) || !validRoleReason(input.Reason) || decodeRoleQualification(fields["qualification"], &input.Qualification) != nil {
-		return Result[ProjectRoleReceipt]{}, errors.New("--input must contain the closed public role-issue decision and explicit qualification evidence")
+	fields, err := contextObject(body, &input, []string{"role", "reason"}, nil)
+	if len(body) == 0 || len(body) > MaxGuideInputBytes || err != nil || !validTargetActorSelector(input.TargetActorProfileID, input.TargetActorEmail) || !validProjectRole(input.Role) || !validRoleReason(input.Reason) {
+		return Result[ProjectRoleReceipt]{}, errors.New("--input must contain the closed public role-issue decision")
+	}
+	if rawQualification, ok := fields["qualification"]; ok {
+		if decodeRoleQualification(rawQualification, &input.Qualification) != nil {
+			return Result[ProjectRoleReceipt]{}, errors.New("--input must contain valid qualification evidence when qualification is supplied")
+		}
 	}
 	result, err := c.projectRoleWrite(ctx, project, "", body, key)
 	if err == nil {

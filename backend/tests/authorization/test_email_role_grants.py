@@ -154,8 +154,7 @@ async def test_project_role_grant_resolves_verified_email_and_replays(task_clien
     proj_body = {
         "target_actor_email": "bob.worker@example.test",
         "role": "submitter",
-        "qualification": _qualification(),
-        "reason": "Grant submitter by email",
+        "reason": "Grant submitter by email without explicit qualification",
     }
     issued = await task_client.post(
         f"/api/v1/projects/{project['id']}/role-grants", headers=proj_headers, json=proj_body,
