@@ -9,9 +9,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+import re
+import unicodedata
 from uuid import UUID
 
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.identifiers import new_record_id
@@ -75,6 +78,61 @@ def _to_view(row: FinanceContributorBankAccount) -> ContributorBankAccountView:
     )
 
 
+MAX_ACTIVE_BANK_ACCOUNTS_PER_CONTRIBUTOR = 5
+_NAME_HONORIFICS = frozenset(
+    {
+        "MR",
+        "MRS",
+        "MS",
+        "MISS",
+        "DR",
+        "PROF",
+        "ENGR",
+        "CHIEF",
+        "ALHAJI",
+        "HAJIA",
+        "PASTOR",
+        "REV",
+    }
+)
+_NAME_SPLIT_RE = re.compile(r"[^A-Z0-9]+")
+
+
+def _normalize_name_tokens(raw: str | None) -> tuple[str, ...]:
+    """Normalize a person or bank-holder name into uppercase ASCII word tokens."""
+    if not raw or not isinstance(raw, str):
+        return ()
+    decomposed = unicodedata.normalize("NFKD", raw)
+    ascii_upper = decomposed.encode("ascii", "ignore").decode("ascii").upper()
+    parts = [tok for tok in _NAME_SPLIT_RE.split(ascii_upper) if tok]
+    filtered = [tok for tok in parts if tok not in _NAME_HONORIFICS]
+    # Drop single-character initials only when at least 2 full tokens remain
+    without_initials = [tok for tok in filtered if len(tok) > 1]
+    if len(without_initials) >= 2:
+        return tuple(without_initials)
+    return tuple(filtered)
+
+
+def verify_bank_account_holder_name(
+    *,
+    expected_holder_name: str | None,
+    resolved_account_name: str,
+) -> None:
+    """Require every verified identity name token to appear in the bank account name."""
+    expected_tokens = _normalize_name_tokens(expected_holder_name)
+    if len(expected_tokens) < 2:
+        raise FinanceValidationError(
+            "CONTRIBUTOR_FULL_NAME_REQUIRED",
+            "Your account profile must include your first and last name before adding a payout bank account.",
+        )
+    resolved_tokens = set(_normalize_name_tokens(resolved_account_name))
+    if len(resolved_tokens) < 2 or not set(expected_tokens).issubset(resolved_tokens):
+        raise FinanceValidationError(
+            "BANK_ACCOUNT_NAME_MISMATCH",
+            "Bank account holder name does not match your verified first and last name.",
+        )
+
+
 async def list_supported_banks(
     payout_adapter: FinancePayoutAdapter,
     *,
@@ -92,6 +150,7 @@ async def add_contributor_bank_account(
     *,
     source_instance_id: UUID,
     contributor_id: UUID,
+    expected_holder_name: str | None,
     bank_code: str,
     account_number: str,
     set_as_default: bool,
@@ -99,13 +158,18 @@ async def add_contributor_bank_account(
     encryption_key_id: str,
     payout_adapter: FinancePayoutAdapter,
 ) -> ContributorBankAccountView:
-    """Resolve NUBAN + create Paystack recipient outside DB tx, then encrypt and persist."""
+    """Resolve NUBAN + verify holder name + create Paystack recipient outside DB tx, then persist."""
     if not account_number.isascii() or not account_number.isdigit() or len(account_number) != 10:
         raise FinanceValidationError(
             "INVALID_ACCOUNT_NUMBER", "NGN NUBAN account number must be exactly 10 digits."
         )
     if not bank_code or not bank_code.isascii() or len(bank_code) > 20:
         raise FinanceValidationError("INVALID_BANK_CODE", "Valid bank_code is required.")
+    if len(_normalize_name_tokens(expected_holder_name)) < 2:
+        raise FinanceValidationError(
+            "CONTRIBUTOR_FULL_NAME_REQUIRED",
+            "Your account profile must include your first and last name before adding a payout bank account.",
+        )
 
     # External Paystack verification & recipient creation strictly outside any DB transaction
     try:
@@ -113,6 +177,18 @@ async def add_contributor_bank_account(
             account_number=account_number,
             bank_code=bank_code,
         )
+    except FinancePayoutError as exc:
+        if "unavailable" in exc.code:
+            raise FinanceUnavailableError("PAYOUT_PROVIDER_UNAVAILABLE", exc.code) from None
+        raise FinanceValidationError("BANK_ACCOUNT_VERIFICATION_FAILED", exc.code) from None
+
+    # Enforce legal-name ownership BEFORE creating a Paystack transfer recipient or touching the DB
+    verify_bank_account_holder_name(
+        expected_holder_name=expected_holder_name,
+        resolved_account_name=resolved.account_name,
+    )
+
+    try:
         created = await payout_adapter.create_transfer_recipient(
             name=resolved.account_name,
             account_number=account_number,
@@ -176,6 +252,26 @@ async def add_contributor_bank_account(
                         "BANK_ACCOUNT_ALREADY_EXISTS",
                         "This bank account is already saved on your profile.",
                     )
+            if len(existing_actives) >= MAX_ACTIVE_BANK_ACCOUNTS_PER_CONTRIBUTOR:
+                raise FinanceConflictError(
+                    "BANK_ACCOUNT_LIMIT_REACHED",
+                    f"You can keep at most {MAX_ACTIVE_BANK_ACCOUNTS_PER_CONTRIBUTOR} active payout bank accounts.",
+                )
+            if created.provider_recipient_id is not None:
+                other_owner = await session.scalar(
+                    select(FinanceContributorBankAccount.contributor_id).where(
+                        FinanceContributorBankAccount.source_instance_id == source_instance_id,
+                        FinanceContributorBankAccount.provider_key == "paystack",
+                        FinanceContributorBankAccount.provider_recipient_id == created.provider_recipient_id,
+                        FinanceContributorBankAccount.status == "active",
+                        FinanceContributorBankAccount.contributor_id != contributor_id,
+                    )
+                )
+                if other_owner is not None:
+                    raise FinanceConflictError(
+                        "BANK_ACCOUNT_IN_USE_BY_ANOTHER_CONTRIBUTOR",
+                        "This bank account is already linked to another contributor profile.",
+                    )
             make_default = set_as_default or len(existing_actives) == 0
             now = _now()
             if make_default:
@@ -205,7 +301,21 @@ async def add_contributor_bank_account(
                 updated_at=now,
             )
             session.add(row)
-            await session.flush()
+            try:
+                await session.flush()
+            except IntegrityError as exc:
+                constraint_text = str(exc)
+                if "uq_finance_active_provider_recipient_global" in constraint_text:
+                    raise FinanceConflictError(
+                        "BANK_ACCOUNT_IN_USE_BY_ANOTHER_CONTRIBUTOR",
+                        "This bank account is already linked to another contributor profile.",
+                    ) from None
+                if "uq_finance_contributor_active_bank_fingerprint" in constraint_text:
+                    raise FinanceConflictError(
+                        "BANK_ACCOUNT_ALREADY_EXISTS",
+                        "This bank account is already saved on your profile.",
+                    ) from None
+                raise
             return _to_view(row)
 
 

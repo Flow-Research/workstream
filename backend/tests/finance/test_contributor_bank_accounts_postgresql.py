@@ -106,6 +106,7 @@ async def test_contributor_bank_accounts_lifecycle_and_single_default_postgresql
             session_factory,
             source_instance_id=src_id,
             contributor_id=contributor_id,
+            expected_holder_name="Jane Doe",
             bank_code="058",
             account_number="0123456789",
             set_as_default=False,
@@ -124,6 +125,7 @@ async def test_contributor_bank_accounts_lifecycle_and_single_default_postgresql
             session_factory,
             source_instance_id=src_id,
             contributor_id=contributor_id,
+            expected_holder_name="Jane Doe",
             bank_code="044",
             account_number="9876543210",
             set_as_default=False,
@@ -138,6 +140,7 @@ async def test_contributor_bank_accounts_lifecycle_and_single_default_postgresql
             session_factory,
             source_instance_id=src_id,
             contributor_id=contributor_id,
+            expected_holder_name="Jane Doe",
             bank_code="057",
             account_number="1122334455",
             set_as_default=True,
@@ -193,6 +196,7 @@ async def test_contributor_bank_accounts_lifecycle_and_single_default_postgresql
                 session_factory,
                 source_instance_id=src_id,
                 contributor_id=contributor_id,
+                expected_holder_name="Jane Doe",
                 bank_code="058",
                 account_number="0123456789",
                 set_as_default=True,
@@ -223,6 +227,7 @@ async def test_contributor_bank_accounts_lifecycle_and_single_default_postgresql
             session_factory,
             source_instance_id=src_id,
             contributor_id=contributor_id,
+            expected_holder_name="Jane Doe",
             bank_code="044",
             account_number="9876543210",
             set_as_default=False,
@@ -254,7 +259,7 @@ async def test_default_contributor_bank_auto_materializes_for_arrangement_postgr
         if request.url.path == "/bank/resolve":
             return httpx.Response(
                 200,
-                json={"status": True, "data": {"account_number": "0123456789", "account_name": "ADA"}},
+                json={"status": True, "data": {"account_number": "0123456789", "account_name": "ADA LOVELACE"}},
             )
         if request.url.path == "/transferrecipient":
             return httpx.Response(
@@ -264,7 +269,7 @@ async def test_default_contributor_bank_auto_materializes_for_arrangement_postgr
                     "data": {
                         "id": 9101,
                         "recipient_code": "RCP_default_bridge_01",
-                        "name": "ADA",
+                        "name": "ADA LOVELACE",
                         "currency": "NGN",
                         "domain": "test",
                         "integration": 4242,
@@ -289,6 +294,7 @@ async def test_default_contributor_bank_auto_materializes_for_arrangement_postgr
             session_factory,
             source_instance_id=src_id,
             contributor_id=contributor_id,
+            expected_holder_name="Ada Lovelace",
             bank_code="058",
             account_number="0123456789",
             set_as_default=True,
@@ -358,5 +364,157 @@ async def test_default_contributor_bank_auto_materializes_for_arrangement_postgr
                     )
                     == "RCP_default_bridge_01"
                 )
+    finally:
+        await engine.dispose()
+
+
+async def test_bank_account_holder_name_matching_cross_contributor_uniqueness_and_limit_postgresql(
+    clean_postgres_database: str,
+) -> None:
+    """Enforce verified legal-name match, cross-contributor uniqueness, and active account cap."""
+    from app.modules.finance.errors import FinanceConflictError, FinanceValidationError
+
+    src_id = new_record_id()
+    contrib_a = new_record_id()
+    contrib_b = new_record_id()
+    enc_key = b"K" * 32
+    recipient_calls = {"count": 0}
+    acct_names = {
+        "9024471634": "ABIOLA ADEDAYO ADESHINA",
+        "1000000001": "ADESHINA ABIOLA",
+        "1000000002": "MR. ABIOLA A. ADESHINA",
+        "1000000003": "ABIOLA ADESHINA",
+        "1000000004": "ADESHINA ADEDAYO ABIOLA",
+        "1000000005": "ABIOLA ADEDAYO ADESHINA",
+        "9999999991": "JOHN CHUKWUEMEKA OKAFOR",
+        "9999999992": "ABIOLA OKAFOR",
+    }
+
+    def paystack_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/bank/resolve":
+            acct = request.url.params.get("account_number", "")
+            return httpx.Response(
+                200,
+                json={"status": True, "data": {"account_number": acct, "account_name": acct_names[acct]}},
+            )
+        if request.url.path == "/transferrecipient":
+            recipient_calls["count"] += 1
+            body = json.loads(request.content.decode("utf-8"))
+            acct = body["account_number"]
+            return httpx.Response(
+                201,
+                json={
+                    "status": True,
+                    "data": {
+                        "id": int(acct[-6:]) + 700000,
+                        "recipient_code": f"RCP_safe_{acct[-4:]}",
+                        "name": body["name"],
+                        "currency": "NGN",
+                        "domain": "test",
+                        "integration": 4242,
+                        "details": {"bank_code": body["bank_code"], "bank_name": "OPay"},
+                    },
+                },
+            )
+        return httpx.Response(404, json={"status": False})
+
+    adapter = PaystackPayoutAdapter(
+        PaystackAdapterConfig(
+            api_base_url="http://paystack.local",
+            expected_domain="test",
+            expected_integration_id="4242",
+        ),
+        "sk_test_safeguards",
+        transport=httpx.MockTransport(paystack_handler),
+    )
+
+    engine = create_async_engine(clean_postgres_database)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        # 1. Missing or single-word profile name fails BEFORE calling Paystack
+        for bad_name in (None, "", "Abiola"):
+            with pytest.raises(FinanceValidationError) as exc:
+                await add_contributor_bank_account(
+                    session_factory,
+                    source_instance_id=src_id,
+                    contributor_id=contrib_a,
+                    expected_holder_name=bad_name,
+                    bank_code="999992",
+                    account_number="9024471634",
+                    set_as_default=True,
+                    encryption_key=enc_key,
+                    encryption_key_id="k1",
+                    payout_adapter=adapter,
+                )
+            assert exc.value.code == "CONTRIBUTOR_FULL_NAME_REQUIRED"
+        assert recipient_calls["count"] == 0
+
+        # 2. Friend's account or partial first-name-only match fails BEFORE creating a recipient
+        for mismatched_acct in ("9999999991", "9999999992"):
+            with pytest.raises(FinanceValidationError) as exc:
+                await add_contributor_bank_account(
+                    session_factory,
+                    source_instance_id=src_id,
+                    contributor_id=contrib_a,
+                    expected_holder_name="Abiola Adeshina",
+                    bank_code="999992",
+                    account_number=mismatched_acct,
+                    set_as_default=True,
+                    encryption_key=enc_key,
+                    encryption_key_id="k1",
+                    payout_adapter=adapter,
+                )
+            assert exc.value.code == "BANK_ACCOUNT_NAME_MISMATCH"
+        assert recipient_calls["count"] == 0
+
+        # 3. Valid order-independent / middle-name / honorific matches succeed (up to 5 active accounts)
+        for idx, valid_acct in enumerate(
+            ("9024471634", "1000000001", "1000000002", "1000000003", "1000000004")
+        ):
+            view = await add_contributor_bank_account(
+                session_factory,
+                source_instance_id=src_id,
+                contributor_id=contrib_a,
+                expected_holder_name="Abiola Adeshina",
+                bank_code="999992",
+                account_number=valid_acct,
+                set_as_default=(idx == 0),
+                encryption_key=enc_key,
+                encryption_key_id="k1",
+                payout_adapter=adapter,
+            )
+            assert view.status == "active"
+
+        # 4. 6th active account is rejected by cap
+        with pytest.raises(FinanceConflictError) as limit_exc:
+            await add_contributor_bank_account(
+                session_factory,
+                source_instance_id=src_id,
+                contributor_id=contrib_a,
+                expected_holder_name="Abiola Adeshina",
+                bank_code="999992",
+                account_number="1000000005",
+                set_as_default=False,
+                encryption_key=enc_key,
+                encryption_key_id="k1",
+                payout_adapter=adapter,
+            )
+        assert limit_exc.value.code == "BANK_ACCOUNT_LIMIT_REACHED"
+
+        # 5. Another contributor (even with identical name) cannot link an already-active bank account
+        with pytest.raises(FinanceConflictError) as cross_exc:
+            await add_contributor_bank_account(
+                session_factory,
+                source_instance_id=src_id,
+                contributor_id=contrib_b,
+                expected_holder_name="Abiola Adeshina",
+                bank_code="999992",
+                account_number="9024471634",
+                set_as_default=True,
+                encryption_key=enc_key,
+                encryption_key_id="k1",
+                payout_adapter=adapter,
+            )
+        assert cross_exc.value.code == "BANK_ACCOUNT_IN_USE_BY_ANOTHER_CONTRIBUTOR"
     finally:
         await engine.dispose()

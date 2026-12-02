@@ -822,6 +822,14 @@ class FinanceContributorBankAccount(Base):
             postgresql_where=text("status = 'active'"),
         ),
         Index(
+            "uq_finance_active_provider_recipient_global",
+            "source_instance_id",
+            "provider_key",
+            "provider_recipient_id",
+            unique=True,
+            postgresql_where=text("status = 'active' and provider_recipient_id is not null"),
+        ),
+        Index(
             "ix_finance_contributor_banks_lookup",
             "source_instance_id",
             "contributor_id",

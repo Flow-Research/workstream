@@ -18,6 +18,7 @@ from app.adapters.finance import (
 )
 from app.api.deps.authorization import (
     find_active_finance_authority_grant_id,
+    get_authorization_actor,
     get_authorization_actor_identity,
 )
 from app.core.api_controls import StructuredHTTPException
@@ -37,6 +38,7 @@ class FinanceCallerPrincipal:
     kind: str
     service_identity: str | None
     grant_id: UUID | None = None
+    display_name: str | None = None
 
 
 def finance_http_error(exc: FinanceError) -> StructuredHTTPException:
@@ -181,12 +183,21 @@ def _principal_from_identity(identity, *, grant_id: UUID | None = None) -> Finan
 
 
 async def require_human_contributor(
-    identity=Depends(get_authorization_actor_identity),
+    resolved=Depends(get_authorization_actor),
     session: AsyncSession = Depends(get_db_session),
 ) -> FinanceCallerPrincipal:
     """Require an active human actor profile for contributor self-service bank routes."""
     await session.rollback()
-    principal = _principal_from_identity(identity)
+    raw_kind = getattr(resolved.profile, "actor_kind", "")
+    kind_val = raw_kind.value if hasattr(raw_kind, "value") else str(raw_kind)
+    svc_val = resolved.profile.service_identity
+    principal = FinanceCallerPrincipal(
+        actor_id=UUID(str(resolved.profile.id)),
+        identity_link_id=UUID(str(resolved.identity_link.id)),
+        kind=kind_val,
+        service_identity=svc_val,
+        display_name=getattr(resolved.profile, "display_name", None),
+    )
     if principal.kind != "human":
         raise StructuredHTTPException(
             status_code=403,

@@ -97,6 +97,7 @@ async def add_my_bank_account(
             session_factory,
             source_instance_id=source_instance_id,
             contributor_id=actor.actor_id,
+            expected_holder_name=actor.display_name,
             bank_code=body.bank_code,
             account_number=body.account_number,
             set_as_default=body.set_as_default,

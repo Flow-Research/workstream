@@ -50,7 +50,7 @@ def _paystack_handler(request: httpx.Request) -> httpx.Response:
             json={
                 "status": True,
                 "data": {
-                    "id": 7001,
+                    "id": 7000 + int(body["account_number"][-4:]),
                     "recipient_code": f"RCP_{body['bank_code']}_{body['account_number'][-4:]}",
                     "name": body["name"],
                     "currency": "NGN",
@@ -127,6 +127,7 @@ async def test_finance_me_bank_accounts_http_postgresql(
                 identity_link_id=link_id,
                 kind="human",
                 service_identity=None,
+                display_name="Ada Lovelace",
             )
             banks_resp = await client.get("/api/v1/finance/me/banks")
             assert banks_resp.status_code == 200 and len(banks_resp.json()["items"]) == 2

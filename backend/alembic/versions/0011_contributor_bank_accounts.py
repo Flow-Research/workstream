@@ -71,6 +71,13 @@ def upgrade() -> None:
     )
     op.execute(
         """
+        CREATE UNIQUE INDEX uq_finance_active_provider_recipient_global
+        ON public.finance_contributor_bank_accounts (source_instance_id, provider_key, provider_recipient_id)
+        WHERE status = 'active' AND provider_recipient_id IS NOT NULL
+        """
+    )
+    op.execute(
+        """
         CREATE INDEX ix_finance_contributor_banks_lookup
         ON public.finance_contributor_bank_accounts (source_instance_id, contributor_id, status)
         """
