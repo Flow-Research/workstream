@@ -835,13 +835,19 @@ def test_flow_verifier_defaults_introspection_to_disabled() -> None:
     assert verifier.canonical_issuer() == "https://issuer.example.test"
 
 
-def test_submission_feedback_email_enabled_derives_from_key_file(tmp_path: Path) -> None:
+def test_submission_feedback_email_enabled_derives_from_key_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     disabled = Settings(environment="test")
     assert disabled.submission_feedback_email_enabled is False
     enabled = Settings(environment="test", resend_api_key_file=tmp_path / "resend-key")
     assert enabled.submission_feedback_email_enabled is True
+    copied = disabled.model_copy(update={"resend_api_key_file": tmp_path / "resend-key"})
+    assert copied.submission_feedback_email_enabled is True
     publisher_only = Settings(environment="test", submission_feedback_email_enabled=True)
     assert publisher_only.submission_feedback_email_enabled is True
+    monkeypatch.setenv("WORKSTREAM_SUBMISSION_FEEDBACK_EMAIL_ENABLED", "true")
+    assert Settings(environment="test").submission_feedback_email_enabled is True
     explicit_off = Settings(
         environment="test",
         submission_feedback_email_enabled=False,

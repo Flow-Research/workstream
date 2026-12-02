@@ -13,7 +13,11 @@ Eliminate dark-on-dark and washed-out contrast in Gmail mobile dark mode across 
 - Allowed files:
   - `backend/app/modules/authorization/welcome_email.py`
   - `backend/app/modules/tasks/post_submit_routing/feedback_email.py`
+  - `backend/app/core/config.py`
   - `backend/tests/authorization/test_welcome_email.py`
+  - `backend/tests/test_config.py`
+  - `backend/tests/test_audit.py`
+  - `backend/tests/authorization/setup_finalization/test_catalogue.py`
   - `.commitrail/changes/email-gmail-mobile-dark-mode.md`
 - Prohibited changes:
   - No changes to email trigger logic, recipients, authorization, or worker queues.

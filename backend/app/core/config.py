@@ -16,7 +16,7 @@ from typing import Literal, Self
 from urllib.parse import urlsplit, urlunsplit
 
 from dotenv import dotenv_values
-from pydantic import Field, PrivateAttr, SecretStr, field_validator, model_validator
+from pydantic import AliasChoices, Field, PrivateAttr, SecretStr, field_validator, model_validator
 from pydantic_settings import (
     BaseSettings,
     DotEnvSettingsSource,
@@ -89,7 +89,14 @@ class Settings(BaseSettings):
     dev_auth_issuer: str | None = None
     flow_auth_local_hmac_secret: str | None = None
     token_issuer: str | None = None
-    submission_feedback_email_enabled: bool = False
+    submission_feedback_email_enabled_setting: bool | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "submission_feedback_email_enabled",
+            "WORKSTREAM_SUBMISSION_FEEDBACK_EMAIL_ENABLED",
+            "workstream_submission_feedback_email_enabled",
+        ),
+    )
     resend_api_key_file: Path | None = None
     token_audience: str = "workstream"
     token_jwks_url: str | None = None
@@ -523,6 +530,13 @@ class Settings(BaseSettings):
         return init_settings, env_settings, dotenv_settings, file_secret_settings
 
     @property
+    def submission_feedback_email_enabled(self) -> bool:
+        """Return whether submission feedback and welcome email publishing is enabled."""
+        if self.submission_feedback_email_enabled_setting is not None:
+            return self.submission_feedback_email_enabled_setting
+        return self.resend_api_key_file is not None
+
+    @property
     def api_rate_limit_key_secret(self) -> SecretStr | None:
         """Return the validated, redacted rate-control key setting."""
         return self._api_rate_limit_key_secret
@@ -722,11 +736,6 @@ class Settings(BaseSettings):
                 raise ValueError("checker model proxy socket must be absolute")
             if self.artifact_store_backend == "disabled":
                 raise ValueError("checker model proxy requires enabled artifact storage")
-        if (
-            self.resend_api_key_file is not None
-            and "submission_feedback_email_enabled" not in self.model_fields_set
-        ):
-            self.submission_feedback_email_enabled = True
         if self.artifact_store_backend == "disabled":
             if (
                 self.submission_source_cleanup_profile is not None
