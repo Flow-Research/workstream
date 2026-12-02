@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "54edb8f483ced6e9c8e90d39704cd414226e34070260787569208b7a7e1b9163",
+  "canonical_sha256": "2ea58be8561641164266e37b962c0ddae011330d2cea44fba5315c9e092391ba",
   "components": {
     "schemas": {
       "ApiError": {
@@ -122,6 +122,7 @@
             "enum": [
               "active",
               "completed",
+              "skipped",
               "revision_expired",
               "revision_exhausted",
               "authority_revoked",

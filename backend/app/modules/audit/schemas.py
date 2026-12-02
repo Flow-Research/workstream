@@ -191,6 +191,7 @@ class LifecycleAuditEventType(StrEnum):
     TASK_PUBLISHED = "TaskPublished"
     TASK_RELEASED = "TaskReleased"
     TASK_CLAIMED = "TaskClaimed"
+    TASK_SKIPPED = "TaskSkipped"
     TASK_STARTED = "TaskStarted"
     TASK_START_OVERRIDDEN = "TaskStartOverridden"
     TASK_ASSIGNMENT_AUTHORITY_REVOKED = "TaskAssignmentAuthorityRevoked"
@@ -272,6 +273,7 @@ _LIFECYCLE_EVENT_ENTITY = {
             LifecycleAuditEventType.TASK_SCREENED,
             LifecycleAuditEventType.TASK_RELEASED,
             LifecycleAuditEventType.TASK_CLAIMED,
+            LifecycleAuditEventType.TASK_SKIPPED,
             LifecycleAuditEventType.TASK_STARTED,
             LifecycleAuditEventType.TASK_START_OVERRIDDEN,
             LifecycleAuditEventType.TASK_ASSIGNMENT_AUTHORITY_REVOKED,
@@ -386,6 +388,7 @@ _LIFECYCLE_EVENT_REQUIRED_REFERENCES = {
     **dict.fromkeys(
         (
             LifecycleAuditEventType.TASK_CLAIMED,
+            LifecycleAuditEventType.TASK_SKIPPED,
             LifecycleAuditEventType.TASK_STARTED,
             LifecycleAuditEventType.TASK_START_OVERRIDDEN,
         ),
@@ -534,6 +537,7 @@ class LifecycleAuditEventInput(BaseModel):
                 LifecycleAuditEventType.TASK_SCREENED: ("draft", "screening"),
                 LifecycleAuditEventType.TASK_RELEASED: ("screening", "ready"),
                 LifecycleAuditEventType.TASK_CLAIMED: ("ready", "in_progress"),
+                LifecycleAuditEventType.TASK_SKIPPED: ("in_progress", "ready"),
             }.get(self.event_type)
             if self.event_type is LifecycleAuditEventType.TASK_POST_SUBMIT_ROUTED:
                 expected = (

@@ -93,6 +93,7 @@ def test_v01_graph_has_one_root_and_head() -> None:
         HEAD_REVISION,
         "0005_coverage_hold_and_retry",
         "0004_human_review_foundation",
+        "0004_contributor_task_skip",
         "0003_guide_doc_upload_auth",
         "0002_submission_upload_auth",
         BASELINE_REVISION,

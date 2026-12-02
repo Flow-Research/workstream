@@ -234,6 +234,7 @@ the [terminal presentation contract](../docs/design/cli-terminal-experience.md).
 | `workstream me summary [--project UUID]` | `GET /api/v1/actors/me/summary` |
 | `workstream task show TASK_ID` | `GET /api/v1/tasks/TASK_ID` |
 | `workstream task claim TASK_ID --idempotency-key UUID` | `POST /api/v1/tasks/TASK_ID/claim` |
+| `workstream task skip TASK_ID --idempotency-key UUID` | `POST /api/v1/tasks/TASK_ID/skip` |
 | `workstream operations task list PROJECT_ID [--limit N] [--cursor TOKEN]` | `GET /api/v1/operations/projects/PROJECT_ID/tasks` |
 | `workstream operations task locked-context PROJECT_ID TASK_ID` | `GET /api/v1/operations/projects/PROJECT_ID/tasks/TASK_ID/locked-context` |
 | `workstream task context TASK_ID` | `GET /api/v1/tasks/TASK_ID/work-context` |

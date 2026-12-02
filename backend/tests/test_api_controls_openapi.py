@@ -306,7 +306,8 @@ def _check_openapi_batches_and_models(ns: dict) -> None:
     grant_ref = grant_body["content"]["application/json"]["schema"]["$ref"]
     grant_schema = schema["components"]["schemas"][grant_ref.rsplit("/", 1)[1]]
     assert grant_schema["additionalProperties"] is False
-    assert set(grant_schema["required"]) == {"target_actor_profile_id", "role", "scope_type", "reason"}
+    assert set(grant_schema["required"]) == {"role", "scope_type", "reason"}
+    assert {"target_actor_profile_id", "target_actor_email"} <= set(grant_schema["properties"])
     from app.modules.authorization.admin_schemas import AdminRoleGrantIssueBody
     from app.modules.authorization.router import _issue_request
 
@@ -339,14 +340,18 @@ def _check_openapi_batches_and_models(ns: dict) -> None:
         operation = schema["paths"][path][method.lower()]
         assert operation["x-workstream-action-id"] == action
         assert operation["security"]
-    assert len(route_inventory) == 137
+    assert len(route_inventory) == 138
     contributor_journey_routes = {
         "GET /api/v1/actors/me/assignments/{assignment_id}",
         "GET /api/v1/projects/{project_id}/contributor-guide",
         "GET /api/v1/projects/{project_id}/contributor-guide/{guide_id}/documents/{document_id}/content",
+        "POST /api/v1/tasks/{task_id}/skip",
         "POST /api/v1/tasks/{task_id}/submission-upload-authorizations",
         "POST /api/v1/projects/{project_id}/guides/{guide_id}/documents/{document_id}/upload-authorizations",
     }
+    skip_op = schema["paths"]["/api/v1/tasks/{task_id}/skip"]["post"]
+    assert skip_op["x-workstream-action-id"] == "task.skip"
+    assert skip_op["security"]
     upload_auth_op = schema["paths"]["/api/v1/tasks/{task_id}/submission-upload-authorizations"]["post"]
     assert upload_auth_op["x-workstream-action-id"] == "submission.upload_authorize"
     assert upload_auth_op["security"]
@@ -365,7 +370,7 @@ def _check_openapi_batches_and_models(ns: dict) -> None:
     assert sha256("\n".join(retained_routes).encode()).hexdigest() == (
         "0df7d8ffb7bcbc6ae110db81b883c838aa7b0de65cda8f5ffa54a45a0d01f552"
     )
-    assert len(protected_inventory) == 136
+    assert len(protected_inventory) == 137
     ns.update(batch_actions=batch_actions, model_actions=model_actions, revision_repair=revision_repair, retained_protected=retained_protected)
 
 
@@ -469,6 +474,7 @@ def _expected_actions_part1(ns: dict) -> dict:
         "POST /api/v1/projects/{project_id}/tasks/{task_id}/publish": "project.task.publish",
         "PATCH /api/v1/projects/{project_id}/tasks/{task_id}": "project.task.edit_draft",
         "POST /api/v1/tasks/{task_id}/claim": "task.claim",
+        "POST /api/v1/tasks/{task_id}/skip": "task.skip",
         "GET /api/v1/tasks/{task_id}/work-context": "task.work_context.read",
         "GET /api/v1/projects/{project_id}/tasks/{task_id}/work-context": (
             "project.task.work_context.read"

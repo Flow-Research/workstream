@@ -468,6 +468,7 @@ TASK_EXECUTION_OPERATIONS = {
         200,
     ),
     "task_claim": ("POST", "/api/v1/tasks/{task_id}/claim", 200),
+    "task_skip": ("POST", "/api/v1/tasks/{task_id}/skip", 200),
     "task_work_context_get": ("GET", "/api/v1/tasks/{task_id}/work-context", 200),
     "task_assignment_get": ("GET", "/api/v1/actors/me/assignments/{assignment_id}", 200),
     "project_contributor_guide_get": (
@@ -515,6 +516,7 @@ TASK_EXECUTION_OPERATIONS = {
 _TASK_EXECUTION_MUTATIONS = frozenset(
     {
         "task_claim",
+        "task_skip",
         "submission_upload_authorize",
     }
 )
@@ -902,12 +904,15 @@ class WorkstreamGateway:
             data.get(key) == value for key, value in expected.items()
         )
         if issue:
+            expected_actor = arguments["body"].get("target_actor_profile_id")
+            actor_matches = (
+                self._same_uuid(data.get("actor_profile_id"), expected_actor)
+                if expected_actor is not None
+                else self._is_uuid(data.get("actor_profile_id"))
+            )
             matches = (
                 matches
-                and self._same_uuid(
-                    data.get("actor_profile_id"),
-                    arguments["body"]["target_actor_profile_id"],
-                )
+                and actor_matches
                 and data.get("role") == arguments["body"]["role"]
             )
         else:
@@ -1712,7 +1717,7 @@ class WorkstreamGateway:
             return cls._fields_match(data, {"task_id": task_id, selector: arguments[selector]})
         if name in {"task_get", "task_submission_requirements_get"}:
             return cls._same_uuid(data.get("task_id"), task_id)
-        if name == "task_claim":
+        if name in {"task_claim", "task_skip"}:
             task = data.get("task")
             assignment = data.get("assignment")
             return (
@@ -2216,6 +2221,14 @@ class WorkstreamGateway:
         return cls._same_uuid(data.get("supersedes_policy_id"), predecessor_id) and data.get(
             "policy_generation"
         ) == int(generation) + 1
+
+    @staticmethod
+    def _is_uuid(candidate: object) -> bool:
+        try:
+            UUID(str(candidate))
+            return True
+        except (TypeError, ValueError):
+            return False
 
     @staticmethod
     def _same_uuid(candidate: object, expected: str) -> bool:

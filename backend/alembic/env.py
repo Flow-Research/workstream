@@ -24,6 +24,7 @@ _BASELINE_REVISION = "0001_v01_baseline"
 _SUPPORTED_PRIOR_REVISIONS = (
     "0002_submission_upload_auth",
     "0003_guide_doc_upload_auth",
+    "0004_contributor_task_skip",
     "0004_human_review_foundation",
     "0005_coverage_hold_and_retry",
 )

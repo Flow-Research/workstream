@@ -467,6 +467,25 @@ async def claim_task(
         raise task_http_error(exc) from exc
 
 
+@router.post(
+    "/tasks/{task_id}/skip", response_model=TaskClaimResponse,
+    openapi_extra={"x-workstream-action-id": TaskAuthorityOperation.SKIP.value,
+                   "parameters": [TASK_IDEMPOTENCY_PARAMETER]},
+)
+async def skip_task(
+    task_id: UUID,
+    idempotency_key: Annotated[UUID, Depends(require_task_command_key)],
+    commands: Annotated[AuthorizedTaskCommands, Depends(get_task_commands)],
+    payload: TaskTransitionRequest | None = None,
+) -> TaskClaimResponse:
+    """Voluntarily skip an active unsubmitted task assignment and return the task to ready."""
+    try:
+        result = await commands.skip(task_id, payload.reason if payload else None, idempotency_key=idempotency_key)
+        return TaskClaimResponse.model_validate(result)
+    except TaskServiceError as exc:
+        raise task_http_error(exc) from exc
+
+
 @router.get(
     "/tasks/{task_id}/work-context", response_model=ContributorTaskWorkContext,
     openapi_extra={"x-workstream-action-id": TaskAuthorityOperation.WORK_CONTEXT.value},

@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "0650099fbe66d40fb61ebf5055d7544df1e660620c85d038f4a2e92e289a4643",
+  "canonical_sha256": "5d6c49cb3fac0cd0b32351874966f4fd4642f58b6cb11602f274a2b1c3c187b9",
   "components": {
     "schemas": {
       "AcceptedAssignmentEvidence": {
@@ -283,6 +283,7 @@
             "enum": [
               "active",
               "completed",
+              "skipped",
               "revision_expired",
               "revision_exhausted",
               "authority_revoked",

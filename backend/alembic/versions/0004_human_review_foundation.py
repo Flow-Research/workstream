@@ -6,7 +6,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision = "0004_human_review_foundation"
-down_revision = "0003_guide_doc_upload_auth"
+down_revision = "0004_contributor_task_skip"
 branch_labels = None
 depends_on = None
 
