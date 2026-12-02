@@ -79,11 +79,12 @@ func newFixture(t *testing.T) *fixture {
 				return
 			}
 			json.NewEncoder(w).Encode(map[string]any{"access_token": f.signed(nil), "refresh_token": "rotated-refresh", "token_type": "Bearer", "expires_in": 300})
-		case "/realms/flow/protocol/openid-connect/logout":
-			if f.fail {
+		case "/realms/flow/protocol/openid-connect/revoke":
+			r.ParseForm()
+			if f.fail || r.Form.Get("client_id") != ClientID || r.Form.Get("token_type_hint") != "refresh_token" || r.Form.Get("token") == "" {
 				w.WriteHeader(503)
 			} else {
-				w.WriteHeader(204)
+				w.WriteHeader(200)
 			}
 		default:
 			http.NotFound(w, r)

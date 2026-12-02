@@ -509,8 +509,12 @@ For an existing `flow` realm, do not re-import the realm. Instead, update only
 1. Fetch the existing client via `GET /admin/realms/flow/clients?clientId=workstream-cli-login`.
 2. Set `attributes["oauth2.device.authorization.grant.enabled"] = "true"` while
    leaving `publicClient`, `standardFlowEnabled`, `consentRequired`,
-   `redirectUris`, `optionalClientScopes`, `pkce.code.challenge.method`, and
-   `access.token.lifespan` unchanged, then `PUT /admin/realms/flow/clients/{id}`.
-3. Verify `GET /realms/flow/.well-known/openid-configuration` advertises
+   `redirectUris`, `pkce.code.challenge.method`, and `access.token.lifespan`
+   unchanged, then `PUT /admin/realms/flow/clients/{id}`.
+3. Attach the `offline_access` optional client scope to `workstream-cli-login`
+   (`PUT /admin/realms/flow/clients/{id}/optional-client-scopes/{scope-id}`) so
+   CLI refresh sessions use the realm's bounded 30-day idle / 90-day max
+   rotating offline refresh policy while keeping access tokens capped at 300s.
+4. Verify `GET /realms/flow/.well-known/openid-configuration` advertises
    `device_authorization_endpoint = "https://identity.flowresearch.tech/realms/flow/protocol/openid-connect/auth/device"`
    and test `workstream login --device --store file` in a headless shell.

@@ -85,8 +85,9 @@ def browser_client(client_id: str, callback: str, audience_scope: str) -> dict:
 
 
 def cli_client() -> dict:
-    """Enable browser S256 PKCE and OAuth 2.0 Device Authorization Grant for the standalone CLI."""
+    """Enable browser S256 PKCE, Device Authorization Grant, and optional offline refresh for the standalone CLI."""
     client = browser_client("workstream-cli-login", "http://127.0.0.1:17843/callback", "workstream-api-audience")
+    client["optionalClientScopes"].append("offline_access")
     client["attributes"]["oauth2.device.authorization.grant.enabled"] = "true"
     return client
 
