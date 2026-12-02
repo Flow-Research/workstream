@@ -2,11 +2,11 @@
   "entries": [
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "9a822e00748f9c16c665cffb2d449175c82bd62c5ae8eec7a7237e90d67af6a4",
-      "end_line": 1608,
+      "content_sha256": "b7cf9a5f6239a023d7334df4d5030509ee7a0cb68b6a8adb79be57869d2502a1",
+      "end_line": 1610,
       "hard_limit": 1200,
       "kind": "production_file",
-      "observed_lines": 1608,
+      "observed_lines": 1610,
       "path": "backend/app/modules/authorization/router.py",
       "qualified_symbol": null,
       "removal_chunk": "WS-AUTH-003-CLOSE",
@@ -26,39 +26,39 @@
     },
     {
       "capability": "oversized_authorization_structure",
-      "content_sha256": "f977c2e7fbb5dd1378fd8e066475bb40ae63d6f89fdea5c319465c397babb08c",
-      "end_line": 1396,
+      "content_sha256": "bd775d9393fb9ffaf79807a797d641fdabdc9856b24fe64873e864bc52e93e18",
+      "end_line": 1398,
       "hard_limit": 100,
       "kind": "production_function",
       "observed_lines": 159,
       "path": "backend/app/modules/authorization/router.py",
       "qualified_symbol": "issue_project_role_grant",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 1238
+      "start_line": 1240
     },
     {
       "capability": "oversized_authorization_structure",
       "content_sha256": "95a0aba9f55f0082cd9e829f581ff458cae2df1c2b477faeddd08b8e6ae7a101",
-      "end_line": 625,
+      "end_line": 627,
       "hard_limit": 100,
       "kind": "production_function",
       "observed_lines": 104,
       "path": "backend/app/modules/authorization/router.py",
       "qualified_symbol": "provision_service_actor",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 522
+      "start_line": 524
     },
     {
       "capability": "oversized_authorization_structure",
       "content_sha256": "0f3a5b5b73ea1a902cf4571d7afef1ffbfefacff13f5a1c01309c26d4b3e66cc",
-      "end_line": 1520,
+      "end_line": 1522,
       "hard_limit": 100,
       "kind": "production_function",
       "observed_lines": 116,
       "path": "backend/app/modules/authorization/router.py",
       "qualified_symbol": "revoke_project_role_grant",
       "removal_chunk": "WS-AUTH-003-CLOSE",
-      "start_line": 1405
+      "start_line": 1407
     },
     {
       "capability": "oversized_authorization_structure",

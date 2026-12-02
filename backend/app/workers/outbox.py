@@ -15,6 +15,7 @@ from app.workers.outbox_topology import (
     require_outbox_worker, require_outbox_scan_worker,
     OUTBOX_SCAN_TASK, OUTBOX_SCAN_HARD_LIMIT_SECONDS, FINALIZATION_HARD_LIMIT_SECONDS,
     FEEDBACK_EMAIL_DELIVERY_TASK, FEEDBACK_EMAIL_HARD_LIMIT_SECONDS, FEEDBACK_EMAIL_QUEUE,
+    SYSTEM_ADMIN_WELCOME_EMAIL_TASK,
     FINALIZATION_DELIVERY_TASK, FINALIZATION_QUEUE, OUTBOX_DELIVERY_TASK, OUTBOX_QUEUE,
 )
 
@@ -56,6 +57,31 @@ def finalize_submission(self, event_id, project_id):
 def send_submission_feedback_email(self, event_id, project_id):
     """Process only feedback email selectors on the exclusive email queue."""
     return _run_delivery(self, event_id, project_id, queue=FEEDBACK_EMAIL_QUEUE, group="feedback")
+
+
+@celery_app.task(
+    name=SYSTEM_ADMIN_WELCOME_EMAIL_TASK, bind=True, acks_late=True,
+    reject_on_worker_lost=True, acks_on_failure_or_timeout=True, time_limit=FEEDBACK_EMAIL_HARD_LIMIT_SECONDS,
+)
+def send_system_admin_welcome_email(self, grant_id, actor_profile_id, role):
+    """Deliver a system-scoped admin grant welcome email on the exclusive email worker."""
+    require_outbox_worker(self, queue=FEEDBACK_EMAIL_QUEUE)
+    try:
+        parsed_grant, parsed_actor = _uuid(grant_id), _uuid(actor_profile_id)
+    except (TypeError, ValueError):
+        return {"status": "delivery_rejected"}
+    if not isinstance(role, str) or not role:
+        return {"status": "delivery_rejected"}
+    from app.adapters.auth import send_system_admin_grant_welcome_email
+
+    run_async_task(
+        lambda: send_system_admin_grant_welcome_email(
+            grant_id=parsed_grant,
+            actor_profile_id=parsed_actor,
+            role=role,
+        )
+    )
+    return {"status": "delivery_attempted"}
 
 
 def _run_delivery(self, event_id, project_id, *, queue, group):

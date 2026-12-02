@@ -19,6 +19,7 @@ FINALIZATION_DELIVERY_TASK = "workstream.outbox.finalize_submission"
 FINALIZATION_HARD_LIMIT_SECONDS = SUBMISSION_FINALIZATION_DELIVERY_LEASE_SECONDS + OUTBOX_PROCESS_SHUTDOWN_MARGIN_SECONDS
 FEEDBACK_EMAIL_QUEUE = "workstream.submission_feedback_email"
 FEEDBACK_EMAIL_DELIVERY_TASK = "workstream.outbox.send_submission_feedback_email"
+SYSTEM_ADMIN_WELCOME_EMAIL_TASK = "workstream.outbox.send_system_admin_welcome_email"
 FEEDBACK_EMAIL_HARD_LIMIT_SECONDS = 55
 _DELIVERY_LIMITS = {
     OUTBOX_QUEUE: None,

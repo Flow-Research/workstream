@@ -1,4 +1,12 @@
 services:
+  api:
+    environment:
+      WORKSTREAM_SUBMISSION_FEEDBACK_EMAIL_ENABLED: "true"
+
+  submission-evaluation-worker:
+    environment:
+      WORKSTREAM_SUBMISSION_FEEDBACK_EMAIL_ENABLED: "true"
+
   platform-ops-worker:
     environment:
       WORKSTREAM_RESEND_API_KEY_FILE: /run/secrets/resend_api_key
