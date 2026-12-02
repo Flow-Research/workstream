@@ -18,8 +18,10 @@ invited email and password and change a temporary password if required. Then run
 `workstream whoami` or any authorized command. No repository login helper is needed.
 
 The CLI stores credentials in the operating system credential store and refreshes
-them when needed. Linux requires an unlocked Secret Service; macOS uses Keychain
-and Windows uses Credential Manager. No silent plaintext fallback is provided.
+short-lived 5-minute access tokens automatically using single-use rotating
+refresh tokens (`offline_access`: up to 30 days idle / 90 days max). Linux
+requires an unlocked Secret Service; macOS uses Keychain and Windows uses
+Credential Manager. No silent plaintext fallback is provided.
 
 For headless Unix environments (Linux containers, remote SSH, or sandboxed AI
 agents without a browser or OS keychain), run OAuth 2.0 Device Authorization

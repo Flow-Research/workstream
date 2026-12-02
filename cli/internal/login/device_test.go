@@ -107,8 +107,13 @@ func newDeviceFixture(t *testing.T) *deviceFixture {
 				"token_type":    "Bearer",
 				"expires_in":    300,
 			})
-		case "/realms/flow/protocol/openid-connect/logout":
-			w.WriteHeader(http.StatusNoContent)
+		case "/realms/flow/protocol/openid-connect/revoke":
+			r.ParseForm()
+			if r.Form.Get("client_id") != ClientID || r.Form.Get("token_type_hint") != "refresh_token" || r.Form.Get("token") == "" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
 		default:
 			http.NotFound(w, r)
 		}
@@ -168,7 +173,7 @@ func TestLoginDeviceWithBackoffAndStoreLifecycle(t *testing.T) {
 	if err := df.client.LoginDevice(context.Background(), store, df.issuer, DefaultAPI, &out); err != nil {
 		t.Fatalf("device login failed: %v", err)
 	}
-	if df.lastDeviceClient != ClientID || df.lastDeviceScope != "openid workstream:access workstream-api-audience" {
+	if df.lastDeviceClient != ClientID || df.lastDeviceScope != "openid workstream:access workstream-api-audience offline_access" {
 		t.Fatalf("unexpected device request client=%q scope=%q", df.lastDeviceClient, df.lastDeviceScope)
 	}
 	if len(df.slept) != 3 || df.slept[0] != 5*time.Second || df.slept[1] != 5*time.Second || df.slept[2] != 10*time.Second {

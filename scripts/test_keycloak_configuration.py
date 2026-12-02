@@ -42,7 +42,7 @@ class KeycloakConfigurationTests(unittest.TestCase):
                     self.assertEqual(artifact_scan.scan(root),
                         [f"{name}:0: UNREADABLE_ACTIVE_TEXT (UnicodeDecodeError)"])
 
-    def test_persistent_grant_is_bounded_and_only_assigned_to_garden(self):
+    def test_persistent_grant_is_bounded_and_confined_to_garden_and_cli(self):
         realm = config.realm()
         self.assertEqual(realm["offlineSessionIdleTimeout"], 2592000)
         self.assertTrue(realm["offlineSessionMaxLifespanEnabled"])
@@ -52,7 +52,10 @@ class KeycloakConfigurationTests(unittest.TestCase):
         self.assertEqual(realm["refreshTokenMaxReuse"], 0)
         for client in realm["clients"]:
             self.assertNotIn("offline_access", client["defaultClientScopes"])
-            self.assertNotIn("offline_access", client["optionalClientScopes"])
+            if client["clientId"] == "workstream-cli-login":
+                self.assertIn("offline_access", client["optionalClientScopes"])
+            else:
+                self.assertNotIn("offline_access", client["optionalClientScopes"])
         garden = config.garden_client("garden-dev", "https://garden.example/api/oauth/callback")
         self.assertIn("offline_access", garden["optionalClientScopes"])
         self.assertFalse(garden["fullScopeAllowed"])
