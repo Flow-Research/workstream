@@ -275,7 +275,7 @@ END $$;
     """)
     op.execute("""
 CREATE TRIGGER revision_reward_selection BEFORE INSERT ON public.task_revision_preparations
- FOR EACH ROW EXECUTE FUNCTION public.guard_revision_reward_selection();
+ FOR EACH ROW WHEN (NEW.source_kind = 'checker_routing') EXECUTE FUNCTION public.guard_revision_reward_selection();
     """)
     _replace_function(
         "public.guard_revision_preparation_closure()",

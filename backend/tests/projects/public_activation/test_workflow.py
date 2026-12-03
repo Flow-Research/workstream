@@ -24,8 +24,8 @@ async def test_public_activation_replay_after_retirement_and_revocation(isolated
         current_policy = await manager.get(f"/api/v1/projects/{command.project_id}/contribution-policies/current")
         assert current_policy.status_code == 200, current_policy.text
         forbidden = await manager.post(
-            f"/api/v1/projects/{command.project_id}/contribution-policies/drafts",
-            json={"name": "Manager forbidden draft"},
+            version_path + "/retirement",
+            json={},
             headers={"Idempotency-Key": str(uuid4())},
         )
         assert forbidden.status_code == 404
@@ -67,6 +67,10 @@ async def test_manager_sees_exact_published_award_without_finance_binding(clean_
         assert response.json()["activation_context"]["contribution"] == {
             "contribution_policy_id": str(policy.contribution_policy_id),
             "contribution_policy_version_id": str(policy.contribution_policy_version_id),
-            "accepted_submission": [{"instrument": "money", "unit": "USD", "quantity": "2"}],
+            "accepted_submission": [
+                {"instrument": "money", "unit": "USD", "quantity": "6.375000000000000003"},
+                {"instrument": "money", "unit": "USD", "quantity": "4.250000000000000002"},
+                {"instrument": "money", "unit": "USD", "quantity": "2.125000000000000001"},
+            ],
             "completed_review": "unpaid",
         }

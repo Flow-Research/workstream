@@ -92,7 +92,7 @@ async def admission_intake(tmp_path, isolated_database_env, admin_access, reques
             factory, namespace, guide_version="v1",
             human_review_required=not automatic_acceptance,
             maximum_archive_size_bytes=256 if variant == "project_archive_cap" else None,
-            contribution_awards=("money", "project_points") if automatic_acceptance else (),
+            contribution_awards=("money",) if automatic_acceptance else (),
             pre_submit_registry_spec=pre_registry_spec(),
             post_submit_registry_spec=post_registry_spec(),
         )
