@@ -202,3 +202,51 @@ def test_settlement_plan_hash_and_transfer_reference() -> None:
     assert ref.islower()
     with pytest.raises(FinanceConversionError):
         provider_transfer_reference(uuid4())
+
+
+@pytest.mark.asyncio
+async def test_require_human_contributor_reads_orm_fields_before_rollback() -> None:
+    """Regression: require_human_contributor must read ORM attributes before rollback expires them."""
+    from types import SimpleNamespace
+
+    from app.api.deps.finance import require_human_contributor
+
+    actor_id = new_record_id()
+    link_id = new_record_id()
+    state = {"rolled_back": False}
+
+    class _ExpiringORM:
+        def __init__(self, values: dict[str, object]) -> None:
+            self._values = values
+
+        def __getattr__(self, name: str) -> object:
+            if state["rolled_back"]:
+                raise RuntimeError("MissingGreenlet: expired ORM attribute read after rollback")
+            if name in self._values:
+                return self._values[name]
+            raise AttributeError(name)
+
+    class _Session:
+        async def rollback(self) -> None:
+            state["rolled_back"] = True
+
+    resolved = SimpleNamespace(
+        profile=_ExpiringORM(
+            {
+                "id": str(actor_id),
+                "actor_kind": "human",
+                "service_identity": None,
+                "display_name": "Live Contributor",
+                "contact_email": "contributor@example.test",
+            }
+        ),
+        identity_link=_ExpiringORM({"id": str(link_id)}),
+    )
+
+    principal = await require_human_contributor(resolved=resolved, session=_Session())
+    assert state["rolled_back"] is True
+    assert principal.actor_id == actor_id
+    assert principal.identity_link_id == link_id
+    assert principal.kind == "human"
+    assert principal.display_name == "Live Contributor"
+    assert principal.email == "contributor@example.test"

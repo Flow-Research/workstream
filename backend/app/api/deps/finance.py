@@ -209,7 +209,6 @@ async def require_human_contributor(
     session: AsyncSession = Depends(get_db_session),
 ) -> FinanceCallerPrincipal:
     """Require an active human actor profile for contributor self-service bank routes."""
-    await session.rollback()
     raw_kind = getattr(resolved.profile, "actor_kind", "")
     kind_val = raw_kind.value if hasattr(raw_kind, "value") else str(raw_kind)
     svc_val = resolved.profile.service_identity
@@ -219,8 +218,10 @@ async def require_human_contributor(
         kind=kind_val,
         service_identity=svc_val,
         display_name=getattr(resolved.profile, "display_name", None),
-        email=getattr(resolved.profile, "email", None),
+        email=getattr(resolved.profile, "contact_email", None)
+        or getattr(resolved.profile, "email", None),
     )
+    await session.rollback()
     if principal.kind != "human":
         raise StructuredHTTPException(
             status_code=403,
