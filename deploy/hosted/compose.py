@@ -16,7 +16,6 @@ from preflight import (
     validate_compose,
     validate_environment,
     validate_private_host_inputs,
-    validate_identity_host_inputs,
     validate_local_data_host_inputs,
     validate_typed_submission_profiles,
 )
@@ -38,8 +37,6 @@ def resume_release(environment_path: Path, values: dict[str, str]) -> int:
     phases: list[list[str]] = []
     if values.get("WORKSTREAM_POSTGRES_IMAGE"):
         phases.append(["start", "local-data"])
-    if values.get("FLOW_IDENTITY_IMAGE"):
-        phases.append(["start", "identity"])
     if values["WORKSTREAM_MODEL_PROXY_ENABLED"] == "true":
         phases.append(["up", "--detach", "--no-deps", "--wait",
                        "--wait-timeout", "60", "model-proxy"])
@@ -66,13 +63,6 @@ def main() -> int:
             if not values.get("WORKSTREAM_POSTGRES_IMAGE"):
                 raise PreflightError("local data bootstrap requires its overlay")
             validate_local_data_host_inputs(values)
-            return run_compose(args.env_file, values, args.compose_arguments)
-        if args.compose_arguments == ["start", "identity"]:
-            if not values.get("FLOW_IDENTITY_IMAGE"):
-                raise PreflightError(
-                    "identity startup requires the Keycloak overlay"
-                )
-            validate_identity_host_inputs(values)
             return run_compose(args.env_file, values, args.compose_arguments)
         worker_start = args.compose_arguments == ["start", "guide-setup-worker"]
         launch = worker_start or (
