@@ -852,35 +852,27 @@ class TaskRepository:
                     TaskPostSubmitRoutingManifest.contributor_id == contributor_id,
                     TaskPostSubmitRoutingManifest.submission_id == latest_assignment_submission.id,
                     TaskPostSubmitRoutingManifest.submission_version == latest_assignment_submission.version,
-                    TaskPostSubmitRoutingManifest.routing_recommendation == "needs_revision",
-                ).order_by(TaskPostSubmitRoutingManifest.evaluation_generation.desc()).limit(2)
-            )).all()
-            if not candidates:
-                human_prep_exists = await self._session.scalar(
-                    text(
-                        "SELECT 1 FROM public.task_revision_preparations p "
-                        "WHERE p.source_kind = 'human_review' "
-                        "AND p.submission_id = :sid AND p.assignment_id = :aid "
-                        "AND p.outcome IN ('kept', 'rebased') AND p.blocked_reason IS NULL "
-                        "AND NOT EXISTS (SELECT 1 FROM public.task_revision_preparations child "
-                        "WHERE child.predecessor_id = p.id) "
-                        "LIMIT 1"
-                    ),
-                    {"sid": str(latest_assignment_submission.id), "aid": str(assignment.id)},
-                )
-                if human_prep_exists is not None:
-                    candidates = (await self._session.scalars(
-                        select(TaskPostSubmitRoutingManifest).where(
-                            TaskPostSubmitRoutingManifest.project_id == task.project_id,
-                            TaskPostSubmitRoutingManifest.task_id == task.id,
-                            TaskPostSubmitRoutingManifest.assignment_id == assignment.id,
-                            TaskPostSubmitRoutingManifest.contributor_id == contributor_id,
-                            TaskPostSubmitRoutingManifest.submission_id == latest_assignment_submission.id,
-                            TaskPostSubmitRoutingManifest.submission_version == latest_assignment_submission.version,
+                    or_(
+                        TaskPostSubmitRoutingManifest.routing_recommendation == "needs_revision",
+                        and_(
                             TaskPostSubmitRoutingManifest.routing_recommendation == "allow_review",
                             TaskPostSubmitRoutingManifest.human_review_required.is_(True),
-                        ).order_by(TaskPostSubmitRoutingManifest.evaluation_generation.desc()).limit(2)
-                    )).all()
+                            text(
+                                "EXISTS ("
+                                "SELECT 1 FROM public.task_revision_preparations p "
+                                "WHERE p.source_kind = 'human_review' "
+                                "AND p.submission_id = task_post_submit_routing_manifests.submission_id "
+                                "AND p.assignment_id = task_post_submit_routing_manifests.assignment_id "
+                                "AND p.outcome IN ('kept', 'rebased') "
+                                "AND p.blocked_reason IS NULL "
+                                "AND NOT EXISTS ("
+                                "SELECT 1 FROM public.task_revision_preparations child "
+                                "WHERE child.predecessor_id = p.id))"
+                            ),
+                        ),
+                    ),
+                ).order_by(TaskPostSubmitRoutingManifest.evaluation_generation.desc()).limit(2)
+            )).all()
             if (not candidates or len(candidates) == 2 and
                     candidates[0].evaluation_generation == candidates[1].evaluation_generation):
                 raise TaskSubmissionContextUnavailable("task_submission_context_invalid")
