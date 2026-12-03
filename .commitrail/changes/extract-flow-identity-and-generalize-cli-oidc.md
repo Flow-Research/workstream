@@ -14,7 +14,7 @@ Remove Workstream-owned Keycloak hosting so Flow Identity is owned independently
 
 - `cli/internal/login/provider.go`, `cli/internal/login/device.go`, `cli/internal/login/login_test.go`
 - `mcp_server/workstream_mcp/adapters/keycloak.py`
-- `backend/app/schemas/auth.py`, `backend/app/adapters/auth/flow.py`, `backend/scripts/migrate_actor_identity_links.py`
+- `backend/app/schemas/auth.py`, `backend/app/adapters/auth/flow.py`, `scripts/migrate_actor_identity_links.py`
 - `deploy/identity/**` (removed; transferred to `Flow-Research/flow-identity`)
 - `deploy/hosted/compose.identity.yml`, `deploy/hosted/bootstrap-identity.py` (removed)
 - `deploy/hosted/compose.py`, `deploy/hosted/preflight.py`, `deploy/hosted/initialize-local-data.py`, `deploy/hosted/public.Caddyfile`, `deploy/hosted/release.env.example`
@@ -33,7 +33,7 @@ Remove Workstream-owned Keycloak hosting so Flow Identity is owned independently
 - [x] CLI (`cli/internal/login/provider.go`, `device.go`) accepts standard same-origin HTTPS OIDC discovery and verifies `RS256`, `ES256`, and `EdDSA` tokens.
 - [x] MCP (`mcp_server/workstream_mcp/adapters/keycloak.py`) verifies `RS256`, `ES256`, and `EdDSA` with strict `alg`/`kty` pairing.
 - [x] Backend (`backend/app/schemas/auth.py`, `backend/app/adapters/auth/flow.py`) parses optional RFC 8693 `act.sub`, `delegation_id`, and `space_id` claims.
-- [x] `backend/scripts/migrate_actor_identity_links.py` preserves `actor_profile_id` and aborts on any `actor_profile_id` conflict.
+- [x] `scripts/migrate_actor_identity_links.py` preserves `actor_profile_id` and aborts on any `actor_profile_id` conflict.
 - [x] Workstream no longer builds, bootstraps, or hosts Keycloak; transferred assets live in `Flow-Research/flow-identity`.
 
 ## Risk and review routing
