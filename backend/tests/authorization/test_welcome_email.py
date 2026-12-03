@@ -305,7 +305,10 @@ def test_welcome_and_feedback_emails_include_dark_mode_readability_styles():
         assert '<meta name="color-scheme" content="light dark">' in rendered
         assert "@media (prefers-color-scheme: dark)" in rendered
         assert "[data-ogsc]" in rendered
-        assert "background-color:#0f172a;background:linear-gradient(" in rendered
+        assert "linear-gradient(" not in rendered
+        assert "background-color:#0f172a;padding" not in rendered
+        assert 'class="ws-header" style="background-color:#ffffff;' in rendered
+        assert 'class="ws-code" style="background-color:#f3f4f6;' in rendered
         assert "color:#f8fafc !important;" in rendered
         assert "color:#e2e8f0 !important;" in rendered
     assert "an authorized administrator granted you access" in (admin_html or "")
