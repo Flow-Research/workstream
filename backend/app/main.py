@@ -342,9 +342,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         export_adapter=create_observability_export_adapter(settings, service_name="workstream-api"),
     )
     app.state.observability_runtime = runtime
-    app.add_middleware(_SecurityHeadersMiddleware)
     app.add_middleware(RequestContextMiddleware)
     app.add_middleware(ObservabilityMiddleware, runtime=runtime)
+    app.add_middleware(_SecurityHeadersMiddleware)
     return app
 
 

@@ -6,7 +6,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.api.deps.api_controls import enforce_authenticated_api_rate_limit
 from app.api.deps.authorization import enforce_human_authorization_read
 from app.api.deps.guide_proposals import (
     ProposalRequest,
@@ -171,8 +170,7 @@ async def dispatch_correction(
 
 initial_router = APIRouter(
     prefix="/projects/{project_id}/guides/{guide_id}", tags=["projects"],
-    dependencies=[Depends(enforce_authenticated_api_rate_limit)],
-    responses={code: {"model": ApiErrorResponse} for code in (404, 409, 422, 429, 503)},
+    responses={code: {"model": ApiErrorResponse} for code in (404, 409, 422, 503)},
 )
 
 

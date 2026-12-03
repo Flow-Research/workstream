@@ -8,7 +8,7 @@ from datetime import timedelta
 import logging
 
 from pydantic import ValidationError
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from app.adapters.auth import (
     selected_pre_submit_authority,
@@ -866,6 +866,10 @@ async def abandon_expired_submission_foregrounds(sessions, namespace, limit, *, 
             # A busy task cannot consume every operation's recovery opportunity.
             # Any uncertain commit is resolved from durable state on the next pass.
             continue
+        except DBAPIError as exc:
+            if getattr(exc.orig, "sqlstate", None) == "57014":
+                continue
+            raise
     return abandoned
 
 

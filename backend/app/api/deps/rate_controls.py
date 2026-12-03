@@ -56,3 +56,5 @@ async def enforce_rate_control(
             retryable=True,
             headers={"Retry-After": str(decision.retry_after)},
         )
+    if getattr(request, "state", None) is not None:
+        request.state._workstream_rate_limited = True

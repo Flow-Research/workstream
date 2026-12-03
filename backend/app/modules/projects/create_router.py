@@ -26,13 +26,7 @@ from app.modules.projects.create_service import (
 from app.modules.projects.schemas import ProjectCreate, ProjectResponse
 from app.modules.projects.service import ProjectServiceError
 
-from app.api.deps.api_controls import enforce_authenticated_api_rate_limit
-
-router = APIRouter(
-    prefix="/projects",
-    tags=["projects"],
-    dependencies=[Depends(enforce_authenticated_api_rate_limit)],
-)
+router = APIRouter(prefix="/projects", tags=["projects"])
 
 
 def _guard_project_create_idempotency(request: Request) -> UUID:

@@ -2,6 +2,7 @@
 import asyncio
 from datetime import timedelta
 
+from sqlalchemy.exc import DBAPIError
 from app.db.session import worker_session_factory
 
 from app.adapters.artifacts import (
@@ -56,6 +57,11 @@ async def sweep_submission_sources(sessions, settings):
                         sessions, namespace, profile.maximum_candidates, operation_timeout_seconds=profile.lease_seconds)
             except TimeoutError:
                 timed_out = True
+            except DBAPIError as exc:
+                if getattr(exc.orig, "sqlstate", None) == "57014":
+                    timed_out = True
+                else:
+                    raise
             candidates = await submission_source_cleanup_candidates(sessions, namespace, profile.maximum_candidates)
             if candidates:
                 provider = create_submission_source_cleanup_provider(
@@ -70,6 +76,10 @@ async def sweep_submission_sources(sessions, settings):
                         # An uncertain attempt retains its claim/charge. A later
                         # sweep must regain authority and re-observe the target.
                         continue
+                    except DBAPIError as exc:
+                        if getattr(exc.orig, "sqlstate", None) == "57014":
+                            continue
+                        raise
                     confirmed += 1
     except TimeoutError:
         timed_out = True

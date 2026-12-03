@@ -249,6 +249,35 @@ class AdminAuthorizationRepository:
         grant_id = await self._session.scalar(stmt)
         return UUID(str(grant_id)) if grant_id is not None else None
 
+    async def has_any_active_admin_role(
+        self,
+        *,
+        actor_profile_id: UUID,
+        role: str,
+        identity_link_id: UUID | None = None,
+    ) -> bool:
+        """Return True if an active human actor holds any active system or project grant for role."""
+        link_conditions = [
+            ActorIdentityLink.actor_profile_id == ActorProfile.id,
+            ActorIdentityLink.status == "active",
+        ]
+        if identity_link_id is not None:
+            link_conditions.append(ActorIdentityLink.id == str(identity_link_id))
+        stmt = (
+            select(AdminRoleGrant.id)
+            .join(ActorProfile, ActorProfile.id == AdminRoleGrant.target_actor_profile_id)
+            .where(
+                AdminRoleGrant.target_actor_profile_id == str(actor_profile_id),
+                AdminRoleGrant.role == role,
+                AdminRoleGrant.status == "active",
+                ActorProfile.actor_kind == "human",
+                ActorProfile.status == "active",
+                exists(select(ActorIdentityLink.id).where(*link_conditions)),
+            )
+            .limit(1)
+        )
+        return (await self._session.scalar(stmt)) is not None
+
     async def has_active_admin_role(
         self,
         *,

@@ -34,12 +34,7 @@ from app.modules.authorization.read_service import ActorAuthorizationContextRead
 from app.modules.authorization.api import authorization_resource_selector_id
 from app.modules.projects.service import ProjectService
 
-from app.api.deps.api_controls import enforce_authenticated_api_rate_limit
-actors_router = APIRouter(
-    prefix="/actors",
-    tags=["actors"],
-    dependencies=[Depends(enforce_authenticated_api_rate_limit)],
-)
+actors_router = APIRouter(prefix="/actors", tags=["actors"])
 
 
 @actors_router.get(

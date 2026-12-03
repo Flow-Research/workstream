@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.identifiers import new_record_id
@@ -99,11 +99,9 @@ class CompensationFulfillmentParticipant:
             if root is not None:
                 raise CompensationAwardConflict("compensation_fulfillment_conflict")
             root_id = new_record_id()
-            ordinal = int(
-                await self._session.scalar(
-                    text("SELECT nextval('public.compensation_fulfillment_roots_ordinal_seq')")
-                )
-            )
+            ordinal = await self._session.scalar(select(
+                func.coalesce(func.max(CompensationFulfillmentRoot.ordinal), 0) + 1,
+            ))
             body = fulfillment_obligation(request, award, source_instance_id=source,
                                           root_id=root_id, route_key=route)
             try:

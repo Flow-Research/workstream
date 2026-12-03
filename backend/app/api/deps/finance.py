@@ -24,6 +24,7 @@ from app.api.deps.auth import get_auth_verification_result
 from app.api.deps.authorization import (
     find_active_finance_authority_grant_id,
     get_authorization_actor,
+    has_any_active_finance_authority_grant,
 )
 from app.api.deps.rate_controls import get_rate_control_service
 from app.core.api_controls import StructuredHTTPException
@@ -312,6 +313,19 @@ async def require_finance_human_identity(
             detail="Active finance authority human identity required.",
             error_code="permission_denied",
             error_message="Active finance authority human identity required.",
+        )
+    has_any = await has_any_active_finance_authority_grant(
+        session,
+        principal.actor_id,
+        identity_link_id=principal.identity_link_id,
+    )
+    await session.rollback()
+    if not has_any:
+        raise StructuredHTTPException(
+            status_code=403,
+            detail="Finance authority grant required.",
+            error_code="permission_denied",
+            error_message="Finance authority grant required.",
         )
     return principal
 

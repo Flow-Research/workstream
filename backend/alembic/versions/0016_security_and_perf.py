@@ -1,4 +1,4 @@
-"""Add fulfillment ordinal sequence and hot-path composite/partial indexes.
+"""Add hot-path composite and partial indexes for tasks, finance, assignments, reviews, and revisions.
 
 Revision ID: 0016_security_and_perf
 Revises: 0015_weekly_payout_cadence
@@ -18,27 +18,6 @@ depends_on = None
 def upgrade() -> None:
     op.execute("SET LOCAL lock_timeout = '5s'")
     op.execute("SET LOCAL search_path = pg_catalog, public, pg_temp")
-    # Sequence backing concurrent CompensationFulfillmentRoot.ordinal allocation
-    op.execute(
-        """
-        CREATE SEQUENCE IF NOT EXISTS public.compensation_fulfillment_roots_ordinal_seq
-            AS BIGINT
-            START WITH 1
-            INCREMENT BY 1
-            MINVALUE 1
-            NO MAXVALUE
-            CACHE 1
-        """
-    )
-    op.execute(
-        """
-        SELECT setval(
-            'public.compensation_fulfillment_roots_ordinal_seq',
-            GREATEST(COALESCE((SELECT MAX(ordinal) FROM public.compensation_fulfillment_roots), 0), 1),
-            (SELECT MAX(ordinal) IS NOT NULL FROM public.compensation_fulfillment_roots)
-        )
-        """
-    )
     # 1. Task queue & project task listings
     op.execute(
         """
