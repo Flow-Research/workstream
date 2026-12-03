@@ -4,7 +4,13 @@ from functools import partial
 from pathlib import Path
 
 from celery.utils.log import get_task_logger
-from app.db.session import worker_session_factory
+from sqlalchemy.ext.asyncio import (
+    async_sessionmaker,
+    async_sessionmaker as _default_async_sessionmaker,
+    create_async_engine,
+    create_async_engine as _default_create_async_engine,
+)
+from app.db.session import get_database_url, worker_session_factory
 
 from app.adapters.artifacts import guide_document_access_runtime, guide_document_manifest_port
 from app.adapters.auth import (
@@ -108,7 +114,21 @@ def run_project_guide_compilation(
 async def _run_project_guide_compilation(delivery: ProjectGuideCompilationDelivery) -> dict:
     """Own the worker connection lifecycle and return only bounded failures."""
     try:
-        async with worker_session_factory() as session_factory:
+        engine_override = (
+            create_async_engine
+            if create_async_engine is not _default_create_async_engine
+            else None
+        )
+        session_override = (
+            async_sessionmaker
+            if async_sessionmaker is not _default_async_sessionmaker
+            else None
+        )
+        async with worker_session_factory(
+            get_database_url(),
+            engine_factory=engine_override,
+            sessionmaker_factory=session_override,
+        ) as session_factory:
             coordinator = await _coordinator(session_factory)
             return await coordinator.run(delivery)
     except ProjectGuideCompilationDeliveryError:
@@ -133,7 +153,7 @@ async def _cleanup_guide_runtime_resources():
     """Keep SDK and PROJECTS internals behind their public composition boundaries."""
     from app.adapters.projects import cleanup_project_guide_runtime_resources
     cleanup_adapters = create_guide_runtime_cleanup_factory()
-    async with worker_session_factory() as session_factory:
+    async with worker_session_factory(get_database_url()) as session_factory:
         return await cleanup_project_guide_runtime_resources(
             session_factory,
             retained_runtime_key=RETAINED_OPENAI_GUIDE_RUNTIME_KEY,

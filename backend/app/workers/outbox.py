@@ -3,7 +3,7 @@
 from uuid import UUID
 
 from celery.utils.log import get_task_logger
-from app.db.session import worker_session_factory
+from app.db.session import get_database_url, worker_session_factory
 
 from app.adapters.outbox import production_outbox_delivery
 from app.modules.artifacts.api.submission_recovery import FINALIZATION_RECOVERY_EVENT
@@ -103,7 +103,7 @@ def _run_delivery(self, event_id, project_id, *, queue, group):
 
 async def _deliver(event_id, project_id, task_id, group):
     """Compose once; shared delivery owns short transactions and invocation custody."""
-    async with worker_session_factory() as session_factory:
+    async with worker_session_factory(get_database_url()) as session_factory:
         receipt = await production_outbox_delivery(
             session_factory, worker_group=group,
         ).deliver(event_id, project_id, "celery:" + str(task_id), registered_only=True)
@@ -156,7 +156,7 @@ def _scan_pending(self, after=None):
 
 async def _candidates(after):
     """Run candidate scan using the worker-process pooled session factory."""
-    async with worker_session_factory() as session_factory:
+    async with worker_session_factory(get_database_url()) as session_factory:
         return await production_outbox_delivery(
             session_factory
         ).candidates(after=after, limit=100)

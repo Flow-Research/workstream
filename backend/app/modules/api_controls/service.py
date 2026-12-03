@@ -113,6 +113,7 @@ class RateControlService:
         session: AsyncSession | None = None
         try:
             async with self._factory()() as session:
+                session.info["_workstream_rate_control"] = True
                 repository = ApiRateControlRepository(session)
                 consumed = await repository.consume(
                     control_scope, digest, window_seconds

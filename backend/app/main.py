@@ -42,8 +42,6 @@ from app.db.schema import verify_schema_readiness
 from app.db.session import get_session_factory
 from app.interfaces.artifacts import ArtifactStoreBootstrap, ArtifactStoreNamespaceClaim
 
-logger = logging.getLogger(__name__)
-
 
 class _SecurityHeadersMiddleware:
     """Attach baseline HTTP security response headers to every API response."""
@@ -151,7 +149,7 @@ async def _application_lifespan(app: FastAPI) -> AsyncIterator[None]:
             finally:
                 bootstrap.close()
         if settings.finance_paystack_secret_key_file is not None:
-            logger.info(
+            logging.getLogger(__name__).info(
                 "finance.paystack.configured",
                 extra={
                     "paystack_domain": settings.finance_paystack_expected_domain,

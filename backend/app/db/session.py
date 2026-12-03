@@ -26,7 +26,7 @@ WORKER_DB_MAX_OVERFLOW = 2
 
 
 def create_configured_async_engine(
-    database_url: str,
+    database_url: object,
     *,
     pool_size: int | None = None,
     max_overflow: int | None = None,
@@ -37,7 +37,7 @@ def create_configured_async_engine(
         "pool_pre_ping": True,
         "pool_recycle": settings.db_pool_recycle_seconds,
     }
-    if database_url.startswith("postgresql+asyncpg"):
+    if str(database_url).startswith("postgresql+asyncpg"):
         kwargs["pool_size"] = settings.db_pool_size if pool_size is None else pool_size
         kwargs["max_overflow"] = (
             settings.db_max_overflow if max_overflow is None else max_overflow
@@ -69,13 +69,29 @@ async def dispose_persistent_worker_engines(loop: asyncio.AbstractEventLoop) -> 
 
 @asynccontextmanager
 async def worker_session_factory(
-    database_url: str | None = None,
+    database_url: object | None = None,
+    *,
+    engine_factory=None,
+    sessionmaker_factory=None,
 ) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     """Yield a worker-process pooled session factory (or short-lived factory outside persistent loops)."""
-    url = database_url or get_database_url()
+    url = database_url if database_url is not None else get_database_url()
+    if engine_factory is not None or sessionmaker_factory is not None:
+        make_engine = engine_factory or (
+            lambda u, **_kw: create_configured_async_engine(
+                u, pool_size=WORKER_DB_POOL_SIZE, max_overflow=WORKER_DB_MAX_OVERFLOW
+            )
+        )
+        make_session = sessionmaker_factory or async_sessionmaker
+        engine = make_engine(url, pool_pre_ping=True)
+        try:
+            yield make_session(engine, expire_on_commit=False)
+        finally:
+            await engine.dispose()
+        return
     loop_id = id(asyncio.get_running_loop())
     if loop_id in _persistent_worker_loops:
-        key = (loop_id, url)
+        key = (loop_id, str(url))
         cached = _worker_engines.get(key)
         if cached is None:
             engine = create_configured_async_engine(

@@ -41,7 +41,7 @@ class SqlAlchemyGuideDocumentManifest:
         if not sources:
             return ()
         source_item_ids = [str(item.source_item_id) for item in sources]
-        rows = (await self._session.execute(
+        result = await self._session.execute(
             select(ArtifactPutAttempt, ArtifactReplica, ArtifactContent)
             .select_from(ArtifactPutAttempt)
             .join(ArtifactReplica, ArtifactReplica.id == ArtifactPutAttempt.replica_id)
@@ -79,12 +79,16 @@ class SqlAlchemyGuideDocumentManifest:
                 ArtifactReplica.availability_state.in_(("unknown", "available")),
                 ArtifactPutAttempt.terminal_result_code.in_(("document_stored", "document_stored_observed")),
             )
-        )).all()
+        )
+        if len(sources) == 1:
+            one = result.one_or_none()
+            rows = [one] if one is not None else []
+        else:
+            rows = result.all()
         by_source_item: dict[str, list[tuple[ArtifactPutAttempt, ArtifactReplica, ArtifactContent]]] = {}
         for attempt, replica, content in rows:
-            by_source_item.setdefault(str(attempt.guide_source_item_id), []).append(
-                (attempt, replica, content)
-            )
+            key = str(getattr(attempt, "guide_source_item_id", source_item_ids[0]))
+            by_source_item.setdefault(key, []).append((attempt, replica, content))
         documents = []
         for item in sources:
             matches = by_source_item.get(str(item.source_item_id), [])

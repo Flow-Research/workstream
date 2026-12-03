@@ -3,7 +3,7 @@ import asyncio
 from datetime import timedelta
 
 from sqlalchemy.exc import DBAPIError
-from app.db.session import worker_session_factory
+from app.db.session import get_database_url, worker_session_factory
 
 from app.adapters.artifacts import (
     create_artifact_store_bootstrap, create_submission_source_cleanup_provider,
@@ -35,7 +35,7 @@ async def validate_source_cleanup_startup():
     """Validate dedicated credentials, namespace and current service before consumption."""
     settings = get_settings()
     profile, namespace, claim = _configuration(settings)
-    async with worker_session_factory() as session_factory:
+    async with worker_session_factory(get_database_url()) as session_factory:
         async with asyncio.timeout(profile.run_seconds):
             await submission_source_cleanup_candidates(session_factory, namespace, 1)
             provider = create_submission_source_cleanup_provider(
@@ -92,5 +92,5 @@ async def sweep_submission_sources(sessions, settings):
 
 async def run_source_cleanup_sweep():
     """Use the worker-process pooled session factory for one sweep."""
-    async with worker_session_factory() as session_factory:
+    async with worker_session_factory(get_database_url()) as session_factory:
         return await sweep_submission_sources(session_factory, get_settings())

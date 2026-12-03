@@ -5,7 +5,7 @@ from __future__ import annotations
 from uuid import UUID
 
 from celery.utils.log import get_task_logger
-from app.db.session import worker_session_factory
+from app.db.session import get_database_url, worker_session_factory
 
 from app.adapters.outbox import finance_outbox_delivery
 from app.workers.async_runner import run_async_task
@@ -59,7 +59,7 @@ def deliver_finance_event(self, event_id: str, project_id: str) -> dict[str, str
 
 async def _deliver(event_id: UUID, project_id: UUID, task_id: UUID) -> dict[str, str]:
     """Run one Finance outbox delivery cycle using the worker-process session pool."""
-    async with worker_session_factory() as session_factory:
+    async with worker_session_factory(get_database_url()) as session_factory:
         receipt = await finance_outbox_delivery(
             session_factory
         ).deliver(event_id, project_id, "finance-celery:" + str(task_id))
@@ -102,7 +102,7 @@ def scan_finance_pending(self, after: str | None = None) -> dict[str, int | str]
 
 async def _candidates(after: UUID | None):
     """Scan due candidates using the worker-process pooled session factory."""
-    async with worker_session_factory() as session_factory:
+    async with worker_session_factory(get_database_url()) as session_factory:
         return await finance_outbox_delivery(
             session_factory
         ).candidates(after=after, limit=100)

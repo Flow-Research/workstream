@@ -3,7 +3,7 @@
 from uuid import UUID
 
 from celery.utils.log import get_task_logger
-from app.db.session import worker_session_factory
+from app.db.session import get_database_url, worker_session_factory
 
 from app.adapters.tasks import scan_task_revision_sources
 from app.workers.async_runner import run_async_task
@@ -34,5 +34,5 @@ def scan_retained_revisions(after=None):
 
 async def _scan_page(after):
     """Recover one bounded page using the worker-process pooled session factory."""
-    async with worker_session_factory() as factory:
+    async with worker_session_factory(get_database_url()) as factory:
         return await scan_task_revision_sources(factory, after)

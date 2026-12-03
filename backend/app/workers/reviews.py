@@ -5,7 +5,7 @@ from __future__ import annotations
 from celery.utils.log import get_task_logger
 
 from app.adapters.reviews import expire_due_review_work
-from app.db.session import worker_session_factory
+from app.db.session import get_database_url, worker_session_factory
 from app.workers.async_runner import run_async_task
 from app.workers.celery_app import REVIEW_EXPIRY_SCAN_TASK, celery_app
 
@@ -13,7 +13,7 @@ logger = get_task_logger(__name__)
 
 
 async def _expire_reviews() -> dict[str, int]:
-    async with worker_session_factory() as session_factory:
+    async with worker_session_factory(get_database_url()) as session_factory:
         async with session_factory() as session:
             async with session.begin():
                 return await expire_due_review_work(session)

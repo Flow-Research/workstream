@@ -14,7 +14,6 @@ Harden the Workstream API, Finance module, database schema, and Celery workers e
   - `backend/alembic/env.py`
   - `backend/alembic/versions/0016_security_and_perf.py`
   - `backend/app/adapters/artifacts/__init__.py`
-  - `backend/app/adapters/artifacts/internal_workers.py`
   - `backend/app/adapters/artifacts/source_cleanup_worker.py`
   - `backend/app/api/deps/authorization.py`
   - `backend/app/api/deps/finance.py`
@@ -25,6 +24,7 @@ Harden the Workstream API, Finance module, database schema, and Celery workers e
   - `backend/app/core/config.py`
   - `backend/app/db/session.py`
   - `backend/app/main.py`
+  - `backend/app/modules/api_controls/service.py`
   - `backend/app/modules/artifacts/guide_documents.py`
   - `backend/app/modules/artifacts/guide_formats.py`
   - `backend/app/modules/authorization/guide_document_upload_authorizations.py`
@@ -46,6 +46,7 @@ Harden the Workstream API, Finance module, database schema, and Celery workers e
   - `backend/app/workers/project_setup.py`
   - `backend/app/workers/reviews.py`
   - `backend/app/workers/revision_recovery.py`
+  - `backend/tests/authorization/admin_access/fault_support.py`
   - `backend/tests/conftest.py`
   - `backend/tests/finance/test_finance_primitives.py`
   - `backend/tests/finance/test_finance_storage.py`

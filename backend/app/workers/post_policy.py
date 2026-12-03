@@ -3,7 +3,7 @@
 from uuid import UUID
 
 from celery.utils.log import get_task_logger
-from app.db.session import worker_session_factory
+from app.db.session import get_database_url, worker_session_factory
 
 from app.adapters.auth import post_policy_service_authority
 from app.adapters.projects import (
@@ -47,7 +47,7 @@ def derive_post_policy(self, approval_operation_id):
 async def _derive(delivery: PostPolicyDelivery) -> dict:
     """Own SQL resources while the PROJECTS port owns authority and policy writes."""
     try:
-        async with worker_session_factory() as session_factory:
+        async with worker_session_factory(get_database_url()) as session_factory:
             return await project_post_policy_delivery_port(
                 session_factory,
                 authority=post_policy_service_authority,
@@ -80,7 +80,7 @@ def scan_post_policy_approvals(self, after=None):
 
 async def _scan(after: UUID | None) -> dict:
     """Release metadata reads before broker calls; failed publication stays pending."""
-    async with worker_session_factory() as session_factory:
+    async with worker_session_factory(get_database_url()) as session_factory:
         candidates = await pending_post_policy_approvals(
             session_factory,
             after=after,
