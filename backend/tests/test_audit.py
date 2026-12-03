@@ -1179,6 +1179,7 @@ def test_lifecycle_input_covers_every_canonical_event_entity_pair() -> None:
             LifecycleAuditEventType.TASK_SCREENED,
             LifecycleAuditEventType.TASK_RELEASED,
             LifecycleAuditEventType.TASK_CLAIMED,
+            LifecycleAuditEventType.TASK_SKIPPED,
             LifecycleAuditEventType.TASK_ASSIGNMENT_AUTHORITY_REVOKED,
             LifecycleAuditEventType.TASK_POST_SUBMIT_ROUTED,
             LifecycleAuditEventType.TASK_REVISION_CONTEXT_REPAIRED,
@@ -1308,6 +1309,8 @@ def test_lifecycle_input_covers_every_canonical_event_entity_pair() -> None:
                     "to_status": "ready" if event_type is LifecycleAuditEventType.TASK_SKIPPED else "in_progress",
                     "task_reason": "Explicit task operation",
                 }
+            if event_type is LifecycleAuditEventType.TASK_SKIPPED:
+                transition.update(from_status="in_progress", to_status="ready")
             if event_type is LifecycleAuditEventType.TASK_POST_SUBMIT_ROUTED:
                 references.update({
                     LifecycleAuditReferenceKind.SUBMISSION: new_record_id(),

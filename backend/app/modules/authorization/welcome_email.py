@@ -368,19 +368,20 @@ _EMAIL_HEAD = (
     ":root{color-scheme:light dark;supported-color-schemes:light dark;}"
     "@media (prefers-color-scheme: dark){"
     ".ws-bg{background-color:#0b1120 !important;}"
-    ".ws-card{background-color:#111827 !important;border-color:#1f2937 !important;}"
-    ".ws-title,.ws-strong{color:#f8fafc !important;}"
+    ".ws-card,.ws-header{background-color:#111827 !important;border-color:#1f2937 !important;}"
+    ".ws-title,.ws-strong,.ws-code-text{color:#f8fafc !important;}"
     ".ws-text{color:#e2e8f0 !important;}"
-    ".ws-muted{color:#cbd5e1 !important;}"
+    ".ws-muted,.ws-eyebrow{color:#cbd5e1 !important;}"
     ".ws-divider{border-bottom-color:#334155 !important;}"
     ".ws-meta,.ws-footer{background-color:#1e293b !important;border-color:#334155 !important;color:#cbd5e1 !important;}"
-    ".ws-code{background-color:#020617 !important;border:1px solid #334155 !important;}"
+    ".ws-code{background-color:#0f172a !important;border-color:#334155 !important;}"
     "}"
     "[data-ogsb] .ws-bg{background-color:#0b1120 !important;}"
-    "[data-ogsb] .ws-card{background-color:#111827 !important;border-color:#1f2937 !important;}"
-    "[data-ogsc] .ws-title,[data-ogsc] .ws-strong{color:#f8fafc !important;}"
+    "[data-ogsb] .ws-card,[data-ogsb] .ws-header{background-color:#111827 !important;border-color:#1f2937 !important;}"
+    "[data-ogsc] .ws-title,[data-ogsc] .ws-strong,[data-ogsc] .ws-code-text{color:#f8fafc !important;}"
     "[data-ogsc] .ws-text{color:#e2e8f0 !important;}"
-    "[data-ogsc] .ws-muted{color:#cbd5e1 !important;}"
+    "[data-ogsc] .ws-muted,[data-ogsc] .ws-eyebrow{color:#cbd5e1 !important;}"
+    "[data-ogsb] .ws-code{background-color:#0f172a !important;border-color:#334155 !important;}"
     "[data-ogsb] .ws-meta,[data-ogsb] .ws-footer{background-color:#1e293b !important;border-color:#334155 !important;}"
     "[data-ogsc] .ws-meta,[data-ogsc] .ws-footer{color:#cbd5e1 !important;}"
     "</style>"
@@ -402,58 +403,59 @@ def _render_html(
     is_system_scope: bool = False,
     granter_label: str = "an authorized Project Manager",
 ) -> str:
-    """Render a clean, table-safe, dark-mode-readable HTML email with strict escaping."""
+    """Render a clean, Gmail/Apple/Outlook dark-mode-safe HTML email with strict escaping."""
     steps_html = "".join(
-        f'<tr><td class="ws-divider" style="padding:10px 0;border-bottom:1px solid #e2e8f0;vertical-align:top;">'
-        f'<div class="ws-title" style="font-size:14px;font-weight:600;color:#0f172a;margin-bottom:2px;">{html.escape(title)}</div>'
-        f'<div class="ws-muted" style="font-size:13px;line-height:1.5;color:#475569;">{html.escape(desc)}</div>'
+        f'<tr><td class="ws-divider" style="padding:10px 0;border-bottom:1px solid #e5e7eb;vertical-align:top;">'
+        f'<div class="ws-title" style="font-size:14px;font-weight:600;color:#111827;margin-bottom:2px;">{html.escape(title)}</div>'
+        f'<div class="ws-muted" style="font-size:13px;line-height:1.5;color:#374151;">{html.escape(desc)}</div>'
         f"</td></tr>"
         for title, desc in steps
     )
     cli_html = "\n".join(html.escape(cmd) for cmd in cli_commands)
     if is_system_scope:
         meta_html = (
-            f'<strong class="ws-strong" style="color:#0f172a;">Scope:</strong> '
+            f'<strong class="ws-strong" style="color:#111827;">Scope:</strong> '
             f"{html.escape(project_name)} (system)"
         )
     else:
         meta_html = (
-            f'<strong class="ws-strong" style="color:#0f172a;">Project:</strong> {html.escape(project_name)}<br/>'
-            f'<strong class="ws-strong" style="color:#0f172a;">Project ID:</strong> '
+            f'<strong class="ws-strong" style="color:#111827;">Project:</strong> {html.escape(project_name)}<br/>'
+            f'<strong class="ws-strong" style="color:#111827;">Project ID:</strong> '
             f'<span style="font-family:monospace;">{html.escape(str(project_id))}</span>'
         )
     return (
         f'<!DOCTYPE html><html lang="en">{_EMAIL_HEAD}'
-        '<body class="ws-bg" style="margin:0;padding:0;background-color:#f1f5f9;'
-        'font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">'
+        '<body class="ws-bg" style="margin:0;padding:0;background-color:#f8fafc;'
+        'font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;color:#111827;">'
         f'<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">{html.escape(intro)}</div>'
-        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" class="ws-bg" style="background-color:#f1f5f9;padding:32px 16px;">'
+        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" class="ws-bg" style="background-color:#f8fafc;padding:28px 16px;">'
         '<tr><td align="center">'
         '<table role="presentation" width="600" cellspacing="0" cellpadding="0" class="ws-card" '
         'style="max-width:600px;width:100%;background-color:#ffffff;border-radius:12px;overflow:hidden;'
-        'border:1px solid #e2e8f0;box-shadow:0 4px 12px rgba(15,23,42,0.06);">'
-        '<tr><td style="background-color:#0f172a;background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%);padding:28px 32px;">'
-        '<div style="font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#94a3b8;font-weight:600;">Workstream &middot; Flow Research</div>'
+        'border:1px solid #e5e7eb;">'
+        f'<tr><td style="background-color:{badge_fg};height:4px;font-size:0;line-height:0;">&nbsp;</td></tr>'
+        '<tr><td class="ws-header" style="background-color:#ffffff;padding:24px 32px 20px 32px;border-bottom:1px solid #e5e7eb;">'
+        '<div class="ws-eyebrow" style="font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#374151;font-weight:600;">Workstream &middot; Flow Research</div>'
         f'<div style="margin-top:12px;"><span style="display:inline-block;padding:4px 10px;border-radius:999px;'
-        f'background-color:{badge_bg};color:{badge_fg};font-size:11px;font-weight:700;letter-spacing:0.06em;'
+        f'background-color:{badge_bg};color:{badge_fg};border:1px solid #cbd5e1;font-size:11px;font-weight:700;letter-spacing:0.06em;'
         f'text-transform:uppercase;">{html.escape(badge)}</span></div>'
-        f'<h1 style="margin:14px 0 0 0;font-size:22px;line-height:1.3;color:#ffffff;font-weight:700;">{html.escape(heading)}</h1>'
+        f'<h1 class="ws-title" style="margin:14px 0 0 0;font-size:22px;line-height:1.3;color:#111827;font-weight:700;">{html.escape(heading)}</h1>'
         "</td></tr>"
-        '<tr><td style="padding:28px 32px;">'
-        f'<p class="ws-text" style="margin:0 0 20px 0;font-size:15px;line-height:1.6;color:#334155;">{html.escape(intro)}</p>'
+        '<tr><td style="padding:24px 32px;">'
+        f'<p class="ws-text" style="margin:0 0 20px 0;font-size:15px;line-height:1.6;color:#1f2937;">{html.escape(intro)}</p>'
         '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:24px;">'
         f"{steps_html}"
         "</table>"
-        '<div class="ws-code" style="background-color:#0f172a;border-radius:8px;padding:16px 18px;margin-bottom:20px;">'
-        '<div style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:#94a3b8;margin-bottom:8px;font-weight:600;">Quick Start (CLI)</div>'
-        f'<pre style="margin:0;font-family:\'SFMono-Regular\',Consolas,\'Liberation Mono\',Menlo,monospace;'
-        f'font-size:12.5px;line-height:1.6;color:#e2e8f0;white-space:pre-wrap;word-break:break-all;">{cli_html}</pre>'
+        '<div class="ws-code" style="background-color:#f3f4f6;border:1px solid #d1d5db;border-radius:8px;padding:16px 18px;margin-bottom:20px;">'
+        '<div class="ws-eyebrow" style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:#374151;margin-bottom:8px;font-weight:600;">Quick Start (CLI)</div>'
+        f'<pre class="ws-code-text" style="margin:0;font-family:\'SFMono-Regular\',Consolas,\'Liberation Mono\',Menlo,monospace;'
+        f'font-size:12.5px;line-height:1.6;color:#111827;white-space:pre-wrap;word-break:break-all;">{cli_html}</pre>'
         "</div>"
-        f'<div class="ws-meta" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:12px 16px;font-size:12px;color:#475569;">'
+        f'<div class="ws-meta" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:12px 16px;font-size:12px;color:#374151;">'
         f"{meta_html}"
         "</div>"
         "</td></tr>"
-        '<tr><td class="ws-footer" style="background-color:#f8fafc;border-top:1px solid #e2e8f0;padding:18px 32px;font-size:12px;color:#64748b;line-height:1.5;">'
+        '<tr><td class="ws-footer" style="background-color:#f9fafb;border-top:1px solid #e5e7eb;padding:18px 32px;font-size:12px;color:#374151;line-height:1.5;">'
         f"You received this notification because {html.escape(granter_label)} granted you access in Workstream. "
         "Connect using the Workstream CLI, MCP server, or API with your Flow Identity credentials."
         "</td></tr>"
