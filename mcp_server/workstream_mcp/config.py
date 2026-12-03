@@ -75,7 +75,7 @@ class Settings:
     public_api_url: str | None = None
     oauth: OAuthSettings = field(
         default_factory=lambda: OAuthSettings(
-            issuer="https://identity.flowresearch.tech/realms/flow",
+            issuer="https://identity.flowresearch.tech",
             resource="https://workstream.flowresearch.tech/mcp",
             secret_file=Path("/run/secrets/mcp-exchange-secret"),
         )
@@ -183,7 +183,7 @@ class Settings:
             public_api_url=public_api_url,
             oauth=OAuthSettings(
                 issuer=os.getenv(
-                    "WORKSTREAM_MCP_TOKEN_ISSUER", "https://identity.flowresearch.tech/realms/flow"
+                    "WORKSTREAM_MCP_TOKEN_ISSUER", "https://identity.flowresearch.tech"
                 ),
                 resource=os.getenv(
                     "WORKSTREAM_MCP_RESOURCE_URL", "https://workstream.flowresearch.tech/mcp"
