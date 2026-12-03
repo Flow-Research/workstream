@@ -16,11 +16,17 @@ from app.adapters.finance import (
     decode_aes256_key,
     finance_payout_adapter_factory,
 )
+from app.api.deps.api_controls import (
+    enforce_admin_mutation_rate_limit,
+    enforce_authorization_read_rate_limit,
+)
+from app.api.deps.auth import get_auth_verification_result
 from app.api.deps.authorization import (
     find_active_finance_authority_grant_id,
     get_authorization_actor,
     get_authorization_actor_identity,
 )
+from app.api.deps.rate_controls import get_rate_control_service
 from app.core.api_controls import StructuredHTTPException
 from app.core.config import Settings
 from app.db.session import get_db_session
@@ -32,6 +38,7 @@ from app.interfaces.submission_feedback_email import (
     SubmissionFeedbackEmailAdapter,
 )
 from app.modules.actors.api.service_identities import ServiceIdentity
+from app.schemas.auth import AuthVerificationResult
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,10 +212,13 @@ def _principal_from_identity(identity, *, grant_id: UUID | None = None) -> Finan
 
 
 async def require_human_contributor(
+    request: Request,
+    result: AuthVerificationResult = Depends(get_auth_verification_result),
+    rate_control: object = Depends(get_rate_control_service),
     resolved=Depends(get_authorization_actor),
     session: AsyncSession = Depends(get_db_session),
 ) -> FinanceCallerPrincipal:
-    """Require an active human actor profile for contributor self-service bank routes."""
+    """Require an active human actor profile and enforce per-actor rate limits."""
     raw_kind = getattr(resolved.profile, "actor_kind", "")
     kind_val = raw_kind.value if hasattr(raw_kind, "value") else str(raw_kind)
     svc_val = resolved.profile.service_identity
@@ -222,6 +232,15 @@ async def require_human_contributor(
         or getattr(resolved.profile, "email", None),
     )
     await session.rollback()
+    if request is not None and result is not None and rate_control is not None:
+        if request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+            await enforce_admin_mutation_rate_limit(
+                request=request, result=result, service=rate_control,
+            )
+        else:
+            await enforce_authorization_read_rate_limit(
+                request=request, result=result, service=rate_control,
+            )
     if principal.kind != "human":
         raise StructuredHTTPException(
             status_code=403,

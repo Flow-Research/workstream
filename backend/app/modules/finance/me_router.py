@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+import time
 from typing import Annotated
 from uuid import UUID
 
@@ -63,24 +64,38 @@ async def get_my_earnings_summary(
     return ContributorEarningsSummaryResponse(**asdict(summary))
 
 
+_BANK_DIRECTORY_CACHE_TTL_SECONDS = 600.0
+
+
 @router.get("/banks", response_model=BankDirectoryResponse)
 async def get_supported_banks(
+    request: Request,
     _actor: Annotated[FinanceCallerPrincipal, Depends(require_human_contributor)],
     payout_adapter: Annotated[FinancePayoutAdapter, Depends(get_finance_payout_adapter)],
 ) -> BankDirectoryResponse:
-    """List active supported NGN banks from the payout provider directory."""
+    """List active supported NGN banks from the payout provider directory (10-min app cache)."""
+    now = time.monotonic()
+    cached = getattr(request.app.state, "_finance_bank_directory_cache", None)
+    if cached is not None:
+        expires_at, cached_items = cached
+        if now < expires_at:
+            return BankDirectoryResponse(items=cached_items)
     try:
         banks = await list_supported_banks(payout_adapter)
     except FinanceError as exc:
         raise finance_http_error(exc) from None
-    return BankDirectoryResponse(
-        items=[
-            BankDirectoryItemResponse(
-                bank_code=b.bank_code, bank_name=b.bank_name, currency=b.currency
-            )
-            for b in banks
-        ]
-    )
+    items = [
+        BankDirectoryItemResponse(
+            bank_code=b.bank_code, bank_name=b.bank_name, currency=b.currency
+        )
+        for b in banks
+    ]
+    if items:
+        request.app.state._finance_bank_directory_cache = (
+            now + _BANK_DIRECTORY_CACHE_TTL_SECONDS,
+            items,
+        )
+    return BankDirectoryResponse(items=items)
 
 
 @router.get("/bank-accounts", response_model=ContributorBankAccountListResponse)

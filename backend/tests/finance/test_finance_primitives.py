@@ -243,10 +243,66 @@ async def test_require_human_contributor_reads_orm_fields_before_rollback() -> N
         identity_link=_ExpiringORM({"id": str(link_id)}),
     )
 
-    principal = await require_human_contributor(resolved=resolved, session=_Session())
+    principal = await require_human_contributor(
+        request=None, result=None, rate_control=None, resolved=resolved, session=_Session(),
+    )
     assert state["rolled_back"] is True
     assert principal.actor_id == actor_id
     assert principal.identity_link_id == link_id
     assert principal.kind == "human"
     assert principal.display_name == "Live Contributor"
     assert principal.email == "contributor@example.test"
+
+
+@pytest.mark.asyncio
+async def test_finance_me_rate_limit_and_bank_directory_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify per-actor rate limits on /finance/me/* and 10-min app-state bank caching."""
+    from types import SimpleNamespace
+
+    from app.api.deps import finance as finance_deps
+    from app.interfaces.finance_payout import BankDirectoryEntry
+    from app.modules.finance import me_router
+
+    seen_scopes: list[str] = []
+
+    async def _fake_read(**_kwargs) -> None:
+        seen_scopes.append("read")
+
+    async def _fake_write(**_kwargs) -> None:
+        seen_scopes.append("write")
+
+    monkeypatch.setattr(finance_deps, "enforce_authorization_read_rate_limit", _fake_read)
+    monkeypatch.setattr(finance_deps, "enforce_admin_mutation_rate_limit", _fake_write)
+
+    class _Session:
+        async def rollback(self) -> None:
+            return None
+
+    actor_id, link_id = new_record_id(), new_record_id()
+    resolved = SimpleNamespace(
+        profile=SimpleNamespace(
+            id=str(actor_id), actor_kind="human", service_identity=None,
+            display_name="Beta", contact_email="beta@example.test",
+        ),
+        identity_link=SimpleNamespace(id=str(link_id)),
+    )
+    for method in ("GET", "POST"):
+        req = SimpleNamespace(method=method)
+        await finance_deps.require_human_contributor(
+            request=req, result=object(), rate_control=object(), resolved=resolved, session=_Session(),
+        )
+    assert seen_scopes == ["read", "write"]
+
+    adapter_calls = 0
+
+    class _FakeAdapter:
+        async def list_banks(self, *, country: str = "nigeria", currency: str = "NGN"):
+            nonlocal adapter_calls
+            adapter_calls += 1
+            return [BankDirectoryEntry(bank_code="058", bank_name="GTBank", currency="NGN", active=True)]
+
+    req = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
+    first = await me_router.get_supported_banks(req, None, _FakeAdapter())
+    second = await me_router.get_supported_banks(req, None, _FakeAdapter())
+    assert len(first.items) == 1 and first.items[0].bank_code == "058"
+    assert len(second.items) == 1 and adapter_calls == 1
