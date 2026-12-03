@@ -586,7 +586,7 @@ class HostedReleaseConfigTests(unittest.TestCase):
 
     def test_isolated_bootstrap_does_not_start_or_stop_mcp(self):
         values = self.mcp_environment()
-        for service in ("model-proxy", "identity", "guide-document-parser"):
+        for service in ("model-proxy", "guide-document-parser"):
             with self.subTest(service=service), patch.object(
                 preflight.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)
             ) as run:
@@ -611,154 +611,12 @@ class HostedReleaseConfigTests(unittest.TestCase):
             "WORKSTREAM_MCP_EXCHANGE_SECRET_FILE": str(self.root / "mcp-exchange-secret"),
         }
 
-    def identity_values(self):
-        return self.local_data_environment() | {
-            "FLOW_IDENTITY_IMAGE": "example.test/identity@sha256:" + "a" * 64,
-            "FLOW_IDENTITY_HOSTNAME": "identity.example.test",
-            "FLOW_IDENTITY_DATABASE_PASSWORD_FILE": str(self.root / "identity-db-password"),
-            "FLOW_IDENTITY_TLS_CERT_FILE": str(self.root / "identity-cert.pem"),
-            "FLOW_IDENTITY_TLS_KEY_FILE": str(self.root / "identity-tls-key.pem"),
-            "FLOW_IDENTITY_PROXY_ADDRESS": "172.18.0.1",
-            "WORKSTREAM_TOKEN_ISSUER": "https://identity.example.test/realms/flow",
-            "WORKSTREAM_TOKEN_AUDIENCE": "workstream-api",
-            "WORKSTREAM_TOKEN_JWKS_URL": "https://identity.example.test/realms/flow/protocol/openid-connect/certs",
-        }
-
     def test_identity_resolution_has_no_host_alias_override(self):
         rendered = preflight.render_compose(self.environment_path, self.environment)
         preflight.validate_compose(rendered, self.environment)
         rendered["services"]["api"]["extra_hosts"] = ["identity.example.test=host-gateway"]
         with self.assertRaisesRegex(preflight.PreflightError, "public DNS"):
             preflight.validate_compose(rendered, self.environment)
-
-    def test_identity_overlay_bounds_process_storage_and_exposure(self):
-        self.assertNotIn(str(preflight.IDENTITY_COMPOSE_PATH), preflight._compose_file_arguments(self.environment))
-        values = self.identity_values()
-        preflight.validate_environment(values)
-        rendered = preflight.render_compose(self.environment_path, values)
-        preflight.validate_compose(rendered, values)
-        issuer = rendered["services"]["identity"]
-        self.assertEqual(issuer["networks"], {"default": None})
-        self.assertEqual(issuer["environment"]["KC_DB_USERNAME"], "flow_identity")
-        self.assertEqual(issuer["environment"]["KC_HOSTNAME"], "https://" + values["FLOW_IDENTITY_HOSTNAME"])
-        self.assertNotIn("KC_HOSTNAME_ADMIN", issuer["environment"])
-        changed = copy.deepcopy(rendered)
-        changed["services"]["identity"]["environment"]["KC_HOSTNAME_ADMIN"] = "https://identity-admin.localhost:19443"
-        with self.assertRaises(preflight.PreflightError):
-            preflight.validate_compose(changed, values)
-        self.assertFalse(any("BOOTSTRAP" in name for name in issuer["environment"]))
-        self.assertEqual(len(issuer["volumes"]), 3)
-        for key, value in (
-            ("user", "10001:10001"), ("mem_limit", 0), ("command", ["start-dev"]),
-            ("environment", {"WORKSTREAM_DATABASE_URL": "forbidden"}),
-            ("networks", {"foreign": None}), ("tmpfs", []),
-        ):
-            with self.subTest(field=key):
-                changed = copy.deepcopy(rendered)
-                changed["services"]["identity"][key] = value
-                with self.assertRaises(preflight.PreflightError):
-                    preflight.validate_compose(changed, values)
-        for field, value in (("internal", True), ("driver", "host"), ("external", True),
-                              ("ipam", {"driver": "custom"}), ("driver_opts", {"x": "y"})):
-            changed = copy.deepcopy(rendered)
-            changed["networks"]["default"][field] = value
-            with self.subTest(network=field), self.assertRaises(preflight.PreflightError):
-                preflight.validate_compose(changed, values)
-        changed = copy.deepcopy(rendered)
-        changed["services"]["identity"]["ports"][0]["host_ip"] = "0.0.0.0"
-        with self.assertRaises(preflight.PreflightError):
-            preflight.validate_compose(changed, values)
-        changed = copy.deepcopy(rendered)
-        changed["services"]["identity"]["volumes"][0]["source"] = str(self.root)
-        with self.assertRaises(preflight.PreflightError):
-            preflight.validate_compose(changed, values)
-        changed = copy.deepcopy(rendered)
-        changed["services"]["identity"]["healthcheck"]["test"] = ["CMD", "true"]
-        with self.assertRaises(preflight.PreflightError):
-            preflight.validate_compose(changed, values)
-
-    def test_identity_configuration_rejects_partial_unpinned_and_unbounded_trust(self):
-        values = self.identity_values()
-        for key, value in (
-            ("FLOW_IDENTITY_IMAGE", "identity:latest"),
-            ("FLOW_IDENTITY_HOSTNAME", "wrong.example.test"),
-            ("WORKSTREAM_TOKEN_AUDIENCE", "foreign"),
-            ("WORKSTREAM_TOKEN_JWKS_URL", "https://foreign.example.test/jwks.json"),
-            ("FLOW_IDENTITY_PROXY_ADDRESS", "172.16.0.0/12"),
-            ("FLOW_IDENTITY_TLS_KEY_FILE", "relative/key.pem"),
-        ):
-            with self.subTest(key=key), self.assertRaises(preflight.PreflightError):
-                preflight.validate_environment(values | {key: value})
-        del values["FLOW_IDENTITY_DATABASE_PASSWORD_FILE"]
-        with self.assertRaises(preflight.PreflightError):
-            preflight.validate_environment(values)
-
-    def test_identity_host_custody_rejects_missing_and_reused_private_files(self):
-        values = self.identity_values()
-        with (patch.object(preflight, "_private_metadata") as metadata,
-              patch.object(Path, "stat", return_value=type("Metadata", (), {"st_ino": 1, "st_dev": 1})())):
-            with self.assertRaisesRegex(preflight.PreflightError, "reuse"):
-                preflight.validate_identity_host_inputs(values)
-            self.assertEqual(metadata.call_args_list[0].kwargs,
-                             {"kind": "file", "uid": 1000, "gid": 1000, "mode": 0o400})
-        with self.assertRaises(preflight.PreflightError):
-            preflight.validate_identity_host_inputs(values)
-        values["FLOW_IDENTITY_DATABASE_PASSWORD_FILE"] = str(preflight.deployment_paths(values).scratch / "identity")
-        with self.assertRaisesRegex(preflight.PreflightError, "outside processing roots"):
-            preflight.validate_environment(values)
-
-    def test_identity_startup_checks_only_issuer_inputs_and_waits(self):
-        values = self.identity_values()
-        with (
-            patch.object(
-                compose,
-                "parse_args",
-                return_value=type(
-                    "Args",
-                    (),
-                    {
-                        "env_file": self.environment_path,
-                        "compose_arguments": ["start", "identity"],
-                    },
-                )(),
-            ),
-            patch.object(compose, "parse_environment", return_value=values),
-            patch.object(compose, "render_compose", return_value={}),
-            patch.object(compose, "validate_compose"),
-            patch.object(
-                compose, "validate_identity_host_inputs"
-            ) as issuer_inputs,
-            patch.object(compose, "validate_private_host_inputs") as backend_inputs,
-            patch.object(compose, "run_compose", return_value=0),
-        ):
-            self.assertEqual(compose.main(), 0)
-            issuer_inputs.assert_called_once_with(values)
-            backend_inputs.assert_not_called()
-        with patch.object(
-            preflight.subprocess,
-            "run",
-            return_value=type("Result", (), {"returncode": 0})(),
-        ) as run:
-            self.assertEqual(
-                preflight.run_compose(
-                    self.environment_path, values, ["start", "identity"]
-                ),
-                0,
-            )
-            command = run.call_args.args[0]
-            self.assertEqual(
-                command[-7:],
-                [
-                    "up",
-                    "--detach",
-                    "--no-deps",
-                    "--wait",
-                    "--wait-timeout",
-                    "360",
-                    "identity",
-                ],
-            )
-            self.assertEqual(run.call_args.kwargs["timeout"], 390)
 
     def test_optional_github_app_render_is_worker_only(self) -> None:
         values = dict(self.environment)

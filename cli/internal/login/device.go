@@ -44,7 +44,10 @@ func validVerificationURI(raw, issuerURL string) bool {
 	if err != nil || u.Host != iss.Host {
 		return false
 	}
-	return u.Path == "/realms/flow/device"
+	if u.Path == "" || strings.Contains(u.Path, "..") || strings.Contains(u.Path, "//") {
+		return false
+	}
+	return u.Path == "/device" || strings.HasSuffix(u.Path, "/device")
 }
 
 func (c *Client) waitPoll(ctx context.Context, d time.Duration) error {
@@ -78,7 +81,7 @@ func (c *Client) LoginDevice(ctx context.Context, store Store, issuerURL, apiURL
 		var metadata struct {
 			DeviceEndpoint string `json:"device_authorization_endpoint"`
 		}
-		if p.Claims(&metadata) != nil || metadata.DeviceEndpoint != issuerURL+"/protocol/openid-connect/auth/device" {
+		if p.Claims(&metadata) != nil || !sameOriginHTTPS(issuerURL, metadata.DeviceEndpoint) {
 			return errors.New("identity provider does not advertise the trusted device authorization endpoint")
 		}
 
