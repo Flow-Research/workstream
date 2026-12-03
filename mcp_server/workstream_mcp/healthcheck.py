@@ -17,7 +17,13 @@ def main() -> None:
         "http://127.0.0.1:8080/.well-known/oauth-protected-resource/mcp", timeout=2,
     ) as response:
         metadata = json.loads(response.read(8193))
-    if metadata.get("resource") != resource or metadata.get("authorization_servers") != [issuer]:
+    servers = metadata.get("authorization_servers")
+    normalized = (
+        [s.rstrip("/") if isinstance(s, str) else s for s in servers]
+        if isinstance(servers, list)
+        else None
+    )
+    if metadata.get("resource") != resource or normalized != [issuer.rstrip("/")]:
         raise RuntimeError("MCP metadata is inconsistent")
     try:
         with urlopen(Request("http://127.0.0.1:8080/mcp", data=b"{}"), timeout=2):  # noqa: S310
