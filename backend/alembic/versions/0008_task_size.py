@@ -71,7 +71,7 @@ BEGIN
   IF NEW.status<>'committed' THEN RETURN NEW; END IF;
   IF TG_OP='UPDATE' AND OLD.status='committed' THEN RETURN NEW; END IF;
   SELECT task_size INTO actual_size FROM public.workstream_tasks WHERE id=NEW.task_id;
-  original := CASE WHEN NEW.action_id='task.claim' THEN NEW.response->'task' ELSE NEW.response END;
+  original := CASE WHEN NEW.action_id IN ('task.claim', 'task.skip') THEN NEW.response->'task' ELSE NEW.response END;
   IF actual_size IS NULL OR jsonb_typeof(original->'task_size') IS DISTINCT FROM 'string'
      OR original->>'task_size' IS DISTINCT FROM actual_size THEN
     RAISE EXCEPTION 'new task commands must record the exact size' USING ERRCODE='23514';
