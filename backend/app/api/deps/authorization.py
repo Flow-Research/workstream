@@ -510,12 +510,14 @@ async def find_active_finance_authority_grant_id(
     actor_profile_id: UUID,
     *,
     project_id: UUID | None = None,
+    identity_link_id: UUID | None = None,
 ) -> UUID | None:
     """Return the active finance_authority AdminRoleGrant.id covering system or project."""
     return await AdminAuthorizationRepository(session).find_active_admin_grant_id(
         actor_profile_id=actor_profile_id,
         role="finance_authority",
         project_id=project_id,
+        identity_link_id=identity_link_id,
     )
 
 
@@ -524,11 +526,15 @@ async def has_active_finance_authority_grant(
     actor_profile_id: UUID,
     *,
     project_id: UUID | None = None,
+    identity_link_id: UUID | None = None,
 ) -> bool:
     """Check active human finance_authority grant via the canonical AUTH repository."""
     return (
         await find_active_finance_authority_grant_id(
-            session, actor_profile_id, project_id=project_id
+            session,
+            actor_profile_id,
+            project_id=project_id,
+            identity_link_id=identity_link_id,
         )
         is not None
     )

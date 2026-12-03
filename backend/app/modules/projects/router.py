@@ -20,6 +20,7 @@ from app.adapters.auth import (
     guide_document_upload_authorization_service,
     upload_credential_auth_context,
 )
+from app.api.deps.api_controls import enforce_admin_mutation_rate_limit
 from app.api.deps.auth import (
     bearer_scheme,
     get_application_auth_verifier,
@@ -271,6 +272,7 @@ def guide_document_upload_command(
     "/{project_id}/guides/{guide_id}/documents/{document_id}/upload-authorizations",
     response_model=GuideDocumentUploadAuthorizationResponse,
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(enforce_admin_mutation_rate_limit)],
     openapi_extra={"x-workstream-action-id": ActionId.ARTIFACT_GUIDE_SOURCE_INGEST.value},
     responses={
         401: {"model": ApiErrorResponse, "description": "Flow authentication required"},
@@ -309,24 +311,24 @@ async def authorize_guide_document_upload(
                 error_code="guide_document_not_found",
                 error_message="Guide document not found.",
             )
-        if payload.media_type != target.media_type:
-            await session.rollback()
-            raise StructuredHTTPException(
-                status_code=422,
-                detail="Guide document media_type does not match declared document",
-                error_code="guide_document_invalid",
-                error_message="Guide document media_type does not match the declared document.",
-            )
-        max_doc = min(settings.artifact_maximum_bytes, settings.project_agent_max_document_bytes)
-        limit = min(max_doc, settings.project_agent_max_total_document_bytes - target.other_document_bytes)
-        if limit <= 0 or payload.byte_count > limit:
-            await session.rollback()
-            raise StructuredHTTPException(
-                status_code=413,
-                detail="Guide document exceeds byte limit",
-                error_code="guide_document_too_large",
-                error_message="Guide document exceeds the maximum permitted byte limit.",
-            )
+        def _validate_target() -> None:
+            if payload.media_type != target.media_type:
+                raise StructuredHTTPException(
+                    status_code=422,
+                    detail="Guide document media_type does not match declared document",
+                    error_code="guide_document_invalid",
+                    error_message="Guide document media_type does not match the declared document.",
+                )
+            max_doc = min(settings.artifact_maximum_bytes, settings.project_agent_max_document_bytes)
+            limit = min(max_doc, settings.project_agent_max_total_document_bytes - target.other_document_bytes)
+            if limit <= 0 or payload.byte_count > limit:
+                raise StructuredHTTPException(
+                    status_code=413,
+                    detail="Guide document exceeds byte limit",
+                    error_code="guide_document_too_large",
+                    error_message="Guide document exceeds the maximum permitted byte limit.",
+                )
+
         issued = await guide_document_upload_authorization_service(session, context).issue_or_rotate(
             project_id=project_id,
             guide_id=guide_id,
@@ -336,8 +338,12 @@ async def authorize_guide_document_upload(
             media_type=payload.media_type,
             byte_count=payload.byte_count,
             sha256=payload.sha256,
+            validate_target=_validate_target,
         )
         await session.commit()
+    except StructuredHTTPException:
+        await session.rollback()
+        raise
     except GuideUploadAuthorizationAuthorityDenied as exc:
         await session.rollback()
         raise StructuredHTTPException(

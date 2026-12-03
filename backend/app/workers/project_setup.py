@@ -4,7 +4,7 @@ from functools import partial
 from pathlib import Path
 
 from celery.utils.log import get_task_logger
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from app.db.session import worker_session_factory
 
 from app.adapters.artifacts import guide_document_access_runtime, guide_document_manifest_port
 from app.adapters.auth import (
@@ -28,7 +28,6 @@ from app.adapters.projects import (
     project_guide_document_tools_factory,
 )
 from app.core.config import get_settings
-from app.db.session import get_database_url
 from app.modules.projects.api.guide_compilation import (
     ProjectGuideCompilationDelivery,
     ProjectGuideCompilationDeliveryError,
@@ -108,10 +107,10 @@ def run_project_guide_compilation(
 
 async def _run_project_guide_compilation(delivery: ProjectGuideCompilationDelivery) -> dict:
     """Own the worker connection lifecycle and return only bounded failures."""
-    engine = create_async_engine(get_database_url(), pool_pre_ping=True)
     try:
-        coordinator = await _coordinator(async_sessionmaker(engine, expire_on_commit=False))
-        return await coordinator.run(delivery)
+        async with worker_session_factory() as session_factory:
+            coordinator = await _coordinator(session_factory)
+            return await coordinator.run(delivery)
     except ProjectGuideCompilationDeliveryError:
         return {"status": "delivery_rejected", "error_code": "stale_compilation_delivery"}
     except Exception:
@@ -122,8 +121,6 @@ async def _run_project_guide_compilation(delivery: ProjectGuideCompilationDelive
             "status": "compilation_unavailable",
             "error_code": "project_guide_compilation_unavailable",
         }
-    finally:
-        await engine.dispose()
 
 
 @celery_app.task(name="workstream.project_setup.cleanup_runtime_resources")
@@ -136,12 +133,9 @@ async def _cleanup_guide_runtime_resources():
     """Keep SDK and PROJECTS internals behind their public composition boundaries."""
     from app.adapters.projects import cleanup_project_guide_runtime_resources
     cleanup_adapters = create_guide_runtime_cleanup_factory()
-    engine = create_async_engine(get_database_url(), pool_pre_ping=True)
-    try:
+    async with worker_session_factory() as session_factory:
         return await cleanup_project_guide_runtime_resources(
-            async_sessionmaker(engine, expire_on_commit=False),
+            session_factory,
             retained_runtime_key=RETAINED_OPENAI_GUIDE_RUNTIME_KEY,
             cleanup_adapter_factory=cleanup_adapters,
         )
-    finally:
-        await engine.dispose()

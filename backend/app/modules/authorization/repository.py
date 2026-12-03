@@ -217,8 +217,15 @@ class AdminAuthorizationRepository:
         actor_profile_id: UUID,
         role: str,
         project_id: UUID | None = None,
+        identity_link_id: UUID | None = None,
     ) -> UUID | None:
         """Return an active AdminRoleGrant.id covering system (when project_id=None) or project."""
+        link_conditions = [
+            ActorIdentityLink.actor_profile_id == ActorProfile.id,
+            ActorIdentityLink.status == "active",
+        ]
+        if identity_link_id is not None:
+            link_conditions.append(ActorIdentityLink.id == str(identity_link_id))
         stmt = (
             select(AdminRoleGrant.id)
             .join(ActorProfile, ActorProfile.id == AdminRoleGrant.target_actor_profile_id)
@@ -228,12 +235,7 @@ class AdminAuthorizationRepository:
                 AdminRoleGrant.status == "active",
                 ActorProfile.actor_kind == "human",
                 ActorProfile.status == "active",
-                exists(
-                    select(ActorIdentityLink.id).where(
-                        ActorIdentityLink.actor_profile_id == ActorProfile.id,
-                        ActorIdentityLink.status == "active",
-                    )
-                ),
+                exists(select(ActorIdentityLink.id).where(*link_conditions)),
             )
             .limit(1)
         )
@@ -253,11 +255,15 @@ class AdminAuthorizationRepository:
         actor_profile_id: UUID,
         role: str,
         project_id: UUID | None = None,
+        identity_link_id: UUID | None = None,
     ) -> bool:
         """Return True if an active human actor holds a system or matching-project grant."""
         return (
             await self.find_active_admin_grant_id(
-                actor_profile_id=actor_profile_id, role=role, project_id=project_id
+                actor_profile_id=actor_profile_id,
+                role=role,
+                project_id=project_id,
+                identity_link_id=identity_link_id,
             )
             is not None
         )

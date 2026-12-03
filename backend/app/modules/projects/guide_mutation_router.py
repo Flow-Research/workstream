@@ -33,7 +33,13 @@ from app.modules.projects.schemas import (
 from app.modules.projects.service import ProjectServiceError
 from app.schemas.auth import AuthVerificationResult
 
-router = APIRouter(prefix="/projects", tags=["projects"])
+from app.api.deps.api_controls import enforce_authenticated_api_rate_limit
+
+router = APIRouter(
+    prefix="/projects",
+    tags=["projects"],
+    dependencies=[Depends(enforce_authenticated_api_rate_limit)],
+)
 
 
 async def guide_authorization_actor(

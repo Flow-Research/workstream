@@ -18,6 +18,10 @@ from app.adapters.reviews import (
     review_decision_service,
     review_packet_stream_errors,
 )
+from app.api.deps.api_controls import (
+    enforce_admin_mutation_rate_limit,
+    enforce_authorization_read_rate_limit,
+)
 from app.api.deps.auth import bearer_scheme, get_application_auth_verifier, unauthorized
 from app.api.deps.authorization import resolve_authorization_actor
 from app.api.deps.rate_controls import get_rate_control_service
@@ -75,12 +79,24 @@ async def _authenticate_human(
         raise unauthorized("Invalid bearer token", error_code="invalid_token") from exc
     async with get_session_factory()() as session:
         resolved = await resolve_authorization_actor(request, verified, session, rate_control)
-    if resolved.profile.actor_kind != "human" or resolved.profile.status != "active":
+    if (
+        resolved.profile.actor_kind != "human"
+        or resolved.profile.status != "active"
+        or resolved.identity_link.status != "active"
+    ):
         raise StructuredHTTPException(
             status_code=403,
             detail="forbidden",
             error_code="forbidden",
             error_message="Active human actor identity is required.",
+        )
+    if request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+        await enforce_admin_mutation_rate_limit(
+            request=request, result=verified, service=rate_control,
+        )
+    else:
+        await enforce_authorization_read_rate_limit(
+            request=request, result=verified, service=rate_control,
         )
     return resolved
 

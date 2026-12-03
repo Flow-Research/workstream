@@ -37,51 +37,60 @@ class SqlAlchemyGuideDocumentManifest:
         )
 
     async def versions(self, project_id: UUID, sources: tuple[ProjectGuideDocumentSource, ...]) -> tuple[GuideDocumentVersion, ...]:
-        """Shared exact committed-original resolution for setup and assigned work."""
+        """Shared exact committed-original resolution for setup and assigned work (batched)."""
+        if not sources:
+            return ()
+        source_item_ids = [str(item.source_item_id) for item in sources]
+        rows = (await self._session.execute(
+            select(ArtifactPutAttempt, ArtifactReplica, ArtifactContent)
+            .select_from(ArtifactPutAttempt)
+            .join(ArtifactReplica, ArtifactReplica.id == ArtifactPutAttempt.replica_id)
+            .join(ArtifactContent, ArtifactContent.id == ArtifactReplica.content_id)
+            .where(
+                ArtifactPutAttempt.guide_source_item_id.in_(source_item_ids),
+                ArtifactPutAttempt.producer_request_type == "guide",
+                ArtifactPutAttempt.logical_role.is_(None),
+                ArtifactPutAttempt.project_id == str(project_id),
+                ArtifactPutAttempt.status == "object_confirmed",
+                or_(
+                    and_(ArtifactPutAttempt.terminal_result_code == "document_stored",
+                        select(ArtifactOperationReceipt.id).where(
+                            ArtifactOperationReceipt.id == ArtifactPutAttempt.receipt_id,
+                            ArtifactOperationReceipt.put_attempt_id == ArtifactPutAttempt.id,
+                            ArtifactOperationReceipt.guide_source_item_id == ArtifactPutAttempt.guide_source_item_id,
+                            ArtifactOperationReceipt.replica_id == ArtifactReplica.id,
+                            ArtifactOperationReceipt.request_digest == ArtifactPutAttempt.request_digest,
+                            ArtifactOperationReceipt.provider_object_ref == ArtifactReplica.provider_object_ref,
+                            ArtifactOperationReceipt.outcome == "document_stored",
+                        ).exists()),
+                    and_(ArtifactPutAttempt.terminal_result_code == "document_stored_observed",
+                        ArtifactPutAttempt.receipt_id.is_(None),
+                        select(ArtifactPutObservationReceipt.id).where(
+                            ArtifactPutObservationReceipt.put_attempt_id == ArtifactPutAttempt.id,
+                            ArtifactPutObservationReceipt.execution_generation == ArtifactPutAttempt.execution_generation,
+                            ArtifactPutObservationReceipt.outcome == "observed_confirmed",
+                            ArtifactPutObservationReceipt.expected_sha256 == ArtifactPutAttempt.sha256,
+                            ArtifactPutObservationReceipt.observed_sha256 == ArtifactPutAttempt.sha256,
+                            ArtifactPutObservationReceipt.expected_byte_count == ArtifactPutAttempt.byte_count,
+                            ArtifactPutObservationReceipt.observed_byte_count == ArtifactPutAttempt.byte_count,
+                        ).exists()),
+                ),
+                ArtifactReplica.integrity_state != "invalid",
+                ArtifactReplica.availability_state.in_(("unknown", "available")),
+                ArtifactPutAttempt.terminal_result_code.in_(("document_stored", "document_stored_observed")),
+            )
+        )).all()
+        by_source_item: dict[str, list[tuple[ArtifactPutAttempt, ArtifactReplica, ArtifactContent]]] = {}
+        for attempt, replica, content in rows:
+            by_source_item.setdefault(str(attempt.guide_source_item_id), []).append(
+                (attempt, replica, content)
+            )
         documents = []
         for item in sources:
-            row = (await self._session.execute(
-                select(ArtifactPutAttempt, ArtifactReplica, ArtifactContent)
-                .select_from(ArtifactPutAttempt)
-                .join(ArtifactReplica, ArtifactReplica.id == ArtifactPutAttempt.replica_id)
-                .join(ArtifactContent, ArtifactContent.id == ArtifactReplica.content_id)
-                .where(
-                    ArtifactPutAttempt.guide_source_item_id == str(item.source_item_id),
-                    ArtifactPutAttempt.producer_request_type == "guide",
-                    ArtifactPutAttempt.logical_role.is_(None),
-                    ArtifactPutAttempt.project_id == str(project_id),
-                    ArtifactPutAttempt.status == "object_confirmed",
-                    or_(
-                        and_(ArtifactPutAttempt.terminal_result_code == "document_stored",
-                            select(ArtifactOperationReceipt.id).where(
-                                ArtifactOperationReceipt.id == ArtifactPutAttempt.receipt_id,
-                                ArtifactOperationReceipt.put_attempt_id == ArtifactPutAttempt.id,
-                                ArtifactOperationReceipt.guide_source_item_id == str(item.source_item_id),
-                                ArtifactOperationReceipt.replica_id == ArtifactReplica.id,
-                                ArtifactOperationReceipt.request_digest == ArtifactPutAttempt.request_digest,
-                                ArtifactOperationReceipt.provider_object_ref == ArtifactReplica.provider_object_ref,
-                                ArtifactOperationReceipt.outcome == "document_stored",
-                            ).exists()),
-                        and_(ArtifactPutAttempt.terminal_result_code == "document_stored_observed",
-                            ArtifactPutAttempt.receipt_id.is_(None),
-                            select(ArtifactPutObservationReceipt.id).where(
-                                ArtifactPutObservationReceipt.put_attempt_id == ArtifactPutAttempt.id,
-                                ArtifactPutObservationReceipt.execution_generation == ArtifactPutAttempt.execution_generation,
-                                ArtifactPutObservationReceipt.outcome == "observed_confirmed",
-                                ArtifactPutObservationReceipt.expected_sha256 == ArtifactPutAttempt.sha256,
-                                ArtifactPutObservationReceipt.observed_sha256 == ArtifactPutAttempt.sha256,
-                                ArtifactPutObservationReceipt.expected_byte_count == ArtifactPutAttempt.byte_count,
-                                ArtifactPutObservationReceipt.observed_byte_count == ArtifactPutAttempt.byte_count,
-                            ).exists()),
-                    ),
-                    ArtifactReplica.integrity_state != "invalid",
-                    ArtifactReplica.availability_state.in_(("unknown", "available")),
-                    ArtifactPutAttempt.terminal_result_code.in_(("document_stored", "document_stored_observed")),
-                )
-            )).one_or_none()
-            if row is None:
+            matches = by_source_item.get(str(item.source_item_id), [])
+            if len(matches) != 1:
                 raise GuideDocumentUnavailable("guide_documents_incomplete")
-            attempt, replica, content = row
+            attempt, replica, content = matches[0]
             if (
                 (item.sha256, item.byte_count, item.media_type)
                 != (attempt.sha256, attempt.byte_count, attempt.media_type)

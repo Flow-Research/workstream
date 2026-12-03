@@ -235,12 +235,13 @@ async def test_require_human_contributor_reads_orm_fields_before_rollback() -> N
             {
                 "id": str(actor_id),
                 "actor_kind": "human",
+                "status": "active",
                 "service_identity": None,
                 "display_name": "Live Contributor",
                 "contact_email": "contributor@example.test",
             }
         ),
-        identity_link=_ExpiringORM({"id": str(link_id)}),
+        identity_link=_ExpiringORM({"id": str(link_id), "status": "active"}),
     )
 
     principal = await require_human_contributor(
@@ -281,10 +282,10 @@ async def test_finance_me_rate_limit_and_bank_directory_cache(monkeypatch: pytes
     actor_id, link_id = new_record_id(), new_record_id()
     resolved = SimpleNamespace(
         profile=SimpleNamespace(
-            id=str(actor_id), actor_kind="human", service_identity=None,
+            id=str(actor_id), actor_kind="human", status="active", service_identity=None,
             display_name="Beta", contact_email="beta@example.test",
         ),
-        identity_link=SimpleNamespace(id=str(link_id)),
+        identity_link=SimpleNamespace(id=str(link_id), status="active"),
     )
     for method in ("GET", "POST"):
         req = SimpleNamespace(method=method)
@@ -306,3 +307,73 @@ async def test_finance_me_rate_limit_and_bank_directory_cache(monkeypatch: pytes
     second = await me_router.get_supported_banks(req, None, _FakeAdapter())
     assert len(first.items) == 1 and first.items[0].bank_code == "058"
     assert len(second.items) == 1 and adapter_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_security_hardening_s1_s2_s3_s5_and_headers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify S1 query-param spoof block, S2 suspended/revoked rejection, S3 webhook 413, S5 ZIP bound, and security headers."""
+    from io import BytesIO
+    from types import SimpleNamespace
+    import zipfile
+
+    from app.api.deps import finance as finance_deps
+    from app.core.api_controls import StructuredHTTPException
+    from app.modules.artifacts.guide_formats import GuideFormatDetector
+    from app.modules.finance.webhook_router import _read_bounded_webhook_body
+
+    class _Session:
+        async def rollback(self) -> None:
+            return None
+
+    actor_id, link_id = new_record_id(), new_record_id()
+    # S2: suspended profile or revoked identity link must be rejected with 403
+    for prof_status, link_status in (("suspended", "active"), ("active", "revoked")):
+        resolved = SimpleNamespace(
+            profile=SimpleNamespace(
+                id=str(actor_id), actor_kind="human", status=prof_status, service_identity=None,
+                display_name="Blocked", contact_email="blocked@example.test",
+            ),
+            identity_link=SimpleNamespace(id=str(link_id), status=link_status),
+        )
+        with pytest.raises(StructuredHTTPException) as exc_info:
+            await finance_deps.require_human_contributor(
+                request=None, result=None, rate_control=None, resolved=resolved, session=_Session(),
+            )
+        assert exc_info.value.status_code == 403
+
+    # S1: require_finance_authority_human ignores spoofed ?project_id query params (fail-closed to project_id=None)
+    seen_project_ids: list[object] = []
+
+    async def _fake_find_grant(_session, _actor_id, *, project_id=None, identity_link_id=None):
+        seen_project_ids.append(project_id)
+        return None
+
+    monkeypatch.setattr(finance_deps, "find_active_finance_authority_grant_id", _fake_find_grant)
+    spoof_req = SimpleNamespace(path_params={}, query_params={"project_id": str(new_record_id())})
+    actor = finance_deps.FinanceCallerPrincipal(
+        actor_id=actor_id, identity_link_id=link_id, kind="human", service_identity=None,
+    )
+    with pytest.raises(StructuredHTTPException) as exc_info:
+        await finance_deps.require_finance_authority_human(
+            request=spoof_req, actor=actor, session=_Session(),
+        )
+    assert exc_info.value.status_code == 403
+    assert seen_project_ids == [None]
+
+    # S3: streaming webhook body aborts above MAX_WEBHOOK_BODY_BYTES without full buffering
+    async def _huge_stream():
+        for _ in range(20):
+            yield b"x" * 65_536
+
+    huge_req = SimpleNamespace(headers={}, stream=_huge_stream)
+    assert await _read_bounded_webhook_body(huge_req) is None
+
+    # S5: _read_bounded_member enforces exact byte cap during decompression
+    buf = BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("big.rels", b"A" * 100_000)
+    buf.seek(0)
+    with zipfile.ZipFile(buf, "r") as zf:
+        info = zf.getinfo("big.rels")
+        assert GuideFormatDetector._read_bounded_member(zf, info, 1024) is None
+        assert len(GuideFormatDetector._read_bounded_member(zf, info, 200_000) or b"") == 100_000

@@ -959,32 +959,51 @@ class ReviewDecisionService:
         ).all()
 
         page_rows = rows[:limit]
-        items: list[ReviewChainItem] = []
-        for rev in page_rows:
-            f_rows = (
+        findings_by_review: dict[UUID, list[ReviewFinding]] = {}
+        resolutions_by_review: dict[UUID, list[FindingResolution]] = {}
+        responses_by_submission: dict[str, list[dict]] = {}
+        if page_rows:
+            review_ids = [rev.id for rev in page_rows]
+            submission_ids = list({rev.submission_id for rev in page_rows})
+            all_findings = (
                 await self._session.scalars(
                     select(ReviewFinding)
-                    .where(ReviewFinding.review_id == rev.id)
-                    .order_by(ReviewFinding.item_order.asc())
+                    .where(ReviewFinding.review_id.in_(review_ids))
+                    .order_by(ReviewFinding.review_id.asc(), ReviewFinding.item_order.asc())
                 )
             ).all()
-            r_rows = (
+            for f in all_findings:
+                findings_by_review.setdefault(f.review_id, []).append(f)
+
+            all_resolutions = (
                 await self._session.scalars(
                     select(FindingResolution)
-                    .where(FindingResolution.review_id == rev.id)
-                    .order_by(FindingResolution.item_order.asc())
+                    .where(FindingResolution.review_id.in_(review_ids))
+                    .order_by(FindingResolution.review_id.asc(), FindingResolution.item_order.asc())
                 )
             ).all()
-            resp_rows = (
+            for r in all_resolutions:
+                resolutions_by_review.setdefault(r.review_id, []).append(r)
+
+            all_responses = (
                 await self._session.execute(
                     text(
-                        "SELECT id, finding_id, item_order, response_text, created_at "
+                        "SELECT id, submission_id, finding_id, item_order, response_text, created_at "
                         "FROM public.submission_finding_responses "
-                        "WHERE submission_id = :sid ORDER BY item_order ASC"
+                        "WHERE submission_id = ANY(:sids) "
+                        "ORDER BY submission_id ASC, item_order ASC"
                     ),
-                    {"sid": rev.submission_id},
+                    {"sids": submission_ids},
                 )
             ).mappings().all()
+            for resp in all_responses:
+                responses_by_submission.setdefault(str(resp["submission_id"]), []).append(resp)
+
+        items: list[ReviewChainItem] = []
+        for rev in page_rows:
+            f_rows = findings_by_review.get(rev.id, ())
+            r_rows = resolutions_by_review.get(rev.id, ())
+            resp_rows = responses_by_submission.get(str(rev.submission_id), ())
             items.append(
                 ReviewChainItem(
                     review_id=rev.id,

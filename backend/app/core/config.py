@@ -85,6 +85,12 @@ class Settings(BaseSettings):
     ] = "production"
     auth_provider: Literal["dev", "flow"] = "flow"
     database_url: str | None = None
+    db_pool_size: int = Field(default=20, ge=1, le=200)
+    db_max_overflow: int = Field(default=20, ge=0, le=200)
+    db_pool_timeout_seconds: int = Field(default=30, ge=1, le=300)
+    db_pool_recycle_seconds: int = Field(default=1800, ge=60, le=86400)
+    db_command_timeout_seconds: float = Field(default=30.0, gt=0.0, le=600.0)
+    db_statement_timeout_ms: int = Field(default=30_000, ge=1000, le=600_000)
     source_instance_id: UUID | None = None
 
     @field_validator("source_instance_id", mode="before")

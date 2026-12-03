@@ -15,8 +15,9 @@ from app.api.routes.project_catalogue import router as project_catalogue_router
 from app.api.routes.compensation_fulfillment import router as compensation_fulfillment_router
 from app.adapters.finance import create_finance_router
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from app.api.deps.api_controls import enforce_read_only_api_rate_limit
 from app.api.routes.auth import actors_router
 from app.api.routes.health import router as health_router
 from app.modules.checkers.router import router as checkers_router
@@ -35,7 +36,11 @@ api_router.include_router(health_router, prefix="/api/v1")
 api_router.include_router(actors_router, prefix="/api/v1")
 api_router.include_router(contributor_reads_router, prefix="/api/v1")
 api_router.include_router(project_catalogue_router, prefix="/api/v1")
-api_router.include_router(authorization_router, prefix="/api/v1")
+api_router.include_router(
+    authorization_router,
+    prefix="/api/v1",
+    dependencies=[Depends(enforce_read_only_api_rate_limit)],
+)
 api_router.include_router(project_create_router, prefix="/api/v1")
 api_router.include_router(guide_mutation_router, prefix="/api/v1")
 api_router.include_router(policy_mutation_router, prefix="/api/v1")

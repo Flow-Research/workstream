@@ -269,6 +269,7 @@ class GuideDocumentUploadAuthorizationService:
         media_type: str,
         byte_count: int,
         sha256: str,
+        validate_target=None,
     ) -> IssuedGuideUploadAuthorization:
         """Authorize via ARTIFACT_GUIDE_SOURCE_INGEST and issue or rotate a single-use token."""
         self._require_transaction()
@@ -295,6 +296,8 @@ class GuideDocumentUploadAuthorizationService:
             sha256=sha256,
             metadata_sha256=metadata_sha256,
         )
+        if validate_target is not None:
+            validate_target()
         existing = await self._session.scalar(
             select(GuideDocumentUploadAuthorization)
             .where(

@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps.api_controls import enforce_authenticated_api_rate_limit
 from app.api.deps.auth import get_auth_verification_result
 from app.core.api_controls import StructuredHTTPException, invalid_page_cursor
 from app.db.session import get_db_session
@@ -69,7 +70,10 @@ async def _require_human_artifact_operator(
 router = APIRouter(
     prefix="/operator/artifacts",
     tags=["operator-artifacts"],
-    dependencies=[Depends(_require_human_artifact_operator)],
+    dependencies=[
+        Depends(_require_human_artifact_operator),
+        Depends(enforce_authenticated_api_rate_limit),
+    ],
 )
 
 

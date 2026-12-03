@@ -49,7 +49,7 @@ class JointLifecycleController:
     async def transition(self, command: LifecycleTransitionCommand) -> LifecycleTransitionReceipt:
         """Commit control, history and exact AUTH together, or let the caller roll back."""
         checked = LifecycleTransitionCommand.model_validate(command)
-        current = await self._fence.lock_controller()
+        current = await self._fence.lock_controller(exclusive=True)
         async with self._authorization.lock_scope(checked) as authority:
             history = await self._session.scalar(select(JointLifecycleTransition).where(
                 JointLifecycleTransition.operation_id == checked.operation_id,

@@ -3,7 +3,7 @@
 from uuid import UUID
 
 from celery.utils.log import get_task_logger
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from app.db.session import worker_session_factory
 
 from app.adapters.auth import post_policy_service_authority
 from app.adapters.projects import (
@@ -11,7 +11,6 @@ from app.adapters.projects import (
     pending_post_policy_approvals,
     project_post_policy_delivery_port,
 )
-from app.db.session import get_database_url
 from app.modules.projects.api.post_policy import PostPolicyDelivery
 from app.workers.async_runner import run_async_task
 from app.workers.celery_app import celery_app
@@ -47,17 +46,15 @@ def derive_post_policy(self, approval_operation_id):
 
 async def _derive(delivery: PostPolicyDelivery) -> dict:
     """Own SQL resources while the PROJECTS port owns authority and policy writes."""
-    engine = create_async_engine(get_database_url(), pool_pre_ping=True)
     try:
-        return await project_post_policy_delivery_port(
-            async_sessionmaker(engine, expire_on_commit=False),
-            authority=post_policy_service_authority,
-        ).run(delivery)
+        async with worker_session_factory() as session_factory:
+            return await project_post_policy_delivery_port(
+                session_factory,
+                authority=post_policy_service_authority,
+            ).run(delivery)
     except Exception:
         logger.warning("post-policy derivation unavailable")
         return {"status": "derivation_unavailable"}
-    finally:
-        await engine.dispose()
 
 
 @celery_app.task(name="workstream.project_setup.scan_post_policy_approvals", bind=True)
@@ -83,10 +80,9 @@ def scan_post_policy_approvals(self, after=None):
 
 async def _scan(after: UUID | None) -> dict:
     """Release metadata reads before broker calls; failed publication stays pending."""
-    engine = create_async_engine(get_database_url(), pool_pre_ping=True)
-    try:
+    async with worker_session_factory() as session_factory:
         candidates = await pending_post_policy_approvals(
-            async_sessionmaker(engine, expire_on_commit=False),
+            session_factory,
             after=after,
             limit=POST_POLICY_SCAN_PAGE_SIZE,
         )
@@ -100,5 +96,3 @@ async def _scan(after: UUID | None) -> dict:
             if len(candidates) == POST_POLICY_SCAN_PAGE_SIZE
             else None,
         }
-    finally:
-        await engine.dispose()

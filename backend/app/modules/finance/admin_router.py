@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps.finance import (
     FinanceCallerPrincipal,
+    authorize_finance_project_access,
     finance_http_error,
     get_finance_encryption_key,
     get_finance_payout_adapter,
@@ -19,6 +20,8 @@ from app.api.deps.finance import (
     get_finance_source_instance_id,
     get_fulfillment_currentness_port,
     require_finance_authority_human,
+    require_finance_human_identity,
+    require_system_finance_authority_human,
 )
 from app.core.api_controls import ApiErrorResponse, StructuredHTTPException
 from app.core.config import Settings
@@ -88,7 +91,7 @@ router = APIRouter(
 @router.get("/source-instances/{source_instance_id}", response_model=FinanceSourceResponse)
 async def get_source_instance(
     source_instance_id: UUID,
-    _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
+    _actor: Annotated[FinanceCallerPrincipal, Depends(require_system_finance_authority_human)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceSourceResponse:
     """Handle get source instance for Finance."""
@@ -117,7 +120,7 @@ async def configure_source_instance(
     source_instance_id: UUID,
     body: FinanceSourceConfigureRequest,
     response: Response,
-    actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
+    actor: Annotated[FinanceCallerPrincipal, Depends(require_system_finance_authority_human)],
     configured_source_id: Annotated[UUID, Depends(get_finance_source_instance_id)],
     settings: Annotated[Settings, Depends(get_finance_settings)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
@@ -167,7 +170,7 @@ async def configure_source_binding(
     binding_id: UUID,
     body: FinanceBindingConfigureRequest,
     response: Response,
-    _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
+    actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_human_identity)],
     currentness: Annotated[FulfillmentSourceCurrentnessPort, Depends(get_fulfillment_currentness_port)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceBindingResponse:
@@ -185,6 +188,7 @@ async def configure_source_binding(
                 enabled=body.enabled,
                 expected_revision=body.expected_revision,
             )
+            await authorize_finance_project_access(session, actor, row.project_id)
     except FinanceError as exc:
         raise finance_http_error(exc) from None
     response.status_code = 201 if created else 200
@@ -206,10 +210,11 @@ async def configure_source_binding(
 async def list_source_bindings(
     source_instance_id: UUID,
     project_id: UUID,
-    _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
+    actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_human_identity)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceBindingListResponse:
     """Handle list source bindings for Finance."""
+    await authorize_finance_project_access(session, actor, project_id)
     rows = await FinanceConfigService(session).list_source_bindings(
         source_instance_id=source_instance_id,
         project_id=project_id,
@@ -595,12 +600,13 @@ async def revoke_destination(
 @router.post("/rules/drafts", response_model=FinanceRuleResponse, status_code=201)
 async def create_rule_draft(
     body: FinanceRuleDraftCreateRequest,
-    _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
+    actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_human_identity)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceRuleResponse:
     """Handle create rule draft for Finance."""
     try:
         async with session.begin():
+            await authorize_finance_project_access(session, actor, body.project_id)
             row = await FinanceConfigService(session).create_rule_draft(
                 source_instance_id=body.source_instance_id,
                 project_id=body.project_id,
@@ -629,12 +635,21 @@ async def create_rule_draft(
 async def update_rule_draft(
     rule_id: UUID,
     body: FinanceRuleDraftUpdateRequest,
-    _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
+    actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_human_identity)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceRuleResponse:
     """Handle update rule draft for Finance."""
     try:
         async with session.begin():
+            existing = await session.get(FinanceRuleVersion, rule_id)
+            if existing is None:
+                raise StructuredHTTPException(
+                    status_code=404,
+                    detail="Rule not found.",
+                    error_code="rule_not_found",
+                    error_message="Rule not found.",
+                )
+            await authorize_finance_project_access(session, actor, existing.project_id)
             row = await FinanceConfigService(session).update_rule_draft(
                 rule_id=rule_id,
                 expected_revision=body.expected_revision,
@@ -661,12 +676,21 @@ async def update_rule_draft(
 async def publish_rule(
     rule_id: UUID,
     body: FinanceRulePublishRequest,
-    _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
+    actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_human_identity)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceRuleResponse:
     """Handle publish rule for Finance."""
     try:
         async with session.begin():
+            existing = await session.get(FinanceRuleVersion, rule_id)
+            if existing is None:
+                raise StructuredHTTPException(
+                    status_code=404,
+                    detail="Rule not found.",
+                    error_code="rule_not_found",
+                    error_message="Rule not found.",
+                )
+            await authorize_finance_project_access(session, actor, existing.project_id)
             row = await FinanceConfigService(session).publish_rule(
                 rule_id=rule_id,
                 expected_revision=body.expected_revision,
@@ -691,7 +715,7 @@ async def publish_rule(
 @router.get("/rules/{rule_id}", response_model=FinanceRuleResponse)
 async def get_rule(
     rule_id: UUID,
-    _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
+    actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_human_identity)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceRuleResponse:
     """Handle get rule for Finance."""
@@ -703,6 +727,7 @@ async def get_rule(
             error_code="rule_not_found",
             error_message="Rule not found.",
         )
+    await authorize_finance_project_access(session, actor, row.project_id)
     return FinanceRuleResponse(
         rule_id=row.id,
         source_instance_id=row.source_instance_id,
@@ -771,13 +796,14 @@ async def create_arrangement(
 @router.get("/obligations", response_model=list[FinanceObligationSummaryResponse])
 async def list_obligations(
     project_id: UUID,
-    _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
+    actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_human_identity)],
     source_instance_id: Annotated[UUID, Depends(get_finance_source_instance_id)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
     status: str | None = None,
     limit: int = Query(default=50, ge=1, le=100),
 ) -> list[FinanceObligationSummaryResponse]:
     """Handle list obligations for Finance."""
+    await authorize_finance_project_access(session, actor, project_id)
     stmt = select(FinanceObligation).where(
         FinanceObligation.source_instance_id == source_instance_id,
         FinanceObligation.project_id == project_id,
@@ -807,7 +833,7 @@ async def list_obligations(
 @router.get("/obligations/{obligation_id}", response_model=FinanceObligationDetailResponse)
 async def get_obligation_detail(
     obligation_id: UUID,
-    _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
+    actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_human_identity)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceObligationDetailResponse:
     """Handle get obligation detail for Finance."""
@@ -819,6 +845,7 @@ async def get_obligation_detail(
             error_code="obligation_not_found",
             error_message="Obligation not found.",
         )
+    await authorize_finance_project_access(session, actor, ob.project_id)
     plan_data = None
     if ob.current_plan_id is not None:
         plan = await session.get(FinanceSettlementPlan, ob.current_plan_id)
@@ -891,13 +918,22 @@ async def get_obligation_detail(
 async def request_obligation_planning(
     obligation_id: UUID,
     _body: FinanceEmptyRequest,
-    _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
+    actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_human_identity)],
     settings: Annotated[Settings, Depends(get_finance_settings)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceObligationSummaryResponse:
     """Handle request obligation planning for Finance."""
     try:
         async with session.begin():
+            existing = await session.get(FinanceObligation, obligation_id)
+            if existing is None:
+                raise StructuredHTTPException(
+                    status_code=404,
+                    detail="Obligation not found.",
+                    error_code="obligation_not_found",
+                    error_message="Obligation not found.",
+                )
+            await authorize_finance_project_access(session, actor, existing.project_id)
             exe = FinanceExecutionService(
                 session,
                 min_transfer_kobo=settings.finance_paystack_min_transfer_kobo,
@@ -926,13 +962,22 @@ async def request_obligation_planning(
 async def replace_obligation_plan(
     obligation_id: UUID,
     body: FinancePlanReplaceRequest,
-    _actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
+    actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_human_identity)],
     settings: Annotated[Settings, Depends(get_finance_settings)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceObligationSummaryResponse:
     """Handle replace obligation plan for Finance."""
     try:
         async with session.begin():
+            existing = await session.get(FinanceObligation, obligation_id)
+            if existing is None:
+                raise StructuredHTTPException(
+                    status_code=404,
+                    detail="Obligation not found.",
+                    error_code="obligation_not_found",
+                    error_message="Obligation not found.",
+                )
+            await authorize_finance_project_access(session, actor, existing.project_id)
             exe = FinanceExecutionService(
                 session,
                 min_transfer_kobo=settings.finance_paystack_min_transfer_kobo,
@@ -969,13 +1014,22 @@ async def replace_obligation_plan(
 async def authorize_obligation_transfer(
     obligation_id: UUID,
     body: FinanceFulfillmentAuthorizationRequest,
-    actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
+    actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_human_identity)],
     settings: Annotated[Settings, Depends(get_finance_settings)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FinanceFulfillmentAuthorizationResponse:
     """Record one Finance human's bank-transfer authorization and stage attempt atomically (§11.6)."""
     try:
         async with session.begin():
+            existing = await session.get(FinanceObligation, obligation_id)
+            if existing is None:
+                raise StructuredHTTPException(
+                    status_code=404,
+                    detail="Obligation not found.",
+                    error_code="obligation_not_found",
+                    error_message="Obligation not found.",
+                )
+            grant_id = await authorize_finance_project_access(session, actor, existing.project_id)
             exe = FinanceExecutionService(
                 session,
                 min_transfer_kobo=settings.finance_paystack_min_transfer_kobo,
@@ -994,7 +1048,7 @@ async def authorize_obligation_transfer(
                 expected_previous_attempt_id=body.expected_previous_attempt_id,
                 authorizer_actor_id=actor.actor_id,
                 authorizer_identity_link_id=actor.identity_link_id,
-                authorizer_grant_id=actor.grant_id or new_record_id(),
+                authorizer_grant_id=grant_id,
                 authorization_decision_id=new_record_id(),
                 source_evidence_digest=body.expected_source_award_digest,
             )
@@ -1016,7 +1070,7 @@ async def submit_transfer_otp(
     attempt_id: UUID,
     body: FinanceTransferOtpRequest,
     request: Request,
-    actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_authority_human)],
+    actor: Annotated[FinanceCallerPrincipal, Depends(require_finance_human_identity)],
     settings: Annotated[Settings, Depends(get_finance_settings)],
     payout_adapter: Annotated[FinancePayoutAdapter, Depends(get_finance_payout_adapter)],
 ) -> FinanceTransferOtpResponse:
@@ -1032,6 +1086,15 @@ async def submit_transfer_otp(
                 error_code="attempt_not_found",
                 error_message="Transfer attempt not found.",
             )
+        ob = await session.get(FinanceObligation, attempt.obligation_id)
+        if ob is None:
+            raise StructuredHTTPException(
+                status_code=404,
+                detail="Obligation not found.",
+                error_code="obligation_not_found",
+                error_message="Obligation not found.",
+            )
+        await authorize_finance_project_access(session, actor, ob.project_id)
         auth = await session.get(FinanceFulfillmentAuthorization, attempt.authorization_id)
         if auth is None or auth.authorizer_actor_id != actor.actor_id:
             raise StructuredHTTPException(

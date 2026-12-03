@@ -5,10 +5,9 @@ from __future__ import annotations
 from uuid import UUID
 
 from celery.utils.log import get_task_logger
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from app.db.session import worker_session_factory
 
 from app.adapters.outbox import finance_outbox_delivery
-from app.db.session import get_database_url
 from app.workers.async_runner import run_async_task
 from app.workers.celery_app import celery_app
 from app.workers.finance_topology import (
@@ -59,15 +58,12 @@ def deliver_finance_event(self, event_id: str, project_id: str) -> dict[str, str
 
 
 async def _deliver(event_id: UUID, project_id: UUID, task_id: UUID) -> dict[str, str]:
-    """Run one Finance outbox delivery cycle and dispose its engine cleanly."""
-    engine = create_async_engine(get_database_url(), pool_pre_ping=True)
-    try:
+    """Run one Finance outbox delivery cycle using the worker-process session pool."""
+    async with worker_session_factory() as session_factory:
         receipt = await finance_outbox_delivery(
-            async_sessionmaker(engine, expire_on_commit=False)
+            session_factory
         ).deliver(event_id, project_id, "finance-celery:" + str(task_id))
         return {"status": "delivery_recorded" if receipt is not None else "delivery_unavailable"}
-    finally:
-        await engine.dispose()
 
 
 @celery_app.task(name=FINANCE_SCAN_TASK, bind=True)
@@ -105,14 +101,11 @@ def scan_finance_pending(self, after: str | None = None) -> dict[str, int | str]
 
 
 async def _candidates(after: UUID | None):
-    """Close SQL resources before publishing any broker messages."""
-    engine = create_async_engine(get_database_url(), pool_pre_ping=True)
-    try:
+    """Scan due candidates using the worker-process pooled session factory."""
+    async with worker_session_factory() as session_factory:
         return await finance_outbox_delivery(
-            async_sessionmaker(engine, expire_on_commit=False)
+            session_factory
         ).candidates(after=after, limit=100)
-    finally:
-        await engine.dispose()
 
 
 @celery_app.task(name=FINANCE_RECOVER_TASK, bind=True)

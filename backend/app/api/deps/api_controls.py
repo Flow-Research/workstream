@@ -84,3 +84,37 @@ async def enforce_submission_upload_authorization_rate_limit(
         limit=settings.api_submission_upload_authorization_rate_limit,
         window_seconds=settings.api_submission_upload_authorization_rate_window_seconds,
     )
+
+
+async def enforce_read_only_api_rate_limit(
+    request: Request,
+    result: Annotated[AuthVerificationResult, Depends(get_auth_verification_result)],
+    service: Annotated[RateControlService, Depends(get_rate_control_service)],
+) -> None:
+    """Apply canonical read rate limits to GET/HEAD/OPTIONS requests on mixed routers."""
+    if request.method.upper() in {"GET", "HEAD", "OPTIONS"}:
+        await enforce_authorization_read_rate_limit(
+            request=request,
+            result=result,
+            service=service,
+        )
+
+
+async def enforce_authenticated_api_rate_limit(
+    request: Request,
+    result: Annotated[AuthVerificationResult, Depends(get_auth_verification_result)],
+    service: Annotated[RateControlService, Depends(get_rate_control_service)],
+) -> None:
+    """Apply canonical read or mutation rate limits to any Flow-authenticated route."""
+    if request.method.upper() in {"GET", "HEAD", "OPTIONS"}:
+        await enforce_authorization_read_rate_limit(
+            request=request,
+            result=result,
+            service=service,
+        )
+    else:
+        await enforce_admin_mutation_rate_limit(
+            request=request,
+            result=result,
+            service=service,
+        )

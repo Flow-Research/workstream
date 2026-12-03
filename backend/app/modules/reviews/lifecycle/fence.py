@@ -71,8 +71,8 @@ class PostgresJointLifecycleMutationFence:
         facts = await self.acquire(expected_generation)
         await _require_fulfillment_source(self._session, facts, source_instance_id)
 
-    async def lock_controller(self) -> JointLifecycleControlFacts:
-        """Lock before transition history lookup; this never admits a mutation."""
+    async def lock_controller(self, *, exclusive: bool = False) -> JointLifecycleControlFacts:
+        """Lock before transition history lookup; shared for normal effects, exclusive for phase transitions."""
         transaction = self._session.get_transaction()
         if (
             transaction is None
@@ -94,8 +94,9 @@ class PostgresJointLifecycleMutationFence:
             if getattr(exc.orig, "sqlstate", None) != "25001":
                 raise
             raise JointLifecycleUnavailable("lifecycle requires a root database transaction") from exc
+        lock_fn = "pg_advisory_xact_lock" if exclusive else "pg_advisory_xact_lock_shared"
         await self._session.execute(
-            text("SELECT pg_catalog.pg_advisory_xact_lock(:key)"),
+            text(f"SELECT pg_catalog.{lock_fn}(:key)"),
             {"key": JOINT_LIFECYCLE_LOCK_KEY},
         )
         # Scalar selection cannot reuse a stale ORM identity-map instance.
@@ -112,7 +113,7 @@ class PostgresJointLifecycleMutationFence:
                     JointLifecycleReleaseControl.created_at,
                 )
                 .where(JointLifecycleReleaseControl.singleton.is_(True))
-                .with_for_update()
+                .with_for_update(read=not exclusive)
             )
         ).one_or_none()
         if row is None:

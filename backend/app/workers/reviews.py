@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 from celery.utils.log import get_task_logger
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.adapters.reviews import expire_due_review_work
-from app.db.session import get_database_url
+from app.db.session import worker_session_factory
 from app.workers.async_runner import run_async_task
 from app.workers.celery_app import REVIEW_EXPIRY_SCAN_TASK, celery_app
 
@@ -14,14 +13,10 @@ logger = get_task_logger(__name__)
 
 
 async def _expire_reviews() -> dict[str, int]:
-    engine = create_async_engine(get_database_url(), pool_pre_ping=True)
-    try:
-        session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with worker_session_factory() as session_factory:
         async with session_factory() as session:
             async with session.begin():
                 return await expire_due_review_work(session)
-    finally:
-        await engine.dispose()
 
 
 @celery_app.task(name=REVIEW_EXPIRY_SCAN_TASK, bind=True)

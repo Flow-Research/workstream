@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
@@ -14,6 +15,7 @@ from app.db.session import get_session_factory
 from app.schemas.health import HealthResponse, ReadinessResponse
 
 READINESS_TIMEOUT_SECONDS = 3.0
+READINESS_CACHE_TTL_SECONDS = 2.0
 
 router = APIRouter(tags=["health"])
 
@@ -60,12 +62,22 @@ async def ready(request: Request) -> ReadinessResponse | JSONResponse:
             message="Service is not ready.",
             retryable=True,
         )
+    now = time.monotonic()
+    cached_at = getattr(request.app.state, "_ready_ok_monotonic", None)
+    cached_db_url = getattr(request.app.state, "_ready_ok_db_url", None)
+    if (
+        cached_at is not None
+        and cached_db_url == settings.database_url
+        and (now - cached_at) < READINESS_CACHE_TTL_SECONDS
+    ):
+        return ReadinessResponse(status="ready")
     try:
         async with asyncio.timeout(READINESS_TIMEOUT_SECONDS):
             async with get_session_factory()() as session:
                 connection = await session.connection()
                 await verify_schema_readiness(connection)
     except Exception:
+        request.app.state._ready_ok_monotonic = None
         return error_response(
             request,
             status_code=503,
@@ -73,4 +85,6 @@ async def ready(request: Request) -> ReadinessResponse | JSONResponse:
             message="Service is not ready.",
             retryable=True,
         )
+    request.app.state._ready_ok_monotonic = now
+    request.app.state._ready_ok_db_url = settings.database_url
     return ReadinessResponse(status="ready")

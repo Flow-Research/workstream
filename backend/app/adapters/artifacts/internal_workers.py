@@ -9,14 +9,13 @@ from typing import Iterator
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.adapters.artifacts import (
     create_artifact_store_bootstrap,
     verify_artifact_provider_startup,
 )
 from app.core.config import Settings, get_settings
-from app.db.session import get_database_url
 from app.interfaces.artifacts import (
     ArtifactStore,
     ArtifactStoreBootstrap,
@@ -45,13 +44,11 @@ _runtime_active_operations = 0
 _runtime_shutting_down = False
 @asynccontextmanager
 async def _artifact_worker_database() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
-    """Own SQLAlchemy resources for exactly one worker event loop."""
-    engine = create_async_engine(get_database_url(), pool_pre_ping=True)
-    sessions = async_sessionmaker(engine, expire_on_commit=False)
-    try:
+    """Use the worker-process pooled session factory."""
+    from app.db.session import worker_session_factory
+
+    async with worker_session_factory() as sessions:
         yield sessions
-    finally:
-        await engine.dispose()
 
 
 async def initialize_artifact_internal_runtime() -> None:

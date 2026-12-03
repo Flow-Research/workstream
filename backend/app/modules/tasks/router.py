@@ -53,7 +53,12 @@ from app.modules.tasks.api.submission_history import (
     ManagementSubmissionHistory,
 )
 
-router = APIRouter(tags=["tasks"])
+from app.api.deps.api_controls import enforce_authenticated_api_rate_limit
+
+router = APIRouter(
+    tags=["tasks"],
+    dependencies=[Depends(enforce_authenticated_api_rate_limit)],
+)
 # Static queue routes precede the project-scoped task UUID route.
 router.include_router(queue_router)
 router.include_router(batch_transition_router)
