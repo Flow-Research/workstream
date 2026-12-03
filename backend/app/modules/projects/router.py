@@ -20,7 +20,6 @@ from app.adapters.auth import (
     guide_document_upload_authorization_service,
     upload_credential_auth_context,
 )
-from app.api.deps.api_controls import enforce_admin_mutation_rate_limit
 from app.api.deps.auth import (
     bearer_scheme,
     get_application_auth_verifier,
@@ -272,7 +271,6 @@ def guide_document_upload_command(
     "/{project_id}/guides/{guide_id}/documents/{document_id}/upload-authorizations",
     response_model=GuideDocumentUploadAuthorizationResponse,
     status_code=status.HTTP_200_OK,
-    dependencies=[Depends(enforce_admin_mutation_rate_limit)],
     openapi_extra={"x-workstream-action-id": ActionId.ARTIFACT_GUIDE_SOURCE_INGEST.value},
     responses={
         401: {"model": ApiErrorResponse, "description": "Flow authentication required"},

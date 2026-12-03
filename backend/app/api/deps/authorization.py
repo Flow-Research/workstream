@@ -276,11 +276,14 @@ async def resolve_authorization_actor(
         ):
             # Release the actor-lookup DB connection before RateControlService opens its own session.
             if session.in_transaction():
-                session.info["_workstream_actor_read_commit"] = True
+                session_info = getattr(session, "info", None)
+                if isinstance(session_info, dict):
+                    session_info["_workstream_actor_read_commit"] = True
                 try:
                     await session.commit()
                 finally:
-                    session.info.pop("_workstream_actor_read_commit", None)
+                    if isinstance(session_info, dict):
+                        session_info.pop("_workstream_actor_read_commit", None)
             method = getattr(request, "method", "GET").upper()
             if method in {"GET", "HEAD", "OPTIONS"}:
                 await enforce_rate_control(

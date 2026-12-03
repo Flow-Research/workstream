@@ -52,7 +52,15 @@ def run_async_task(coro_factory: Callable[[], Awaitable[T]]) -> T:
         asyncio.get_running_loop()
     except RuntimeError:
         if _worker_loop is not None and not _worker_loop.is_closed():
-            return _worker_loop.run_until_complete(coro_factory())
+            result = _worker_loop.run_until_complete(coro_factory())
+            pending = asyncio.all_tasks(_worker_loop)
+            if pending:
+                for task in pending:
+                    task.cancel()
+                _worker_loop.run_until_complete(
+                    asyncio.gather(*pending, return_exceptions=True)
+                )
+            return result
         return asyncio.run(coro_factory())
 
     with ThreadPoolExecutor(max_workers=1) as executor:
