@@ -5,6 +5,7 @@ import (
 	"compress/zlib"
 	"context"
 	"crypto"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -486,5 +487,79 @@ func TestEncodedSessionCannotReplacePriorCredential(t *testing.T) {
 	after, _ := keyring.Get(secretService, secretAccount)
 	if before != after {
 		t.Fatal("failed save replaced prior credential")
+	}
+}
+
+func TestStandardRootIssuerAndEdDSASigningKey(t *testing.T) {
+	keyring.MockInit()
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var issuerURL string
+	signEdDSA := func() string {
+		h, _ := json.Marshal(map[string]string{"alg": "EdDSA", "kid": "flow-ed25519-1"})
+		b, _ := json.Marshal(map[string]any{
+			"iss":          issuerURL,
+			"aud":          "workstream-api",
+			"sub":          "sub_0195f3a0-0000-7000-8000-000000000001",
+			"azp":          ClientID,
+			"typ":          "Bearer",
+			"subject_kind": "human",
+			"email":        "person@example.test",
+			"scope":        "openid workstream:access",
+			"iat":          time.Now().Unix(),
+			"exp":          time.Now().Add(300 * time.Second).Unix(),
+		})
+		data := base64.RawURLEncoding.EncodeToString(h) + "." + base64.RawURLEncoding.EncodeToString(b)
+		sig := ed25519.Sign(priv, []byte(data))
+		return data + "." + base64.RawURLEncoding.EncodeToString(sig)
+	}
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/.well-known/openid-configuration":
+			json.NewEncoder(w).Encode(map[string]any{
+				"issuer":                           issuerURL,
+				"authorization_endpoint":           issuerURL + "/oauth/authorize",
+				"token_endpoint":                   issuerURL + "/v1/tokens/exchange",
+				"jwks_uri":                         issuerURL + "/.well-known/jwks.json",
+				"end_session_endpoint":             issuerURL + "/v1/logout",
+				"code_challenge_methods_supported": []string{"S256"},
+			})
+		case "/.well-known/jwks.json":
+			json.NewEncoder(w).Encode(map[string]any{
+				"keys": []any{map[string]any{
+					"kty": "OKP",
+					"crv": "Ed25519",
+					"kid": "flow-ed25519-1",
+					"alg": "EdDSA",
+					"use": "sig",
+					"x":   base64.RawURLEncoding.EncodeToString(pub),
+				}},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	issuerURL = server.URL
+	h := server.Client()
+	h.Transport = boundedTransport{h.Transport}
+	client := &Client{HTTP: h}
+	p, _, err := client.provider(context.Background(), issuerURL)
+	if err != nil {
+		t.Fatalf("standard root issuer failed discovery: %v", err)
+	}
+	sub, err := client.verify(context.Background(), p, &oauth2.Token{
+		AccessToken:  signEdDSA(),
+		RefreshToken: "refresh",
+		TokenType:    "Bearer",
+	}, "")
+	if err != nil {
+		t.Fatalf("EdDSA token verification failed: %v", err)
+	}
+	if sub != "sub_0195f3a0-0000-7000-8000-000000000001" {
+		t.Fatalf("unexpected subject: %q", sub)
 	}
 }

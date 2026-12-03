@@ -3,6 +3,9 @@ package login
 import (
 	"context"
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/base64"
@@ -20,12 +23,13 @@ import (
 	"golang.org/x/oauth2"
 )
 
-const DefaultIssuer = "https://identity.flowresearch.tech/realms/flow"
+const DefaultIssuer = "https://identity.flowresearch.tech"
 const DefaultAPI = "https://workstream.flowresearch.tech"
 const ClientID = "workstream-cli-login"
 const Callback = "http://127.0.0.1:17843/callback"
 
 var scopes = []string{"openid", "workstream:access", "workstream-api-audience", "offline_access"}
+var supportedSigningAlgs = []string{"RS256", "ES256", "EdDSA"}
 
 func origin(value string) (string, error) {
 	u, err := url.Parse(value)
@@ -36,10 +40,18 @@ func origin(value string) (string, error) {
 }
 func issuer(value string) error {
 	u, err := url.Parse(value)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "/realms/flow" {
-		return errors.New("issuer must be the exact HTTPS Flow realm URL")
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.HasSuffix(value, "/") || strings.Contains(u.Path, "..") || strings.Contains(u.Path, "//") {
+		return errors.New("issuer must be a valid HTTPS URL without trailing slash, query or fragment")
 	}
 	return nil
+}
+func sameOriginHTTPS(issuerURL, endpoint string) bool {
+	base, err := url.Parse(issuerURL)
+	target, err2 := url.Parse(endpoint)
+	if err != nil || err2 != nil || target.Scheme != "https" || target.Host != base.Host || target.User != nil || target.RawQuery != "" || target.Fragment != "" || target.Path == "" {
+		return false
+	}
+	return true
 }
 
 // Client performs one bounded request per credential operation, without redirects.
@@ -82,7 +94,7 @@ func (c *Client) provider(ctx context.Context, value string) (*oidc.Provider, *o
 		JWKS    string   `json:"jwks_uri"`
 		Methods []string `json:"code_challenge_methods_supported"`
 	}
-	if p.Claims(&metadata) != nil || metadata.JWKS != value+"/protocol/openid-connect/certs" || p.Endpoint().AuthURL != value+"/protocol/openid-connect/auth" || p.Endpoint().TokenURL != value+"/protocol/openid-connect/token" {
+	if p.Claims(&metadata) != nil || !sameOriginHTTPS(value, metadata.JWKS) || !sameOriginHTTPS(value, p.Endpoint().AuthURL) || !sameOriginHTTPS(value, p.Endpoint().TokenURL) {
 		return nil, nil, errors.New("identity discovery endpoints do not match the trusted issuer")
 	}
 	if !slices.Contains(metadata.Methods, "S256") {
@@ -105,7 +117,11 @@ func (c *Client) verify(ctx context.Context, p *oidc.Provider, t *oauth2.Token, 
 		return "", errors.New("invalid API token header")
 	}
 	var header map[string]any
-	if json.Unmarshal(headerBytes, &header) != nil || header["alg"] != "RS256" {
+	if json.Unmarshal(headerBytes, &header) != nil {
+		return "", errors.New("invalid API token algorithm")
+	}
+	alg, ok := header["alg"].(string)
+	if !ok || !slices.Contains(supportedSigningAlgs, alg) {
 		return "", errors.New("invalid API token algorithm")
 	}
 	kid, ok := header["kid"].(string)
@@ -124,11 +140,11 @@ func (c *Client) verify(ctx context.Context, p *oidc.Provider, t *oauth2.Token, 
 	if p.Claims(&metadata) != nil {
 		return "", errors.New("invalid identity discovery")
 	}
-	key, err := c.signingKey(ctx, metadata.JWKS, kid)
+	key, err := c.signingKey(ctx, metadata.JWKS, kid, alg)
 	if err != nil {
 		return "", err
 	}
-	token, err := oidc.NewVerifier(metadata.Issuer, &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{key}}, &oidc.Config{ClientID: "workstream-api", SupportedSigningAlgs: []string{"RS256"}}).Verify(ctx, t.AccessToken)
+	token, err := oidc.NewVerifier(metadata.Issuer, &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{key}}, &oidc.Config{ClientID: "workstream-api", SupportedSigningAlgs: []string{alg}}).Verify(ctx, t.AccessToken)
 	if err != nil {
 		return "", errors.New("API credential signature, issuer, audience or lifetime is invalid")
 	}
@@ -234,8 +250,17 @@ func (c *Client) Logout(ctx context.Context, store Store) error {
 		if issuer(s.Issuer) != nil {
 			return errors.New("local login removed; invalid issuer prevented remote logout")
 		}
+		revokeEndpoint := s.Issuer + "/protocol/openid-connect/revoke"
+		if p, _, err := c.provider(ctx, s.Issuer); err == nil {
+			var metadata struct {
+				Revocation string `json:"revocation_endpoint"`
+			}
+			if p.Claims(&metadata) == nil && sameOriginHTTPS(s.Issuer, metadata.Revocation) {
+				revokeEndpoint = metadata.Revocation
+			}
+		}
 		data := url.Values{"client_id": {ClientID}, "token_type_hint": {"refresh_token"}, "token": {s.Token.RefreshToken}}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.Issuer+"/protocol/openid-connect/revoke", strings.NewReader(data.Encode()))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, revokeEndpoint, strings.NewReader(data.Encode()))
 		if err != nil {
 			return errors.New("local login removed; remote logout unavailable")
 		}
@@ -252,8 +277,8 @@ func (c *Client) Logout(ctx context.Context, store Store) error {
 	})
 }
 
-// signingKey accepts exactly one bounded public signing key for the token's kid.
-func (c *Client) signingKey(ctx context.Context, address, kid string) (*rsa.PublicKey, error) {
+// signingKey accepts exactly one bounded public signing key for the token's kid and alg.
+func (c *Client) signingKey(ctx context.Context, address, kid, alg string) (crypto.PublicKey, error) {
 	fail := errors.New("identity signing key is invalid")
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
@@ -270,7 +295,7 @@ func (c *Client) signingKey(ctx context.Context, address, kid string) (*rsa.Publ
 	if res.StatusCode != 200 || json.NewDecoder(res.Body).Decode(&document) != nil || len(document.Keys) < 1 || len(document.Keys) > 16 {
 		return nil, fail
 	}
-	var selected *rsa.PublicKey
+	var selected crypto.PublicKey
 	for _, raw := range document.Keys {
 		var fields map[string]json.RawMessage
 		if json.Unmarshal(raw, &fields) != nil {
@@ -293,14 +318,31 @@ func (c *Client) signingKey(ctx context.Context, address, kid string) (*rsa.Publ
 			}
 		}
 		var key jose.JSONWebKey
-		if json.Unmarshal(raw, &key) != nil || key.Algorithm != "RS256" || key.Use != "sig" || !key.IsPublic() {
+		if json.Unmarshal(raw, &key) != nil || key.Algorithm != alg || key.Use != "sig" || !key.IsPublic() {
 			return nil, fail
 		}
-		value, ok := key.Key.(*rsa.PublicKey)
-		if !ok || value.N.BitLen() < 2048 || value.N.BitLen() > 8192 {
+		switch alg {
+		case "RS256":
+			value, ok := key.Key.(*rsa.PublicKey)
+			if !ok || value.N.BitLen() < 2048 || value.N.BitLen() > 8192 {
+				return nil, fail
+			}
+			selected = value
+		case "ES256":
+			value, ok := key.Key.(*ecdsa.PublicKey)
+			if !ok || value.Curve != elliptic.P256() {
+				return nil, fail
+			}
+			selected = value
+		case "EdDSA":
+			value, ok := key.Key.(ed25519.PublicKey)
+			if !ok || len(value) != ed25519.PublicKeySize {
+				return nil, fail
+			}
+			selected = value
+		default:
 			return nil, fail
 		}
-		selected = value
 	}
 	if selected == nil {
 		return nil, fail

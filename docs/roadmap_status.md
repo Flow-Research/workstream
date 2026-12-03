@@ -29,7 +29,7 @@ removed; hosted probes use the canonical versioned URL.
 
 The former PILOT-04 execution harness and simulated hosted issuer are retired.
 Past drill reports remain historical evidence, not runnable current tooling.
-Use the [current Flow Identity deployment](../deploy/identity/README.md#verification-scope)
+Use the [current Flow Identity deployment](https://github.com/Flow-Research/flow-identity/blob/main/keycloak/README.md#verification-scope)
 and [production external-checker verification](../external_checkers/README.md)
 for their respective boundaries; a fresh full hosted journey still needs its own
 real-provider, project-image and durable-outcome evidence. This cleanup changes
@@ -861,7 +861,7 @@ read. Hosted email activation and a live provider receipt remain pending.
 
 - Workstream verifies external Flow identity tokens but owns no login,
   password, or primary authentication session.
-- The [Keycloak provider](../deploy/identity/README.md) replaces the Rust demo
+- The [Keycloak provider](https://github.com/Flow-Research/flow-identity/blob/main/keycloak/README.md) replaces the Rust demo
   issuer with stock browser code/PKCE login, administrator-provisioned accounts
   and conditional verified self-registration.
   A temporary password must be changed before issuing participant credentials.
@@ -888,7 +888,7 @@ read. Hosted email activation and a live provider receipt remain pending.
   `auth token` explicitly exports a bearer. Swagger offers code/PKCE Authorize
   through its exact callback. These client paths preserve existing API authority
   checks and do not introduce Workstream password handling. See the
-  [onboarding contract](../deploy/identity/README.md#participant-cli-and-direct-api-access).
+  [onboarding contract](https://github.com/Flow-Research/flow-identity/blob/main/keycloak/README.md#participant-cli-and-direct-api-access).
 - MCP verifies its resource-scoped token and exchanges it for a short-lived API
   token for the same user; an API-only bearer is rejected by MCP. Real local
   provider proof covers password change, login, exchange, renewal/reuse denial,

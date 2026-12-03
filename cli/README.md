@@ -41,7 +41,7 @@ its refresh session.
 
 `workstream auth token` explicitly prints a current API bearer token for your own
 API client. Treat that output as a secret. API-only users can instead use the
-[Swagger Authorize flow and OAuth instructions](../deploy/identity/README.md#participant-cli-and-direct-api-access).
+[Swagger Authorize flow and OAuth instructions](https://github.com/Flow-Research/flow-identity/blob/main/keycloak/README.md#participant-cli-and-direct-api-access).
 An explicit `WORKSTREAM_TOKEN` overrides saved login for automation. A saved login
 cannot be sent to a different `WORKSTREAM_API_URL`.
 
