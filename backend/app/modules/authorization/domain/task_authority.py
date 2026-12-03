@@ -192,7 +192,7 @@ def task_resource_guard(action: ActionId, resource: TaskAuthorityResourceContext
         if action is ActionId.TASK_CLAIM:
             return (
                 resource.replay_assignment_id == resource.assignment_id
-                and resource.task_status == "in_progress"
+                and resource.task_status in {"in_progress", "needs_revision", "evaluation_pending", "review_pending"}
                 and own_assignment
             )
         if action is ActionId.TASK_SKIP:

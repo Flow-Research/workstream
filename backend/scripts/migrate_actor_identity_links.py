@@ -29,6 +29,7 @@ async def migrate(mapping_file: Path, *, execute: bool) -> int:
     updated = 0
     already_migrated = 0
     unmatched = 0
+    conflicts: list[dict[str, str]] = []
 
     try:
         async with session_factory() as session:
@@ -38,30 +39,49 @@ async def migrate(mapping_file: Path, *, execute: bool) -> int:
                 new_issuer = item["new_issuer"]
                 new_subject = item["new_subject"]
 
-                existing_new = await session.scalar(
-                    select(ActorIdentityLink).where(
-                        ActorIdentityLink.issuer == new_issuer,
-                        ActorIdentityLink.subject == new_subject,
-                    )
-                )
-                if existing_new is not None:
-                    already_migrated += 1
-                    continue
-
                 row = await session.scalar(
                     select(ActorIdentityLink).where(
                         ActorIdentityLink.issuer == old_issuer,
                         ActorIdentityLink.subject == old_subject,
                     )
                 )
+                existing_new = await session.scalar(
+                    select(ActorIdentityLink).where(
+                        ActorIdentityLink.issuer == new_issuer,
+                        ActorIdentityLink.subject == new_subject,
+                    )
+                )
+                if row is not None and existing_new is not None:
+                    if row.actor_profile_id != existing_new.actor_profile_id:
+                        conflicts.append(
+                            {
+                                "old_subject": old_subject,
+                                "new_subject": new_subject,
+                                "old_actor_profile_id": row.actor_profile_id,
+                                "existing_new_actor_profile_id": existing_new.actor_profile_id,
+                            }
+                        )
+                        continue
+                    already_migrated += 1
+                    continue
+
                 if row is None:
-                    unmatched += 1
+                    if existing_new is not None:
+                        already_migrated += 1
+                    else:
+                        unmatched += 1
                     continue
 
                 if execute:
                     row.issuer = new_issuer
                     row.subject = new_subject
                 updated += 1
+
+            if conflicts:
+                await session.rollback()
+                payload = {"error": "actor_profile_id_conflict", "conflicts": conflicts}
+                print(json.dumps(payload, indent=2))
+                return 1
 
             if execute:
                 await session.commit()

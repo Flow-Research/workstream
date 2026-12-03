@@ -182,6 +182,39 @@ services:
       retries: 12
       start_period: 20s
 
+  finance-worker:
+    <<: *backend-runtime
+    profiles: [finance]
+    environment:
+      <<: *backend-environment
+      WORKSTREAM_WORKER_PROFILE: finance
+      WORKSTREAM_ARTIFACT_STORE_BACKEND: disabled
+    command:
+      - python
+      - -m
+      - celery
+      - -A
+      - app.workers.celery_app
+      - worker
+      - --pool=prefork
+      - --concurrency=2
+      - --hostname=finance-worker@%h
+      - --queues=workstream.finance
+      - --pidfile=/tmp/celery-finance-worker.pid
+      - --loglevel=INFO
+    depends_on:
+      backend:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    stop_grace_period: 420s
+    healthcheck:
+      test: [CMD-SHELL, "test -s /tmp/celery-finance-worker.pid && kill -0 $$(cat /tmp/celery-finance-worker.pid)"]
+      interval: 10s
+      timeout: 8s
+      retries: 12
+      start_period: 20s
+
   outbox-worker:
     <<: *guide-worker
     command:

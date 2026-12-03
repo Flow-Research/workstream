@@ -33,13 +33,17 @@ async def register_accepted_source(session, row, observation, terminal):
     )
     session.add(replica)
     await session.flush()
-    lineage = terminal.lease.reservation.admission_lineage.canonical_body()
+    admission_lineage = terminal.lease.reservation.admission_lineage
+    lineage = admission_lineage.canonical_body()
     admission = SubmissionBundleAdmission(
         id=str(new_record_id()), source_operation_id=row.id, durable_intent_id=None, put_attempt_id=None,
         verification_receipt_id=None,
         selected_pre_submit_run_id=row.selected_pre_submit_run_id, artifact_content_id=content.id, verified_replica_id=replica.id,
         actor_profile_id=row.actor_profile_id, identity_link_id=row.identity_link_id,
         project_id=row.project_id, task_id=row.task_id, assignment_id=row.assignment_id,
+        task_size=admission_lineage.task_size,
+        contribution_policy_version_id=admission_lineage.contribution_policy_version_id,
+        contribution_award_definition_id=admission_lineage.contribution_award_definition_id,
         semantic_manifest_id=str(new_record_id()), semantic_manifest_sha256=row.accepted_manifest_sha256,
         semantic_manifest_body=terminal.execution.manifest_body,
         archive_sha256=row.raw_sha256, archive_byte_count=row.raw_byte_count,

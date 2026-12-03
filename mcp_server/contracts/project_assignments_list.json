@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "89e1cdcc7c437efa5d31c4a6107c3bb30fb28ba7c59f81946383888a6c3473db",
+  "canonical_sha256": "b426a5674e7e9602734cb1407033539ff70b0844bd64b39985bfce1501887245",
   "components": {
     "schemas": {
       "ApiError": {
@@ -282,6 +282,9 @@
           "prior": {
             "$ref": "#/components/schemas/RevisionContextSnapshot"
           },
+          "prior_reward_selection": {
+            "$ref": "#/components/schemas/ContributorRewardSelection"
+          },
           "remaining_microseconds": {
             "anyOf": [
               {
@@ -323,6 +326,16 @@
                 "type": "null"
               }
             ]
+          },
+          "target_reward_selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContributorRewardSelection"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -343,9 +356,80 @@
           "direction",
           "prior",
           "target",
+          "prior_reward_selection",
+          "target_reward_selection",
           "changes"
         ],
         "title": "ContributorRevisionContext",
+        "type": "object"
+      },
+      "ContributorRewardSelection": {
+        "additionalProperties": false,
+        "description": "Exact earned terms for revision acknowledgement, without internal bindings.",
+        "properties": {
+          "compensation_mode": {
+            "enum": [
+              "unpaid",
+              "compensated"
+            ],
+            "title": "Compensation Mode",
+            "type": "string"
+          },
+          "instrument": {
+            "anyOf": [
+              {
+                "enum": [
+                  "money",
+                  "project_points"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrument"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "task_size": {
+            "enum": [
+              "small",
+              "medium",
+              "large"
+            ],
+            "title": "Task Size",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "compensation_mode",
+          "task_size",
+          "instrument",
+          "unit",
+          "quantity"
+        ],
+        "title": "ContributorRewardSelection",
         "type": "object"
       },
       "ProjectAssignment": {
@@ -681,10 +765,20 @@
             "format": "uuid",
             "title": "Contribution Policy Version Id",
             "type": "string"
+          },
+          "task_size": {
+            "enum": [
+              "small",
+              "medium",
+              "large"
+            ],
+            "title": "Task Size",
+            "type": "string"
           }
         },
         "required": [
           "contribution_policy_version_id",
+          "task_size",
           "accepted_submission",
           "completed_review"
         ],

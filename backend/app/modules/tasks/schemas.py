@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from app.modules.tasks.api.transition_audit import TaskPolicyLineage
+from app.core.financial_wire import TaskSize
 from app.modules.tasks.api.revision import ContributorRevisionContext
 from app.modules.tasks.api import ReadyTaskSummary, ManagementTaskSummary, OperationalTaskSummary
 
@@ -117,6 +118,7 @@ class TaskResponse(BaseModel):
 
     id: str
     project_id: str
+    task_size: TaskSize
     locked_contribution_policy_version_id: UUID | None
     locked_guide_version: str | None
     locked_review_policy_id: str | None
@@ -152,8 +154,11 @@ class TaskResponse(BaseModel):
     updated_at: datetime
 
 
+
 class ContributorClaimTaskResponse(BaseModel):
     """Claim task facts without management-only source or policy coordinates."""
+
+    task_size: TaskSize
 
     model_config = ConfigDict(from_attributes=True, extra="forbid", frozen=True)
 

@@ -1818,6 +1818,69 @@ class HostedReleaseConfigTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(preflight.PreflightError, "external runner endpoint"):
                 preflight.validate_environment(self.environment | {key: json.dumps(invalid)})
 
+    def test_dedicated_finance_worker_overlay_is_isolated(self) -> None:
+        finance_secrets: dict[str, str] = {}
+        for key in preflight.FINANCE_SECRET_FILE_KEYS:
+            path = self.root / f"{key.lower()}.secret"
+            path.write_text("fixture-finance-secret", encoding="utf-8")
+            path.chmod(0o400)
+            finance_secrets[key] = str(path)
+        values = self.environment | finance_secrets | {
+            "WORKSTREAM_FINANCE_ENABLED": "true",
+            "WORKSTREAM_FINANCE_CONCURRENCY": "2",
+            "WORKSTREAM_SOURCE_INSTANCE_ID": "01960000-0000-7000-8000-000000000001",
+            "WORKSTREAM_FINANCE_PAYSTACK_WEBHOOK_AUTH_MODE": "timestamped",
+            "WORKSTREAM_FINANCE_PAYSTACK_EXPECTED_DOMAIN": "test",
+            "WORKSTREAM_FINANCE_PAYSTACK_INTEGRATION_ID": "4242",
+            "WORKSTREAM_FINANCE_PAYSTACK_API_BASE_URL": "https://api.paystack.co",
+            "WORKSTREAM_FINANCE_TOKEN_ENDPOINT": "https://auth.example.com/realms/flow/protocol/openid-connect/token",
+            "WORKSTREAM_FINANCE_SENDER_CLIENT_ID": "workstream.compensation.fulfillment_executor",
+            "WORKSTREAM_FINANCE_REPORTER_CLIENT_ID": "workstream.finance.fulfillment_executor",
+            "WORKSTREAM_FINANCE_WORKSTREAM_ORIGIN": "https://api.example.com",
+            "WORKSTREAM_FINANCE_API_ORIGIN": "https://api.example.com",
+        }
+        preflight.validate_environment(values)
+        env_path = self.root / "finance.env"
+        env_path.write_text(
+            "".join(f"{k}={v}\n" for k, v in values.items()), encoding="utf-8"
+        )
+        rendered = preflight.render_compose(env_path, values)
+        preflight.validate_compose(rendered, values)
+        fw = rendered["services"]["finance-worker"]
+        self.assertEqual(fw["environment"]["WORKSTREAM_RELEASE_ROLE"], "finance-worker")
+        self.assertEqual(fw["environment"]["WORKSTREAM_WORKER_PROFILE"], "finance")
+        self.assertEqual(fw["environment"]["WORKSTREAM_ARTIFACT_STORE_BACKEND"], "disabled")
+        self.assertIn("--queues=workstream.finance", fw["command"])
+        self.assertEqual(
+            {s["source"] for s in fw["secrets"]},
+            {
+                "database_url",
+                "celery_broker_url",
+                "finance_encryption_key",
+                "finance_paystack_secret_key",
+                "finance_reporter_client_secret",
+            },
+        )
+        # Reject exposing webhook signing keys, entrypoint override, or stray keys when disabled
+        tampered = copy.deepcopy(rendered)
+        tampered["services"]["finance-worker"]["secrets"].append(
+            {"source": "finance_paystack_signing_keys", "target": "finance_paystack_signing_keys", "uid": "10001", "gid": "10001", "mode": 0o400}
+        )
+        with self.assertRaisesRegex(preflight.PreflightError, "finance-worker"):
+            preflight.validate_compose(tampered, values)
+        tampered_ep = copy.deepcopy(rendered)
+        tampered_ep["services"]["finance-worker"]["entrypoint"] = ["python"]
+        with self.assertRaisesRegex(preflight.PreflightError, "entrypoint"):
+            preflight.validate_compose(tampered_ep, values)
+        tampered_env = copy.deepcopy(rendered)
+        tampered_env["services"]["finance-worker"]["environment"]["WORKSTREAM_FINANCE_PAYSTACK_SIGNING_KEYS_FILE"] = "/run/secrets/finance_paystack_signing_keys"
+        with self.assertRaisesRegex(preflight.PreflightError, "forbidden secret selector"):
+            preflight.validate_compose(tampered_env, values)
+        with self.assertRaisesRegex(preflight.PreflightError, "disabled Finance"):
+            preflight.validate_environment(self.environment | {"WORKSTREAM_FINANCE_CONCURRENCY": "2"})
+        with self.assertRaisesRegex(preflight.PreflightError, "https://"):
+            preflight.validate_environment(values | {"WORKSTREAM_FINANCE_TOKEN_ENDPOINT": "http://insecure.example/token"})
+
 
 
 class ReleaseSecretLoaderTests(unittest.TestCase):

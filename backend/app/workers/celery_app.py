@@ -5,6 +5,13 @@ from __future__ import annotations
 from celery import Celery
 from celery.exceptions import QueueNotFound
 from kombu import Queue
+from app.workers.finance_topology import (
+    FINANCE_DELIVERY_TASK,
+    FINANCE_QUEUE,
+    FINANCE_RECOVER_TASK,
+    FINANCE_SCAN_TASK,
+    verify_worker_schema_readiness,
+)
 from app.workers.outbox_topology import (
     OUTBOX_DELIVERY_TASK, OUTBOX_QUEUE, OUTBOX_SCAN_TASK, OUTBOX_SCAN_QUEUE,
     FINALIZATION_DELIVERY_TASK, FINALIZATION_QUEUE, is_finalization_worker_process,
@@ -78,6 +85,9 @@ OBSERVED_TASK_NAMES = frozenset(
         ARTIFACT_PENDING_WORK_SCAN_TASK,
         GUIDE_SETUP_CONTINUATION_TASK,
         GUIDE_SETUP_CONTINUATION_SCAN_TASK,
+        FINANCE_DELIVERY_TASK,
+        FINANCE_SCAN_TASK,
+        FINANCE_RECOVER_TASK,
     }
 )
 WORKSTREAM_TASK_ROUTES = {
@@ -99,6 +109,9 @@ WORKSTREAM_TASK_ROUTES = {
     FEEDBACK_EMAIL_DELIVERY_TASK: {"queue": FEEDBACK_EMAIL_QUEUE},
     SYSTEM_ADMIN_WELCOME_EMAIL_TASK: {"queue": FEEDBACK_EMAIL_QUEUE},
     SOURCE_CLEANUP_TASK: {"queue": SOURCE_CLEANUP_QUEUE},
+    FINANCE_DELIVERY_TASK: {"queue": FINANCE_QUEUE},
+    FINANCE_SCAN_TASK: {"queue": FINANCE_QUEUE},
+    FINANCE_RECOVER_TASK: {"queue": FINANCE_QUEUE},
 }
 
 
@@ -110,6 +123,8 @@ def _reject_unrouted_task(name, _args, _kwargs, _options, *, task=None):
 @worker_process_init.connect
 def initialize_artifact_runtime_for_process(**_kwargs: object) -> None:
     """Claim and initialize the artifact provider once per Celery child."""
+    if get_settings().worker_profile == "finance":
+        return
     if is_source_cleanup_worker_process():
         # Parent validated cleanup startup; each sweep rechecks current authority.
         return
@@ -123,7 +138,8 @@ def initialize_artifact_runtime_for_process(**_kwargs: object) -> None:
 
 @beat_init.connect
 def validate_artifact_runtime_for_beat(**_kwargs: object) -> None:
-    """Validate the selected provider namespace before Beat schedules work."""
+    """Validate schema readiness and the selected provider namespace before Beat schedules work."""
+    verify_worker_schema_readiness()
     run_async_task(validate_artifact_internal_runtime_startup)
 
 
@@ -136,7 +152,9 @@ def initialize_observability_for_process(**_kwargs: object) -> None:
 @worker_process_shutdown.connect
 @worker_shutdown.connect
 def shutdown_artifact_runtime_for_process(**_kwargs: object) -> None:
-    """Close the artifact provider after any Celery execution pool drains."""
+    """Close the artifact provider after any general Celery execution pool drains."""
+    if get_settings().worker_profile == "finance":
+        return
     shutdown_artifact_internal_runtime()
 
 
@@ -180,6 +198,7 @@ def create_celery_app() -> Celery:
             "app.workers.project_setup",
             "app.workers.post_policy",
             "app.workers.outbox",
+            "app.workers.finance",
             "app.workers.reviews",
             "app.workers.revision_recovery",
         ],
@@ -188,7 +207,7 @@ def create_celery_app() -> Celery:
         task_queues=tuple(Queue(name) for name in (
             PROJECT_GUIDE_QUEUE, PROJECT_CONTROL_QUEUE, ARTIFACT_WORK_QUEUE,
             OUTBOX_SCAN_QUEUE, OUTBOX_QUEUE, FINALIZATION_QUEUE, SOURCE_CLEANUP_QUEUE,
-            FEEDBACK_EMAIL_QUEUE,
+            FEEDBACK_EMAIL_QUEUE, FINANCE_QUEUE,
         )),
         task_default_queue=PROJECT_GUIDE_QUEUE,
         task_create_missing_queues=False,
@@ -208,13 +227,27 @@ def create_celery_app() -> Celery:
         },
         visibility_timeout=CELERY_VISIBILITY_TIMEOUT_SECONDS,
         worker_disable_prefetch=True,
-        **{PROJECT_GUIDE_CONSUMER_MARKER: True},
+        **(
+            {}
+            if settings.worker_profile == "finance"
+            else {PROJECT_GUIDE_CONSUMER_MARKER: True}
+        ),
         beat_schedule={
             **({SOURCE_CLEANUP_SCHEDULE: {
                 "task": SOURCE_CLEANUP_TASK, "schedule": SUBMISSION_SOURCE_SWEEP_SECONDS,
             }} if settings.submission_source_cleanup_profile is not None else {}),
             "outbox-delivery-recovery": {
                 "task": OUTBOX_SCAN_TASK, "schedule": 60.0,
+            },
+            "finance-outbox-scan": {
+                "task": FINANCE_SCAN_TASK,
+                "schedule": 60.0,
+                "options": {"queue": FINANCE_QUEUE},
+            },
+            "finance-obligation-recovery": {
+                "task": FINANCE_RECOVER_TASK,
+                "schedule": 60.0,
+                "options": {"queue": FINANCE_QUEUE},
             },
             "retained-revision-recovery": {
                 "task": RETAINED_REVISION_SCAN_TASK, "schedule": 60.0,

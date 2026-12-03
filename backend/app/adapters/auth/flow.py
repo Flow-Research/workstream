@@ -428,7 +428,12 @@ class FlowAuthVerifier:
         if nbf is not None and (isinstance(nbf, bool) or not isinstance(nbf, int | float)):
             raise AuthVerificationError("token not-before claim is invalid")
 
-        for field, limit in (("email", 320), ("name", 200), ("delegation_id", 200), ("space_id", 200)):
+        for field, limit in (
+            ("email", 320),
+            ("name", 200),
+            ("delegation_id", 200),
+            ("space_id", 200),
+        ):
             value = claims.get(field)
             if value is not None and (
                 not isinstance(value, str) or not value.strip() or len(value) > limit

@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "5e3fd16f5ba783bcf4c79b1c12731b6e22a1d3374138e3258f0623a3828e6360",
+  "canonical_sha256": "21364a7635dfdd2953e2f81e722c17e74f0824a6ccfe852a8e35e093a9512a3b",
   "components": {
     "schemas": {
       "ApiError": {
@@ -211,6 +211,9 @@
           "prior": {
             "$ref": "#/components/schemas/RevisionContextSnapshot"
           },
+          "prior_reward_selection": {
+            "$ref": "#/components/schemas/ContributorRewardSelection"
+          },
           "remaining_microseconds": {
             "anyOf": [
               {
@@ -252,6 +255,16 @@
                 "type": "null"
               }
             ]
+          },
+          "target_reward_selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContributorRewardSelection"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -272,9 +285,80 @@
           "direction",
           "prior",
           "target",
+          "prior_reward_selection",
+          "target_reward_selection",
           "changes"
         ],
         "title": "ContributorRevisionContext",
+        "type": "object"
+      },
+      "ContributorRewardSelection": {
+        "additionalProperties": false,
+        "description": "Exact earned terms for revision acknowledgement, without internal bindings.",
+        "properties": {
+          "compensation_mode": {
+            "enum": [
+              "unpaid",
+              "compensated"
+            ],
+            "title": "Compensation Mode",
+            "type": "string"
+          },
+          "instrument": {
+            "anyOf": [
+              {
+                "enum": [
+                  "money",
+                  "project_points"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrument"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "task_size": {
+            "enum": [
+              "small",
+              "medium",
+              "large"
+            ],
+            "title": "Task Size",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "compensation_mode",
+          "task_size",
+          "instrument",
+          "unit",
+          "quantity"
+        ],
+        "title": "ContributorRewardSelection",
         "type": "object"
       },
       "RevisionContextChange": {

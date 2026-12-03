@@ -10,6 +10,8 @@ from pydantic import (
 )
 from typing_extensions import TypedDict
 
+from app.core.financial_wire import TaskSize
+
 
 def _stored_text(value: str) -> str:
     """Require text representable in PostgreSQL without rewriting it."""
@@ -64,6 +66,7 @@ class TaskCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
     external_task_id: str | None = Field(default=None, min_length=1, max_length=200)
+    task_size: TaskSize = "small"
     title: Title
     description: Description
     task_type: Label | None = None
@@ -91,6 +94,7 @@ class TaskDraftChanges(TypedDict, total=False):
 
     title: Title
     description: Description
+    task_size: TaskSize
     task_type: Label | None
     difficulty: Label | None
     skill_tags: SkillTags

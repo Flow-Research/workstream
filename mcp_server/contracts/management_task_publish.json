@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "7a89a1b51003d25a994720e903f657f233f33502c610e1b9b23407cb4d26633c",
+  "canonical_sha256": "977a982359c5eb1ed06b7b8387f9ec6584926329ad7a887319cecf3045d7313d",
   "components": {
     "schemas": {
       "ApiError": {
@@ -422,6 +422,15 @@
             "title": "Status",
             "type": "string"
           },
+          "task_size": {
+            "enum": [
+              "small",
+              "medium",
+              "large"
+            ],
+            "title": "Task Size",
+            "type": "string"
+          },
           "task_type": {
             "anyOf": [
               {
@@ -446,6 +455,7 @@
         "required": [
           "id",
           "project_id",
+          "task_size",
           "locked_contribution_policy_version_id",
           "locked_guide_version",
           "locked_review_policy_id",

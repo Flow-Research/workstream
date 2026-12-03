@@ -106,13 +106,31 @@ def test_task_operation_contracts_match_backend_openapi_when_configured() -> Non
         operation = openapi["paths"][path][method.lower()]
         assert operation["security"]
         assert operation["x-workstream-action-id"] == "project.guide_compilation.request"
+    # Original-bound Finance callbacks are service APIs, not task tools.
+    prefix = "/api/v1/compensation/awards/{award_id}"
+    fulfillment_operations = {
+        ("POST", f"{prefix}/fulfillment-reports"): "compensation.fulfillment.report",
+        ("GET", f"{prefix}/fulfillment-reports/{{external_event_id}}"): (
+            "compensation.fulfillment.source.read"
+        ),
+        ("GET", f"{prefix}/finance-evidence"): "compensation.fulfillment.source.read",
+        ("POST", f"{prefix}/fulfillment-exceptions"): "compensation.fulfillment.exception.report",
+    }
+    assert fulfillment_operations.keys() <= all_operations - health_operations
+    assert fulfillment_operations.keys().isdisjoint(
+        (method, path) for method, path, _ in TASK_OPERATIONS.values()
+    )
+    for (method, path), action in fulfillment_operations.items():
+        operation = openapi["paths"][path][method.lower()]
+        assert operation["security"]
+        assert operation["x-workstream-action-id"] == action
     progress_path = "/api/v1/tasks/{task_id}/submission-operations"
     assert ("GET", progress_path) in all_operations - health_operations
     progress = openapi["paths"][progress_path]["get"]
     assert progress["security"]
     assert progress["x-workstream-action-id"] == "task.submission_operation.read"
     assert progress["x-workstream-management-action-id"] == "project.task.submission_operation.read"
-    assert len(all_operations - health_operations) == 137
+    assert len(all_operations - health_operations) == 177
     for name, (method, path, _) in TASK_OPERATIONS.items():
         snapshot = json.loads((CONTRACTS / f"{name}.json").read_text(encoding="utf-8"))
         assert snapshot["source"]["openapi_version"] == openapi["openapi"]

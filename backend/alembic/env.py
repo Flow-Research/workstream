@@ -5,13 +5,13 @@ from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import pool
-from sqlalchemy.engine import Connection
 from sqlalchemy import text
+from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.core.config import get_settings
-from app.db.base import Base
 from app.db import models  # noqa: F401
+from app.db.base import Base
 
 config = context.config
 
@@ -27,8 +27,17 @@ _SUPPORTED_PRIOR_REVISIONS = (
     "0004_contributor_task_skip",
     "0004_human_review_foundation",
     "0005_coverage_hold_and_retry",
+    "0006_human_revision_responses",
+    "0007_sized_reward_policy",
+    "0008_task_size",
+    "0009_selected_task_reward",
+    "0010_fulfillment_roots",
+    "0011_fulfillment_evidence",
+    "0012_finance_storage",
+    "0013_finance_authority",
+    "0014_contributor_bank_accounts",
 )
-_CURRENT_HEAD_REVISION = "0006_human_revision_responses"
+_CURRENT_HEAD_REVISION = "0015_weekly_payout_cadence"
 _RECREATE_GUIDANCE = (
     "Workstream v0.1 requires a fresh database; recreate this database before "
     "running the 0001_v01_baseline migration"

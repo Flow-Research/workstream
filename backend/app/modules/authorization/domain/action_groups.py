@@ -12,6 +12,7 @@ from app.modules.authorization.domain import (
     post_submit_deliveries,
     artifact_operator,
     contribution_policies,
+    fulfillment_evidence,
 )
 from app.modules.authorization.domain.artifact_operator import ARTIFACT_OPERATOR_ACTIONS
 
@@ -174,7 +175,8 @@ def supports_prepared_denial(action_id: ActionId, resource_context: object) -> b
         ProjectPolicyMutationPrepareDenialResourceContext,
     )
     return (
-        (action_id is ActionId.ARTIFACT_SOURCE_CLEANUP and type(resource_context) is SubmissionSourceCleanupResourceContext)
+        type(resource_context) in fulfillment_evidence.FULFILLMENT_EVIDENCE_RESOURCES_BY_ACTION.get(action_id, ())
+        or (action_id is ActionId.ARTIFACT_SOURCE_CLEANUP and type(resource_context) is SubmissionSourceCleanupResourceContext)
         or (action_id is ActionId.ARTIFACT_SUBMISSION_FINALIZE and type(resource_context) is SubmissionFinalizationResourceContext)
         or (action_id is ActionId.SUBMISSION_CREATE and type(resource_context) is IntakeAcceptanceResourceContext)
         or (action_id is ActionId.SUBMISSION_INTAKE_RESERVE and type(resource_context) in {IntakeReservationResourceContext, IntakeReservationPreflightResourceContext})

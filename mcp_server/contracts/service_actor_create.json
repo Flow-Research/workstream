@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "b4559cf0ecac6b283ee9d2fedfdbf35b2b6801ca77ff3a2072d27ef769abf8ae",
+  "canonical_sha256": "81262a64cabdc2bfffecb9dfb33c8d1f379122276198e7b024ca6d7f4fa91830",
   "components": {
     "schemas": {
       "ApiError": {
@@ -210,7 +210,9 @@
           "workstream.review.reconciliation",
           "workstream.review.artifact_reference_reconciliation",
           "workstream.review.projection",
-          "workstream.compensation.adapter"
+          "workstream.compensation.adapter",
+          "workstream.compensation.fulfillment_executor",
+          "workstream.finance.fulfillment_executor"
         ],
         "title": "ServiceIdentity",
         "type": "string"

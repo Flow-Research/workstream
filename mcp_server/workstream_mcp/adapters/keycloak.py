@@ -99,8 +99,10 @@ class KeycloakCredentials:
                     key = jwt.PyJWK.from_dict(item).key
                     if alg == "RS256" and not 2048 <= key.key_size <= 8192:
                         raise ValueError
-                    if alg == "ES256" and getattr(getattr(key, "curve", None), "name", None) != "secp256r1":
-                        raise ValueError
+                    if alg == "ES256":
+                        curve_name = getattr(getattr(key, "curve", None), "name", None)
+                        if curve_name != "secp256r1":
+                            raise ValueError
                     keys[name] = (alg, key)
             except (ValueError, TypeError, jwt.PyJWTError, AttributeError):
                 raise IdentityUnavailable from None

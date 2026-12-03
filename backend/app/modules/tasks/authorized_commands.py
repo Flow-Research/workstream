@@ -39,7 +39,12 @@ from app.modules.tasks.api.transition_audit import (
     TaskPolicyLineage, TaskRevisionRepairAuditFacts, TaskTransitionAuditPort, TaskTransitionFacts,
 )
 from app.modules.tasks.api.audit_evidence import AuditTaskEvidenceRequest, AuditTaskEvidencePage, TaskEvidenceInvalid
-from app.modules.tasks.models import TaskAssignment, TaskCommandReceipt, WorkstreamTask
+from app.modules.tasks.models import (
+    LOCKED_CONTEXT_REQUIRED_FIELDS,
+    TaskAssignment,
+    TaskCommandReceipt,
+    WorkstreamTask,
+)
 from app.modules.tasks.api.submission_context import TaskSubmissionContextUnavailable
 from app.modules.tasks.command_replay import TaskCommandReplay, TaskReplayConflict
 from app.modules.tasks.repository import TaskRepository
@@ -67,7 +72,7 @@ from app.modules.tasks.schemas import (
     TaskWithAssignmentResponse,
 )
 from app.modules.tasks.service import (
-    LOCKED_CONTEXT_REQUIRED_FIELDS,
+    LOCKED_CONTEXT_HASH_FIELDS,
     LockedTaskContext,
     TaskAssignmentConflict,
     TaskDraftChanged,
@@ -183,7 +188,7 @@ class AuthorizedTaskCommands:
             assignment_contributor_id=UUID(assignment.contributor_id) if assignment else None,
             locked_context_hash=canonical_json_hash(
                 {field: (str(getattr(task, field)) if isinstance(getattr(task, field), UUID)
-                         else getattr(task, field)) for field in LOCKED_CONTEXT_REQUIRED_FIELDS}
+                         else getattr(task, field)) for field in LOCKED_CONTEXT_HASH_FIELDS}
             ),
             reason=reason,
             idempotency_key=idempotency_key,
@@ -290,7 +295,7 @@ class AuthorizedTaskCommands:
             created_by=str(self._actor_id), **self._creation_values(payload),
         )
         facts = self._facts(task, None, TaskAuthorityOperation.CREATE, None)
-        replayed = self._replay.recover(
+        replayed = await self._replay.recover(
             prepared.receipt, prepared.request_digest, facts, task, None, reserved=prepared.reserved,
         )
         if replayed is not None:
@@ -331,7 +336,7 @@ class AuthorizedTaskCommands:
                 receipt=receipt, request_digest=digest,
             )
             facts = self._facts(task, assignment, operation, None)
-            recovered = self._replay.recover(receipt, digest, facts, task, assignment, reserved=reserved)
+            recovered = await self._replay.recover(receipt, digest, facts, task, assignment, reserved=reserved)
             if recovered is not None:
                 return recovered
             if task.status != "draft" or assignment is not None or any(
@@ -464,8 +469,6 @@ class AuthorizedTaskCommands:
                     or (head := await head_for_source(self._session, manifest.id)) is None
                     or head.id != parent.id):
                 await reject("revision_context_changed")
-            if parent.blocked_reason == "revision_limit_reached":
-                await reject("revision_limit_reached")
             now = await self._session.scalar(select(func.clock_timestamp()))
             if parent.deadline_at is not None and now >= parent.deadline_at:
                 await reject("revision_deadline_expired")
@@ -485,14 +488,16 @@ class AuthorizedTaskCommands:
                     select(func.revision_routing_source_current(manifest.id))
                 ):
                     await reject("revision_context_changed")
-                candidate = await select_candidate(self._contexts._project_contexts, historical)
+                candidate = await select_candidate(
+                    self._contexts._project_contexts, self._contexts._rewards, historical,
+                    task_size=latest.task_size,
+                    prior_award_definition_id=latest.contribution_award_definition_id,
+                )
                 original = candidate_from_packet(parent.packet)
             except (ProjectLockedPolicyContextUnavailable, ValueError, KeyError, TypeError):
                 await reject("revision_context_blocked")
             if candidate.prior != original.prior or candidate.prior != snapshot(historical):
                 await reject("revision_context_changed")
-            if parent.next_revision_round > parent.max_revision_rounds:
-                await reject("revision_limit_reached")
             if candidate == original:
                 await reject("revision_context_unchanged")
             decision = await self._authorize_facts(facts)
@@ -605,7 +610,11 @@ class AuthorizedTaskCommands:
                         pre_submit_policy_bundle_hash=latest.locked_pre_submit_checker_bundle_hash,
                     )
                 )
-                candidate = await select_candidate(self._contexts._project_contexts, historical)
+                candidate = await select_candidate(
+                    self._contexts._project_contexts, self._contexts._rewards, historical,
+                    task_size=latest.task_size,
+                    prior_award_definition_id=latest.contribution_award_definition_id,
+                )
             except (ProjectLockedPolicyContextUnavailable, ValueError, KeyError, TypeError):
                 await self._authorize_facts(facts)
                 raise TaskRevisionRepairError("revision_context_blocked") from None
@@ -778,7 +787,7 @@ class AuthorizedTaskCommands:
         self._validate_transition_preparation(prepared)
         task, assignment, operation, reason = (prepared.task, prepared.assignment,
                                                prepared.operation, prepared.reason)
-        replayed = self._replay.recover(
+        replayed = await self._replay.recover(
             prepared.receipt, prepared.request_digest, self._facts(task, assignment, operation, reason),
             task, assignment, reserved=prepared.reserved,
         )
@@ -792,8 +801,10 @@ class AuthorizedTaskCommands:
         self._contexts._validate_installed_plans(context)
         if any(getattr(task, field) is not None for field in LOCKED_CONTEXT_REQUIRED_FIELDS):
             self._contexts._validate_locked_task_context(task, context)
+            await self._contexts.resolve_task_reward(task)
         else:
             self._contexts._stamp_locked_context(task, context)
+            await self._contexts.resolve_task_reward(task, select=True)
         task.status = "ready"
         await self._session.flush()
         await self._record_management(task, operation, decision, before, reason)
@@ -835,7 +846,7 @@ class AuthorizedTaskCommands:
                     idempotency_key=idempotency_key, receipt=receipt,
                 )
                 facts = self._facts(task, assignment, TaskAuthorityOperation.CLAIM, reason, idempotency_key)
-                replayed = self._replay.recover(receipt, digest, facts, task, assignment, reserved=reserved)
+                replayed = await self._replay.recover(receipt, digest, facts, task, assignment, reserved=reserved)
                 if replayed is not None:
                     if not isinstance(replayed, TaskWithAssignmentResponse):
                         raise RuntimeError("invalid claim response")
@@ -844,12 +855,15 @@ class AuthorizedTaskCommands:
                 if assignment is not None or task.assigned_to is not None:
                     raise TaskAssignmentConflict("task already has an active assignment")
                 await self._contexts._load_locked_task_context(task)
+                await self._contexts.resolve_task_reward(task)
                 assignment = await self._repo.add_assignment(
                     TaskAssignment(
                         id=str(new_record_id()),
                         task_id=task.id,
                         project_id=task.project_id,
                         submitter_contribution_policy_version_id=task.locked_contribution_policy_version_id,
+                        submitter_task_size=task.task_size,
+                        submitter_award_definition_id=task.locked_submission_award_definition_id,
                         contributor_id=str(self._actor_id),
                         assigned_by=str(self._actor_id),
                         # Claim insertion follows live AUTH consumption; transaction
@@ -901,7 +915,7 @@ class AuthorizedTaskCommands:
                 receipt=receipt,
             )
             facts = self._facts(task, assignment, TaskAuthorityOperation.SKIP, reason, idempotency_key)
-            replayed = self._replay.recover(receipt, digest, facts, task, assignment, reserved=reserved)
+            replayed = await self._replay.recover(receipt, digest, facts, task, assignment, reserved=reserved)
             if replayed is not None:
                 if not isinstance(replayed, TaskWithAssignmentResponse):
                     raise RuntimeError("invalid skip response")

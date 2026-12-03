@@ -14,9 +14,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Self
 from urllib.parse import urlsplit, urlunsplit
+from uuid import UUID
 
 from dotenv import dotenv_values
-from pydantic import Field, PrivateAttr, SecretStr, field_validator, model_validator
+from pydantic import AliasChoices, Field, PrivateAttr, SecretStr, field_validator, model_validator
 from pydantic_settings import (
     BaseSettings,
     DotEnvSettingsSource,
@@ -84,12 +85,39 @@ class Settings(BaseSettings):
     ] = "production"
     auth_provider: Literal["dev", "flow"] = "flow"
     database_url: str | None = None
+    source_instance_id: UUID | None = None
+
+    @field_validator("source_instance_id", mode="before")
+    @classmethod
+    def canonical_source_instance(cls, value: object) -> UUID | None:
+        """One explicitly configured deployment identity; never mint per process."""
+        if value is None:
+            return None
+        if isinstance(value, UUID):
+            parsed = value
+        elif isinstance(value, str):
+            parsed = UUID(value)
+            if str(parsed) != value:
+                raise ValueError("source instance must be a canonical UUIDv7")
+        else:
+            raise ValueError("source instance must be a canonical UUIDv7")
+        if parsed.version != 7:
+            raise ValueError("source instance must be a canonical UUIDv7")
+        return parsed
+
     dev_auth_token: str | None = None
     dev_auth_subject: str | None = None
     dev_auth_issuer: str | None = None
     flow_auth_local_hmac_secret: str | None = None
     token_issuer: str | None = None
-    submission_feedback_email_enabled: bool = False
+    submission_feedback_email_enabled_setting: bool | None = Field(
+        default=None,
+        validation_alias=AliasChoices(
+            "submission_feedback_email_enabled",
+            "WORKSTREAM_SUBMISSION_FEEDBACK_EMAIL_ENABLED",
+            "workstream_submission_feedback_email_enabled",
+        ),
+    )
     resend_api_key_file: Path | None = None
     token_audience: str = "workstream"
     token_jwks_url: str | None = None
@@ -133,6 +161,28 @@ class Settings(BaseSettings):
     )
     guide_document_parser_socket: Path = Path("/var/lib/workstream/guide-runtime/guide.sock")
     celery_broker_url: str | None = None
+    worker_profile: Literal["general", "finance"] = "general"
+    finance_api_origin: str | None = None
+    finance_workstream_origin: str | None = None
+    finance_route_keys_file: Path | None = None
+    finance_token_endpoint: str | None = None
+    finance_sender_client_id: str | None = None
+    finance_sender_client_secret_file: Path | None = None
+    finance_reporter_client_id: str | None = None
+    finance_reporter_client_secret_file: Path | None = None
+    finance_encryption_key_file: Path | None = None
+    finance_encryption_key_id: str = "k1"
+    finance_paystack_secret_key_file: Path | None = None
+    finance_paystack_webhook_auth_mode: Literal["timestamped", "legacy_hmac"] = "timestamped"
+    finance_paystack_signing_keys_file: Path | None = None
+    finance_paystack_expected_domain: Literal["test", "live"] = "test"
+    finance_paystack_integration_id: str | None = None
+    finance_paystack_min_transfer_kobo: int = Field(default=10_000, ge=1, le=9_007_199_254_740_991)
+    finance_paystack_max_transfer_kobo: int = Field(
+        default=100_000_000, ge=1, le=9_007_199_254_740_991
+    )
+    finance_paystack_api_base_url: str = "https://api.paystack.co"
+    finance_paystack_request_timeout_seconds: float = Field(default=15.0, ge=1.0, le=60.0)
     celery_task_always_eager: bool = False
     observability_log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     observability_otlp_endpoint: str | None = None
@@ -523,6 +573,13 @@ class Settings(BaseSettings):
         return init_settings, env_settings, dotenv_settings, file_secret_settings
 
     @property
+    def submission_feedback_email_enabled(self) -> bool:
+        """Return whether submission feedback and welcome email publishing is enabled."""
+        if self.submission_feedback_email_enabled_setting is not None:
+            return self.submission_feedback_email_enabled_setting
+        return self.resend_api_key_file is not None
+
+    @property
     def api_rate_limit_key_secret(self) -> SecretStr | None:
         """Return the validated, redacted rate-control key setting."""
         return self._api_rate_limit_key_secret
@@ -722,11 +779,6 @@ class Settings(BaseSettings):
                 raise ValueError("checker model proxy socket must be absolute")
             if self.artifact_store_backend == "disabled":
                 raise ValueError("checker model proxy requires enabled artifact storage")
-        if (
-            self.resend_api_key_file is not None
-            and "submission_feedback_email_enabled" not in self.model_fields_set
-        ):
-            self.submission_feedback_email_enabled = True
         if self.artifact_store_backend == "disabled":
             if (
                 self.submission_source_cleanup_profile is not None

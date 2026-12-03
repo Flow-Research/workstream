@@ -441,6 +441,9 @@ async def test_selected_admission_binds_unchanged_work_to_current_task_rules() -
     task = SimpleNamespace(
         contributor_id=original.actor_profile_id, task_id=original.task_id,
         assignment_id=original.assignment_id, checker_remediation_manifest_id=new_record_id(),
+        task_size=lineage.task_size,
+        submitter_contribution_policy_version_id=lineage.contribution_policy_version_id,
+        contribution_award_definition_id=lineage.contribution_award_definition_id,
         revision_context=SimpleNamespace(preparation_id=new_record_id(), preparation_sha256=SHA),
         predecessor=SimpleNamespace(submission_id=predecessor.submission_id, version=1),
         locked_project_context=references,

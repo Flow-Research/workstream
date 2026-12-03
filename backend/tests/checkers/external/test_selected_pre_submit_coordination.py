@@ -192,6 +192,9 @@ async def test_selected_pre_task_guard_rechecks_exact_locked_lineage(monkeypatch
         task_id=reservation.task_id,
         assignment_id=reservation.assignment_id,
         contributor_id=reservation.actor_profile_id,
+        task_size=lineage.task_size,
+        submitter_contribution_policy_version_id=lineage.contribution_policy_version_id,
+        contribution_award_definition_id=lineage.contribution_award_definition_id,
         checker_remediation_manifest_id=(lineage.checker_remediation_manifest_id),
         predecessor=(SimpleNamespace(submission_id=lineage.predecessor_submission_id,
                                      version=lineage.predecessor_submission_version) if revision else None),
@@ -623,6 +626,9 @@ def _source_reservation() -> SelectedPreSubmitReservationFacts:
         predecessor_submission_id=None, predecessor_submission_version=None,
         checker_remediation_manifest_id=None, effective_plan_sha256=policy.policy_sha256,
         packet_sha256=packet.sha256,
+        task_size="medium",
+        contribution_policy_version_id=str(new_record_id()),
+        contribution_award_definition_id=str(new_record_id()),
     )
     lineage = SelectedPreSubmitAdmissionLineage.from_canonical_body(lineage_body)
     return SelectedPreSubmitReservationFacts(
