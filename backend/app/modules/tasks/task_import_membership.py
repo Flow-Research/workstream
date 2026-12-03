@@ -8,7 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.hashing import canonical_json_hash
 from app.modules.tasks.api.task_import_membership import (
-    TaskImportBatchError, TaskImportMemberIdentity,
+    TaskImportBatchError,
+    TaskImportMemberIdentity,
 )
 from app.modules.tasks.models import TaskCommandReceipt, TaskImportBatch, TaskImportBatchMember
 from app.modules.tasks.schemas import TaskImportBatchResponse, TaskResponse
@@ -24,7 +25,7 @@ _V1_INSTRUCTION_FIELDS = (
 def _instructions(task: TaskResponse, schema_version: str) -> dict:
     fields = _V1_INSTRUCTION_FIELDS
     if schema_version == "workstream.task_import.v2":
-        fields += ("deadline_at",)
+        fields += ("deadline_at", "task_size")
     return task.model_dump(mode="json", include=set(fields))
 
 

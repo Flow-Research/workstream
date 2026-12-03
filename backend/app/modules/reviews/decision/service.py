@@ -246,6 +246,8 @@ class ReviewDecisionService:
                         s.locked_review_policy_generation,
                         s.locked_review_policy_hash,
                         s.locked_revision_policy_id,
+                        s.task_size,
+                        s.contribution_award_definition_id,
                         s.artifact_content_id,
                         c.sha256 AS artifact_hash,
                         revp.max_revision_rounds,
@@ -527,6 +529,12 @@ class ReviewDecisionService:
                         expected_task_status="review_pending",
                         contribution_policy_version_id=UUID(
                             str(sub_row["task_contrib_policy_id"])
+                        ),
+                        task_size=str(sub_row["task_size"]),
+                        contribution_award_definition_id=(
+                            UUID(str(sub_row["contribution_award_definition_id"]))
+                            if sub_row["contribution_award_definition_id"] is not None
+                            else None
                         ),
                         content_id=UUID(str(sub_row["artifact_content_id"])),
                         content_sha256=source_input.artifact_hash,

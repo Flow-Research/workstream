@@ -340,7 +340,7 @@ def _check_openapi_batches_and_models(ns: dict) -> None:
         operation = schema["paths"][path][method.lower()]
         assert operation["x-workstream-action-id"] == action
         assert operation["security"]
-    assert len(route_inventory) == 138
+    assert len(route_inventory) == 178
     contributor_journey_routes = {
         "GET /api/v1/actors/me/assignments/{assignment_id}",
         "GET /api/v1/projects/{project_id}/contributor-guide",
@@ -368,9 +368,9 @@ def _check_openapi_batches_and_models(ns: dict) -> None:
     retained_routes = sorted(set(route_inventory) - excluded)
     retained_protected = sorted(set(protected_inventory) - excluded)
     assert sha256("\n".join(retained_routes).encode()).hexdigest() == (
-        "0df7d8ffb7bcbc6ae110db81b883c838aa7b0de65cda8f5ffa54a45a0d01f552"
+        "accb5b5b91805552861c5316ab9be81515cef8c892a9e8a5a49d5f223bd69b6a"
     )
-    assert len(protected_inventory) == 137
+    assert len(protected_inventory) == 175
     ns.update(batch_actions=batch_actions, model_actions=model_actions, revision_repair=revision_repair, retained_protected=retained_protected)
 
 
@@ -390,11 +390,11 @@ def _check_openapi_hardening(ns: dict) -> None:
         assert if_match_param["required"] is True and if_match_param["schema"]["minLength"] == 1
     from app.core.api_validation import declared_path
     from app.modules.tasks.api.task_input import TaskDraftChanges
-    from app.modules.contributions.api.policy_http import PolicyRuleInput
+    from app.modules.contributions.api.policy_http import PolicyUpdateInput
     assert declared_path(TaskDraftChanges, ("title",)) == ("title",)
-    assert declared_path(PolicyRuleInput, ("definitions", 0, "unit_code")) == ("definitions", 0, "unit_code")
+    assert declared_path(PolicyUpdateInput, ("unit_code",)) == ("unit_code",)
     assert sha256("\n".join(retained_protected).encode()).hexdigest() == (
-        "f0975e79869487b4dfb1dbc67e12f1afdbcb0fbd2ee97d16dab2801b35027f71"
+        "54830f2bdd0b50bd7e4c6d49b9479fe28c78763bc1fe47eb0ef80337ed526a90"
     )
     assert "/api/v1/tasks/{task_id}/submission-precheck" not in schema["paths"]
     assignment_route = schema["paths"]["/api/v1/actors/me/assignments/{assignment_id}"]["get"]
@@ -569,6 +569,10 @@ def _expected_actions_part2(_ns: dict) -> dict:
         "GET /api/v1/tasks/{task_id}/review-chain": "review.chain.read",
         "GET /api/v1/admin/projects/{project_id}/reviews/queue": "review.queue.inspect",
         "POST /api/v1/admin/reviews/leases/{lease_id}/force-release": "review.lease.force_release",
+        "GET /api/v1/compensation/awards/{award_id}/finance-evidence": "compensation.fulfillment.source.read",
+        "GET /api/v1/compensation/awards/{award_id}/fulfillment-reports/{external_event_id}": "compensation.fulfillment.source.read",
+        "POST /api/v1/compensation/awards/{award_id}/fulfillment-exceptions": "compensation.fulfillment.exception.report",
+        "POST /api/v1/compensation/awards/{award_id}/fulfillment-reports": "compensation.fulfillment.report",
     }
 
 

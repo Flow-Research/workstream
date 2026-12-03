@@ -76,12 +76,26 @@ def _paused_row():
         "sha256:" + "a" * 64 if name.endswith(("_hash", "_bundle_hash")) else "v1"
         for name in TaskPolicyLineage.model_fields
     })
+    from app.modules.contributions.api.reward_selection import RewardSelectionFacts
+
     prior = RevisionContextSnapshot(
         guide_id=new_record_id(), activation_operation_id=new_record_id(),
         activation_generation=1, activated_at=start, lineage=lineage,
     )
     candidate = RevisionCandidate(
-        prior=prior, target=None, max_revision_rounds=2, revision_deadline_hours=24,
+        prior=prior, target=None,
+        prior_reward_selection=RewardSelectionFacts(
+            policy_version_id=lineage.locked_contribution_policy_version_id,
+            task_size="small",
+            compensation_mode="unpaid",
+            award_definition_id=None,
+            instrument_type=None,
+            unit_code=None,
+            quantity=None,
+            adapter_binding_id=None,
+        ),
+        target_reward_selection=None,
+        max_revision_rounds=2, revision_deadline_hours=24,
     )
     return SimpleNamespace(
         id=new_record_id(), preparation_sha256="sha256:" + "b" * 64,
@@ -117,7 +131,10 @@ def test_retained_lower_target_limit_is_setup_blocked_and_respects_running_deadl
         }),
     })
     row.packet["candidate"] = candidate.model_copy(update={
-        "target": target, "target_max_revision_rounds": 1, "target_post_policy_json": "{}",
+        "target": target,
+        "target_reward_selection": candidate.prior_reward_selection,
+        "target_max_revision_rounds": 1,
+        "target_post_policy_json": "{}",
     }).model_dump(mode="json")
     row.next_revision_round = 2
     row.blocked_reason = "revision_limit_reached"

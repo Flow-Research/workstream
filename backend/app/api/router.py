@@ -12,6 +12,8 @@ from app.api.routes.contributor_reads import router as contributor_reads_router
 from app.api.routes.project_guide_reads import router as project_guide_reads_router
 from app.api.routes.project_work_reads import router as project_work_reads_router
 from app.api.routes.project_catalogue import router as project_catalogue_router
+from app.api.routes.compensation_fulfillment import router as compensation_fulfillment_router
+from app.adapters.finance import create_finance_router
 
 from fastapi import APIRouter
 
@@ -54,3 +56,5 @@ api_router.include_router(contributions_router, prefix="/api/v1")
 api_router.include_router(reviews_router, prefix="/api/v1")
 
 api_router.include_router(guide_activation_router, prefix="/api/v1")
+api_router.include_router(compensation_fulfillment_router, prefix="/api/v1")
+api_router.include_router(create_finance_router(), prefix="/api/v1")

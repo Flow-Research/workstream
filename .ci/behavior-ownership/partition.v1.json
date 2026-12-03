@@ -90,6 +90,14 @@
     },
     {
       "group": "shared",
+      "target": "backend/app/adapters/finance/paystack.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/adapters/finance/workstream_http.py"
+    },
+    {
+      "group": "shared",
       "target": "backend/app/adapters/github/app_facts.py"
     },
     {
@@ -221,6 +229,10 @@
       "target": "backend/app/api/deps/checker_registry.py"
     },
     {
+      "group": "shared",
+      "target": "backend/app/api/deps/compensation_fulfillment.py"
+    },
+    {
       "group": "lifecycle",
       "target": "backend/app/api/deps/contribution_exports.py"
     },
@@ -235,6 +247,10 @@
     {
       "group": "shared",
       "target": "backend/app/api/deps/contributor_reads.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/api/deps/finance.py"
     },
     {
       "group": "shared",
@@ -299,6 +315,10 @@
     {
       "group": "auth",
       "target": "backend/app/api/routes/auth.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/api/routes/compensation_fulfillment.py"
     },
     {
       "group": "lifecycle",
@@ -386,6 +406,10 @@
     },
     {
       "group": "shared",
+      "target": "backend/app/core/financial_wire.py"
+    },
+    {
+      "group": "shared",
       "target": "backend/app/core/hashing.py"
     },
     {
@@ -430,6 +454,10 @@
     },
     {
       "group": "shared",
+      "target": "backend/app/db/schema.py"
+    },
+    {
+      "group": "shared",
       "target": "backend/app/db/session.py"
     },
     {
@@ -462,7 +490,15 @@
     },
     {
       "group": "shared",
+      "target": "backend/app/interfaces/finance_payout.py"
+    },
+    {
+      "group": "shared",
       "target": "backend/app/interfaces/forge_facts.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/interfaces/fulfillment_currentness.py"
     },
     {
       "group": "shared",
@@ -1034,6 +1070,10 @@
     },
     {
       "group": "auth",
+      "target": "backend/app/modules/authorization/domain/fulfillment_evidence.py"
+    },
+    {
+      "group": "auth",
       "target": "backend/app/modules/authorization/domain/guide_activation.py"
     },
     {
@@ -1174,6 +1214,10 @@
     },
     {
       "group": "auth",
+      "target": "backend/app/modules/authorization/fulfillment_evidence_authorization.py"
+    },
+    {
+      "group": "auth",
       "target": "backend/app/modules/authorization/guide_activation_authorization.py"
     },
     {
@@ -1275,6 +1319,10 @@
     {
       "group": "auth",
       "target": "backend/app/modules/authorization/prepared_checker_retry_replay.py"
+    },
+    {
+      "group": "auth",
+      "target": "backend/app/modules/authorization/prepared_fulfillment_replay.py"
     },
     {
       "group": "auth",
@@ -1606,6 +1654,22 @@
     },
     {
       "group": "shared",
+      "target": "backend/app/modules/compensation/api/currentness.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/compensation/api/fulfillment.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/compensation/api/fulfillment_contracts.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/compensation/api/fulfillment_evidence.py"
+    },
+    {
+      "group": "shared",
       "target": "backend/app/modules/compensation/api/instruments.py"
     },
     {
@@ -1623,6 +1687,26 @@
     {
       "group": "shared",
       "target": "backend/app/modules/compensation/awards/read_repository.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/compensation/fulfillment/currentness.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/compensation/fulfillment/evidence_service.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/compensation/fulfillment/models.py"
+    },
+    {
+      "group": "lifecycle",
+      "target": "backend/app/modules/compensation/fulfillment/projection.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/compensation/fulfillment/service.py"
     },
     {
       "group": "shared",
@@ -1666,11 +1750,19 @@
     },
     {
       "group": "lifecycle",
+      "target": "backend/app/modules/contributions/api/quantities.py"
+    },
+    {
+      "group": "lifecycle",
       "target": "backend/app/modules/contributions/api/records.py"
     },
     {
       "group": "lifecycle",
       "target": "backend/app/modules/contributions/api/reviewer_participation.py"
+    },
+    {
+      "group": "lifecycle",
+      "target": "backend/app/modules/contributions/api/reward_selection.py"
     },
     {
       "group": "lifecycle",
@@ -1771,6 +1863,82 @@
     {
       "group": "lifecycle",
       "target": "backend/app/modules/contributions/units/service.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/admin_router.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/api/contract_schema.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/api/fulfillment_contracts.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/config_service.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/contributor_bank_service.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/conversion.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/crypto.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/errors.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/execution_service.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/me_router.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/models.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/operations.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/outbox_handlers.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/payout_batch_service.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/quote_service.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/router.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/schemas.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/webhook_router.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/modules/finance/workstream_router.py"
     },
     {
       "group": "shared",
@@ -2334,10 +2502,6 @@
     },
     {
       "group": "lifecycle",
-      "target": "backend/app/modules/tasks/api/revision_exhaustion.py"
-    },
-    {
-      "group": "lifecycle",
       "target": "backend/app/modules/tasks/api/revision_expiry.py"
     },
     {
@@ -2486,19 +2650,7 @@
     },
     {
       "group": "lifecycle",
-      "target": "backend/app/modules/tasks/revision/exhausted_notice.py"
-    },
-    {
-      "group": "lifecycle",
       "target": "backend/app/modules/tasks/revision/exhaustion.py"
-    },
-    {
-      "group": "lifecycle",
-      "target": "backend/app/modules/tasks/revision/exhaustion_event.py"
-    },
-    {
-      "group": "lifecycle",
-      "target": "backend/app/modules/tasks/revision/exhaustion_recovery.py"
     },
     {
       "group": "lifecycle",
@@ -2623,6 +2775,14 @@
     {
       "group": "shared",
       "target": "backend/app/workers/errors.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/workers/finance.py"
+    },
+    {
+      "group": "shared",
+      "target": "backend/app/workers/finance_topology.py"
     },
     {
       "group": "shared",
@@ -2821,7 +2981,7 @@
       "target": "backend/scripts/validate_test_lane_evidence.py"
     }
   ],
-  "authority_digest": "52887d77b56f892e857f71b2a79bc21797de82a5868f040613499f2802b2d77c",
+  "authority_digest": "257b068a88b09b539faab7b2a9f4732065519a8b2faeae0757700c1e82c1ddab",
   "protected_base_commit": "7676ce4347db0c9694962a9b587a20765e16eac6",
   "schema": "workstream.behavior-ownership-partition.v1"
 }

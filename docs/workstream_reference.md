@@ -315,6 +315,12 @@ time. Repair of a running context preserves its deadline. Only committed
 immutable resubmission ends a running opportunity. Task state, terminal evidence,
 authorization, audit and outbox intent commit atomically. Original Submissions
 and findings remain immutable; scans and retries recover after downtime.
+Each shared OUTBOX dispatcher partitions discovery, claim, invocation, expired
+recovery and finalization strictly by its exact registered `(event_type,
+event_version)` set (excluding any configured exclusions), so foreign or empty
+registries cannot mutate another dispatcher's claims; a session-bound family-drain
+observer exposes exact-family snapshots inside a caller's root transaction
+without opening or committing a separate transaction.
 Infrastructure/provider/budget failures never spend a contributor attempt.
 Checker remediation creates no Review or reviewer contribution. Live human
 Review decision composition remains #554 work under the same intended policy.

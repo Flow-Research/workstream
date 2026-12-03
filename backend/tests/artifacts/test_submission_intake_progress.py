@@ -295,9 +295,10 @@ async def _assert_automatic_acceptance(f, result, source):
             CompensationAward.contribution_record_id == record.id))).all()
         definitions = (await session.scalars(select(ContributionAwardDefinition).where(
             ContributionAwardDefinition.contribution_policy_version_id == record.contribution_policy_version_id,
-            ContributionAwardDefinition.contribution_type == record.contribution_type))).all()
-        assert len(awards) == len(definitions) == 2
-        assert {a.instrument_type for a in awards} == {"money", "project_points"}
+            ContributionAwardDefinition.contribution_type == record.contribution_type,
+            ContributionAwardDefinition.id == submission.contribution_award_definition_id))).all()
+        assert len(awards) == len(definitions) == 1
+        assert {a.instrument_type for a in awards} == {"money"}
         actual = {(a.award_definition_id, a.adapter_binding_id, a.instrument_type, a.unit_code, a.quantity) for a in awards}
         expected = {(d.id, d.adapter_binding_id, d.instrument_type, d.unit_code, d.quantity) for d in definitions}
         assert actual == expected

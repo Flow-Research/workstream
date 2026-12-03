@@ -46,10 +46,12 @@ def test_every_generated_primary_key_uses_native_uuid_and_v7_constraint():
             for constraint in table.constraints
             if isinstance(constraint, CheckConstraint)
         }
-        assert constraints[f"ck_{table.name}_{key.name}_uuid7"] == (
+        expected = (
             f"(get_byte(uuid_send({key.name}), 6) >> 4) = 7 and "
             f"(get_byte(uuid_send({key.name}), 8) & 192) = 128"
-        ), table.name
+        )
+        actual = constraints[f"ck_{table.name}_{key.name}_uuid7"]
+        assert "".join(actual.split()) == "".join(expected.split()), table.name
 
 
 def test_every_relational_uuid_reference_uses_the_same_native_type():
@@ -60,17 +62,11 @@ def test_every_relational_uuid_reference_uses_the_same_native_type():
                 continue
             local = reference.parent.type
             assert isinstance(local, Uuid) and local.native_uuid, str(reference)
-            boundary = (table.name, reference.parent.name,
-                        reference.column.table.name, reference.column.name)
-            if boundary == ("submission_intake_operations", "finalization_event_id",
-                            "outbox_events", "event_id"):
-                # ART retains string selectors; OUTBOX owns UUID objects. Their
-                # persisted relation is the same native PostgreSQL UUID type.
-                assert local.as_uuid is False and reference.column.type.as_uuid is True
-                assert str(local.compile(dialect=postgresql.dialect())) == "UUID"
-                assert str(reference.column.type.compile(dialect=postgresql.dialect())) == "UUID"
-            else:
-                assert local.as_uuid == reference.column.type.as_uuid, str(reference)
+            # Owners may use string or Python UUID representations; the native
+            # PostgreSQL relation must use the same UUID type on both sides.
+            assert str(local.compile(dialect=postgresql.dialect())) == str(
+                reference.column.type.compile(dialect=postgresql.dialect())
+            ) == "UUID", str(reference)
             checked += 1
     assert checked > 0
 

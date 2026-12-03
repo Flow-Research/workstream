@@ -4,6 +4,13 @@ from app.modules.reviews.acceptance.participant import FinalAcceptanceParticipan
 from app.modules.reviews.api.acceptance import FinalAcceptancePort
 
 
+def fulfillment_current_custody(session):
+    """Acquire current REV custody before request AUTH for factual evidence."""
+    from app.modules.reviews.lifecycle.fence import PostgresJointLifecycleMutationFence
+
+    return PostgresJointLifecycleMutationFence(session)
+
+
 def final_acceptance_participant(session) -> FinalAcceptancePort:
     from app.adapters.tasks import task_accepted_effects_participant
     from app.adapters.contributions import submitter_contribution_participant
@@ -61,7 +68,9 @@ def review_decision_service(session, *, feedback_email_enabled: bool = False):
 
     return ReviewDecisionService(
         session,
-        reviewer_contributions=reviewer_contribution_participant(session),
+        reviewer_contributions=reviewer_contribution_participant(
+            session, fulfillment_current_custody(session)
+        ),
         acceptance=final_acceptance_participant(session),
         outbox=outbox_append(session),
         human_revision_hook=human_needs_revision_hook(),

@@ -258,6 +258,12 @@ def test_expanded_lane_families_keep_exact_semantic_owners() -> None:
     )
     assert {
         "tests/test_alembic.py",
+        "tests/finance/test_reward_transition.py",
+        "tests/finance/test_selected_reward_migration.py",
+        "tests/finance/test_fulfillment_root_migration.py",
+        "tests/finance/test_fulfillment_receipt_migration.py",
+        "tests/finance/test_finance_storage.py",
+        "tests/finance/test_finance_worker_and_readiness.py",
         "tests/migrations/test_contribution_export_snapshots.py",
         "tests/test_database_reset.py",
         "tests/reviews/lifecycle/test_contracts.py",
@@ -320,16 +326,16 @@ def test_semantic_family_membership_has_an_independent_fingerprint() -> None:
     """A catalogue-internal move across semantic families must fail this contract."""
     expected = {
         "shared": (
-            275,
-            "0ec77a743b56a1096a57f5c360e52023b4d1d10d667f3bd53104f9029181d473",
+            287,
+            "477e5bf5052ccc98963f6caf0951664fdd186e1c15c022be1531e9d3cc375ce1",
         ),
         "project": (
-            236,
-            "0e2e46084e6da67142f5e1a63696bada23d6f957676458319f2c278199a450c6",
+            251,
+            "4797fd06c9c5cd24f303677dad9ef769d1937dd3bbf2a55bf0f0b628c1335bb0",
         ),
         "task": (
-            90,
-            "c4d86d224bd884dcdcb3f54ed2bfc5a6724c047aa00ddd2b145b4e0c2fd42d11",
+            92,
+            "b35e61507acd550a34a64f01e562b8bea949614b87131ffbb58c75adf1392012",
         ),
     }
     actual = {
@@ -392,9 +398,9 @@ def test_project_lane_ownership_has_an_independent_fingerprint() -> None:
         )
         + "\n"
     )
-    assert len(catalogue.PROJECT_PARTITIONED_MODULES) == 236
+    assert len(catalogue.PROJECT_PARTITIONED_MODULES) == 251
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        "b10b3e8cb1d6cb0922cf8d6a8dad589e767226593f94483fd2ff2a273932b6b1"
+        "458ffbce7dc871741440d6a58b44d9688f28d3da1497380ccb1117801ea74bda"
     )
 
 
@@ -771,6 +777,7 @@ def test_partition_rejects_coordinated_duplicate_owners(
         "project_lifecycle_a",
         "project_lifecycle_a",
         "project_lifecycle_c",
+        "project_lifecycle_e",
     )
     changed = tuple(
         replace(

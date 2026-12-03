@@ -63,7 +63,7 @@ async def _routing_acceptance_validity(session, manifest_id):
     )
 
 
-@pytest.mark.parametrize("instruments", [(), ("money",), ("money", "project_points")])
+@pytest.mark.parametrize("instruments", [(), ("money",), ("project_points",)])
 async def test_stopped_terminal_replay_is_select_only(
     tmp_path,
     isolated_database_env,
@@ -304,9 +304,19 @@ async def test_each_owner_rejects_manifest_disabled_live_facts(
                         contribution_policy_version_id=(
                             request.task_effects.contribution_policy_version_id
                         ),
+                        task_size=request.task_effects.task_size,
+                        contribution_award_definition_id=(
+                            request.task_effects.contribution_award_definition_id
+                        ),
                         artifact_hash=request.task_effects.content_sha256,
                         correlation_id=request.correlation_id,
                         expected_generation=2,
+                        source_authorization_decision_id=(
+                            request.acceptance.source_authorization_decision_id
+                        ),
+                        source_routing_manifest_id=(
+                            request.acceptance.source_routing_manifest_id
+                        ),
                     )
                 )
             contribution._repository.get_frozen_rule.assert_not_awaited()
@@ -364,7 +374,7 @@ async def test_each_owner_independently_rejects_new_effects(
         await transition(await command_for(admin_access.target.id, "shadow"))
         await transition(await command_for(admin_access.target.id, "live"))
     async with authorized_routing_source(
-        tmp_path, isolated_database_env, contribution_awards=("money", "project_points")
+        tmp_path, isolated_database_env, contribution_awards=("money",)
     ) as h:
         phases = ("disabled", "shadow") if sequence == "genesis" else ("draining", "disabled", "shadow")
         for phase in phases:
@@ -395,9 +405,13 @@ async def test_each_owner_independently_rejects_new_effects(
                             task_assignment_id=request.task_effects.assignment_id,
                             contributor_id=request.acceptance.accepted_submitter_id,
                             contribution_policy_version_id=request.task_effects.contribution_policy_version_id,
+                            task_size=request.task_effects.task_size,
+                            contribution_award_definition_id=request.task_effects.contribution_award_definition_id,
                             artifact_hash=request.task_effects.content_sha256,
                             correlation_id=request.correlation_id,
                             expected_generation=generation,
+                            source_authorization_decision_id=request.acceptance.source_authorization_decision_id,
+                            source_routing_manifest_id=request.acceptance.source_routing_manifest_id,
                         )
                     )
                 contribution._repository.get_frozen_rule.assert_not_awaited()

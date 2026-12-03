@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "afd98623b4214c71ebfcf9d00f5cafbb47264d24897a23bc105a77922f05a0a7",
+  "canonical_sha256": "52e2f4b93f36907f3e588c2360e6f9c5dadf2ffc499fb22cc4a92202df09e0c8",
   "components": {
     "schemas": {
       "ApiError": {
@@ -119,8 +119,21 @@
         "type": "string"
       },
       "ContributionPolicyView": {
+        "additionalProperties": false,
         "description": "Authorized immutable view of one exact policy version graph.",
         "properties": {
+          "adapter_binding_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adapter Binding Id"
+          },
           "contribution_policy_id": {
             "format": "uuid",
             "title": "Contribution Policy Id",
@@ -130,6 +143,16 @@
             "format": "uuid",
             "title": "Contribution Policy Version Id",
             "type": "string"
+          },
+          "instrument_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompensationInstrumentType"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "name": {
             "title": "Name",
@@ -156,6 +179,17 @@
             "title": "Rules",
             "type": "array"
           },
+          "unit_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Code"
+          },
           "version_number": {
             "title": "Version Number",
             "type": "integer"
@@ -178,12 +212,16 @@
           "contribution_policy_version_id",
           "version_number",
           "version_status",
+          "instrument_type",
+          "unit_code",
+          "adapter_binding_id",
           "rules"
         ],
         "title": "ContributionPolicyView",
         "type": "object"
       },
       "PolicyDefinitionView": {
+        "additionalProperties": false,
         "description": "Server-owned immutable compensation definition facts.",
         "properties": {
           "adapter_binding_id": {
@@ -203,6 +241,22 @@
             "title": "Quantity",
             "type": "string"
           },
+          "task_size": {
+            "anyOf": [
+              {
+                "enum": [
+                  "small",
+                  "medium",
+                  "large"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Size"
+          },
           "unit_code": {
             "title": "Unit Code",
             "type": "string"
@@ -213,12 +267,14 @@
           "instrument_type",
           "unit_code",
           "quantity",
-          "adapter_binding_id"
+          "adapter_binding_id",
+          "task_size"
         ],
         "title": "PolicyDefinitionView",
         "type": "object"
       },
       "PolicyRuleView": {
+        "additionalProperties": false,
         "description": "Server-owned immutable contribution rule facts.",
         "properties": {
           "compensation_mode": {

@@ -29,6 +29,7 @@ type TaskSummary struct {
 
 type TaskDetail struct {
 	TaskSummary
+	TaskSize                   string                      `json:"task_size"`
 	CanEdit                    bool                        `json:"can_edit"`
 	ETag                       string                      `json:"-"`
 	Description                string                      `json:"description"`
@@ -186,7 +187,7 @@ func (c *Client) Task(ctx context.Context, project, selector string) (Result[Tas
 	if etag != "" && c.safeMetadata(etag) {
 		value.ETag = etag
 	}
-	if err != nil || !validTask(value.TaskSummary, project) || !valid || selected != returned || !validCreator || !validAssignment || !validPendingSubmission(value.PendingSubmissionOperation) {
+	if err != nil || !validTask(value.TaskSummary, project) || !oneOf(value.TaskSize, "small", "medium", "large") || !valid || selected != returned || !validCreator || !validAssignment || !validPendingSubmission(value.PendingSubmissionOperation) {
 		return result, &Failure{Code: "invalid_api_response"}
 	}
 	return Result[TaskDetail]{Raw: raw, Value: value}, nil
@@ -210,8 +211,8 @@ func decodeTask(raw json.RawMessage, value any, detail bool) error {
 	required := append([]string{}, strings...)
 	required = append(required, "skill_tags")
 	if detail {
-		strings = append(strings, "description", "source_type", "created_by")
-		required = append(required, "can_edit", "description", "source_type", "created_by", "pending_submission_operation")
+		strings = append(strings, "task_size", "description", "source_type", "created_by")
+		required = append(required, "task_size", "can_edit", "description", "source_type", "created_by", "pending_submission_operation")
 	} else {
 		required = append(required, "task_type", "difficulty", "estimated_time_minutes", "deadline_at")
 	}

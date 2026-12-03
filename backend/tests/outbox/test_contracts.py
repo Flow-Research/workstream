@@ -48,13 +48,17 @@ def test_append_transaction_and_explicit_delivery_boundaries():
             and node.func.attr in ("commit", "begin")
             for node in ast.walk(tree)
         )
+    allowed_worker_adapters = {
+        root / "workers/outbox.py": ["production_outbox_delivery"],
+        root / "workers/finance.py": ["finance_outbox_delivery"],
+    }
     for directory in (root / "workers", root / "api/routes"):
         for path in directory.rglob("*.py"):
-            if path == root / "workers/outbox.py":
+            if path in allowed_worker_adapters:
                 imports = [node for node in ast.walk(ast.parse(path.read_text()))
                            if isinstance(node, ast.ImportFrom) and node.module == "app.adapters.outbox"]
                 assert len(imports) == 1
-                assert [name.name for name in imports[0].names] == ["production_outbox_delivery"]
+                assert [name.name for name in imports[0].names] == allowed_worker_adapters[path]
             else:
                 assert not _outbox_imports(path.read_text()), path
     tree = ast.parse((root / "modules/outbox/api.py").read_text())
@@ -284,3 +288,77 @@ def test_delivery_rejects_malformed_authorization_decision(fault):
     }[fault]
     with pytest.raises(DeliveryUnavailable):
         _allow(invalid)
+
+
+@pytest.mark.parametrize(
+    "bad_types",
+    [
+        (),
+        ["ContributionRecorded"],
+        {"ContributionRecorded"},
+        ("ContributionRecorded", "ContributionRecorded"),
+        ("bad space",),
+        ("1leading_digit",),
+        ("A" * 129,),
+        (123,),
+        tuple(f"Event{i}" for i in range(101)),
+    ],
+)
+def test_normalize_drain_event_types_rejects_invalid_and_sorts_valid(bad_types):
+    """Family selection enforces nonempty unique ASCII names up to 100 and sorts."""
+    from app.modules.outbox.api import DeliveryUnavailable, normalize_drain_event_types
+
+    with pytest.raises(DeliveryUnavailable):
+        normalize_drain_event_types(bad_types)
+    assert normalize_drain_event_types(("ZetaEvent", "AlphaEvent")) == ("AlphaEvent", "ZetaEvent")
+
+
+async def test_family_drain_observer_rejects_bad_registry_project_or_transaction():
+    """Composition binds a HandlerRegistry and rejects invalid callers before SQL."""
+    from app.adapters.outbox import outbox_family_drain
+    from app.modules.outbox.api import DeliveryUnavailable
+
+    class FakeSession:
+        def __init__(self, *, in_tx: bool, nested: bool) -> None:
+            self._in_tx = in_tx
+            self._nested = nested
+
+        def in_transaction(self) -> bool:
+            return self._in_tx
+
+        def in_nested_transaction(self) -> bool:
+            return self._nested
+
+        async def execute(self, *args, **kwargs):
+            pytest.fail("invalid family drain call reached SQL")
+
+    async def handler(envelope):
+        return HandlerOutcome.ACKNOWLEDGE
+
+    registry = HandlerRegistry([("ContributionRecorded", 1, handler)])
+    with pytest.raises(ValueError, match="outbox exclusions must be explicitly registered"):
+        from app.adapters.outbox import outbox_delivery
+
+        outbox_delivery(
+            None,  # type: ignore[arg-type]
+            authorization_factory=lambda s: s,  # type: ignore[arg-type]
+            registry=registry,
+            options=DeliveryOptions(),
+            excluded_events={("ContributionRecorded", 1)},  # type: ignore[arg-type]
+        )
+    with pytest.raises(TypeError):
+        outbox_family_drain(FakeSession(in_tx=True, nested=False), registry=[("ContributionRecorded", 1)])  # type: ignore[arg-type]
+
+    for session in (
+        FakeSession(in_tx=False, nested=False),
+        FakeSession(in_tx=True, nested=True),
+    ):
+        observer = outbox_family_drain(session, registry=registry)  # type: ignore[arg-type]
+        with pytest.raises(DeliveryUnavailable):
+            await observer.observe_family_drain(uuid4(), ("ContributionRecorded",))
+
+    observer = outbox_family_drain(FakeSession(in_tx=True, nested=False), registry=registry)  # type: ignore[arg-type]
+    with pytest.raises(DeliveryUnavailable):
+        await observer.observe_family_drain("not-a-uuid", ("ContributionRecorded",))  # type: ignore[arg-type]
+    with pytest.raises(DeliveryUnavailable):
+        await observer.observe_family_drain(uuid4(), ("bad name",))

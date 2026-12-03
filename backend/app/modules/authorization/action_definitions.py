@@ -719,4 +719,177 @@ ACTION_DEFINITIONS = (
         PermissionId.COMPENSATION_POLICY_MANAGE,
         ActionOwner.PROJECT_POINTS_UNIT_CREATION,
     ),
+    _active(
+        ActionId.COMPENSATION_FULFILLMENT_REPORT,
+        PermissionId.COMPENSATION_FULFILLMENT_REPORT,
+        ActionOwner.COMPENSATION_FULFILLMENT,
+    ),
+    _active(
+        ActionId.COMPENSATION_FULFILLMENT_EXCEPTION_REPORT,
+        PermissionId.COMPENSATION_FULFILLMENT_EXCEPTION_REPORT,
+        ActionOwner.COMPENSATION_FULFILLMENT,
+    ),
+    _active(
+        ActionId.COMPENSATION_FULFILLMENT_SOURCE_READ,
+        PermissionId.COMPENSATION_FULFILLMENT_SOURCE_READ,
+        ActionOwner.COMPENSATION_FULFILLMENT,
+    ),
+    _planned(
+        ActionId.COMPENSATION_FULFILLMENT_READ,
+        PermissionId.COMPENSATION_FULFILLMENT_READ,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    _planned(
+        ActionId.COMPENSATION_FULFILLMENT_RECONCILE_REQUEST,
+        PermissionId.COMPENSATION_FULFILLMENT_RECONCILE,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    _planned(
+        ActionId.COMPENSATION_FULFILLMENT_RECONCILE_READ,
+        PermissionId.COMPENSATION_FULFILLMENT_RECONCILE,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    _planned(
+        ActionId.COMPENSATION_FULFILLMENT_DISPATCH,
+        PermissionId.COMPENSATION_FULFILLMENT_DISPATCH,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    _planned(
+        ActionId.COMPENSATION_FULFILLMENT_RECONCILE_EXECUTE,
+        PermissionId.COMPENSATION_FULFILLMENT_RECONCILE_EXECUTE,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    _planned(
+        ActionId.FINANCE_SOURCE_READ,
+        PermissionId.FINANCE_SOURCE_READ,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    _planned(
+        ActionId.FINANCE_SOURCE_CONFIGURE,
+        PermissionId.FINANCE_SOURCE_CONFIGURE,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    *(
+        _planned(action, PermissionId.FINANCE_BINDING_MANAGE, ActionOwner.FINANCE_FULFILLMENT)
+        for action in (
+            ActionId.FINANCE_BINDING_READ,
+            ActionId.FINANCE_BINDING_CONFIGURE,
+            ActionId.FINANCE_PROJECT_EXECUTION_CONFIGURE,
+        )
+    ),
+    *(
+        _planned(action, PermissionId.FINANCE_PAYEE_MANAGE, ActionOwner.FINANCE_FULFILLMENT)
+        for action in (
+            ActionId.FINANCE_PAYEE_CREATE,
+            ActionId.FINANCE_PAYEE_READ,
+            ActionId.FINANCE_PAYEE_SUSPENSION_CONFIGURE,
+        )
+    ),
+    *(
+        _planned(action, PermissionId.FINANCE_DESTINATION_MANAGE, ActionOwner.FINANCE_FULFILLMENT)
+        for action in (
+            ActionId.FINANCE_DESTINATION_CREATE,
+            ActionId.FINANCE_DESTINATION_ACTIVATE,
+            ActionId.FINANCE_DESTINATION_REVOKE,
+        )
+    ),
+    *(
+        _planned(action, PermissionId.FINANCE_RULE_MANAGE, ActionOwner.FINANCE_FULFILLMENT)
+        for action in (
+            ActionId.FINANCE_RULE_CREATE_DRAFT,
+            ActionId.FINANCE_RULE_UPDATE_DRAFT,
+            ActionId.FINANCE_RULE_PUBLISH,
+            ActionId.FINANCE_RULE_READ,
+            ActionId.FINANCE_RULE_LIST,
+        )
+    ),
+    _planned(
+        ActionId.FINANCE_ARRANGEMENT_CREATE,
+        PermissionId.FINANCE_ARRANGEMENT_MANAGE,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    *(
+        _planned(action, PermissionId.FINANCE_OBLIGATION_READ, ActionOwner.FINANCE_FULFILLMENT)
+        for action in (
+            ActionId.FINANCE_OBLIGATION_LIST,
+            ActionId.FINANCE_OBLIGATION_READ,
+        )
+    ),
+    *(
+        _planned(action, PermissionId.FINANCE_OBLIGATION_PLAN, ActionOwner.FINANCE_FULFILLMENT)
+        for action in (
+            ActionId.FINANCE_OBLIGATION_PLAN_REQUEST,
+            ActionId.FINANCE_PLAN_REPLACE,
+        )
+    ),
+    _planned(
+        ActionId.FINANCE_FULFILLMENT_AUTHORIZE,
+        PermissionId.FINANCE_FULFILLMENT_AUTHORIZE,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    _planned(
+        ActionId.FINANCE_RECONCILIATION_REQUEST,
+        PermissionId.FINANCE_RECONCILIATION_REQUEST,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    _planned(
+        ActionId.FINANCE_TRANSFER_OTP_SUBMIT,
+        PermissionId.FINANCE_TRANSFER_OTP_SUBMIT,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    _planned(
+        ActionId.FINANCE_OBLIGATION_ADMIT,
+        PermissionId.FINANCE_OBLIGATION_ADMIT,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    _planned(
+        ActionId.FINANCE_CAPABILITY_READ,
+        PermissionId.FINANCE_CAPABILITY_READ,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    _planned(
+        ActionId.FINANCE_EQUIVALENT_READ,
+        PermissionId.FINANCE_EQUIVALENT_READ,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    _planned(
+        ActionId.FINANCE_OBLIGATION_PLAN_EXECUTE,
+        PermissionId.FINANCE_OBLIGATION_PLAN_EXECUTE,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    _planned(
+        ActionId.FINANCE_DESTINATION_VERIFY,
+        PermissionId.FINANCE_DESTINATION_VERIFY,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    _planned(
+        ActionId.FINANCE_POINTS_CREDIT_EXECUTE,
+        PermissionId.FINANCE_POINTS_CREDIT_EXECUTE,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    _planned(
+        ActionId.FINANCE_TRANSFER_DISPATCH,
+        PermissionId.FINANCE_TRANSFER_DISPATCH,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    _planned(
+        ActionId.FINANCE_TRANSFER_OBSERVE,
+        PermissionId.FINANCE_TRANSFER_OBSERVE,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    _planned(
+        ActionId.FINANCE_TRANSFER_RECONCILE_EXECUTE,
+        PermissionId.FINANCE_TRANSFER_RECONCILE_EXECUTE,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    _planned(
+        ActionId.FINANCE_CALLBACK_DISPATCH,
+        PermissionId.FINANCE_CALLBACK_DISPATCH,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
+    _planned(
+        ActionId.FINANCE_PROVIDER_EVENT_ADMIT,
+        PermissionId.FINANCE_PROVIDER_EVENT_ADMIT,
+        ActionOwner.FINANCE_FULFILLMENT,
+    ),
 )
