@@ -21,7 +21,13 @@ async def test_public_activation_replay_after_retirement_and_revocation(isolated
             "accepted_submission": "unpaid",
             "completed_review": "unpaid",
         }
-        forbidden = await manager.get(f"/api/v1/projects/{command.project_id}/contribution-policies/current")
+        current_policy = await manager.get(f"/api/v1/projects/{command.project_id}/contribution-policies/current")
+        assert current_policy.status_code == 200, current_policy.text
+        forbidden = await manager.post(
+            f"/api/v1/projects/{command.project_id}/contribution-policies/drafts",
+            json={"name": "Manager forbidden draft"},
+            headers={"Idempotency-Key": str(uuid4())},
+        )
         assert forbidden.status_code == 404
         key = str(uuid4())
         response = await manager.post(path, json=body, headers={"Idempotency-Key": key})

@@ -2957,6 +2957,7 @@ def test_finance_core_and_paystack_partition_additions_are_exact() -> None:
         "backend/app/modules/finance/me_router.py",
         "backend/app/modules/finance/operations.py",
         "backend/app/modules/finance/outbox_handlers.py",
+        "backend/app/modules/finance/payout_batch_service.py",
         "backend/app/modules/finance/quote_service.py",
         "backend/app/modules/finance/router.py",
         "backend/app/modules/finance/schemas.py",

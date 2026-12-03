@@ -35,7 +35,9 @@ class CompensationAwardParticipant:
             raise CompensationAwardConflict("compensation_award_conflict") from exc
         if not self._session.in_transaction() or self._session.in_nested_transaction():
             raise CompensationAwardConflict("compensation_award_conflict")
-        await self._fulfillment.require_custody(checked)
+        is_submitter = checked.contribution.contribution_type == "accepted_submission"
+        if is_submitter:
+            await self._fulfillment.require_custody(checked)
 
         if checked.disposition == "new":
             self._session.add_all(
@@ -62,7 +64,8 @@ class CompensationAwardParticipant:
 
         awards = await self._load(checked)
         self._require_exact_complete_set(checked, awards)
-        await self._fulfillment.complete(checked, awards)
+        if is_submitter:
+            await self._fulfillment.complete(checked, awards)
         return CompleteAwardSetResult(awards=awards)
 
     async def _load(

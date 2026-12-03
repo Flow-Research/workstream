@@ -132,6 +132,7 @@ async def test_only_committed_current_quality_routes_send(
             link.email_verified = case != "unverified"
         settings = h.settings.model_copy(update={
             "token_issuer": issuer,
+            "submission_feedback_email_enabled": case != "disabled",
             "resend_api_key_file": None if case == "disabled" else _private_key(tmp_path),
         })
         monkeypatch.setattr("app.core.config.get_settings", lambda: settings)

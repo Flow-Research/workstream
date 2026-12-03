@@ -42,11 +42,23 @@ class AwardContributionFacts(BaseModel):
     project_id: UUID
     contributor_id: UUID
     contribution_policy_version_id: UUID
-    contribution_type: Literal["accepted_submission"]
-    task_id: UUID
-    submission_id: UUID
-    final_acceptance_id: UUID
-    task_size: Literal["small", "medium", "large"]
+    contribution_type: Literal["accepted_submission", "completed_review"]
+    task_id: UUID | None = None
+    submission_id: UUID | None = None
+    final_acceptance_id: UUID | None = None
+    task_size: Literal["small", "medium", "large"] | None = None
+
+    @model_validator(mode="after")
+    def validate_contribution_lineage(self) -> Self:
+        """Require exact submission/acceptance/size lineage for accepted_submission awards."""
+        if self.contribution_type == "accepted_submission" and (
+            self.task_id is None
+            or self.submission_id is None
+            or self.final_acceptance_id is None
+            or self.task_size is None
+        ):
+            raise ValueError("accepted_submission award requires task, submission, acceptance, and size")
+        return self
 
 
 class CompleteAwardSetRequest(BaseModel):
@@ -59,13 +71,19 @@ class CompleteAwardSetRequest(BaseModel):
     contribution: AwardContributionFacts
     definitions: tuple[AwardDefinitionFacts, ...] = Field(max_length=1)
     correlation_id: UUID
-    expected_generation: int = Field(ge=0, le=9_223_372_036_854_775_807)
-    source_authorization_decision_id: UUID
-    source_routing_manifest_id: UUID
+    expected_generation: int | None = Field(default=None, ge=0, le=9_223_372_036_854_775_807)
+    source_authorization_decision_id: UUID | None = None
+    source_routing_manifest_id: UUID | None = None
 
     @model_validator(mode="after")
     def validate_complete_definition_set(self) -> Self:
         """Reject incomplete, duplicate, or crossed frozen definition facts."""
+        if self.contribution.contribution_type == "accepted_submission" and (
+            self.expected_generation is None
+            or self.source_authorization_decision_id is None
+            or self.source_routing_manifest_id is None
+        ):
+            raise ValueError("accepted_submission award set requires fulfillment custody lineage")
         definitions = self.definitions
         expected = (
             self.compensation_mode == "unpaid" and not definitions

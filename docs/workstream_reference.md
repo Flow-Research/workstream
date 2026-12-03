@@ -318,7 +318,7 @@ and findings remain immutable; scans and retries recover after downtime.
 Each shared OUTBOX dispatcher partitions discovery, claim, invocation, expired
 recovery and finalization strictly by its exact registered `(event_type,
 event_version)` set (excluding any configured exclusions), so foreign or empty
-registries cannot mutate another worker's claims; a session-bound family-drain
+registries cannot mutate another dispatcher's claims; a session-bound family-drain
 observer exposes exact-family snapshots inside a caller's root transaction
 without opening or committing a separate transaction.
 Infrastructure/provider/budget failures never spend a contributor attempt.

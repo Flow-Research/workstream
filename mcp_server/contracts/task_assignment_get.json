@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "0544c59e328af8e7671cb901af3cef99d05500e812faf45e9f92f3b7aa568826",
+  "canonical_sha256": "046b317569c48c04efcdb28bb179a51ccc5b3d68e899f09c0504ce032d8b0a82",
   "components": {
     "schemas": {
       "AcceptedAssignmentEvidence": {
@@ -653,6 +653,7 @@
             "enum": [
               "ready",
               "context_blocked",
+              "revision_limit_reached",
               "revision_deadline_expired"
             ],
             "title": "Disposition",

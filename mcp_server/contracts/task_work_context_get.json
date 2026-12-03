@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "b0eb77ef1989b7830a426c76a1564d07aa90134db2beb928adaf662bcb487c5d",
+  "canonical_sha256": "5575b0a52ed50d63e355a0305c0105975a5e6854ad607be084cb7763ffe30c11",
   "components": {
     "schemas": {
       "ApiError": {
@@ -216,6 +216,7 @@
             "enum": [
               "ready",
               "context_blocked",
+              "revision_limit_reached",
               "revision_deadline_expired"
             ],
             "title": "Disposition",

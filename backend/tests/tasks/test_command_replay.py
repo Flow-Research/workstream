@@ -537,6 +537,8 @@ async def _seed_stored_submission(task_id: str, assignment_id: str) -> None:
                 contributor_id=task_row.assigned_to, version=1, status="submitted",
                 summary="Real stored submission",
                 contribution_policy_version_id=task_row.locked_contribution_policy_version_id,
+                task_size=task_row.task_size,
+                contribution_award_definition_id=task_row.locked_submission_award_definition_id,
                 package_hash=digest, artifact_hash_manifest=[{"artifact": "answer.md", "hash": digest}],
                 worker_attestation="Attested", locked_guide_version=task_row.locked_guide_version,
                 locked_post_submit_checker_policy_id=task_row.locked_post_submit_checker_policy_id,
