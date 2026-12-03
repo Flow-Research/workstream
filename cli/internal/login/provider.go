@@ -23,7 +23,7 @@ import (
 	"golang.org/x/oauth2"
 )
 
-const DefaultIssuer = "https://identity.flowresearch.tech/realms/flow"
+const DefaultIssuer = "https://identity.flowresearch.tech"
 const DefaultAPI = "https://workstream.flowresearch.tech"
 const ClientID = "workstream-cli-login"
 const Callback = "http://127.0.0.1:17843/callback"
