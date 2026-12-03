@@ -5,13 +5,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import timedelta
 import json
+import logging
 from uuid import UUID
 
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.hashing import canonical_json_hash
 from app.core.identifiers import new_record_id
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,7 +182,10 @@ async def apply_human_needs_revision(
             text(
                 "SELECT s.contributor_id, rp.revision_deadline_hours, "
                 "req.authorization_decision_event_id, "
-                "g.id AS guide_id, g.mutation_generation, g.updated_at, "
+                "g.id AS guide_id, g.activation_operation_id, "
+                "g.mutation_generation, g.updated_at, "
+                "gmir.operation_generation AS activation_generation, "
+                "gmir.response_json AS activation_response_json, "
                 "t.locked_guide_version, t.locked_guide_source_snapshot_id, "
                 "t.locked_guide_source_snapshot_hash, "
                 "t.locked_effective_project_submission_artifact_policy_id, "
@@ -202,6 +209,10 @@ async def apply_human_needs_revision(
                 "JOIN public.workstream_tasks t ON t.id = s.task_id "
                 "JOIN public.project_guides g "
                 "  ON g.project_id = t.project_id AND g.version = t.locked_guide_version "
+                "LEFT JOIN public.guide_mutation_idempotency_records gmir "
+                "  ON gmir.operation_id = g.activation_operation_id "
+                "  AND gmir.project_id = g.project_id "
+                "  AND gmir.resource_id = g.id "
                 "JOIN public.revision_policies rp ON rp.id = s.locked_revision_policy_id "
                 "JOIN public.review_decision_requests req ON req.review_id = :review_id "
                 "WHERE s.id = :id"
@@ -250,11 +261,25 @@ async def apply_human_needs_revision(
             sub_meta["locked_contribution_policy_version_id"]
         ),
     }
+    activation_response = sub_meta["activation_response_json"]
+    if isinstance(activation_response, str):
+        activation_response = json.loads(activation_response)
+    effective_at = (
+        activation_response.get("effective_at")
+        if isinstance(activation_response, dict)
+        else None
+    )
     snap = {
         "guide_id": str(sub_meta["guide_id"]),
-        "activation_operation_id": str(sub_meta["guide_id"]),
-        "activation_generation": max(1, int(sub_meta["mutation_generation"] or 1)),
-        "activated_at": (sub_meta["updated_at"] or completed_at).isoformat(),
+        "activation_operation_id": str(
+            sub_meta["activation_operation_id"] or sub_meta["guide_id"]
+        ),
+        "activation_generation": max(
+            1, int(sub_meta["activation_generation"] or sub_meta["mutation_generation"] or 1)
+        ),
+        "activated_at": str(
+            effective_at or (sub_meta["updated_at"] or completed_at).isoformat()
+        ),
         "lineage": lineage,
     }
     post_policy_body = sub_meta["locked_post_submit_checker_policy_body"]
@@ -380,6 +405,7 @@ async def expire_due_human_revisions(
                       WHERE later.task_id = p.task_id
                         AND later.version > p.source_submission_version
                   )
+                  AND t.active_submission_operation_id IS NULL
                 ORDER BY p.deadline_at ASC, p.id ASC
                 LIMIT :limit
                 """
@@ -389,6 +415,21 @@ async def expire_due_human_revisions(
     ).mappings().all()
     expired_count = 0
     for row in candidates:
+        try:
+            async with session.begin_nested():
+                if await _expire_one_human_revision(session, row):
+                    expired_count += 1
+        except SQLAlchemyError:
+            logger.exception(
+                "Skipping failing human-review revision expiry candidate",
+                extra={"preparation_id": str(row["id"]), "task_id": str(row["task_id"])},
+            )
+    return expired_count
+
+
+async def _expire_one_human_revision(session: AsyncSession, row) -> bool:
+    """Expire one overdue human-review preparation inside the caller's savepoint."""
+    if True:
         # Canonical lock order: Task -> Assignment -> Submission -> Preparation.
         task_row = (
             await session.execute(
@@ -405,7 +446,7 @@ async def expire_due_human_revisions(
             or str(task_row["assigned_to"]) != str(row["contributor_id"])
             or task_row["active_submission_operation_id"] is not None
         ):
-            continue
+            return False
         assign_row = (
             await session.execute(
                 text(
@@ -416,7 +457,7 @@ async def expire_due_human_revisions(
             )
         ).mappings().first()
         if assign_row is None or assign_row["status"] != "active" or assign_row["released_at"] is not None:
-            continue
+            return False
         latest_sub = (
             await session.execute(
                 text(
@@ -427,7 +468,7 @@ async def expire_due_human_revisions(
             )
         ).mappings().first()
         if latest_sub is None or str(latest_sub["id"]) != str(row["submission_id"]):
-            continue
+            return False
         existing_exp = await session.scalar(
             text(
                 "SELECT id FROM public.task_revision_expirations "
@@ -436,7 +477,7 @@ async def expire_due_human_revisions(
             {"review_id": row["source_review_id"]},
         )
         if existing_exp is not None:
-            continue
+            return False
         successor_prep = await session.scalar(
             text(
                 "SELECT id FROM public.task_revision_preparations "
@@ -445,11 +486,11 @@ async def expire_due_human_revisions(
             {"prep_id": row["id"]},
         )
         if successor_prep is not None:
-            continue
+            return False
         expired_at = await session.scalar(select(func.clock_timestamp()))
         assert expired_at is not None
         if expired_at < row["deadline_at"]:
-            continue
+            return False
 
         expiration_id = new_record_id()
         outcome_event_id = new_record_id()
@@ -564,5 +605,5 @@ async def expire_due_human_revisions(
             ),
             {"id": str(row["task_id"])},
         )
-        expired_count += 1
-    return expired_count
+        return True
+    return False

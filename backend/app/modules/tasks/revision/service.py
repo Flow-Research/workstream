@@ -321,7 +321,11 @@ async def project_current_revisions(session, rows) -> dict[UUID, ContributorRevi
             and row.routing_manifest_id is None
             else None
         )
-        view = project_revision(row, now, source_routing_manifest_id=src_mid)
+        view = (
+            project_revision(row, now, source_routing_manifest_id=src_mid)
+            if src_mid is not None
+            else project_revision(row, now)
+        )
         if current.get(UUID(str(row.id))) is not True and view.disposition != "revision_deadline_expired":
             view = view.model_copy(update={"disposition": "context_blocked"})
         views[UUID(str(row.id))] = view

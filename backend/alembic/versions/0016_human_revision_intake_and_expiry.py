@@ -307,7 +307,7 @@ def upgrade() -> None:
                  and exists(
                    select 1 from public.task_revision_preparations p
                    where p.source_kind='human_review'
-                     and p.submission_id=predecessor_id
+                     and p.submission_id=m.submission_id
                      and p.assignment_id=new.assignment_id
                      and p.outcome in ('kept','rebased')
                      and p.blocked_reason is null

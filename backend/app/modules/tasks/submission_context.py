@@ -117,6 +117,8 @@ class TaskSubmissionContextService:
             preparation = await head_for_source(self._session, source.id)
         if preparation is None:
             return replace(facts, revision_context_required=True)
+        if not isinstance(preparation.packet, dict) or "candidate" not in preparation.packet:
+            raise TaskSubmissionContextUnavailable("task_submission_context_invalid")
         now = await self._session.scalar(select(func.clock_timestamp()))
         view = project_revision(preparation, now, source_routing_manifest_id=source.id)
         return replace(facts, revision_context=view, revision_context_required=True)
