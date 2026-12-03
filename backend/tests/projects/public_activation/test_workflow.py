@@ -23,9 +23,9 @@ async def test_public_activation_replay_after_retirement_and_revocation(isolated
         }
         current_policy = await manager.get(f"/api/v1/projects/{command.project_id}/contribution-policies/current")
         assert current_policy.status_code == 200, current_policy.text
-        forbidden = await manager.post(
-            version_path + "/retirement",
-            json={},
+        forbidden = await finance.post(
+            path,
+            json=body,
             headers={"Idempotency-Key": str(uuid4())},
         )
         assert forbidden.status_code == 404

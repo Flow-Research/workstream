@@ -53,7 +53,7 @@ def upgrade():
         sa.Column("route_key", sa.String(120), nullable=False),
         sa.Column("source_final_acceptance_id", sa.Uuid(), sa.ForeignKey("public.final_acceptances.id"), nullable=False),
         sa.Column("source_authorization_decision_id", sa.Uuid(), sa.ForeignKey("public.audit_events.id"), nullable=False),
-        sa.Column("source_routing_manifest_id", sa.Uuid(), sa.ForeignKey("public.task_post_submit_routing_manifests.id"), nullable=False),
+        sa.Column("source_routing_manifest_id", sa.Uuid(), sa.ForeignKey("public.task_post_submit_routing_manifests.id"), nullable=True),
         sa.Column("source_award_digest", sa.String(71), nullable=False),
         sa.Column("obligation_digest", sa.String(71), nullable=False),
         sa.Column("obligation_body", JSONB(), nullable=False),
@@ -131,13 +131,18 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,public,pg_temp AS
   AND r.source_award_digest=r.obligation_body->>'source_award_digest'
   AND r.obligation_digest=r.obligation_body->>'obligation_digest'
   AND EXISTS(SELECT 1 FROM public.final_acceptances f
-    JOIN public.task_post_submit_routing_manifests m ON m.id=f.source_routing_manifest_id
-    WHERE f.id=r.source_final_acceptance_id AND f.acceptance_source='task_post_submit_route'
+    LEFT JOIN public.task_post_submit_routing_manifests m ON m.id=f.source_routing_manifest_id
+    WHERE f.id=r.source_final_acceptance_id
       AND f.source_authorization_decision_id=r.source_authorization_decision_id
-      AND f.source_routing_manifest_id=r.source_routing_manifest_id
-      AND m.authorization_decision_id=r.source_authorization_decision_id
-      AND m.final_acceptance_id=f.id AND m.authorized_lifecycle_generation=r.admission_generation
-      AND public.task_routing_receipt_valid(m)),false);
+      AND ((f.acceptance_source='task_post_submit_route'
+            AND f.source_routing_manifest_id=r.source_routing_manifest_id
+            AND m.id IS NOT NULL
+            AND m.authorization_decision_id=r.source_authorization_decision_id
+            AND m.final_acceptance_id=f.id AND m.authorized_lifecycle_generation=r.admission_generation
+            AND public.task_routing_receipt_valid(m))
+        OR (f.acceptance_source='human_review'
+            AND f.source_review_id IS NOT NULL
+            AND r.source_routing_manifest_id IS NULL))),false);
 $$;
     """)
     op.execute("""

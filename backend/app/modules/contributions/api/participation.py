@@ -63,7 +63,7 @@ class SubmitterParticipationRequest(BaseModel):
     correlation_id: UUID
     expected_generation: _Generation
     source_authorization_decision_id: UUID
-    source_routing_manifest_id: UUID
+    source_routing_manifest_id: UUID | None = None
 
 
 class SubmitterContributionFacts(BaseModel):

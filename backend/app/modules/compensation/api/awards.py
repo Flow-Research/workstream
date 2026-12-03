@@ -81,7 +81,6 @@ class CompleteAwardSetRequest(BaseModel):
         if self.contribution.contribution_type == "accepted_submission" and (
             self.expected_generation is None
             or self.source_authorization_decision_id is None
-            or self.source_routing_manifest_id is None
         ):
             raise ValueError("accepted_submission award set requires fulfillment custody lineage")
         definitions = self.definitions

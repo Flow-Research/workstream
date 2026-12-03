@@ -33,7 +33,7 @@ class CompensationFulfillmentRoot(Base):
     route_key: Mapped[str] = mapped_column(String(120), nullable=False)
     source_final_acceptance_id: Mapped[UUID] = mapped_column(Uuid(), ForeignKey("final_acceptances.id"), nullable=False)
     source_authorization_decision_id: Mapped[UUID] = mapped_column(Uuid(), ForeignKey("audit_events.id"), nullable=False)
-    source_routing_manifest_id: Mapped[UUID] = mapped_column(Uuid(), ForeignKey("task_post_submit_routing_manifests.id"), nullable=False)
+    source_routing_manifest_id: Mapped[UUID | None] = mapped_column(Uuid(), ForeignKey("task_post_submit_routing_manifests.id"), nullable=True)
     source_award_digest: Mapped[str] = mapped_column(String(71), nullable=False)
     obligation_digest: Mapped[str] = mapped_column(String(71), nullable=False)
     obligation_body: Mapped[dict] = mapped_column(JSONB, nullable=False)
