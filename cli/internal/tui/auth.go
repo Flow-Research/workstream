@@ -63,8 +63,8 @@ type authState struct {
 }
 
 type lineStreamWriter struct {
-	ch chan<- authStatusMsg
-	mu sync.Mutex
+	ch  chan<- authStatusMsg
+	mu  sync.Mutex
 	buf string
 }
 

@@ -135,7 +135,7 @@ func (f *fullFakeClient) ContributionPolicyVersions(_ context.Context, _ string,
 			ContributionPolicyVersion: api.ContributionPolicyVersion{
 				ProjectID: projectID, ContributionPolicyID: "01a23a00-0000-7000-8000-000000000010",
 				ContributionPolicyVersionID: "01a23a00-0000-7000-8000-000000000011",
-				Name: "Sized USD Policy", VersionNumber: big.NewInt(2), VersionStatus: "published",
+				Name:                        "Sized USD Policy", VersionNumber: big.NewInt(2), VersionStatus: "published",
 				InstrumentType: &inst, UnitCode: &unit,
 				Rules: []api.ContributionPolicyRule{{
 					ContributionType: "accepted_submission", CompensationMode: "compensated",
