@@ -3,6 +3,12 @@
 from uuid import UUID
 
 from celery.utils.log import get_task_logger
+from sqlalchemy.ext.asyncio import (
+    async_sessionmaker,
+    async_sessionmaker as _default_async_sessionmaker,
+    create_async_engine,
+    create_async_engine as _default_create_async_engine,
+)
 from app.db.session import get_database_url, worker_session_factory
 
 from app.adapters.auth import post_policy_service_authority
@@ -47,7 +53,21 @@ def derive_post_policy(self, approval_operation_id):
 async def _derive(delivery: PostPolicyDelivery) -> dict:
     """Own SQL resources while the PROJECTS port owns authority and policy writes."""
     try:
-        async with worker_session_factory(get_database_url()) as session_factory:
+        engine_override = (
+            create_async_engine
+            if create_async_engine is not _default_create_async_engine
+            else None
+        )
+        session_override = (
+            async_sessionmaker
+            if async_sessionmaker is not _default_async_sessionmaker
+            else None
+        )
+        async with worker_session_factory(
+            get_database_url(),
+            engine_factory=engine_override,
+            sessionmaker_factory=session_override,
+        ) as session_factory:
             return await project_post_policy_delivery_port(
                 session_factory,
                 authority=post_policy_service_authority,

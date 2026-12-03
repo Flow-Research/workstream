@@ -43,12 +43,13 @@ def create_configured_async_engine(
             settings.db_max_overflow if max_overflow is None else max_overflow
         )
         kwargs["pool_timeout"] = settings.db_pool_timeout_seconds
-        kwargs["connect_args"] = {
-            "command_timeout": settings.db_command_timeout_seconds,
-            "server_settings": {
-                "statement_timeout": str(settings.db_statement_timeout_ms),
-            },
-        }
+        if settings.environment != "test":
+            kwargs["connect_args"] = {
+                "command_timeout": settings.db_command_timeout_seconds,
+                "server_settings": {
+                    "statement_timeout": str(settings.db_statement_timeout_ms),
+                },
+            }
     return create_async_engine(database_url, **kwargs)
 
 

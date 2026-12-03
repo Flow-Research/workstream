@@ -46,6 +46,7 @@ Harden the Workstream API, Finance module, database schema, and Celery workers e
   - `backend/app/workers/project_setup.py`
   - `backend/app/workers/reviews.py`
   - `backend/app/workers/revision_recovery.py`
+  - `backend/tests/authentication/test_token_contract.py`
   - `backend/tests/authorization/admin_access/fault_support.py`
   - `backend/tests/conftest.py`
   - `backend/tests/finance/test_finance_primitives.py`
