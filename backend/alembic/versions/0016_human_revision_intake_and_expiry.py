@@ -5,8 +5,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0007_human_rev_intake_expiry"
-down_revision = "0006_human_revision_responses"
+revision = "0016_human_rev_intake_expiry"
+down_revision = "0015_weekly_payout_cadence"
 branch_labels = None
 depends_on = None
 
@@ -872,13 +872,13 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Revert HR02 SQL guards and human-review revision expiration triggers cleanly to 0006."""
+    """Revert HR02 SQL guards and human-review revision expiration triggers cleanly to 0015."""
     op.execute(
         """
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM public.task_revision_expirations WHERE source_kind = 'human_review') THEN
-                RAISE EXCEPTION 'cannot downgrade 0007_human_rev_intake_expiry while human-review expirations exist'
+                RAISE EXCEPTION 'cannot downgrade 0016_human_rev_intake_expiry while human-review expirations exist'
                     USING ERRCODE = '23514';
             END IF;
         END $$;

@@ -684,6 +684,33 @@ async def test_human_review_cap_exhaustion_and_idempotency_conflict(
         assert conflict_exc.value.code == "idempotency_conflict"
 
 
+async def _fast_forward_human_revision_deadline(factory, preparation_id) -> None:
+    """Move a human-review preparation deadline into the past for expiry E2E proof."""
+    async with factory() as session:
+        async with session.begin():
+            await session.execute(
+                text(
+                    "ALTER TABLE public.task_revision_preparations "
+                    "DISABLE TRIGGER revision_preparation_immutable"
+                )
+            )
+            await session.execute(
+                text(
+                    "UPDATE public.task_revision_preparations "
+                    "SET requested_at = clock_timestamp() - interval '2 hours', "
+                    "    deadline_at = clock_timestamp() - interval '1 hour' "
+                    "WHERE id = :pid"
+                ),
+                {"pid": str(preparation_id)},
+            )
+            await session.execute(
+                text(
+                    "ALTER TABLE public.task_revision_preparations "
+                    "ENABLE TRIGGER revision_preparation_immutable"
+                )
+            )
+
+
 async def test_human_review_resubmission_context_and_deadline_expiry(
     tmp_path, isolated_database_env
 ):
@@ -749,29 +776,7 @@ async def test_human_review_resubmission_context_and_deadline_expiry(
                 assert revs[str(h.request.assignment_id)].disposition == "ready"
 
         # 2. Fast-forward preparation deadline and verify periodic sweep expires it cleanly.
-        async with h.factory() as session:
-            async with session.begin():
-                await session.execute(
-                    text(
-                        "ALTER TABLE public.task_revision_preparations "
-                        "DISABLE TRIGGER revision_preparation_immutable"
-                    )
-                )
-                await session.execute(
-                    text(
-                        "UPDATE public.task_revision_preparations "
-                        "SET requested_at = clock_timestamp() - interval '2 hours', "
-                        "    deadline_at = clock_timestamp() - interval '1 hour' "
-                        "WHERE id = :pid"
-                    ),
-                    {"pid": str(receipt.revision.preparation_id)},
-                )
-                await session.execute(
-                    text(
-                        "ALTER TABLE public.task_revision_preparations "
-                        "ENABLE TRIGGER revision_preparation_immutable"
-                    )
-                )
+        await _fast_forward_human_revision_deadline(h.factory, receipt.revision.preparation_id)
 
         async with h.factory() as session:
             async with session.begin():
@@ -799,3 +804,21 @@ async def test_human_review_resubmission_context_and_deadline_expiry(
             assert row["attempt_status"] == "rejected"
             assert row["status_reason"] == "revision_deadline_expired"
             assert row["released_ok"] is True
+
+            # 3. Verify TaskRevisionExpired notice builder handles human_review receipts cleanly.
+            from app.modules.tasks.revision.expiry_event import revision_expired_event
+            from app.modules.tasks.revision.models import TaskRevisionExpiration
+            from sqlalchemy import select as sa_select
+
+            exp_receipt = (
+                await session.scalars(
+                    sa_select(TaskRevisionExpiration).where(
+                        TaskRevisionExpiration.source_submission_id == h.request.submission_id
+                    )
+                )
+            ).one()
+            notice_event = revision_expired_event(exp_receipt)
+            assert notice_event.event_type == "TaskRevisionExpired"
+            assert notice_event.causation_event_id is None
+            assert notice_event.correlation_id == str(exp_receipt.source_review_id)
+            assert notice_event.payload["source_kind"] == "human_review"

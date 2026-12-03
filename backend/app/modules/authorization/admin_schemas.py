@@ -54,7 +54,7 @@ class PermissionDefinitionsResponse(BaseModel):
 
     model_config = _STRICT
     items: tuple[PermissionDefinitionResponse, ...]
-    total: Literal[95]
+    total: Literal[125]
 
 
 class AdminRoleDefinitionResponse(BaseModel):

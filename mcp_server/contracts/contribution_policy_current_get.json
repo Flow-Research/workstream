@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "c0687116674e27f7dffe6df65f43b828694df4e9f7cd7b0166401777e10fd729",
+  "canonical_sha256": "981a02dc16f565c5dcad96d0621f2f4d7d66acbe69f46e824a18b0291ca250fa",
   "components": {
     "schemas": {
       "ApiError": {
@@ -159,7 +159,7 @@
     }
   },
   "operation": {
-    "description": "Recover exact draft and published selectors under current Finance authority.",
+    "description": "Recover exact draft and published selectors under current scoped policy authority.",
     "operationId": "discover_policy_api_v1_projects__project_id__contribution_policies_current_get",
     "parameters": [
       {

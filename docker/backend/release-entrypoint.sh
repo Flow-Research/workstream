@@ -17,7 +17,7 @@ runtime="${WORKSTREAM_PROJECT_AGENT_RUNTIME:-}"
 provider="${WORKSTREAM_PROJECT_AGENT_MODEL_PROVIDER:-}"
 model_api="${WORKSTREAM_PROJECT_AGENT_MODEL_API:-}"
 model="${WORKSTREAM_PROJECT_AGENT_MODEL:-}"
-if [ "$role" != "model-proxy" ] && [ "$role" != "parser" ]; then
+if [ "$role" != "model-proxy" ] && [ "$role" != "parser" ] && [ "$role" != "finance-worker" ]; then
     case "$runtime" in
         openai_agents_sdk|omnicore_agent)
             ;;
@@ -87,6 +87,22 @@ if [ "$role" != "worker" ] && { [ -n "${WORKSTREAM_GITHUB_APP_ID:-}" ] \
     || [ -n "${WORKSTREAM_GITHUB_APP_PRIVATE_KEY_FILE:-}" ] \
     || [ -n "${WORKSTREAM_GITHUB_APP_INSTALLATION_ID:-}" ]; }; then
     echo "GitHub App settings require the worker release role" >&2
+    exit 1
+fi
+
+if [ "$role" != "api" ] && [ -n "${WORKSTREAM_FINANCE_PAYSTACK_SIGNING_KEYS_FILE:-}" ]; then
+    echo "Finance webhook signing keys are allowed only in the api release role" >&2
+    exit 1
+fi
+if [ "$role" != "api" ] && [ "$role" != "finance-worker" ] && { \
+    [ -n "${WORKSTREAM_FINANCE_PAYSTACK_SECRET_KEY_FILE:-}" ] \
+    || [ -n "${WORKSTREAM_FINANCE_ENCRYPTION_KEY_FILE:-}" ] \
+    || [ -n "${WORKSTREAM_FINANCE_REPORTER_CLIENT_SECRET_FILE:-}" ]; }; then
+    echo "Finance provider/encryption/reporter secrets are disallowed in release role: ${role}" >&2
+    exit 1
+fi
+if [ "$role" != "api" ] && [ "$role" != "worker" ] && [ -n "${WORKSTREAM_FINANCE_SENDER_CLIENT_SECRET_FILE:-}" ]; then
+    echo "Finance sender credentials are disallowed in release role: ${role}" >&2
     exit 1
 fi
 
@@ -160,6 +176,18 @@ case "$role" in
             load_required_secret OPENROUTER_API_KEY "$openrouter_key_file"
         fi
         unset openai_key_file openrouter_key_file
+        ;;
+    finance-worker)
+        if [ "${WORKSTREAM_WORKER_PROFILE:-}" != "finance" ]; then
+            echo "finance-worker release role requires WORKSTREAM_WORKER_PROFILE=finance" >&2
+            exit 1
+        fi
+        if [ -n "${WORKSTREAM_FINANCE_SENDER_CLIENT_SECRET_FILE:-}" ]; then
+            echo "finance-worker cannot receive compensation sender credentials" >&2
+            exit 1
+        fi
+        load_required_secret WORKSTREAM_DATABASE_URL "${WORKSTREAM_DATABASE_URL_FILE:-}"
+        load_required_secret WORKSTREAM_CELERY_BROKER_URL "${WORKSTREAM_CELERY_BROKER_URL_FILE:-}"
         ;;
     beat)
         load_required_secret WORKSTREAM_DATABASE_URL "${WORKSTREAM_DATABASE_URL_FILE:-}"

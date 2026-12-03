@@ -31,10 +31,10 @@ def test_repository_matches_the_protected_module_boundary() -> None:
     boundary.validate(ROOT, REGISTRY, LEDGER, AUTH_LEDGER)
 
 
-def test_registry_names_exactly_ten_business_and_three_supporting_modules() -> None:
+def test_registry_names_exactly_eleven_business_and_three_supporting_modules() -> None:
     """The canonical ownership map cannot silently grow or collapse."""
     registry = boundary.load_registry(REGISTRY)
-    assert len(registry.business) == 10
+    assert len(registry.business) == 11
     assert len(registry.supporting) == 3
     assert registry.names == {
         "actors",
@@ -47,6 +47,7 @@ def test_registry_names_exactly_ten_business_and_three_supporting_modules() -> N
         "reviews",
         "contributions",
         "compensation",
+        "finance",
         "audit",
         "outbox",
         "api_controls",
@@ -244,6 +245,8 @@ def _assert_task_public_dependencies(root: Path) -> None:
     assert api_files
     peer_path = root / "backend/app/modules/tasks/api/guide_documents.py"
     peer_module = "app.modules.projects.api.guide_reads"
+    reward_path = root / "backend/app/modules/tasks/api/revision.py"
+    reward_module = "app.modules.contributions.api.reward_selection"
     observed_imports: set[str] = set()
     for path in api_files:
         imports = boundary.exact_source_imports(path, root)
@@ -257,6 +260,8 @@ def _assert_task_public_dependencies(root: Path) -> None:
                 ("ContributorGuideDocument", None)
             ]
             allowed.add(peer_module)
+        if path == reward_path and reward_module in imports:
+            allowed.add(reward_module)
         assert all(not target.startswith("app.modules.")
                    or target.startswith("app.modules.tasks.api")
                    or target in allowed for target in imports)
@@ -264,7 +269,7 @@ def _assert_task_public_dependencies(root: Path) -> None:
 
 
 def test_tasks_public_api_has_no_private_or_mutable_dependency() -> None:
-    """TASK reuses only the exact frozen PROJECTS guide-document contract."""
+    """TASK reuses only the exact frozen PROJECTS guide-document and CON reward-selection contracts."""
     boundary._validate_public_apis(  # noqa: SLF001 - architecture proof
         ROOT, boundary.load_registry(REGISTRY)
     )
@@ -598,18 +603,23 @@ def test_policy_public_api_exports_immutable_contracts() -> None:
             "ContributionPolicyValidationFacts",
             "ContributionPolicyValidationRequest",
             "ContributionPolicyView",
-            "PolicyDefinitionInput",
             "PolicyDefinitionView",
-            "PolicyRuleInput",
             "PolicyRuleView",
             "LockedCompensationAward",
             "LockedCompensationTerms",
+            "LockedCompensationSelection",
             "CompensationUnitCreateAuthorizationFacts",
             "ProjectCompensationUnitCreateRequest",
             "ProjectCompensationUnitCreateResult",
         )
     }
     assert all(value.__dataclass_params__.frozen for value in public_dataclasses.values())
+    for name in ("AcceptedSubmissionPolicyRuleInput", "CompletedReviewPolicyRuleInput",
+                 "UnpaidPolicyRuleInput", "TaskSizeQuantities",
+                 "RewardSelectionRequest", "RewardSelectionFacts"):
+        model = getattr(policy_api, name)
+        assert model.model_config["frozen"] is True
+        assert model.model_config["extra"] == "forbid"
 
 
 def test_policy_public_api_exports_no_private_persistence_values() -> None:

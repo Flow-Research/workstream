@@ -1,0 +1,144 @@
+services:
+  api:
+    environment:
+      WORKSTREAM_SOURCE_INSTANCE_ID: ${WORKSTREAM_SOURCE_INSTANCE_ID:?set the Workstream source instance UUID}
+      WORKSTREAM_FINANCE_ENCRYPTION_KEY_FILE: /run/secrets/finance_encryption_key
+      WORKSTREAM_FINANCE_PAYSTACK_SECRET_KEY_FILE: /run/secrets/finance_paystack_secret_key
+      WORKSTREAM_FINANCE_PAYSTACK_SIGNING_KEYS_FILE: /run/secrets/finance_paystack_signing_keys
+      WORKSTREAM_FINANCE_SENDER_CLIENT_SECRET_FILE: /run/secrets/finance_sender_client_secret
+      WORKSTREAM_FINANCE_REPORTER_CLIENT_SECRET_FILE: /run/secrets/finance_reporter_client_secret
+      WORKSTREAM_FINANCE_PAYSTACK_WEBHOOK_AUTH_MODE: ${WORKSTREAM_FINANCE_PAYSTACK_WEBHOOK_AUTH_MODE:-timestamped}
+      WORKSTREAM_FINANCE_PAYSTACK_EXPECTED_DOMAIN: ${WORKSTREAM_FINANCE_PAYSTACK_EXPECTED_DOMAIN:-live}
+      WORKSTREAM_FINANCE_PAYSTACK_INTEGRATION_ID: ${WORKSTREAM_FINANCE_PAYSTACK_INTEGRATION_ID:?set the Paystack integration ID}
+      WORKSTREAM_FINANCE_PAYSTACK_API_BASE_URL: ${WORKSTREAM_FINANCE_PAYSTACK_API_BASE_URL:-https://api.paystack.co}
+      WORKSTREAM_FINANCE_TOKEN_ENDPOINT: ${WORKSTREAM_FINANCE_TOKEN_ENDPOINT:?set the Keycloak token endpoint for Finance}
+      WORKSTREAM_FINANCE_SENDER_CLIENT_ID: ${WORKSTREAM_FINANCE_SENDER_CLIENT_ID:-workstream.compensation.fulfillment_executor}
+      WORKSTREAM_FINANCE_REPORTER_CLIENT_ID: ${WORKSTREAM_FINANCE_REPORTER_CLIENT_ID:-workstream.finance.fulfillment_executor}
+      WORKSTREAM_FINANCE_WORKSTREAM_ORIGIN: ${WORKSTREAM_FINANCE_WORKSTREAM_ORIGIN:?set the Workstream API origin for Finance callbacks}
+      WORKSTREAM_FINANCE_API_ORIGIN: ${WORKSTREAM_FINANCE_API_ORIGIN:?set the Finance API origin for Compensation}
+    secrets:
+      - source: finance_encryption_key
+        target: finance_encryption_key
+        uid: "${WORKSTREAM_RUNTIME_UID:-10001}"
+        gid: "${WORKSTREAM_RUNTIME_GID:-10001}"
+        mode: 0400
+      - source: finance_paystack_secret_key
+        target: finance_paystack_secret_key
+        uid: "${WORKSTREAM_RUNTIME_UID:-10001}"
+        gid: "${WORKSTREAM_RUNTIME_GID:-10001}"
+        mode: 0400
+      - source: finance_paystack_signing_keys
+        target: finance_paystack_signing_keys
+        uid: "${WORKSTREAM_RUNTIME_UID:-10001}"
+        gid: "${WORKSTREAM_RUNTIME_GID:-10001}"
+        mode: 0400
+      - source: finance_sender_client_secret
+        target: finance_sender_client_secret
+        uid: "${WORKSTREAM_RUNTIME_UID:-10001}"
+        gid: "${WORKSTREAM_RUNTIME_GID:-10001}"
+        mode: 0400
+      - source: finance_reporter_client_secret
+        target: finance_reporter_client_secret
+        uid: "${WORKSTREAM_RUNTIME_UID:-10001}"
+        gid: "${WORKSTREAM_RUNTIME_GID:-10001}"
+        mode: 0400
+
+  finance-worker:
+    image: ${WORKSTREAM_BACKEND_IMAGE:?set a digest-qualified backend image}
+    pull_policy: always
+    init: true
+    user: "${WORKSTREAM_RUNTIME_UID:-10001}:${WORKSTREAM_RUNTIME_GID:-10001}"
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:mode=0700,uid=${WORKSTREAM_RUNTIME_UID:-10001},gid=${WORKSTREAM_RUNTIME_GID:-10001},size=268435456,noexec,nosuid,nodev
+    environment:
+      WORKSTREAM_RELEASE_ROLE: finance-worker
+      WORKSTREAM_WORKER_PROFILE: finance
+      WORKSTREAM_ENVIRONMENT: production
+      WORKSTREAM_DEBUG: "false"
+      WORKSTREAM_ARTIFACT_STORE_BACKEND: disabled
+      WORKSTREAM_AUTH_PROVIDER: flow
+      WORKSTREAM_OBSERVABILITY_LOG_LEVEL: ${WORKSTREAM_OBSERVABILITY_LOG_LEVEL:-INFO}
+      WORKSTREAM_OBSERVABILITY_OTLP_ENDPOINT: ${WORKSTREAM_OBSERVABILITY_OTLP_ENDPOINT:-}
+      WORKSTREAM_OBSERVABILITY_TRACE_SAMPLE_RATIO: ${WORKSTREAM_OBSERVABILITY_TRACE_SAMPLE_RATIO:-0.1}
+      WORKSTREAM_DATABASE_URL_FILE: /run/secrets/database_url
+      WORKSTREAM_CELERY_BROKER_URL_FILE: /run/secrets/celery_broker_url
+      WORKSTREAM_SOURCE_INSTANCE_ID: ${WORKSTREAM_SOURCE_INSTANCE_ID:?set the Workstream source instance UUID}
+      WORKSTREAM_FINANCE_ENCRYPTION_KEY_FILE: /run/secrets/finance_encryption_key
+      WORKSTREAM_FINANCE_PAYSTACK_SECRET_KEY_FILE: /run/secrets/finance_paystack_secret_key
+      WORKSTREAM_FINANCE_REPORTER_CLIENT_SECRET_FILE: /run/secrets/finance_reporter_client_secret
+      WORKSTREAM_FINANCE_PAYSTACK_EXPECTED_DOMAIN: ${WORKSTREAM_FINANCE_PAYSTACK_EXPECTED_DOMAIN:-live}
+      WORKSTREAM_FINANCE_PAYSTACK_INTEGRATION_ID: ${WORKSTREAM_FINANCE_PAYSTACK_INTEGRATION_ID:?set the Paystack integration ID}
+      WORKSTREAM_FINANCE_PAYSTACK_API_BASE_URL: ${WORKSTREAM_FINANCE_PAYSTACK_API_BASE_URL:-https://api.paystack.co}
+      WORKSTREAM_FINANCE_TOKEN_ENDPOINT: ${WORKSTREAM_FINANCE_TOKEN_ENDPOINT:?set the Keycloak token endpoint for Finance}
+      WORKSTREAM_FINANCE_REPORTER_CLIENT_ID: ${WORKSTREAM_FINANCE_REPORTER_CLIENT_ID:-workstream.finance.fulfillment_executor}
+      WORKSTREAM_FINANCE_WORKSTREAM_ORIGIN: ${WORKSTREAM_FINANCE_WORKSTREAM_ORIGIN:?set the Workstream API origin for Finance callbacks}
+    secrets:
+      - source: database_url
+        target: database_url
+        uid: "${WORKSTREAM_RUNTIME_UID:-10001}"
+        gid: "${WORKSTREAM_RUNTIME_GID:-10001}"
+        mode: 0400
+      - source: celery_broker_url
+        target: celery_broker_url
+        uid: "${WORKSTREAM_RUNTIME_UID:-10001}"
+        gid: "${WORKSTREAM_RUNTIME_GID:-10001}"
+        mode: 0400
+      - source: finance_encryption_key
+        target: finance_encryption_key
+        uid: "${WORKSTREAM_RUNTIME_UID:-10001}"
+        gid: "${WORKSTREAM_RUNTIME_GID:-10001}"
+        mode: 0400
+      - source: finance_paystack_secret_key
+        target: finance_paystack_secret_key
+        uid: "${WORKSTREAM_RUNTIME_UID:-10001}"
+        gid: "${WORKSTREAM_RUNTIME_GID:-10001}"
+        mode: 0400
+      - source: finance_reporter_client_secret
+        target: finance_reporter_client_secret
+        uid: "${WORKSTREAM_RUNTIME_UID:-10001}"
+        gid: "${WORKSTREAM_RUNTIME_GID:-10001}"
+        mode: 0400
+    command:
+      - python
+      - -m
+      - celery
+      - -A
+      - app.workers.celery_app
+      - worker
+      - --pool=prefork
+      - --concurrency=${WORKSTREAM_FINANCE_CONCURRENCY:-2}
+      - --hostname=finance-worker@%h
+      - --queues=workstream.finance
+      - --pidfile=/tmp/celery-finance-worker.pid
+      - --loglevel=INFO
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: on-failure:5
+    stop_grace_period: 420s
+    healthcheck:
+      test: [CMD-SHELL, "test -s /tmp/celery-finance-worker.pid && kill -0 $$(cat /tmp/celery-finance-worker.pid)"]
+      interval: 20s
+      timeout: 10s
+      retries: 6
+      start_period: 30s
+
+secrets:
+  finance_encryption_key:
+    file: ${WORKSTREAM_FINANCE_ENCRYPTION_KEY_FILE:?set the private Finance AES-256-GCM encryption key file}
+  finance_paystack_secret_key:
+    file: ${WORKSTREAM_FINANCE_PAYSTACK_SECRET_KEY_FILE:?set the private Paystack secret key file}
+  finance_paystack_signing_keys:
+    file: ${WORKSTREAM_FINANCE_PAYSTACK_SIGNING_KEYS_FILE:?set the private Paystack webhook signing keys JSON file}
+  finance_sender_client_secret:
+    file: ${WORKSTREAM_FINANCE_SENDER_CLIENT_SECRET_FILE:?set the private Finance sender Keycloak client secret file}
+  finance_reporter_client_secret:
+    file: ${WORKSTREAM_FINANCE_REPORTER_CLIENT_SECRET_FILE:?set the private Finance reporter Keycloak client secret file}

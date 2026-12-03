@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "a5890b259c798e320aae4004bd82619d3655d0db48301661cd569da7971ef0e9",
+  "canonical_sha256": "a18c3fd3d4dcb1998da1386d79ef553a455831c88a90ab0cbe10a0737e53cc39",
   "components": {
     "schemas": {
       "ApiError": {
@@ -367,6 +367,15 @@
             "title": "Status",
             "type": "string"
           },
+          "task_size": {
+            "enum": [
+              "small",
+              "medium",
+              "large"
+            ],
+            "title": "Task Size",
+            "type": "string"
+          },
           "task_type": {
             "anyOf": [
               {
@@ -389,6 +398,7 @@
           }
         },
         "required": [
+          "task_size",
           "id",
           "project_id",
           "locked_contribution_policy_version_id",
@@ -807,7 +817,7 @@
   "schema_version": 1,
   "source": {
     "method": "POST",
-    "path": "/api/v1/tasks/{task_id}/skip",
-    "openapi_version": "3.1.0"
+    "openapi_version": "3.1.0",
+    "path": "/api/v1/tasks/{task_id}/skip"
   }
 }

@@ -34,10 +34,12 @@ from app.modules.outbox.api import (
     DeliveryReceipt,
     DeliveryUnavailable,
     DrainObservation,
+    FamilyDrainObservation,
     FinalizationCause,
     HandlerOutcome,
     OutboxClaim,
     OutboxEventEnvelope,
+    normalize_drain_event_types,
 )
 from app.modules.outbox.delivery_repository import (
     DeliveryRepository,
@@ -167,7 +169,7 @@ class OutboxDelivery:
         self._sessions = session_factory
         self._authorization = authorization_factory
         self._registry = registry
-        if not excluded_events.issubset(registry.keys):
+        if type(excluded_events) is not frozenset or not excluded_events.issubset(registry.keys):
             raise ValueError("outbox exclusions must be explicitly registered")
         self._excluded_events = excluded_events
         self._options = DeliveryOptions.model_validate(options.model_dump())
@@ -182,6 +184,11 @@ class OutboxDelivery:
     def _options_for(self, event_type: str, event_version: int) -> DeliveryOptions:
         """Resolve one registered event's immutable limits or the shared defaults."""
         return self._event_options.get((event_type, event_version), self._options)
+
+    def _owns(self, event) -> bool:
+        """Require exact non-excluded membership in this dispatcher's registry."""
+        key = (event.event_type, event.event_version)
+        return key not in self._excluded_events and self._registry.get(*key) is not None
 
     @asynccontextmanager
     async def _authority(self, session, **selectors):
@@ -232,8 +239,7 @@ class OutboxDelivery:
             )
             if (
                 event is None
-                or (event.event_type, event.event_version) in self._excluded_events
-                or self._registry.get(event.event_type, event.event_version) is None
+                or not self._owns(event)
                 or event.delivery_state not in ("pending", "retryable")
                 or event.next_attempt_at > now
                 or event.claim_generation >= options.max_attempts
@@ -259,6 +265,7 @@ class OutboxDelivery:
                 locked_now = await database_time(session)
                 if (
                     event is None
+                    or not self._owns(event)
                     or event.delivery_state not in ("pending", "retryable")
                     or event.claim_generation + 1 != claim.claim_generation
                     or event.payload_digest != claim.payload_digest
@@ -309,8 +316,7 @@ class OutboxDelivery:
                     or claim_from_attempt(attempt) != claim
                     or attempt.stage != "claimed"
                     or now >= claim.claim_expires_at
-                    or (event.event_type, event.event_version) in self._excluded_events
-                    or self._registry.get(event.event_type, event.event_version) is None
+                    or not self._owns(event)
                 ):
                     return None
                 if canonical_json_hash(event.payload) != claim.payload_digest:
@@ -439,7 +445,12 @@ class OutboxDelivery:
             repository = DeliveryRepository(session)
             event = await repository.event(claim.event_id, claim.project_id)
             attempt = await repository.attempt(claim)
-            if event is None or attempt is None or claim_from_attempt(attempt) != claim:
+            if (
+                event is None
+                or attempt is None
+                or not self._owns(event)
+                or claim_from_attempt(attempt) != claim
+            ):
                 raise DeliveryUnavailable("outbox_delivery_unavailable")
             options = self._options_for(event.event_type, event.event_version)
             now = await database_time(session)
@@ -488,7 +499,12 @@ class OutboxDelivery:
                 event = await repo.event(claim.event_id, claim.project_id, lock=True)
                 attempt = await repo.attempt(claim, lock=True)
                 now = await database_time(session)
-                if event is None or attempt is None or claim_from_attempt(attempt) != claim:
+                if (
+                    event is None
+                    or attempt is None
+                    or not self._owns(event)
+                    or claim_from_attempt(attempt) != claim
+                ):
                     raise DeliveryUnavailable("outbox_delivery_unavailable")
                 options = self._options_for(event.event_type, event.event_version)
                 if attempt.stage == "completed":
@@ -556,7 +572,7 @@ class OutboxDelivery:
             now = await database_time(session)
             if (
                 event is None
-                or (event.event_type, event.event_version) in self._excluded_events
+                or not self._owns(event)
                 or event.delivery_state != "claimed"
                 or event.claim_live_until > now
             ):
@@ -578,6 +594,38 @@ class OutboxDelivery:
         try:
             async with self._sessions() as session:
                 return await DeliveryRepository(session).drain(project_id, self._registry.keys)
+        except SQLAlchemyError:
+            raise DeliveryPersistenceError("outbox_observation_failed") from None
+
+
+class BoundFamilyDrainObserver:
+    """Session-bound family observer tied to one registry's immutable support keys."""
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        support_keys: tuple[tuple[str, int], ...],
+    ) -> None:
+        """Retain the caller's session and immutable support keys from composition."""
+        self._session = session
+        self._support_keys = tuple(support_keys)
+
+    async def observe_family_drain(
+        self,
+        project_id: UUID,
+        event_types: tuple[str, ...],
+    ) -> FamilyDrainObservation:
+        """Observe selected exact families in the caller's active root transaction."""
+        if type(project_id) is not UUID:
+            raise DeliveryUnavailable("outbox_delivery_unavailable")
+        normalized = normalize_drain_event_types(event_types)
+        if not self._session.in_transaction() or self._session.in_nested_transaction():
+            raise DeliveryUnavailable("outbox family drain requires a root transaction")
+        try:
+            return await DeliveryRepository(self._session).family_drain(
+                project_id, normalized, self._support_keys,
+            )
         except SQLAlchemyError:
             raise DeliveryPersistenceError("outbox_observation_failed") from None
 

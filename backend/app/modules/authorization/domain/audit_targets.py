@@ -11,6 +11,7 @@ from app.modules.authorization.domain.submission_intake import (
 )
 
 from app.modules.authorization.catalogue import ActionId
+from app.modules.authorization.domain.fulfillment_evidence import FulfillmentEvidenceResourceContext
 from app.modules.authorization.domain.lifecycle import ReviewLifecycleActivationContract
 from app.modules.authorization.domain.post_submit_routing import PostSubmitRoutingResourceContext
 from app.modules.authorization.domain.post_submit import PostSubmitResourceContext
@@ -40,13 +41,13 @@ def _checker_retry_read_target(resource):
     )
 
 
-def _post_submit_delivery_target(resource):
+def _operational_evidence_target(resource):
     from app.modules.authorization.domain.post_submit_deliveries import (
         PostSubmitDeliveryReadResourceContext,
         PostSubmitDeliveryResourceContext,
     )
 
-    if type(resource) not in {
+    if not isinstance(resource, FulfillmentEvidenceResourceContext) and type(resource) not in {
         PostSubmitDeliveryReadResourceContext,
         PostSubmitDeliveryResourceContext,
     }:
@@ -103,7 +104,7 @@ def _submission_operation_target(resource):
 
 
 def _special_authority_target(resource):
-    return (_submission_operation_target(resource) or _post_submit_delivery_target(resource)
+    return (_submission_operation_target(resource) or _operational_evidence_target(resource)
             or _compensation_unit_target(resource) or _model_administration_target(resource))
 
 

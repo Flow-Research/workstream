@@ -34,6 +34,7 @@ GUIDE_PARSER_COMPOSITION_ROOT = APP_ROOT / "adapters/guide_document_tools/__init
 OBSERVABILITY_COMPOSITION_ROOT = APP_ROOT / "adapters" / "observability.py"
 GITHUB_COMPOSITION_ROOT = APP_ROOT / "adapters" / "github" / "__init__.py"
 FEEDBACK_EMAIL_COMPOSITION_ROOT = APP_ROOT / "adapters" / "submission_feedback_email.py"
+FINANCE_COMPOSITION_ROOT = APP_ROOT / "adapters" / "finance" / "__init__.py"
 AGENT_ADAPTER_MODULES = {
     "app.adapters.project_agents.manager_authored",
     "app.adapters.project_agents.omnicore_agent",
@@ -383,6 +384,7 @@ def _assert_concrete_adapter_composition(
         GUIDE_PARSER_COMPOSITION_ROOT: 1,
         GITHUB_COMPOSITION_ROOT: 1,
         FEEDBACK_EMAIL_COMPOSITION_ROOT: 1,
+        FINANCE_COMPOSITION_ROOT: 1,
     }
     assert Counter(adapter_calls) == {
         COMPOSITION_ROOT: 2, S3_ADAPTER_MODULE: 1, CHECKER_COMPOSITION_ROOT: 3,

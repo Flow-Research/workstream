@@ -223,6 +223,9 @@ def test_every_registered_workstream_task_has_one_explicit_queue(monkeypatch):
         "workstream.outbox.send_submission_feedback_email": "workstream.submission_feedback_email",
         "workstream.outbox.send_system_admin_welcome_email": "workstream.submission_feedback_email",
         "workstream.artifacts.sweep_submission_sources": "workstream.source_cleanup",
+        "workstream.finance.scan_pending": "workstream.finance",
+        "workstream.finance.deliver_event": "workstream.finance",
+        "workstream.finance.recover_obligations": "workstream.finance",
     }
     try:
         app.loader.import_default_modules()

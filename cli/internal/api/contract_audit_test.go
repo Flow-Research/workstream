@@ -119,6 +119,7 @@ func TestTaskDetailCapturesCanEditAndETag(t *testing.T) {
 		_, _ = w.Write([]byte(`{
 			"task_id": "` + auditTestTask + `",
 			"project_id": "` + auditTestProject + `",
+			"task_size": "small",
 			"title": "Draft task",
 			"description": "Instructions",
 			"task_type": null,
@@ -162,6 +163,7 @@ func TestEditDraftTaskAndPublishTask(t *testing.T) {
 			_, _ = w.Write([]byte(`{
 				"id": "` + auditTestTask + `",
 				"project_id": "` + auditTestProject + `",
+				"task_size": "small",
 				"locked_contribution_policy_version_id": null,
 				"locked_guide_version": null,
 				"locked_review_policy_id": null,
@@ -201,6 +203,7 @@ func TestEditDraftTaskAndPublishTask(t *testing.T) {
 		_, _ = w.Write([]byte(`{
 			"id": "` + auditTestTask + `",
 			"project_id": "` + auditTestProject + `",
+			"task_size": "small",
 			"locked_contribution_policy_version_id": "` + auditTestPolicy + `",
 			"locked_guide_version": "v1",
 			"locked_review_policy_id": "` + auditTestPolicy + `",
@@ -291,6 +294,7 @@ func TestImportTaskBatchV2AndPublishTaskBatch(t *testing.T) {
 			"tasks": [{
 				"id": "` + auditTestTask + `",
 				"project_id": "` + auditTestProject + `",
+				"task_size": "small",
 				"locked_contribution_policy_version_id": null,
 				"locked_guide_version": null,
 				"locked_review_policy_id": null,

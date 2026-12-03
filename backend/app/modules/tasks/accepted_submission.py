@@ -22,7 +22,9 @@ async def accepted_submission_context(session, task, request, *, operation_id,
     if (task.status != "evaluation_pending" or task.active_submission_operation_id != str(operation_id)
             or canonical_json_hash(snapshot) != snapshot_sha256 or assignment is None
             or assignment.task_id != task.id or assignment.contributor_id != str(request.contributor_id)
-            or task.assigned_to != str(request.contributor_id)):
+            or task.assigned_to != str(request.contributor_id)
+            or assignment.submitter_task_size != task.task_size
+            or assignment.submitter_award_definition_id != task.locked_submission_award_definition_id):
         raise invalid
     predecessor = None
     if request.predecessor_submission_id:
@@ -51,6 +53,8 @@ async def accepted_submission_context(session, task, request, *, operation_id,
         task_id=request.task_id, assignment_id=request.assignment_id, contributor_id=request.contributor_id,
         status=eligible_status, kind="checker_remediation" if predecessor else "initial", predecessor=predecessor,
         submitter_contribution_policy_version_id=assignment.submitter_contribution_policy_version_id,
+        task_size=assignment.submitter_task_size,
+        contribution_award_definition_id=assignment.submitter_award_definition_id,
         locked_project_context=refs, locked_policy=policy, acceptance_criteria=task.acceptance_criteria,
         checker_remediation_manifest_id=remediation_id,
     )

@@ -59,8 +59,8 @@ GRANT = {
     "revoked_at": None,
 }
 PERMISSIONS = {
-    "items": [{"permission_id": f"test.permission_{i}"} for i in range(95)],
-    "total": 95,
+    "items": [{"permission_id": f"test.permission_{i}"} for i in range(125)],
+    "total": 125,
 }
 DEFINITIONS = {
     "items": [
@@ -452,11 +452,11 @@ def test_admin_rejects_malformed_and_mismatched_success(cli):
                 {
                     "items": PERMISSIONS["items"]
                     + [{"permission_id": "operations.task.start_override"}],
-                    "total": 95,
+                    "total": 98,
                 },
             ),
             ("permissions", PERMISSIONS | {"unknown": True}),
-            ("permissions", PERMISSIONS | {"items": [PERMISSIONS["items"][0]] * 95}),
+            ("permissions", PERMISSIONS | {"items": [PERMISSIONS["items"][0]] * 125}),
             ("role-definitions", DEFINITIONS | {"items": DEFINITIONS["items"][:-1]}),
             (
                 "role-definitions",

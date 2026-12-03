@@ -1588,6 +1588,7 @@ class WorkstreamGateway:
             "byte_count",
             "sha256",
             "feedback",
+            "finding_responses",
         }
         if name == "submission_operation_get":
             excluded.remove("idempotency_key")
@@ -1717,7 +1718,15 @@ class WorkstreamGateway:
         if name == "submission_operation_get":
             selector = "operation_id" if "operation_id" in arguments else "idempotency_key"
             return cls._fields_match(data, {"task_id": task_id, selector: arguments[selector]})
-        if name in {"task_get", "task_submission_requirements_get"}:
+        if name == "task_get":
+            terms = data.get("compensation")
+            return (
+                cls._same_uuid(data.get("task_id"), task_id)
+                and isinstance(terms, dict)
+                and data.get("task_size") in ("small", "medium", "large")
+                and data["task_size"] == terms.get("task_size")
+            )
+        if name == "task_submission_requirements_get":
             return cls._same_uuid(data.get("task_id"), task_id)
         if name in {"task_claim", "task_skip"}:
             task = data.get("task")
@@ -1731,6 +1740,14 @@ class WorkstreamGateway:
         if name in {"task_work_context_get", "management_task_work_context_get"}:
             task = data.get("task")
             project = data.get("project")
+            if name == "task_work_context_get":
+                if not isinstance(task, dict):
+                    return False
+                terms = task.get("compensation")
+                if (not isinstance(terms, dict)
+                        or task.get("task_size") not in ("small", "medium", "large")
+                        or task["task_size"] != terms.get("task_size")):
+                    return False
             return (
                 isinstance(task, dict)
                 and cls._same_uuid(task.get("task_id"), task_id)
@@ -1932,7 +1949,15 @@ class WorkstreamGateway:
                 data, {"project_id": project_id}, unique="task_id"
             )
         if name == "management_task_create":
-            return cls._same_uuid(data.get("project_id"), project_id)
+            body = arguments.get("body")
+            if not isinstance(body, dict):
+                return False
+            size = body.get("task_size", "small")
+            size_matches = data.get("task_size") == size
+            return (
+                size in ("small", "medium", "large") and size_matches
+                and cls._same_uuid(data.get("project_id"), project_id)
+            )
         if name == "task_import_batch_publish":
             return cls._fields_match(
                 data, {"project_id": project_id, "batch_id": batch_id}

@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "af3fb2b6615200a8c4b131fa6d0ff3fc5a8f8288cc82b7b33f0b325a622c09b5",
+  "canonical_sha256": "40f04499376d4e3aa6e9b5ae877e3ca48e4eea0a3225d9d68cd5047e688f30f2",
   "components": {
     "schemas": {
       "ApiError": {
@@ -290,10 +290,20 @@
             "format": "uuid",
             "title": "Contribution Policy Version Id",
             "type": "string"
+          },
+          "task_size": {
+            "enum": [
+              "small",
+              "medium",
+              "large"
+            ],
+            "title": "Task Size",
+            "type": "string"
           }
         },
         "required": [
           "contribution_policy_version_id",
+          "task_size",
           "accepted_submission",
           "completed_review"
         ],

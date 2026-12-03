@@ -23,7 +23,7 @@ from scripts.run_isolated_tests import LOOPBACK, NAME_RE, ROLE_RE
 DDL_LOCK_DIRECTORY = Path("/tmp")
 # Match the PostgreSQL 16 engine used by Backend CI. Catalog identity rendering
 # differs across major versions; regenerate only after comparing actual objects.
-EXPECTED_PUBLIC_SCHEMA_SHA256 = "82112233f2a0cc9e51e75cefa5aaee74fc49e5a00a08b7c60999e8c49df954fa"
+EXPECTED_PUBLIC_SCHEMA_SHA256 = "a23321380ad5a9a345b4ab674f9c8731b81f5598df2a3e27e87ddfe36f2141a0"
 PROTECTED_TEST_TABLES = (
     "alembic_version",
     "iso_4217_currency_codes",
@@ -131,6 +131,29 @@ RESETTABLE_TEST_TABLES = (
     "contribution_export_snapshots",
     "contribution_records",
     "compensation_awards",
+    "compensation_fulfillment_roots",
+    "compensation_fulfillment_receipts",
+    "compensation_fulfillment_exceptions",
+    "finance_admin_operations",
+    "finance_contributor_bank_accounts",
+    "finance_arrangement_versions",
+    "finance_destination_verifications",
+    "finance_fulfillment_authorizations",
+    "finance_fulfillment_events",
+    "finance_obligations",
+    "finance_payee_destination_versions",
+    "finance_payee_project_profiles",
+    "finance_payees",
+    "finance_point_credit_intents",
+    "finance_point_credits",
+    "finance_project_execution",
+    "finance_provider_event_inbox",
+    "finance_rule_versions",
+    "finance_settlement_plans",
+    "finance_source_bindings",
+    "finance_source_instances",
+    "finance_transfer_attempts",
+    "finance_transfer_observations",
     "reviews",
     "review_findings",
     "finding_resolutions",
@@ -251,6 +274,10 @@ TRUNCATE_GUARDED_TABLES = (
     "final_acceptances",
     "contribution_records",
     "compensation_awards",
+    "compensation_fulfillment_roots",
+    "compensation_fulfillment_receipts",
+    "compensation_fulfillment_exceptions",
+    "finance_fulfillment_events",
     "reviews",
     "review_findings",
     "finding_resolutions",
@@ -275,6 +302,15 @@ TestDatabaseReset = Callable[..., Awaitable[None]]
 DatabaseLock = Callable[[], AbstractContextManager[None]]
 ResetHook = Callable[[], Awaitable[None]]
 PAGINATION_CURSOR_HMAC_SECRET = base64.b64encode(bytes(range(32))).decode("ascii")
+
+
+@pytest.fixture(autouse=True)
+def configured_source_instance_id(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Provision one explicit non-secret identity for this isolated deployment."""
+    monkeypatch.setenv("WORKSTREAM_SOURCE_INSTANCE_ID", "019a78b0-0000-7000-8000-000000000040")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
 
 
 @pytest.fixture(autouse=True)

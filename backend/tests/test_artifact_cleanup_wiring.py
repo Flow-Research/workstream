@@ -24,6 +24,7 @@ def _enabled_settings(tmp_path: Path, **changes: object) -> Settings:
     values: dict[str, object] = {
         **artifact_admission_limit_settings(),
         "environment": "test",
+        "database_url": "",
         "artifact_store_backend": "local",
         "artifact_local_root": tmp_path / "store",
         "artifact_scratch_root": tmp_path / "scratch",

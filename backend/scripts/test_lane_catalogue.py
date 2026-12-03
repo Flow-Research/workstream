@@ -58,6 +58,17 @@ class TestLane:
 
 
 SHARED_FOUNDATION_MODULES = (
+    "tests/authorization/test_fulfillment_evidence_registration.py",
+    "tests/finance/test_fulfillment_obligation.py",
+    "tests/finance/test_fulfillment_contracts.py",
+    "tests/finance/test_fulfillment_evidence_commands.py",
+    "tests/finance/test_fulfillment_evidence_read_contracts.py",
+    "tests/finance/test_obligation_contracts.py",
+    "tests/finance/test_policy_contract.py",
+    "tests/finance/test_reward_policy_storage.py",
+    "tests/finance/test_reward_selection_contract.py",
+    "tests/finance/test_finance_primitives.py",
+    "tests/finance/test_paystack_adapter.py",
     "tests/reviews/lifecycle/test_transitions.py",
     "tests/reviews/lifecycle/test_authority_binding.py",
     "tests/artifacts/test_review_packet_contract.py",
@@ -266,6 +277,7 @@ SHARED_FOUNDATION_MODULES = (
     "tests/test_auth_concurrency_observer.py",
     "tests/test_authorization.py",
     "tests/authorization/test_catalogue.py",
+    "tests/authorization/test_fulfillment_evidence_contracts.py",
     "tests/authorization/test_authorization_custody_documentation.py",
     "tests/authorization/test_acceptance_source_contracts.py",
     "tests/authorization/test_outbox_dispatch_contract.py",
@@ -332,6 +344,21 @@ SHARED_FOUNDATION_MODULES = (
 ) + STATIC_FOUNDATION_MODULES
 
 PROJECT_MODULES = (
+    "tests/finance/test_fulfillment_evidence_native.py",
+    "tests/finance/test_fulfillment_evidence_concurrency.py",
+    "tests/finance/test_fulfillment_evidence_transactions.py",
+    "tests/finance/test_fulfillment_evidence_public_api.py",
+    "tests/finance/test_fulfillment_roots.py",
+    "tests/finance/test_fulfillment_evidence_native_bodies.py",
+    "tests/finance/test_fulfillment_audit_vocabulary.py",
+    "tests/finance/test_selected_reward_journey.py",
+    "tests/finance/test_selected_reward_storage.py",
+    "tests/finance/test_selected_award_closure.py",
+    "tests/finance/test_finance_services_postgresql.py",
+    "tests/finance/test_finance_e2e_drill_postgresql.py",
+    "tests/finance/test_contributor_bank_accounts_postgresql.py",
+    "tests/finance/test_weekly_payout_batch_postgresql.py",
+    "tests/finance/test_finance_http_routes_postgresql.py",
     "tests/projects/guide_compilation/test_evaluation_context_specifications.py",
     "tests/projects/post_policy/test_compiler.py",
     "tests/tasks/submission_dispatch/test_evaluation_revision.py",
@@ -581,6 +608,8 @@ CHECKER_DELIVERY_MODULES = (
 
 
 TASK_MODULES = (
+    "tests/finance/test_task_size_contract.py",
+    "tests/finance/test_task_size_postgresql.py",
     "tests/tasks/submission_dispatch/test_revision_recovery_contracts.py",
     "tests/tasks/submission_dispatch/test_predecessor_receipt.py",
     "tests/tasks/test_revision_error_mapping.py",
@@ -745,6 +774,12 @@ PROJECT_MODULE_LANE_OVERRIDES = {
 
 SCHEMA_CONTRACT_MODULES = (
     SCHEMA_MODULE,
+    "tests/finance/test_reward_transition.py",
+    "tests/finance/test_selected_reward_migration.py",
+    "tests/finance/test_fulfillment_root_migration.py",
+    "tests/finance/test_fulfillment_receipt_migration.py",
+    "tests/finance/test_finance_storage.py",
+    "tests/finance/test_finance_worker_and_readiness.py",
     "tests/migrations/test_contribution_export_snapshots.py",
     "tests/reviews/lifecycle/test_contracts.py",
     "tests/reviews/lifecycle/test_storage.py",

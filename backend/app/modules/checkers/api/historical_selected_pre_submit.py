@@ -49,6 +49,9 @@ class _HistoricalAdmissionLineage:
     storage_scheme: str
     revision_preparation_id: UUID | None = None
     revision_preparation_sha256: str | None = None
+    task_size: Literal["small", "medium", "large"] | None = None
+    contribution_policy_version_id: UUID | None = None
+    contribution_award_definition_id: UUID | None = None
 
     def __post_init__(self) -> None:
         identifiers = (

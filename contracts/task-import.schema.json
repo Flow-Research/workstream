@@ -4,10 +4,11 @@
       "additionalProperties": false,
       "description": "Task instructions only; source custody and record IDs are server-owned.",
       "properties": {
-        "acceptance_criteria": {
+        "external_task_id": {
           "anyOf": [
             {
-              "maxLength": 50000,
+              "maxLength": 200,
+              "minLength": 1,
               "type": "string"
             },
             {
@@ -15,26 +16,42 @@
             }
           ],
           "default": null,
-          "title": "Acceptance Criteria"
+          "title": "External Task Id"
         },
-        "deadline_at": {
-          "anyOf": [
-            {
-              "format": "date-time",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
+        "task_size": {
+          "default": "small",
+          "enum": [
+            "small",
+            "medium",
+            "large"
           ],
-          "default": null,
-          "title": "Deadline At"
+          "title": "Task Size",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
         },
         "description": {
           "maxLength": 50000,
           "minLength": 1,
           "title": "Description",
           "type": "string"
+        },
+        "task_type": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Task Type"
         },
         "difficulty": {
           "anyOf": [
@@ -48,6 +65,16 @@
           ],
           "default": null,
           "title": "Difficulty"
+        },
+        "skill_tags": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 100,
+          "title": "Skill Tags",
+          "type": "array"
         },
         "estimated_time_minutes": {
           "anyOf": [
@@ -63,11 +90,10 @@
           "default": null,
           "title": "Estimated Time Minutes"
         },
-        "external_task_id": {
+        "acceptance_criteria": {
           "anyOf": [
             {
-              "maxLength": 200,
-              "minLength": 1,
+              "maxLength": 50000,
               "type": "string"
             },
             {
@@ -75,7 +101,7 @@
             }
           ],
           "default": null,
-          "title": "External Task Id"
+          "title": "Acceptance Criteria"
         },
         "rejection_criteria": {
           "anyOf": [
@@ -90,20 +116,10 @@
           "default": null,
           "title": "Rejection Criteria"
         },
-        "skill_tags": {
-          "items": {
-            "maxLength": 200,
-            "minLength": 1,
-            "type": "string"
-          },
-          "maxItems": 100,
-          "title": "Skill Tags",
-          "type": "array"
-        },
-        "task_type": {
+        "deadline_at": {
           "anyOf": [
             {
-              "maxLength": 80,
+              "format": "date-time",
               "type": "string"
             },
             {
@@ -111,13 +127,7 @@
             }
           ],
           "default": null,
-          "title": "Task Type"
-        },
-        "title": {
-          "maxLength": 255,
-          "minLength": 1,
-          "title": "Title",
-          "type": "string"
+          "title": "Deadline At"
         }
       },
       "required": [
@@ -128,7 +138,6 @@
       "type": "object"
     }
   },
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "UTF-8 JSON source, maximum 8388608 bytes. Object member names must be unique. external_task_id is optional and case-sensitive, with no surrounding whitespace/control characters; IDs must be unique across rows. Atomic TASK import additionally rejects external_task_id values that already exist in the target project. Client conversions map category to task_type, languages/tools to skill_tags, and source ID to external_task_id. The received JSON is the retained server source, not the original CSV.",
   "properties": {
@@ -146,5 +155,6 @@
     "tasks"
   ],
   "title": "TaskImportDocument",
-  "type": "object"
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
 }

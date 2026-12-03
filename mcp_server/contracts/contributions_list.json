@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "10f2b38158802d579480ab22dba333316eea1b017a843fa38a46d3a8de54a54c",
+  "canonical_sha256": "6126242eb1efefc9733369e4b134b8f2779677b25f2afc354621ac90cb3860fd",
   "components": {
     "schemas": {
       "ApiError": {
@@ -253,7 +253,7 @@
             "items": {
               "$ref": "#/components/schemas/ContributionAwardView"
             },
-            "maxItems": 2,
+            "maxItems": 1,
             "title": "Awards",
             "type": "array"
           },
@@ -390,6 +390,22 @@
             "title": "Task Id",
             "type": "string"
           },
+          "task_size": {
+            "anyOf": [
+              {
+                "enum": [
+                  "small",
+                  "medium",
+                  "large"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Size"
+          },
           "task_title": {
             "title": "Task Title",
             "type": "string"
@@ -397,6 +413,7 @@
         },
         "required": [
           "contribution_id",
+          "task_size",
           "project_id",
           "task_id",
           "submission_id",

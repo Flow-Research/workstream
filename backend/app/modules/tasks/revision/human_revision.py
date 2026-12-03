@@ -193,7 +193,11 @@ async def apply_human_needs_revision(
                 "t.locked_review_policy_hash, "
                 "t.locked_revision_policy_id, t.locked_revision_policy_generation, "
                 "t.locked_revision_policy_hash, "
-                "t.locked_contribution_policy_version_id "
+                "t.locked_contribution_policy_version_id, "
+                "public.reward_selection_facts("
+                "t.project_id, s.contribution_policy_version_id, "
+                "s.task_size, s.contribution_award_definition_id"
+                ") AS reward_selection_facts "
                 "FROM public.submissions s "
                 "JOIN public.workstream_tasks t ON t.id = s.task_id "
                 "JOIN public.project_guides g "
@@ -259,6 +263,9 @@ async def apply_human_needs_revision(
         if not isinstance(post_policy_body, str)
         else post_policy_body
     )
+    reward_selection = sub_meta["reward_selection_facts"]
+    if isinstance(reward_selection, str):
+        reward_selection = json.loads(reward_selection)
     prep_id = new_record_id()
     packet = {
         "domain": "workstream.task_revision_preparation.v1",
@@ -273,6 +280,8 @@ async def apply_human_needs_revision(
         "candidate": {
             "prior": snap,
             "target": snap,
+            "prior_reward_selection": reward_selection,
+            "target_reward_selection": reward_selection,
             "target_post_policy_json": target_post_policy_json,
             "max_revision_rounds": max_rounds,
             "revision_deadline_hours": deadline_hours,
@@ -363,6 +372,10 @@ async def expire_due_human_revisions(
                       WHERE e.source_review_id = p.source_review_id
                   )
                   AND NOT EXISTS (
+                      SELECT 1 FROM public.task_revision_preparations child
+                      WHERE child.predecessor_id = p.id
+                  )
+                  AND NOT EXISTS (
                       SELECT 1 FROM public.submissions later
                       WHERE later.task_id = p.task_id
                         AND later.version > p.source_submission_version
@@ -423,6 +436,15 @@ async def expire_due_human_revisions(
             {"review_id": row["source_review_id"]},
         )
         if existing_exp is not None:
+            continue
+        successor_prep = await session.scalar(
+            text(
+                "SELECT id FROM public.task_revision_preparations "
+                "WHERE predecessor_id = :prep_id LIMIT 1"
+            ),
+            {"prep_id": row["id"]},
+        )
+        if successor_prep is not None:
             continue
         expired_at = await session.scalar(select(func.clock_timestamp()))
         assert expired_at is not None

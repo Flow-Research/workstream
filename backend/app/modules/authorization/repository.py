@@ -211,6 +211,57 @@ class AdminAuthorizationRepository:
         )
         return roles[project_id]
 
+    async def find_active_admin_grant_id(
+        self,
+        *,
+        actor_profile_id: UUID,
+        role: str,
+        project_id: UUID | None = None,
+    ) -> UUID | None:
+        """Return an active AdminRoleGrant.id covering system (when project_id=None) or project."""
+        stmt = (
+            select(AdminRoleGrant.id)
+            .join(ActorProfile, ActorProfile.id == AdminRoleGrant.target_actor_profile_id)
+            .where(
+                AdminRoleGrant.target_actor_profile_id == str(actor_profile_id),
+                AdminRoleGrant.role == role,
+                AdminRoleGrant.status == "active",
+                ActorProfile.actor_kind == "human",
+                ActorProfile.status == "active",
+                exists(
+                    select(ActorIdentityLink.id).where(
+                        ActorIdentityLink.actor_profile_id == ActorProfile.id,
+                        ActorIdentityLink.status == "active",
+                    )
+                ),
+            )
+            .limit(1)
+        )
+        if project_id is None:
+            stmt = stmt.where(AdminRoleGrant.scope_type == "system")
+        else:
+            stmt = stmt.where(
+                (AdminRoleGrant.scope_type == "system")
+                | (AdminRoleGrant.scope_project_id == str(project_id))
+            )
+        grant_id = await self._session.scalar(stmt)
+        return UUID(str(grant_id)) if grant_id is not None else None
+
+    async def has_active_admin_role(
+        self,
+        *,
+        actor_profile_id: UUID,
+        role: str,
+        project_id: UUID | None = None,
+    ) -> bool:
+        """Return True if an active human actor holds a system or matching-project grant."""
+        return (
+            await self.find_active_admin_grant_id(
+                actor_profile_id=actor_profile_id, role=role, project_id=project_id
+            )
+            is not None
+        )
+
     async def effective_admin_roles_for_projects(
         self, *, project_ids: tuple[UUID, ...], actor_profile_id: UUID
     ) -> dict[UUID, tuple[str, ...]]:

@@ -36,7 +36,7 @@ of review/revision behavior. The downstream owner contracts remain separate.
   - `HR-D`: Atomic `ReviewDecisionService` (`accept`, `needs_revision`, `reject`), `ReviewerContributionParticipant` (`completed_review`), shared `FinalAcceptance` on `accept`, and branded email notification only on human `needs_revision` when revisions remain.
   - `HR-E`: Dual-source human-review revision preparation/exhaustion (`0006_human_revision_responses`) and contributor `finding_responses` intake (`multipart/form-data` + upload authorization JSON).
   - `HR-F`: 11 public & Operator HTTP routes, Celery outbox/expiry workers, source-aware `JointLifecycleController` readiness, Go CLI `workstream review` / `operations review` commands, and 8 MCP review tools (including bounded 1 MiB `Range` 206 `workstream_review_packet_read`).
-- Delivered end-to-end human-review resubmission and expiry completion ([WS-REV-001-HR02](WS-REV-001-HR02.md), `0007_human_rev_intake_expiry`):
+- Delivered end-to-end human-review resubmission and expiry completion ([WS-REV-001-HR02](WS-REV-001-HR02.md), `0016_human_rev_intake_expiry`):
   - Next-contributor re-claim unlock (`task_revision_released_assignment_current()`) after human `reject`, `revision_exhausted`, and `revision_expired`.
   - Contributor v2 resubmission context selection and SQL intake/dispatch/evaluation guards for human `needs_revision` (`allow_review` + `human_review_required=true` + `task_revision_preparations(source_kind='human_review')`).
   - Single-use `SubmissionUploadAuthorization` `finding_responses` persistence/passthrough and MCP `submission_upload_authorize` schema forwarding.

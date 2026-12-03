@@ -10,8 +10,13 @@ from app.modules.outbox.api import (
     FinalizedUnknownDeliveryPort,
     InvocationFencePort,
     OutboxAppendPort,
+    OutboxFamilyDrainPort,
 )
-from app.modules.outbox.delivery import OutboxDelivery, CommittedInvocationReader
+from app.modules.outbox.delivery import (
+    BoundFamilyDrainObserver,
+    CommittedInvocationReader,
+    OutboxDelivery,
+)
 from app.modules.outbox.delivery_repository import DeliveryRepository
 from app.modules.outbox.registry import HandlerRegistry
 
@@ -24,6 +29,17 @@ def outbox_invocation_fence(session: AsyncSession) -> InvocationFencePort:
 def finalized_unknown_deliveries(session: AsyncSession) -> FinalizedUnknownDeliveryPort:
     """Expose exact terminal UNKNOWN observation through OUTBOX's public port."""
     return DeliveryRepository(session)
+
+
+def outbox_family_drain(
+    session: AsyncSession,
+    *,
+    registry: HandlerRegistry,
+) -> OutboxFamilyDrainPort:
+    """Bind immutable support keys from the exact delivery registry."""
+    if not isinstance(registry, HandlerRegistry):
+        raise TypeError("outbox family drain requires a HandlerRegistry")
+    return BoundFamilyDrainObserver(session, support_keys=registry.keys)
 
 
 def outbox_delivery(
@@ -66,7 +82,6 @@ def production_outbox_delivery(
         TransactionalTaskRevisionExpiryHandler,
         TransactionalTaskRevisionExpiredNoticeHandler,
         TransactionalTaskRevisionBlockedNoticeHandler,
-        TransactionalTaskRevisionExhaustedNoticeHandler,
         evaluation_completion_handler,
         evaluation_request_handler,
         submission_feedback_email_handler,
@@ -80,7 +95,6 @@ def production_outbox_delivery(
         SELECTED_POST_DELIVERY_LEASE_SECONDS,
     )
     from app.modules.tasks.api.assignment_invalidation import ASSIGNMENT_INVALIDATION_EVENT
-    from app.modules.tasks.api.revision_exhaustion import REVISION_EXHAUSTED_EVENT
     from app.modules.tasks.api.revision_expiry import (
         REVISION_EXPIRY_EVENT, REVISION_EXPIRED_EVENT, REVISION_CONTEXT_BLOCKED_EVENT,
     )
@@ -146,14 +160,6 @@ def production_outbox_delivery(
             ),
         ),
         (
-            REVISION_EXHAUSTED_EVENT,
-            1,
-            TransactionalTaskRevisionExhaustedNoticeHandler(
-                session_factory,
-                observer=CommittedInvocationReader(session_factory),
-            ),
-        ),
-        (
             REQUEST_EVENT,
             1,
             evaluation_request_handler(
@@ -206,7 +212,7 @@ def production_outbox_delivery(
     feedback_keys = frozenset({feedback_key, welcome_key, admin_welcome_key})
     replay_safe = finalization_keys | feedback_keys | {
         (REVISION_EXPIRY_EVENT, 1), (REVISION_EXPIRED_EVENT, 1), (REVISION_CONTEXT_BLOCKED_EVENT, 1),
-        (REVISION_EXHAUSTED_EVENT, 1), (HUMAN_REVIEW_ADMISSION_EVENT, 1),
+        (HUMAN_REVIEW_ADMISSION_EVENT, 1),
     }
     groups = {
         "finalization": finalization_keys, "feedback": feedback_keys,
@@ -232,8 +238,10 @@ def production_outbox_delivery(
         (RECONCILIATION_EVENT, 1): post_options,
     }
     return outbox_delivery(
-        session_factory, authorization_factory=outbox_dispatch_authorization,
-        registry=registry, options=DeliveryOptions(),
+        session_factory,
+        authorization_factory=outbox_dispatch_authorization,
+        registry=registry,
+        options=DeliveryOptions(),
         event_options={key: value for key, value in event_options.items() if key in registry.keys},
     )
 
@@ -248,3 +256,15 @@ def outbox_append(session: AsyncSession) -> OutboxAppendPort:
 def committed_invocation_reader(sessions):
     """Expose the existing independent observer without private cross-owner imports."""
     return CommittedInvocationReader(sessions)
+
+
+def finance_outbox_delivery(session_factory):
+    """Compose the dedicated Finance OUTBOX delivery engine without artifact dependencies."""
+    from app.adapters.auth import outbox_dispatch_authorization
+
+    return outbox_delivery(
+        session_factory,
+        authorization_factory=outbox_dispatch_authorization,
+        registry=HandlerRegistry([]),
+        options=DeliveryOptions(lease_seconds=300, handler_timeout_seconds=240),
+    )

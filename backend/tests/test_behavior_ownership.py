@@ -2754,6 +2754,80 @@ def test_art_operator_ownership_accepts_only_exact_new_modules():
             ownership._validate_additive_partition_transition(wrong_group, trusted)
 
 
+def test_finance_reward_partition_additions_are_exact():
+    targets = {
+        "backend/app/core/financial_wire.py",
+        "backend/app/modules/compensation/api/fulfillment_contracts.py",
+        "backend/app/modules/contributions/api/quantities.py",
+        "backend/app/modules/contributions/api/reward_selection.py",
+        "backend/app/modules/finance/api/contract_schema.py",
+        "backend/app/modules/finance/api/fulfillment_contracts.py",
+    }
+    assert ownership.FINANCE_REWARD_TARGETS == targets
+    retained = "backend/app/modules/tasks/revision/exhaustion.py"
+    trusted = _partition([retained])
+    ownership._validate_additive_partition_transition(_partition(sorted([retained, *targets])), trusted)
+    with pytest.raises(ownership.BehaviorOwnershipError, match="untrusted_partition_change"):
+        ownership._validate_additive_partition_transition(_partition(sorted([retained, *targets,
+            "backend/app/modules/finance/api/other.py"])), trusted)
+    with pytest.raises(ownership.BehaviorOwnershipError, match="untrusted_partition_change"):
+        ownership._validate_additive_partition_transition(_partition(sorted(targets)), trusted)
+
+
+def test_reward_recovery_partition_removal_is_exact():
+    removed = {
+        "backend/app/modules/tasks/api/revision_exhaustion.py",
+        "backend/app/modules/tasks/revision/exhausted_notice.py",
+        "backend/app/modules/tasks/revision/exhaustion_event.py",
+        "backend/app/modules/tasks/revision/exhaustion_recovery.py",
+    }
+    retained = "backend/app/modules/tasks/revision/exhaustion.py"
+    assert ownership.REWARD_RECOVERY_REMOVED_TARGETS == removed
+    trusted = _partition(sorted([retained, *removed]))
+    ownership._validate_additive_partition_transition(_partition([retained]), trusted)
+    with pytest.raises(ownership.BehaviorOwnershipError, match="untrusted_partition_change"):
+        ownership._validate_additive_partition_transition(_partition([]), trusted)
+
+
+def test_fulfillment_root_partition_additions_are_exact():
+    targets = {
+        "backend/app/modules/compensation/api/fulfillment.py",
+        "backend/app/modules/compensation/fulfillment/models.py",
+        "backend/app/modules/compensation/fulfillment/service.py",
+    }
+    assert ownership.FULFILLMENT_ROOT_TARGETS == targets
+    retained = "backend/app/modules/tasks/revision/exhaustion.py"
+    trusted = _partition([retained])
+    ownership._validate_additive_partition_transition(_partition(sorted([retained, *targets])), trusted)
+    with pytest.raises(ownership.BehaviorOwnershipError, match="untrusted_partition_change"):
+        ownership._validate_additive_partition_transition(_partition(sorted([retained, *targets,
+            "backend/app/modules/compensation/fulfillment/other.py"])), trusted)
+    with pytest.raises(ownership.BehaviorOwnershipError, match="untrusted_partition_change"):
+        ownership._validate_additive_partition_transition(_partition(sorted(targets)), trusted)
+
+
+def test_fulfillment_evidence_partition_additions_are_exact():
+    """Receipt registration admits only the eight current targets and retains every owner."""
+    targets = {
+        "backend/app/api/routes/compensation_fulfillment.py",
+        "backend/app/api/deps/compensation_fulfillment.py",
+        "backend/app/modules/authorization/domain/fulfillment_evidence.py",
+        "backend/app/modules/authorization/fulfillment_evidence_authorization.py",
+        "backend/app/modules/authorization/prepared_fulfillment_replay.py",
+        "backend/app/modules/compensation/api/fulfillment_evidence.py",
+        "backend/app/modules/compensation/fulfillment/evidence_service.py",
+        "backend/app/modules/compensation/fulfillment/projection.py",
+    }
+    assert ownership.FULFILLMENT_EVIDENCE_TARGETS == targets
+    retained = "backend/app/modules/tasks/revision/exhaustion.py"
+    trusted = _partition([retained])
+    ownership._validate_additive_partition_transition(_partition(sorted([retained, *targets])), trusted)
+    with pytest.raises(ownership.BehaviorOwnershipError, match="untrusted_partition_change"):
+        ownership._validate_additive_partition_transition(
+            _partition(sorted([retained, *targets, "backend/app/modules/authorization/unrelated.py"])), trusted,
+        )
+    with pytest.raises(ownership.BehaviorOwnershipError, match="untrusted_partition_change"):
+        ownership._validate_additive_partition_transition(_partition(sorted(targets)), trusted)
 def test_submission_intake_partition_addition_is_exact_and_retains_existing_targets() -> None:
     retained = "backend/app/core/config.py"
     target = "backend/app/modules/artifacts/api/submission_intake.py"
@@ -2831,6 +2905,73 @@ def test_partition_allows_only_the_shared_adapter_package_relocation() -> None:
         )
 
 
+def test_finance_storage_partition_additions_are_exact() -> None:
+    """Finance storage registration admits only db/schema.py and finance/models.py."""
+    targets = {
+        "backend/app/db/schema.py",
+        "backend/app/modules/finance/models.py",
+    }
+    assert ownership.FINANCE_STORAGE_TARGETS == targets
+    retained = "backend/app/modules/tasks/revision/exhaustion.py"
+    trusted = _partition([retained])
+    ownership._validate_additive_partition_transition(_partition(sorted([retained, *targets])), trusted)
+    with pytest.raises(ownership.BehaviorOwnershipError, match="untrusted_partition_change"):
+        ownership._validate_additive_partition_transition(
+            _partition(sorted([retained, *targets, "backend/app/modules/finance/other.py"])), trusted,
+        )
+
+
+def test_finance_worker_partition_additions_are_exact() -> None:
+    """Finance worker registration admits only workers/finance.py and finance_topology.py."""
+    targets = {
+        "backend/app/workers/finance.py",
+        "backend/app/workers/finance_topology.py",
+    }
+    assert ownership.FINANCE_WORKER_TARGETS == targets
+    retained = "backend/app/modules/tasks/revision/exhaustion.py"
+    trusted = _partition([retained])
+    ownership._validate_additive_partition_transition(_partition(sorted([retained, *targets])), trusted)
+    with pytest.raises(ownership.BehaviorOwnershipError, match="untrusted_partition_change"):
+        ownership._validate_additive_partition_transition(
+            _partition(sorted([retained, *targets, "backend/app/workers/other.py"])), trusted,
+        )
+
+
+def test_finance_core_and_paystack_partition_additions_are_exact() -> None:
+    """Finance core primitives, services, HTTP adapters, and Paystack registration admits exact files."""
+    targets = {
+        "backend/app/adapters/finance/paystack.py",
+        "backend/app/adapters/finance/workstream_http.py",
+        "backend/app/api/deps/finance.py",
+        "backend/app/interfaces/finance_payout.py",
+        "backend/app/interfaces/fulfillment_currentness.py",
+        "backend/app/modules/compensation/api/currentness.py",
+        "backend/app/modules/compensation/fulfillment/currentness.py",
+        "backend/app/modules/finance/admin_router.py",
+        "backend/app/modules/finance/config_service.py",
+        "backend/app/modules/finance/contributor_bank_service.py",
+        "backend/app/modules/finance/conversion.py",
+        "backend/app/modules/finance/crypto.py",
+        "backend/app/modules/finance/errors.py",
+        "backend/app/modules/finance/execution_service.py",
+        "backend/app/modules/finance/me_router.py",
+        "backend/app/modules/finance/operations.py",
+        "backend/app/modules/finance/outbox_handlers.py",
+        "backend/app/modules/finance/payout_batch_service.py",
+        "backend/app/modules/finance/quote_service.py",
+        "backend/app/modules/finance/router.py",
+        "backend/app/modules/finance/schemas.py",
+        "backend/app/modules/finance/webhook_router.py",
+        "backend/app/modules/finance/workstream_router.py",
+    }
+    assert ownership.FINANCE_CORE_AND_PAYSTACK_TARGETS == targets
+    retained = "backend/app/modules/tasks/revision/exhaustion.py"
+    trusted = _partition([retained])
+    ownership._validate_additive_partition_transition(_partition(sorted([retained, *targets])), trusted)
+    with pytest.raises(ownership.BehaviorOwnershipError, match="untrusted_partition_change"):
+        ownership._validate_additive_partition_transition(
+            _partition(sorted([retained, *targets, "backend/app/adapters/finance/other.py"])), trusted,
+        )
 def test_submission_replay_retirement_requires_accepted_finalization_owners() -> None:
     owners = ownership.SUBMISSION_INTAKE_FINALIZATION_TARGETS
     retired = "backend/app/modules/tasks/submission_replay.py"

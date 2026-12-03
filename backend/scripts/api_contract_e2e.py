@@ -72,13 +72,20 @@ async def activate_guide_for_e2e(
     )
     version = (root + f"/contribution-policies/{policy['contribution_policy_id']}"
                f"/versions/{policy['contribution_policy_version_id']}")
-    rules = [
-        {"contribution_type": "accepted_submission", "compensation_mode": "compensated",
-         "definitions": [{"instrument_type": "project_points", "unit_code": "FLOW", "quantity": "10",
-                          "adapter_binding_id": points_binding_id}]},
-        {"contribution_type": "completed_review", "compensation_mode": "unpaid", "definitions": []},
-    ]
-    await request_json(client, "PUT", version, finance_token, {"rules": rules},
+    policy_body = {
+        "instrument_type": "project_points",
+        "unit_code": "FLOW",
+        "adapter_binding_id": points_binding_id,
+        "rules": [
+            {
+                "contribution_type": "accepted_submission",
+                "compensation_mode": "compensated",
+                "quantities": {"small": "5", "medium": "10", "large": "20"},
+            },
+            {"contribution_type": "completed_review", "compensation_mode": "unpaid"},
+        ],
+    }
+    await request_json(client, "PUT", version, finance_token, policy_body,
                        idempotency_key=str(uuid4()))
     await request_json(client, "POST", version + "/publication", finance_token, {},
                        idempotency_key=str(uuid4()))
@@ -1565,6 +1572,7 @@ async def exercise_api_contract(base_url: str, env: dict[str, str]) -> None:
                 {
                     "title": "Unauthorized actor must not create task",
                     "description": "Unauthorized task create probe.",
+                    "task_size": "medium",
                     "acceptance_criteria": "Must fail.",
                 },
                 403,
@@ -1580,6 +1588,7 @@ async def exercise_api_contract(base_url: str, env: dict[str, str]) -> None:
                 "description": "Exercise the full backend API contract lifecycle over HTTP.",
                 "task_type": "evaluation",
                 "difficulty": "medium",
+                "task_size": "medium",
                 "skill_tags": ["stem", "proofs"],
                 "estimated_time_minutes": 45,
                 "acceptance_criteria": "Submission packet is complete.",

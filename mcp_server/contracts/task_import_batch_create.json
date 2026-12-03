@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "2e221ef85cfee7639201c799c68891cab26e18f9aa4db8948f87bcd0f25b26f7",
+  "canonical_sha256": "c68dfd4200475c77dd49661d0a1827348024852bea41c8535d15b49981ded6e2",
   "components": {
     "schemas": {
       "ApiError": {
@@ -202,6 +202,16 @@
             "maxItems": 100,
             "title": "Skill Tags",
             "type": "array"
+          },
+          "task_size": {
+            "default": "small",
+            "enum": [
+              "small",
+              "medium",
+              "large"
+            ],
+            "title": "Task Size",
+            "type": "string"
           },
           "task_type": {
             "anyOf": [
@@ -637,6 +647,15 @@
             "title": "Status",
             "type": "string"
           },
+          "task_size": {
+            "enum": [
+              "small",
+              "medium",
+              "large"
+            ],
+            "title": "Task Size",
+            "type": "string"
+          },
           "task_type": {
             "anyOf": [
               {
@@ -661,6 +680,7 @@
         "required": [
           "id",
           "project_id",
+          "task_size",
           "locked_contribution_policy_version_id",
           "locked_guide_version",
           "locked_review_policy_id",
