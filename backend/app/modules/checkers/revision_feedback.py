@@ -1,6 +1,6 @@
 """Project exact immutable CHECKERS findings without taking a historical fence."""
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.checkers.api.execution import CheckerExecutionUnavailable
@@ -51,7 +51,17 @@ class RevisionFeedbackReader:
                 CheckerRun.result_digest == reference.result_digest,
                 CheckerRun.completion_event_id == selector.completion_event_id,
                 CheckerRun.status == "completed",
-                CheckerRun.routing_recommendation.in_(("needs_revision", "allow_review")),
+                or_(
+                    CheckerRun.routing_recommendation == "needs_revision",
+                    and_(
+                        CheckerRun.routing_recommendation == "allow_review",
+                        text(
+                            "EXISTS (SELECT 1 FROM public.task_revision_preparations p "
+                            "WHERE p.source_kind = 'human_review' "
+                            "AND p.submission_id = checker_runs.submission_id)"
+                        ),
+                    ),
+                ),
             )
             .execution_options(populate_existing=True)
         )
