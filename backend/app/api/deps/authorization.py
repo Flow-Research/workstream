@@ -250,6 +250,8 @@ async def resolve_authorization_actor(
             return await service.resolve_service_for_authorization(result.token)
         existing = await service.find_actor_for_authorization(result.token)
         if existing is None:
+            if session.in_transaction():
+                await session.rollback()
             settings = request.app.state.settings
             await enforce_rate_control(
                 request=request,
@@ -265,15 +267,20 @@ async def resolve_authorization_actor(
             request_id=UUID(request_id),
             correlation_id=UUID(correlation_id),
         )
-        req_state = getattr(request, "state", None)
         app_state = getattr(getattr(request, "app", None), "state", None)
         req_settings = getattr(app_state, "settings", None)
         if (
             req_settings is not None
             and getattr(req_settings, "database_url", None)
-            and not getattr(req_state, "_workstream_rate_limited", False)
             and rate_control is not None
         ):
+            # Release the actor-lookup DB connection before RateControlService opens its own session.
+            if session.in_transaction():
+                session.info["_workstream_actor_read_commit"] = True
+                try:
+                    await session.commit()
+                finally:
+                    session.info.pop("_workstream_actor_read_commit", None)
             method = getattr(request, "method", "GET").upper()
             if method in {"GET", "HEAD", "OPTIONS"}:
                 await enforce_rate_control(

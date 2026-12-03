@@ -236,6 +236,18 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException) 
     )
 
 
+def _default_security_headers(path: str) -> dict[str, str]:
+    """Return baseline HTTP security headers for API responses."""
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer",
+    }
+    if path.startswith("/api/v1/"):
+        headers["Cache-Control"] = "no-store"
+    return headers
+
+
 async def unhandled_exception_handler(request: Request, _exc: Exception) -> JSONResponse:
     """Return a constant private response for an unhandled application error."""
     return error_response(
@@ -243,6 +255,7 @@ async def unhandled_exception_handler(request: Request, _exc: Exception) -> JSON
         status_code=500,
         code="internal_error",
         message="Internal server error",
+        headers=_default_security_headers(request.url.path),
     )
 
 

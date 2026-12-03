@@ -59,6 +59,7 @@ def fail_next_commit(
         if (
             attempted
             or session.info.get("_workstream_rate_control")
+            or session.info.get("_workstream_actor_read_commit")
             or (grant_operation is not None and session is not owner_session)
         ):
             return await original(session)
