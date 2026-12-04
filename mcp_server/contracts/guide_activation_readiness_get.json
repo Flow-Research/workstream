@@ -1,5 +1,5 @@
 {
-  "canonical_sha256": "31383e4993dcf0771e491d7c1acb54d39c93272aae55bee4a1df12020d05ab11",
+  "canonical_sha256": "8e6c4580480a25a0f043da7f5bdcc144b4b503c407806ddf694d4af0eea7f032",
   "components": {
     "schemas": {
       "ApiError": {
@@ -150,6 +150,8 @@
               "checker_policy_unsupported",
               "checker_policy_mismatch",
               "checker_registry_changed",
+              "checker_image_not_cached",
+              "checker_runner_unavailable",
               "checker_capability_missing",
               "human_review_required_by_guide",
               "activation_requirements_unmet",

@@ -37,8 +37,12 @@ Close the live operational validation gap discovered during production MicroVM E
 - `docs/operations_checker_setup_guide.md`
 - `docs/operations_operator_workflow.md`
 - `docs/operations_project_operating_manual.md`
+- `backend/scripts/test_lane_catalogue.py`
+- `backend/tests/test_ci_lane_catalogue.py`
 - `backend/tests/checkers/external/test_strict_checker_validation.py`
 - `backend/tests/test_api_controls_openapi.py`
+- `mcp_server/contracts/guide_activation_readiness_get.json`
+- `mcp_server/tests/test_task_operation_contract_drift.py`
 - `.commitrail/changes/strict-checker-registration-and-activation-validation.md`
 
 ### Prohibited Changes

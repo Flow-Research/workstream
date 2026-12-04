@@ -923,3 +923,67 @@ async def test_project_guide_read_operation_rolls_back_and_forwards_runner_diges
     assert forwarded == {"digests": frozenset({DIGEST_A}), "unavailable": False}
 
 
+@pytest.mark.asyncio
+async def test_get_registry_registration_builds_auth_context_before_rollback_and_probe(monkeypatch):
+    from contextlib import asynccontextmanager
+    from app.api.deps import checker_registry as dep
+
+    events: list[str] = []
+    actor_id = new_record_id()
+    op_id = uuid4()
+    req_id = str(uuid4())
+    corr_id = str(uuid4())
+    req = SimpleNamespace(
+        headers={},
+        method="POST",
+        scope={"state": {"request_id": req_id, "correlation_id": corr_id}},
+        state=SimpleNamespace(request_id=req_id, correlation_id=corr_id),
+        app=SimpleNamespace(state=SimpleNamespace(settings=SimpleNamespace())),
+    )
+
+    class _FakeSession:
+        def __init__(self):
+            self._in_tx = False
+
+        def in_transaction(self):
+            return self._in_tx
+
+        @asynccontextmanager
+        async def begin(self):
+            events.append("begin")
+            self._in_tx = True
+            try:
+                yield
+            finally:
+                self._in_tx = False
+
+        async def rollback(self):
+            events.append("rollback")
+            self._in_tx = False
+
+    def _fake_ctx(_resolved, _req_id, _op_id):
+        events.append("auth_context")
+        return SimpleNamespace(actor_profile_id=actor_id)
+
+    async def _fake_probe(_settings):
+        events.append("probe")
+        return frozenset({DIGEST_A}), False
+
+    monkeypatch.setattr(dep, "_authorization_context", _fake_ctx)
+    monkeypatch.setattr(dep, "probe_runner_image_digests", _fake_probe)
+    monkeypatch.setattr(dep, "checker_registry_authorization", lambda _s, _c: SimpleNamespace())
+    monkeypatch.setattr(dep, "external_checker_registry_service", lambda _s, _a: SimpleNamespace())
+
+    gen = dep.get_registry_registration(req, op_id, SimpleNamespace(), _FakeSession())
+    operation = await anext(gen)
+    assert operation.actor_profile_id == actor_id
+    assert operation.cached_image_digests == frozenset({DIGEST_A})
+    assert operation.runner_unavailable is False
+    # Context MUST be captured before rollback/probe so ORM actor attrs are never expired.
+    assert events[:3] == ["auth_context", "rollback", "probe"]
+    assert events.count("auth_context") == 1
+    with pytest.raises(StopAsyncIteration):
+        await anext(gen)
+
+
+

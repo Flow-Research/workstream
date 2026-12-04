@@ -99,6 +99,7 @@ def test_checker_delivery_and_routing_preparation_partition_every_node_once() ->
         "tests/checkers/external/test_postgresql.py",
         "tests/checkers/external/test_public_api.py",
         "tests/checkers/external/test_registry.py",
+        "tests/checkers/external/test_strict_checker_validation.py",
         "tests/checkers/external/test_runtime.py",
         "tests/checkers/external/test_pre_invocation.py",
         "tests/checkers/external/test_policy.py",
@@ -330,8 +331,8 @@ def test_semantic_family_membership_has_an_independent_fingerprint() -> None:
             "477e5bf5052ccc98963f6caf0951664fdd186e1c15c022be1531e9d3cc375ce1",
         ),
         "project": (
-            251,
-            "4797fd06c9c5cd24f303677dad9ef769d1937dd3bbf2a55bf0f0b628c1335bb0",
+            252,
+            "9e5454eaa2c11582ff1c4618b0622aecc589eb5fc0655d37c6a4f4fdd32066f5",
         ),
         "task": (
             92,
@@ -398,9 +399,9 @@ def test_project_lane_ownership_has_an_independent_fingerprint() -> None:
         )
         + "\n"
     )
-    assert len(catalogue.PROJECT_PARTITIONED_MODULES) == 251
+    assert len(catalogue.PROJECT_PARTITIONED_MODULES) == 252
     assert hashlib.sha256(canonical.encode()).hexdigest() == (
-        "458ffbce7dc871741440d6a58b44d9688f28d3da1497380ccb1117801ea74bda"
+        "122932826b2e5efc2d6876289c220a5446d24bc566841078a3ef23006d56684c"
     )
 
 

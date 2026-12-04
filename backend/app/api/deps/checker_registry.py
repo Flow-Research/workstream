@@ -91,15 +91,17 @@ async def _registry_operation(
     resolved: Any,
     session: AsyncSession,
     operation_id: UUID | None,
+    context: Any | None = None,
     cached_image_digests: frozenset[str] | None = None,
     runner_unavailable: bool = False,
 ) -> AsyncIterator[CheckerRegistryOperation]:
-    request_id, correlation_id = (UUID(value) for value in request_ids(request))
-    context = _authorization_context(
-        resolved,
-        request_id,
-        operation_id if operation_id is not None else correlation_id,
-    )
+    if context is None:
+        request_id, correlation_id = (UUID(value) for value in request_ids(request))
+        context = _authorization_context(
+            resolved,
+            request_id,
+            operation_id if operation_id is not None else correlation_id,
+        )
     await session.rollback()
     try:
         async with session.begin():
@@ -135,7 +137,9 @@ async def get_registry_registration(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> AsyncIterator[CheckerRegistryOperation]:
     """Bind a registration key to AUTH correlation and one root transaction."""
-    # Close any open actor-lookup transaction before outbound mTLS runner probes.
+    # Capture immutable AUTH context before rollback expires ORM actor attributes.
+    request_id, _ = (UUID(value) for value in request_ids(request))
+    context = _authorization_context(resolved, request_id, operation_id)
     await session.rollback()
     cached_image_digests, runner_unavailable = await probe_runner_image_digests(
         request.app.state.settings
@@ -145,6 +149,7 @@ async def get_registry_registration(
         resolved=resolved,
         session=session,
         operation_id=operation_id,
+        context=context,
         cached_image_digests=cached_image_digests,
         runner_unavailable=runner_unavailable,
     ) as operation:
