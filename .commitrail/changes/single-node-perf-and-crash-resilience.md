@@ -22,6 +22,7 @@ Maximize single-node Python API capacity before horizontal scaling and eliminate
   - `backend/app/modules/finance/outbox_handlers.py`
   - `backend/app/modules/reviews/decision/service.py`
   - `backend/app/modules/reviews/service.py`
+  - `backend/app/workers/async_runner.py`
   - `backend/app/workers/finance.py`
   - `backend/app/workers/post_policy.py`
   - `backend/app/workers/project_setup.py`

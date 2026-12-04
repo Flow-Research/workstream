@@ -32,6 +32,7 @@ RATE_SCOPES = {
 MAX_IDENTITY_BYTES = 4_096
 PRUNE_BATCH_SIZE = 100
 PRUNE_INTERVAL_SECONDS = 30.0
+_LAST_PRUNE_BY_SCOPE: dict[str, float] = {}
 MISSING_DATABASE_ERROR = "WORKSTREAM_DATABASE_URL must be set before database access"
 SessionFactory: TypeAlias = async_sessionmaker[AsyncSession]
 
@@ -87,7 +88,6 @@ class RateControlService:
 
     def __init__(self, session_factory: SessionFactory | None = None) -> None:
         self._session_factory = session_factory
-        self._last_prune_by_scope: dict[str, float] = {}
 
     def _factory(self) -> SessionFactory:
         if self._session_factory is not None:
@@ -126,11 +126,11 @@ class RateControlService:
                 now_mono = time.monotonic()
                 should_prune = (
                     get_settings().environment == "test"
-                    or (now_mono - self._last_prune_by_scope.get(control_scope, 0.0))
+                    or (now_mono - _LAST_PRUNE_BY_SCOPE.get(control_scope, 0.0))
                     >= PRUNE_INTERVAL_SECONDS
                 )
                 if should_prune:
-                    self._last_prune_by_scope[control_scope] = now_mono
+                    _LAST_PRUNE_BY_SCOPE[control_scope] = now_mono
                     await repository.prune_expired(
                         control_scope, digest, batch_size=PRUNE_BATCH_SIZE
                     )
