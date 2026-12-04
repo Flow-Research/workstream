@@ -1,7 +1,7 @@
 """Add hot-path composite and partial indexes for tasks, finance, assignments, reviews, and revisions.
 
-Revision ID: 0016_security_and_perf
-Revises: 0015_weekly_payout_cadence
+Revision ID: 0017_security_and_perf
+Revises: 0016_human_rev_intake_expiry
 Create Date: 2026-12-03
 """
 
@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0016_security_and_perf"
-down_revision = "0015_weekly_payout_cadence"
+revision = "0017_security_and_perf"
+down_revision = "0016_human_rev_intake_expiry"
 branch_labels = None
 depends_on = None
 
@@ -70,7 +70,22 @@ def upgrade() -> None:
             ON public.task_revision_preparations (assignment_id, created_at DESC);
         """
     )
+    # 8. Periodic human-review revision deadline expiry scan (every 60s)
+    op.execute(
+        """
+        CREATE INDEX IF NOT EXISTS ix_task_revision_preparations_human_deadline
+            ON public.task_revision_preparations (deadline_at, id)
+            WHERE source_kind = 'human_review' AND deadline_at IS NOT NULL;
+        """
+    )
+    # 9. Revision preparation lookups by source submission (feedback & task context)
+    op.execute(
+        """
+        CREATE INDEX IF NOT EXISTS ix_task_revision_preparations_submission
+            ON public.task_revision_preparations (submission_id);
+        """
+    )
 
 
 def downgrade() -> None:
-    raise NotImplementedError("0016_security_and_perf is forward-only")
+    raise NotImplementedError("0017_security_and_perf is forward-only")

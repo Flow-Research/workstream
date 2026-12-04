@@ -37,8 +37,9 @@ _SUPPORTED_PRIOR_REVISIONS = (
     "0013_finance_authority",
     "0014_contributor_bank_accounts",
     "0015_weekly_payout_cadence",
+    "0016_human_rev_intake_expiry",
 )
-_CURRENT_HEAD_REVISION = "0016_security_and_perf"
+_CURRENT_HEAD_REVISION = "0017_security_and_perf"
 _RECREATE_GUIDANCE = (
     "Workstream v0.1 requires a fresh database; recreate this database before "
     "running the 0001_v01_baseline migration"

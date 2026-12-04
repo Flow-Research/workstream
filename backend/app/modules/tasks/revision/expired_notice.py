@@ -31,7 +31,10 @@ class TaskRevisionExpiredNoticeOperation:
         receipt = await self._session.get(TaskRevisionExpiration, receipt_id)
         if receipt is None or receipt.outcome_event_id != envelope.claim.event_id:
             return HandlerOutcome.REJECT
-        expected = revision_expired_event(receipt)
+        try:
+            expected = revision_expired_event(receipt)
+        except (AttributeError, TypeError, ValueError):
+            return HandlerOutcome.REJECT
         if (envelope.claim.project_id != expected.project_id
                 or envelope.aggregate_id != expected.aggregate_id
                 or envelope.correlation_id != expected.correlation_id
@@ -39,6 +42,12 @@ class TaskRevisionExpiredNoticeOperation:
                 or envelope.idempotency_key != expected.idempotency_key
                 or payload != expected.payload):
             return HandlerOutcome.REJECT
+        if getattr(receipt, "source_kind", "checker_routing") == "human_review":
+            if (receipt.source_review_id is None
+                    or receipt.routing_manifest_id is not None
+                    or receipt.delivery_event_id is not None):
+                return HandlerOutcome.REJECT
+            return HandlerOutcome.ACKNOWLEDGE
         snapshot = expiry_receipt_snapshot(receipt)
         evidence = await self._audit.read_expiry(snapshot)
         if (evidence is None or evidence.receipt_id != receipt.id

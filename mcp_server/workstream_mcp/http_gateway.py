@@ -1588,6 +1588,7 @@ class WorkstreamGateway:
             "byte_count",
             "sha256",
             "feedback",
+            "finding_responses",
         }
         if name == "submission_operation_get":
             excluded.remove("idempotency_key")
@@ -1604,6 +1605,8 @@ class WorkstreamGateway:
                 "sha256": arguments["sha256"],
                 "feedback": arguments.get("feedback"),
             }
+            if "finding_responses" in arguments:
+                json_body["finding_responses"] = arguments["finding_responses"]
 
         mutation = name in _TASK_EXECUTION_MUTATIONS
         validator = (

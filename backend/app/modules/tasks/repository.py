@@ -852,7 +852,25 @@ class TaskRepository:
                     TaskPostSubmitRoutingManifest.contributor_id == contributor_id,
                     TaskPostSubmitRoutingManifest.submission_id == latest_assignment_submission.id,
                     TaskPostSubmitRoutingManifest.submission_version == latest_assignment_submission.version,
-                    TaskPostSubmitRoutingManifest.routing_recommendation == "needs_revision",
+                    or_(
+                        TaskPostSubmitRoutingManifest.routing_recommendation == "needs_revision",
+                        and_(
+                            TaskPostSubmitRoutingManifest.routing_recommendation == "allow_review",
+                            TaskPostSubmitRoutingManifest.human_review_required.is_(True),
+                            text(
+                                "EXISTS ("
+                                "SELECT 1 FROM public.task_revision_preparations p "
+                                "WHERE p.source_kind = 'human_review' "
+                                "AND p.submission_id = task_post_submit_routing_manifests.submission_id "
+                                "AND p.assignment_id = task_post_submit_routing_manifests.assignment_id "
+                                "AND p.outcome IN ('kept', 'rebased') "
+                                "AND p.blocked_reason IS NULL "
+                                "AND NOT EXISTS ("
+                                "SELECT 1 FROM public.task_revision_preparations child "
+                                "WHERE child.predecessor_id = p.id))"
+                            ),
+                        ),
+                    ),
                 ).order_by(TaskPostSubmitRoutingManifest.evaluation_generation.desc()).limit(2)
             )).all()
             if (not candidates or len(candidates) == 2 and

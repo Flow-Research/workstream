@@ -44,6 +44,19 @@ class SubmissionUploadAuthorizationRequest(BaseModel):
             )
         return value
 
+    @field_validator("finding_responses")
+    @classmethod
+    def unique_finding_ids(
+        cls, value: tuple[SubmissionFindingResponseInput, ...],
+    ) -> tuple[SubmissionFindingResponseInput, ...]:
+        """Reject duplicate finding_id entries cleanly at the API schema boundary."""
+        seen: set[UUID] = set()
+        for item in value:
+            if item.finding_id in seen:
+                raise ValueError("finding_responses cannot contain duplicate finding_id values")
+            seen.add(item.finding_id)
+        return value
+
 
 class SubmissionUploadAuthorizationResponse(BaseModel):
     """Committed single-use upload authorization descriptor returned by the API."""

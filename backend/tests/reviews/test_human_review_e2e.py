@@ -394,6 +394,13 @@ async def test_human_review_reject_returns_task_to_ready_with_no_email(
                 {"sid": str(h.request.submission_id)},
             )
             assert int(email_count or 0) == 0
+            released_ok = await session.scalar(
+                text(
+                    "SELECT public.task_revision_released_assignment_current(:aid, :sid)"
+                ),
+                {"aid": str(h.request.assignment_id), "sid": str(h.request.submission_id)},
+            )
+            assert released_ok is True
 
 
 async def _extra_audit_events(factory, exclude_id: UUID, limit: int) -> list[UUID]:
@@ -658,6 +665,13 @@ async def test_human_review_cap_exhaustion_and_idempotency_conflict(
                 {"sid": str(h.request.submission_id)},
             )
             assert email_count == 0
+            released_ok = await session.scalar(
+                text(
+                    "SELECT public.task_revision_released_assignment_current(:aid, :sid)"
+                ),
+                {"aid": str(h.request.assignment_id), "sid": str(h.request.submission_id)},
+            )
+            assert released_ok is True
 
         with pytest.raises(ReviewDomainError) as conflict_exc:
             await _submit_decision(
@@ -668,3 +682,143 @@ async def test_human_review_cap_exhaustion_and_idempotency_conflict(
                 ),
             )
         assert conflict_exc.value.code == "idempotency_conflict"
+
+
+async def _fast_forward_human_revision_deadline(factory, preparation_id) -> None:
+    """Move a human-review preparation deadline into the past for expiry E2E proof."""
+    async with factory() as session:
+        async with session.begin():
+            await session.execute(
+                text(
+                    "ALTER TABLE public.task_revision_preparations "
+                    "DISABLE TRIGGER revision_preparation_immutable"
+                )
+            )
+            await session.execute(
+                text(
+                    "UPDATE public.task_revision_preparations "
+                    "SET requested_at = clock_timestamp() - interval '2 hours', "
+                    "    deadline_at = clock_timestamp() - interval '1 hour' "
+                    "WHERE id = :pid"
+                ),
+                {"pid": str(preparation_id)},
+            )
+            await session.execute(
+                text(
+                    "ALTER TABLE public.task_revision_preparations "
+                    "ENABLE TRIGGER revision_preparation_immutable"
+                )
+            )
+
+
+async def test_human_review_resubmission_context_and_deadline_expiry(
+    tmp_path, isolated_database_env
+):
+    """Human needs_revision unlocks contributor v2 submission context and expires back to ready."""
+    from app.adapters.reviews import expire_due_review_work
+    from app.adapters.tasks import task_submission_context_port
+    from app.modules.tasks.api.submission_context import TaskSubmissionContextRequest
+
+    async with authorized_routing_source(
+        tmp_path / "human_rev_e2e", isolated_database_env, human_review_required=True
+    ) as h:
+        reviewer_id, _link_id, auth_event_id, lease_id, _packet_id = await _admit_and_claim(h)
+        body = ReviewDecisionRequestBody(
+            decision="needs_revision",
+            summary="Address blocking issue and resubmit.",
+            findings=[
+                ClientReviewFindingInput(
+                    finding_kind="blocking",
+                    area="correctness",
+                    issue="Missing error check.",
+                    required_fix="Add explicit error handling.",
+                )
+            ],
+        )
+        receipt, _ = await _submit_decision(
+            h, lease_id=lease_id, reviewer_id=reviewer_id, auth_id=auth_event_id, body=body,
+        )
+        assert receipt.decision == "needs_revision"
+        assert receipt.task_status == "needs_revision"
+        assert receipt.revision is not None and receipt.revision.disposition == "ready"
+
+        # 1. Contributor v2 lock_submission_context and read_task_revisions succeed with human_review preparation.
+        async with h.factory() as session:
+            async with session.begin():
+                from app.modules.tasks.revision.service import RevisionSource, read_task_revisions
+
+                contributor_id = UUID(
+                    str(
+                        await session.scalar(
+                            text("SELECT contributor_id FROM public.submissions WHERE id = :sid"),
+                            {"sid": str(h.request.submission_id)},
+                        )
+                    )
+                )
+                ctx = await task_submission_context_port(session).lock_submission_context(
+                    TaskSubmissionContextRequest(
+                        task_id=h.request.task_id,
+                        assignment_id=h.request.assignment_id,
+                        contributor_id=contributor_id,
+                        select_predecessor=True,
+                    )
+                )
+                assert ctx.status == "needs_revision"
+                assert ctx.predecessor is not None
+                assert ctx.predecessor.submission_id == h.request.submission_id
+                assert ctx.revision_context is not None
+                assert ctx.revision_context.disposition == "ready"
+                revs = await read_task_revisions(
+                    session,
+                    (RevisionSource(task_id=str(h.request.task_id), assignment_id=str(h.request.assignment_id)),),
+                )
+                assert str(h.request.assignment_id) in revs
+                assert revs[str(h.request.assignment_id)].disposition == "ready"
+
+        # 2. Fast-forward preparation deadline and verify periodic sweep expires it cleanly.
+        await _fast_forward_human_revision_deadline(h.factory, receipt.revision.preparation_id)
+
+        async with h.factory() as session:
+            async with session.begin():
+                expired = await expire_due_review_work(session)
+                assert expired["expired_human_revisions"] == 1
+
+        async with h.factory() as session:
+            row = (
+                await session.execute(
+                    text(
+                        "SELECT t.status AS t_status, t.assigned_to, a.status AS a_status, "
+                        "s.attempt_status, s.status_reason, "
+                        "public.task_revision_released_assignment_current(a.id, s.id) AS released_ok "
+                        "FROM public.workstream_tasks t "
+                        "JOIN public.task_assignments a ON a.task_id = t.id "
+                        "JOIN public.submissions s ON s.task_assignment_id = a.id "
+                        "WHERE s.id = :sid"
+                    ),
+                    {"sid": str(h.request.submission_id)},
+                )
+            ).mappings().one()
+            assert row["t_status"] == "ready"
+            assert row["assigned_to"] is None
+            assert row["a_status"] == "revision_expired"
+            assert row["attempt_status"] == "rejected"
+            assert row["status_reason"] == "revision_deadline_expired"
+            assert row["released_ok"] is True
+
+            # 3. Verify TaskRevisionExpired notice builder handles human_review receipts cleanly.
+            from app.modules.tasks.revision.expiry_event import revision_expired_event
+            from app.modules.tasks.revision.models import TaskRevisionExpiration
+            from sqlalchemy import select as sa_select
+
+            exp_receipt = (
+                await session.scalars(
+                    sa_select(TaskRevisionExpiration).where(
+                        TaskRevisionExpiration.source_submission_id == h.request.submission_id
+                    )
+                )
+            ).one()
+            notice_event = revision_expired_event(exp_receipt)
+            assert notice_event.event_type == "TaskRevisionExpired"
+            assert notice_event.causation_event_id is None
+            assert notice_event.correlation_id == str(exp_receipt.source_review_id)
+            assert notice_event.payload["source_kind"] == "human_review"

@@ -676,3 +676,12 @@ def human_needs_revision_hook():
     from app.modules.tasks.revision.human_revision import apply_human_needs_revision
 
     return apply_human_needs_revision
+
+
+async def expire_due_human_revisions(session: AsyncSession, *, batch_size: int = 100) -> int:
+    """Expose TASK's periodic human-review revision deadline expiry via its composition root."""
+    from app.modules.tasks.revision.human_revision import (
+        expire_due_human_revisions as _expire_due_human_revisions,
+    )
+
+    return await _expire_due_human_revisions(session, batch_size=batch_size)

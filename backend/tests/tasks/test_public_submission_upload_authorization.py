@@ -337,3 +337,25 @@ async def test_byte_count_and_sha256_mismatch_rejected(
         assert stored is not None and stored.consumed_at is not None
         op = await session.get(SubmissionIntakeOperation, stored.consumed_operation_id)
         assert op is not None and op.state == "failed" and op.failure_code == "submission_upload_content_mismatch"
+
+
+def test_submission_upload_authorization_request_rejects_duplicate_finding_ids() -> None:
+    """Duplicate finding_id values fail cleanly at the request schema boundary (422, not 500)."""
+    import pytest
+    from pydantic import ValidationError
+
+    from app.modules.artifacts.api.submission_upload_authorization import (
+        SubmissionUploadAuthorizationRequest,
+    )
+
+    finding_id = new_record_id()
+    with pytest.raises(ValidationError, match="duplicate finding_id"):
+        SubmissionUploadAuthorizationRequest(
+            assignment_id=new_record_id(),
+            byte_count=128,
+            sha256="sha256:" + ("a" * 64),
+            finding_responses=(
+                {"finding_id": finding_id, "response_text": "first"},
+                {"finding_id": finding_id, "response_text": "duplicate"},
+            ),
+        )
