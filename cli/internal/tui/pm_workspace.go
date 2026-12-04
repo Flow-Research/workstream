@@ -1,9 +1,11 @@
 package tui
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -41,9 +43,20 @@ type pmRolesWriteClient interface {
 }
 
 type pmContributionsClient interface {
-	Contributions(context.Context, api.ContributionFilters, func(json.RawMessage) error) (int, error)
-	ContributionCSV(context.Context, api.ContributionFilters, *os.File) (int, error)
+	Contributions(context.Context, bool, api.ContributionFilters, io.Writer) error
+	ContributionCSV(context.Context, bool, api.ContributionFilters, io.Writer) error
 }
+
+// Compile-time proof that *api.Client satisfies every PM TUI capability interface.
+var (
+	_ pmProjectCreateClient  = (*api.Client)(nil)
+	_ pmTaskCreateClient     = (*api.Client)(nil)
+	_ pmGuidesClient         = (*api.Client)(nil)
+	_ pmGuideReadinessClient = (*api.Client)(nil)
+	_ pmRolesReadClient      = (*api.Client)(nil)
+	_ pmRolesWriteClient     = (*api.Client)(nil)
+	_ pmContributionsClient  = (*api.Client)(nil)
+)
 
 type pmDashboardData struct {
 	ProjectName     string
@@ -244,16 +257,20 @@ func (m *Model) fetchManageTab(ctx context.Context, gen uint64, project string, 
 		if !ok {
 			return workspaceResponse{generation: gen, ws: wsManage, tabIdx: tabIdx, body: "Contribution records client unavailable."}
 		}
-		var rows []row
-		var details []string
-		_, err := cc.Contributions(ctx, api.ContributionFilters{Project: project}, func(raw json.RawMessage) error {
-			if len(rows) >= 50 {
-				return nil
-			}
-			var rec api.ContributionRecord
-			if err := json.Unmarshal(raw, &rec); err != nil {
-				return nil
-			}
+		var buf bytes.Buffer
+		if err := cc.Contributions(ctx, true, api.ContributionFilters{Project: project}, &buf); err != nil {
+			return workspaceResponse{generation: gen, ws: wsManage, tabIdx: tabIdx, err: err}
+		}
+		var envelope struct {
+			Items []api.ContributionRecord `json:"items"`
+		}
+		if err := json.Unmarshal(buf.Bytes(), &envelope); err != nil {
+			return workspaceResponse{generation: gen, ws: wsManage, tabIdx: tabIdx, err: err}
+		}
+		limit := min(50, len(envelope.Items))
+		rows := make([]row, 0, limit)
+		details := make([]string, 0, limit)
+		for _, rec := range envelope.Items[:limit] {
 			who := rec.Contributor
 			if rec.DisplayName != nil && *rec.DisplayName != "" {
 				who = *rec.DisplayName
@@ -278,10 +295,6 @@ func (m *Model) fetchManageTab(ctx context.Context, gen uint64, project string, 
 				"%s\nType: %s\nContributor: %s (%s)\nAwards: %s\nRecorded: %s\nContribution ID: %s\n\nPress e to export verified CSV.",
 				title, rec.Type, who, rec.Contributor, awards.String(), rec.RecordedAt, rec.ID,
 			))
-			return nil
-		})
-		if err != nil {
-			return workspaceResponse{generation: gen, ws: wsManage, tabIdx: tabIdx, err: err}
 		}
 		return workspaceResponse{
 			generation: gen, ws: wsManage, tabIdx: tabIdx, rows: rows, details: details,
@@ -519,7 +532,7 @@ func (m *Model) exportProjectContributionsCSV() tea.Cmd {
 		if err != nil {
 			return flowResponseMsg{kind: flowExportCSV, err: err}
 		}
-		count, err := cc.ContributionCSV(ctx, api.ContributionFilters{Project: project}, f)
+		err = cc.ContributionCSV(ctx, true, api.ContributionFilters{Project: project}, f)
 		closeErr := f.Close()
 		if err != nil {
 			_ = os.Remove(outPath)
@@ -530,7 +543,7 @@ func (m *Model) exportProjectContributionsCSV() tea.Cmd {
 		}
 		return flowResponseMsg{
 			kind:    flowExportCSV,
-			summary: fmt.Sprintf("Exported %d verified contribution record(s).\n\nSaved to: %s", count, outPath),
+			summary: fmt.Sprintf("Exported verified contribution CSV.\n\nSaved to: %s", outPath),
 		}
 	}
 }

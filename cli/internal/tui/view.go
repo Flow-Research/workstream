@@ -104,15 +104,18 @@ func (m *Model) renderHeader() string {
 	} else {
 		left += " " + styles.brandSub.Render("· Contribute")
 	}
-	if m.projectName != "" {
-		left += " " + styles.divider.Render("/") + " " + styles.heading.Render(fitText(m.clean(m.projectName), max(10, m.width-lipgloss.Width(left)-30)))
-	}
 	right := styles.muted.Render("w role  : jump  t theme")
 	if len(workspaces) <= 1 {
 		right = styles.muted.Render(": jump  t theme")
 	}
 	if m.actorLabel != "" {
 		right = styles.success.Render("●") + " " + styles.secondary.Render(fitText(m.clean(m.actorLabel), 20)) + "  " + right
+	}
+	if m.projectName != "" {
+		budget := m.width - lipgloss.Width(left) - lipgloss.Width(right) - 5
+		if budget >= 10 {
+			left += " " + styles.divider.Render("/") + " " + styles.heading.Render(fitText(m.clean(m.projectName), budget))
+		}
 	}
 	if m.width >= 76 {
 		gap := m.width - lipgloss.Width(left) - lipgloss.Width(right)

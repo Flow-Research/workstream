@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -201,16 +202,15 @@ func (f *fullFakeClient) RevokeProjectRole(_ context.Context, _, grant string, _
 	}}, nil
 }
 
-func (f *fullFakeClient) Contributions(_ context.Context, _ api.ContributionFilters, fn func(json.RawMessage) error) (int, error) {
-	raw := json.RawMessage(`{"contribution_id":"01a23a00-0000-7000-8000-000000000071","project_id":"` + projectID + `","task_id":"` + taskID + `","contributor_id":"` + actorID + `","contribution_type":"accepted_submission","task_title":"Coastal Sensor Audit","recorded_at":"2026-12-02T10:00:00Z","awards":[{"instrument":"money","unit":"USD","quantity":"42.500000000000000000"}]}`)
-	_ = fn(raw)
-	return 1, nil
+func (f *fullFakeClient) Contributions(_ context.Context, _ bool, _ api.ContributionFilters, dst io.Writer) error {
+	_, err := io.WriteString(dst, `{"exported_at":"2026-12-03T00:00:00Z","items":[{"contribution_id":"01a23a00-0000-7000-8000-000000000071","project_id":"`+projectID+`","task_id":"`+taskID+`","contributor_id":"`+actorID+`","contribution_type":"accepted_submission","task_title":"Coastal Sensor Audit","recorded_at":"2026-12-02T10:00:00Z","awards":[{"instrument":"money","unit":"USD","quantity":"42.500000000000000000"}]}]}`)
+	return err
 }
 
-func (f *fullFakeClient) ContributionCSV(_ context.Context, _ api.ContributionFilters, target *os.File) (int, error) {
+func (f *fullFakeClient) ContributionCSV(_ context.Context, _ bool, _ api.ContributionFilters, dst io.Writer) error {
 	f.exportedCSV = true
-	_, _ = target.WriteString("contribution_id,task_title\n01a23a00-0000-7000-8000-000000000071,Coastal Sensor Audit\n")
-	return 1, nil
+	_, err := io.WriteString(dst, "contribution_id,task_title\n01a23a00-0000-7000-8000-000000000071,Coastal Sensor Audit\n")
+	return err
 }
 
 func (f *fullFakeClient) ContributionPolicyVersions(_ context.Context, _ string, _ api.PageQuery) (api.Result[api.ContributionPolicyVersionPage], error) {
