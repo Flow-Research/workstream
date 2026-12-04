@@ -462,6 +462,42 @@ class HumanReviewService:
                     now=now,
                 )
             else:
+                raced_cmd = await self._session.scalar(
+                    select(ReviewCommandRequest).where(
+                        ReviewCommandRequest.project_id == str(project_id),
+                        ReviewCommandRequest.actor_profile_id == str(reviewer_profile_id),
+                        ReviewCommandRequest.action_id == "review.claim",
+                        ReviewCommandRequest.idempotency_key == idempotency_key,
+                    )
+                )
+                if raced_cmd is not None:
+                    if raced_cmd.request_digest != request_digest:
+                        raise ReviewDomainError(
+                            "idempotency_conflict",
+                            "Idempotency-Key was already used with a different review claim request.",
+                        )
+                    raced_lease = await self._session.get(ReviewLease, raced_cmd.lease_id)
+                    raced_packet = await self._session.scalar(
+                        select(ReviewPacketManifest).where(
+                            ReviewPacketManifest.review_lease_id == raced_cmd.lease_id
+                        )
+                    )
+                    if raced_lease is not None and raced_packet is not None:
+                        return (
+                            ReviewLeaseReceipt(
+                                lease_id=raced_lease.id,
+                                project_id=UUID(raced_lease.project_id),
+                                queue_entry_id=raced_lease.review_queue_entry_id,
+                                task_id=UUID(raced_lease.task_id),
+                                submission_id=UUID(raced_lease.submission_id),
+                                submission_version=raced_lease.submission_version,
+                                packet_manifest_id=raced_packet.id,
+                                claimed_at=raced_lease.claimed_at,
+                                expires_at=raced_lease.expires_at,
+                                status="active",
+                            ),
+                            True,
+                        )
                 raise ReviewDomainError(
                     "review_lease_conflict",
                     "Reviewer already holds an active review lease.",
@@ -490,6 +526,42 @@ class HumanReviewService:
             .execution_options(populate_existing=True)
         )
         if queue is None or queue.queue_state != "pending":
+            raced_cmd = await self._session.scalar(
+                select(ReviewCommandRequest).where(
+                    ReviewCommandRequest.project_id == str(project_id),
+                    ReviewCommandRequest.actor_profile_id == str(reviewer_profile_id),
+                    ReviewCommandRequest.action_id == "review.claim",
+                    ReviewCommandRequest.idempotency_key == idempotency_key,
+                )
+            )
+            if raced_cmd is not None:
+                if raced_cmd.request_digest != request_digest:
+                    raise ReviewDomainError(
+                        "idempotency_conflict",
+                        "Idempotency-Key was already used with a different review claim request.",
+                    )
+                raced_lease = await self._session.get(ReviewLease, raced_cmd.lease_id)
+                raced_packet = await self._session.scalar(
+                    select(ReviewPacketManifest).where(
+                        ReviewPacketManifest.review_lease_id == raced_cmd.lease_id
+                    )
+                )
+                if raced_lease is not None and raced_packet is not None:
+                    return (
+                        ReviewLeaseReceipt(
+                            lease_id=raced_lease.id,
+                            project_id=UUID(raced_lease.project_id),
+                            queue_entry_id=raced_lease.review_queue_entry_id,
+                            task_id=UUID(raced_lease.task_id),
+                            submission_id=UUID(raced_lease.submission_id),
+                            submission_version=raced_lease.submission_version,
+                            packet_manifest_id=raced_packet.id,
+                            claimed_at=raced_lease.claimed_at,
+                            expires_at=raced_lease.expires_at,
+                            status="active",
+                        ),
+                        True,
+                    )
             raise ReviewDomainError(
                 "review_offer_changed",
                 "Offered review queue entry is no longer available.",

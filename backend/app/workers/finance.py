@@ -66,7 +66,12 @@ async def _deliver(event_id: UUID, project_id: UUID, task_id: UUID) -> dict[str,
         return {"status": "delivery_recorded" if receipt is not None else "delivery_unavailable"}
 
 
-@celery_app.task(name=FINANCE_SCAN_TASK, bind=True)
+@celery_app.task(
+    name=FINANCE_SCAN_TASK,
+    bind=True,
+    soft_time_limit=120,
+    time_limit=180,
+)
 def scan_finance_pending(self, after: str | None = None) -> dict[str, int | str]:
     """Scan bounded Finance-registry due and expired outbox selectors."""
     require_finance_worker(self, require_hard_limit=False)
@@ -108,7 +113,12 @@ async def _candidates(after: UUID | None):
         ).candidates(after=after, limit=100)
 
 
-@celery_app.task(name=FINANCE_RECOVER_TASK, bind=True)
+@celery_app.task(
+    name=FINANCE_RECOVER_TASK,
+    bind=True,
+    soft_time_limit=120,
+    time_limit=180,
+)
 def recover_finance_obligations(self) -> dict[str, int]:
     """Bounded Finance obligation recovery scan; no provider I/O in the scan."""
     require_finance_worker(self, require_hard_limit=False)

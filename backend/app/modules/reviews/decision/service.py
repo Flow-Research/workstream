@@ -289,11 +289,30 @@ class ReviewDecisionService:
         if queue is None or lease is None:
             raise ReviewDomainError("review_not_found", "Review lease not found.", status_code=404)
 
-        # Already decided under another key?
+        # Already decided under another key, or concurrently under this exact Idempotency-Key?
         already_review = await self._session.scalar(
             select(Review).where(Review.submission_id == lease.submission_id)
         )
         if already_review is not None:
+            raced_req = await self._session.scalar(
+                select(ReviewDecisionRequest).where(
+                    ReviewDecisionRequest.project_id == str(project_id),
+                    ReviewDecisionRequest.reviewer_id == str(reviewer_profile_id),
+                    ReviewDecisionRequest.idempotency_key == idempotency_key,
+                )
+            )
+            if raced_req is not None:
+                stored_review = await self._session.get(Review, raced_req.review_id)
+                if stored_review is not None and str(stored_review.review_lease_id) == str(lease_id):
+                    candidate_digest = self._build_request_digest(
+                        stored_review=stored_review, payload=payload
+                    )
+                    if raced_req.request_digest != candidate_digest:
+                        raise ReviewDomainError(
+                            "idempotency_conflict",
+                            "Idempotency-Key was already used with a different decision payload.",
+                        )
+                    return await self._reconstruct_receipt(stored_review), True
             raise ReviewDomainError(
                 "review_already_decided",
                 "This submission already has a committed Review.",

@@ -143,7 +143,11 @@ async def _run_project_guide_compilation(delivery: ProjectGuideCompilationDelive
         }
 
 
-@celery_app.task(name="workstream.project_setup.cleanup_runtime_resources")
+@celery_app.task(
+    name="workstream.project_setup.cleanup_runtime_resources",
+    soft_time_limit=120,
+    time_limit=180,
+)
 def cleanup_guide_runtime_resources():
     """Recover exact provider-resource deletion without delivering a setup attempt."""
     return run_async_task(_cleanup_guide_runtime_resources)

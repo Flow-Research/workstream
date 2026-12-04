@@ -13,7 +13,7 @@ logger = get_task_logger(__name__)
 SCAN_TASK = "workstream.tasks.scan_retained_revisions"
 
 
-@celery_app.task(name=SCAN_TASK)
+@celery_app.task(name=SCAN_TASK, soft_time_limit=120, time_limit=180)
 def scan_retained_revisions(after=None):
     """Walk one stable page; the next page advances even past stale sources."""
     try:

@@ -77,7 +77,12 @@ async def _derive(delivery: PostPolicyDelivery) -> dict:
         return {"status": "derivation_unavailable"}
 
 
-@celery_app.task(name="workstream.project_setup.scan_post_policy_approvals", bind=True)
+@celery_app.task(
+    name="workstream.project_setup.scan_post_policy_approvals",
+    bind=True,
+    soft_time_limit=120,
+    time_limit=180,
+)
 def scan_post_policy_approvals(self, after=None):
     """Continue a stable keyset page even when earlier candidates cannot derive."""
     try:

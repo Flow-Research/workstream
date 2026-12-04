@@ -19,7 +19,12 @@ async def _expire_reviews() -> dict[str, int]:
                 return await expire_due_review_work(session)
 
 
-@celery_app.task(name=REVIEW_EXPIRY_SCAN_TASK, bind=True)
+@celery_app.task(
+    name=REVIEW_EXPIRY_SCAN_TASK,
+    bind=True,
+    soft_time_limit=120,
+    time_limit=180,
+)
 def expire_review_leases_and_preferences(self) -> dict[str, int]:
     """Expire overdue active review leases and preference windows."""
     try:

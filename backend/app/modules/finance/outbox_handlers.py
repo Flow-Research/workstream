@@ -127,7 +127,7 @@ async def run_transfer_initiation(
             amount_kobo=amount_kobo,
             currency="NGN",
         )
-    except FinancePayoutAmbiguousError:
+    except (FinancePayoutAmbiguousError, FinancePayoutUnavailableError):
         async with session_factory() as session:
             async with session.begin():
                 exe = FinanceExecutionService(

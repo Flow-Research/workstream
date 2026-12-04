@@ -15,15 +15,25 @@ class SchemaReadinessError(RuntimeError):
     """Raised when the database schema revision does not match the shipped Alembic head."""
 
 
+_CACHED_EXPECTED_REVISION: tuple[object, str] | None = None
+
+
 def expected_schema_revision() -> str:
     """Derive the sole expected schema head from the shipped Alembic migration chain."""
+    global _CACHED_EXPECTED_REVISION
+    factory = ScriptDirectory.__dict__.get("from_config")
+    cached = _CACHED_EXPECTED_REVISION
+    if cached is not None and cached[0] is factory:
+        return cached[1]
     backend_root = Path(__file__).resolve().parents[2]
     config = Config(str(backend_root / "alembic.ini"))
     config.set_main_option("script_location", str(backend_root / "alembic"))
     heads = ScriptDirectory.from_config(config).get_heads()
     if len(heads) != 1:
         raise SchemaReadinessError(f"expected exactly one alembic head, found {len(heads)}")
-    return heads[0]
+    head = heads[0]
+    _CACHED_EXPECTED_REVISION = (factory, head)
+    return head
 
 
 def verify_schema_readiness_sync(connection: Connection) -> str:

@@ -9,7 +9,15 @@ services:
     security_opt: [no-new-privileges:true]
     restart: on-failure:5
     mem_limit: 1g
-    pids_limit: 128
+    pids_limit: 256
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - effective_cache_size=512MB
     environment:
       POSTGRES_DB: workstream
       POSTGRES_USER: postgres

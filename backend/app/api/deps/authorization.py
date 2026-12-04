@@ -261,12 +261,15 @@ async def resolve_authorization_actor(
                 limit=settings.api_first_access_rate_limit,
                 window_seconds=settings.api_first_access_rate_window_seconds,
             )
-        request_id, correlation_id = request_ids(request)
-        resolved = await service.resolve_actor_for_authorization(
-            result.token,
-            request_id=UUID(request_id),
-            correlation_id=UUID(correlation_id),
-        )
+        if existing is not None:
+            resolved = existing
+        else:
+            request_id, correlation_id = request_ids(request)
+            resolved = await service.resolve_actor_for_authorization(
+                result.token,
+                request_id=UUID(request_id),
+                correlation_id=UUID(correlation_id),
+            )
         app_state = getattr(getattr(request, "app", None), "state", None)
         req_settings = getattr(app_state, "settings", None)
         if (

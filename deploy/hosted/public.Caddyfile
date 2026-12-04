@@ -64,7 +64,7 @@
 				transport http {
 					dial_timeout 5s
 					response_header_timeout 3600s
-					max_conns_per_host 32
+					max_conns_per_host 128
 				}
 			}
 		}

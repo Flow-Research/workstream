@@ -13,6 +13,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.hashing import canonical_json_hash
@@ -153,8 +154,29 @@ class FinanceExecutionService:
             envelope_body=dict(envelope),
             operational_status="admitted",
         )
-        self._session.add(row)
-        await self._session.flush()
+        try:
+            async with self._session.begin_nested():
+                self._session.add(row)
+                await self._session.flush()
+        except IntegrityError:
+            raced = await self._session.scalar(
+                select(FinanceObligation)
+                .where(
+                    FinanceObligation.source_instance_id == source_instance_id,
+                    FinanceObligation.award_id == award_id,
+                )
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if raced is None:
+                raise
+            if (
+                raced.obligation_digest != envelope["obligation_digest"]
+                or raced.source_award_digest != envelope["source_award_digest"]
+                or raced.fulfillment_root_id != UUID(envelope["fulfillment_root_id"])
+            ):
+                raise FinanceConflictError("OBLIGATION_DIGEST_CONFLICT") from None
+            return raced, False
         return row, True
 
     async def _require_execution_enabled(self, obligation: FinanceObligation) -> None:
@@ -1041,6 +1063,21 @@ class FinanceExecutionService:
             normalized_digest=canonical_json_hash(stored_body),
             processing_status="received",
         )
-        self._session.add(row)
-        await self._session.flush()
+        try:
+            async with self._session.begin_nested():
+                self._session.add(row)
+                await self._session.flush()
+        except IntegrityError:
+            raced = await self._session.scalar(
+                select(FinanceProviderEventInbox)
+                .where(
+                    FinanceProviderEventInbox.provider_account_key == self._provider_account_key,
+                    FinanceProviderEventInbox.provider_event_key == provider_event_key,
+                )
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if raced is None:
+                raise
+            return raced, matched_attempt, False
         return row, matched_attempt, True
