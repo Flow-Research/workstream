@@ -106,14 +106,15 @@ async def test_locked_context_lock_order_and_refresh(admin_access, auth_database
         stale = await reader.get(WorkstreamTask,str(task))
         assert stale.status == "ready"
         await reader.commit()
-        await reader.execute(text("select set_config('application_name','task-read-refresh',false)"))
-        await reader.commit()
         reader.info["corrupt_locked_context_read"] = corrupt
         changed = await writer.get(WorkstreamTask,str(task),with_for_update=True)
         # Title is a display change; the same row lock protects the authority facts.
         changed.title = "Refreshed instructions"
         original_body = stale.locked_post_submit_checker_policy_body.copy()
         await writer.flush()
+        # Tag reader's distinct connection after writer holds its own connection.
+        await reader.execute(text("select set_config('application_name','task-read-refresh',false)"))
+        await reader.commit()
         command = task_commands(reader,settings=get_settings(),authorization=PreparedTaskAuthorization(reader,actor),
             audit=task_transition_audit(reader),actor_profile_id=actor.actor_profile_id)
         async def read():

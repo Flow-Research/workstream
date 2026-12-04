@@ -35,7 +35,12 @@ async def enforce_rate_control(
     limit: int,
     window_seconds: int,
 ) -> None:
-    """Consume one configured allowance and map bounded HTTP failures."""
+    """Consume one configured allowance at most once per scope per request."""
+    req_state = getattr(request, "state", None)
+    if req_state is not None:
+        consumed_scopes: set[str] | None = getattr(req_state, "_workstream_rate_limit_scopes", None)
+        if consumed_scopes is not None and control_scope in consumed_scopes:
+            return
     try:
         decision = await service.consume(
             control_scope=control_scope,
@@ -56,3 +61,9 @@ async def enforce_rate_control(
             retryable=True,
             headers={"Retry-After": str(decision.retry_after)},
         )
+    if req_state is not None:
+        consumed_scopes = getattr(req_state, "_workstream_rate_limit_scopes", None)
+        if consumed_scopes is None:
+            consumed_scopes = set()
+            req_state._workstream_rate_limit_scopes = consumed_scopes
+        consumed_scopes.add(control_scope)

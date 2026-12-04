@@ -235,18 +235,211 @@ async def test_require_human_contributor_reads_orm_fields_before_rollback() -> N
             {
                 "id": str(actor_id),
                 "actor_kind": "human",
+                "status": "active",
                 "service_identity": None,
                 "display_name": "Live Contributor",
                 "contact_email": "contributor@example.test",
             }
         ),
-        identity_link=_ExpiringORM({"id": str(link_id)}),
+        identity_link=_ExpiringORM({"id": str(link_id), "status": "active"}),
     )
 
-    principal = await require_human_contributor(resolved=resolved, session=_Session())
+    principal = await require_human_contributor(
+        request=None, result=None, rate_control=None, resolved=resolved, session=_Session(),
+    )
     assert state["rolled_back"] is True
     assert principal.actor_id == actor_id
     assert principal.identity_link_id == link_id
     assert principal.kind == "human"
     assert principal.display_name == "Live Contributor"
     assert principal.email == "contributor@example.test"
+
+
+@pytest.mark.asyncio
+async def test_finance_me_rate_limit_and_bank_directory_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify per-actor rate limits on /finance/me/* and 10-min app-state bank caching."""
+    from types import SimpleNamespace
+
+    from app.api.deps import finance as finance_deps
+    from app.interfaces.finance_payout import BankDirectoryEntry
+    from app.modules.finance import me_router
+
+    seen_scopes: list[str] = []
+
+    async def _fake_read(**_kwargs) -> None:
+        seen_scopes.append("read")
+
+    async def _fake_write(**_kwargs) -> None:
+        seen_scopes.append("write")
+
+    monkeypatch.setattr(finance_deps, "enforce_authorization_read_rate_limit", _fake_read)
+    monkeypatch.setattr(finance_deps, "enforce_admin_mutation_rate_limit", _fake_write)
+
+    class _Session:
+        async def rollback(self) -> None:
+            return None
+
+    actor_id, link_id = new_record_id(), new_record_id()
+    resolved = SimpleNamespace(
+        profile=SimpleNamespace(
+            id=str(actor_id), actor_kind="human", status="active", service_identity=None,
+            display_name="Beta", contact_email="beta@example.test",
+        ),
+        identity_link=SimpleNamespace(id=str(link_id), status="active"),
+    )
+    for method in ("GET", "POST"):
+        req = SimpleNamespace(method=method)
+        await finance_deps.require_human_contributor(
+            request=req, result=object(), rate_control=object(), resolved=resolved, session=_Session(),
+        )
+    assert seen_scopes == ["read", "write"]
+
+    adapter_calls = 0
+
+    class _FakeAdapter:
+        async def list_banks(self, *, country: str = "nigeria", currency: str = "NGN"):
+            nonlocal adapter_calls
+            adapter_calls += 1
+            return [BankDirectoryEntry(bank_code="058", bank_name="GTBank", currency="NGN", active=True)]
+
+    req = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace()))
+    first = await me_router.get_supported_banks(req, None, _FakeAdapter())
+    second = await me_router.get_supported_banks(req, None, _FakeAdapter())
+    assert len(first.items) == 1 and first.items[0].bank_code == "058"
+    assert len(second.items) == 1 and adapter_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_security_hardening_s1_s2_s3_s5_and_headers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify S1 query-param spoof block, S2 suspended/revoked rejection, S3 webhook 413, S5 ZIP bound, and security headers."""
+    from io import BytesIO
+    from types import SimpleNamespace
+    import zipfile
+
+    from app.api.deps import finance as finance_deps
+    from app.core.api_controls import StructuredHTTPException
+    from app.modules.artifacts.guide_formats import GuideFormatDetector
+    from app.modules.finance.webhook_router import _read_bounded_webhook_body
+
+    class _Session:
+        async def rollback(self) -> None:
+            return None
+
+    actor_id, link_id = new_record_id(), new_record_id()
+    # S2: suspended profile or revoked identity link must be rejected with 403
+    for prof_status, link_status in (("suspended", "active"), ("active", "revoked")):
+        resolved = SimpleNamespace(
+            profile=SimpleNamespace(
+                id=str(actor_id), actor_kind="human", status=prof_status, service_identity=None,
+                display_name="Blocked", contact_email="blocked@example.test",
+            ),
+            identity_link=SimpleNamespace(id=str(link_id), status=link_status),
+        )
+        with pytest.raises(StructuredHTTPException) as exc_info:
+            await finance_deps.require_human_contributor(
+                request=None, result=None, rate_control=None, resolved=resolved, session=_Session(),
+            )
+        assert exc_info.value.status_code == 403
+
+    # S1: require_finance_authority_human ignores spoofed ?project_id query params (fail-closed to project_id=None)
+    seen_project_ids: list[object] = []
+
+    async def _fake_find_grant(_session, _actor_id, *, project_id=None, identity_link_id=None):
+        seen_project_ids.append(project_id)
+        return None
+
+    monkeypatch.setattr(finance_deps, "find_active_finance_authority_grant_id", _fake_find_grant)
+    spoof_req = SimpleNamespace(path_params={}, query_params={"project_id": str(new_record_id())})
+    actor = finance_deps.FinanceCallerPrincipal(
+        actor_id=actor_id, identity_link_id=link_id, kind="human", service_identity=None,
+    )
+    with pytest.raises(StructuredHTTPException) as exc_info:
+        await finance_deps.require_finance_authority_human(
+            request=spoof_req, actor=actor, session=_Session(),
+        )
+    assert exc_info.value.status_code == 403
+    assert seen_project_ids == [None]
+
+    # S3: streaming webhook body aborts above MAX_WEBHOOK_BODY_BYTES without full buffering
+    async def _huge_stream():
+        for _ in range(20):
+            yield b"x" * 65_536
+
+    huge_req = SimpleNamespace(headers={}, stream=_huge_stream)
+    assert await _read_bounded_webhook_body(huge_req) is None
+
+    # S5: _read_bounded_member enforces exact byte cap during decompression
+    buf = BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("big.rels", b"A" * 100_000)
+    buf.seek(0)
+    with zipfile.ZipFile(buf, "r") as zf:
+        info = zf.getinfo("big.rels")
+        assert GuideFormatDetector._read_bounded_member(zf, info, 1024) is None
+        assert len(GuideFormatDetector._read_bounded_member(zf, info, 200_000) or b"") == 100_000
+
+
+@pytest.mark.asyncio
+async def test_finance_admin_cross_project_concealment_and_matching_or_system_access(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Out-of-scope rules/obligations return the same 404 as absent resources; matching & system grants succeed."""
+    from types import SimpleNamespace
+
+    from app.api.deps import finance as finance_deps
+    from app.core.api_controls import StructuredHTTPException
+    from app.modules.finance import admin_router
+
+    project_a, project_b = new_record_id(), new_record_id()
+    rule_id, obligation_id = new_record_id(), new_record_id()
+    grant_a, grant_sys = new_record_id(), new_record_id()
+    actor_a = finance_deps.FinanceCallerPrincipal(
+        actor_id=new_record_id(), identity_link_id=new_record_id(), kind="human", service_identity=None,
+    )
+    actor_sys = finance_deps.FinanceCallerPrincipal(
+        actor_id=new_record_id(), identity_link_id=new_record_id(), kind="human", service_identity=None,
+    )
+
+    async def _fake_find_grant(_session, caller_actor_id, *, project_id=None, identity_link_id=None):
+        if caller_actor_id == actor_sys.actor_id:
+            return grant_sys
+        if caller_actor_id == actor_a.actor_id and project_id == project_a:
+            return grant_a
+        return None
+
+    monkeypatch.setattr(finance_deps, "find_active_finance_authority_grant_id", _fake_find_grant)
+
+    rule_b = SimpleNamespace(
+        id=rule_id, source_instance_id=new_record_id(), project_id=project_b,
+        instrument="money", unit_code="NGN", version=1, status="active",
+        draft_revision=1, rule_digest="sha256:" + "0" * 64, rule_body={},
+    )
+    rule_a = SimpleNamespace(**{**rule_b.__dict__, "project_id": project_a})
+
+    class _FakeSession:
+        def __init__(self, row):
+            self._row = row
+
+        async def get(self, _model, _pk):
+            return self._row
+
+    # Cross-project rule (project B) returns exact same 404 rule_not_found as absent rule
+    for row in (None, rule_b):
+        with pytest.raises(StructuredHTTPException) as exc_info:
+            await admin_router.get_rule(rule_id, actor_a, _FakeSession(row))
+        assert exc_info.value.status_code == 404
+        assert exc_info.value.error_code == "rule_not_found"
+
+    # Matching-project grant (project A) and system grant (project B) both succeed
+    resp_a = await admin_router.get_rule(rule_id, actor_a, _FakeSession(rule_a))
+    assert resp_a.project_id == project_a
+    resp_sys = await admin_router.get_rule(rule_id, actor_sys, _FakeSession(rule_b))
+    assert resp_sys.project_id == project_b
+
+    # Cross-project obligation (project B) returns exact same 404 obligation_not_found as absent obligation
+    ob_b = SimpleNamespace(id=obligation_id, project_id=project_b)
+    for row in (None, ob_b):
+        with pytest.raises(StructuredHTTPException) as exc_info:
+            await admin_router.get_obligation_detail(obligation_id, actor_a, _FakeSession(row))
+        assert exc_info.value.status_code == 404
+        assert exc_info.value.error_code == "obligation_not_found"

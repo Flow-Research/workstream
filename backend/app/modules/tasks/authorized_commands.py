@@ -167,6 +167,7 @@ class AuthorizedTaskCommands:
         self._pending_submissions = pending_submissions
         self._replay = TaskCommandReplay(session)
         self._transition_context_owner = object()
+        self._project_display_cache: dict[tuple[int, UUID], object] = {}
 
     def _facts(
         self,
@@ -287,7 +288,12 @@ class AuthorizedTaskCommands:
         digest = canonical_json_hash({"project_id": str(prepared.project_id), "payload": self._creation_values(payload, mode="json")})
         if digest != prepared.request_digest or prepared.receipt.task_id != str(prepared.task_id):
             raise TaskValidationError("task creation preparation changed")
-        project = await self._contexts._project_contexts.read_project_display(prepared.project_id)
+        cache_key = (id(prepared.transaction), prepared.project_id)
+        if cache_key not in self._project_display_cache:
+            self._project_display_cache[cache_key] = (
+                await self._contexts._project_contexts.read_project_display(prepared.project_id)
+            )
+        project = self._project_display_cache[cache_key]
         if project is None or project.id != prepared.project_id:
             raise TaskProjectNotReady("project not found")
         task = prepared.current if prepared.current is not None else WorkstreamTask(

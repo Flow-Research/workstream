@@ -45,7 +45,11 @@ from app.core.celery_observability import (
     shutdown_celery_parent_observability,
     shutdown_worker_observability,
 )
-from app.workers.async_runner import run_async_task
+from app.workers.async_runner import (
+    initialize_worker_async_runtime,
+    run_async_task,
+    shutdown_worker_async_runtime,
+)
 from app.workers.errors import CeleryConfigurationError
 
 ARTIFACT_SCRATCH_CLEANUP_TASK = "workstream.artifacts.cleanup_stale_scratch"
@@ -145,7 +149,8 @@ def validate_artifact_runtime_for_beat(**_kwargs: object) -> None:
 
 @worker_process_init.connect
 def initialize_observability_for_process(**_kwargs: object) -> None:
-    """Create diagnostic providers only in the prefork child."""
+    """Create persistent async runtime and diagnostic providers only in the prefork child."""
+    initialize_worker_async_runtime()
     initialize_worker_observability()
 
 
@@ -160,7 +165,8 @@ def shutdown_artifact_runtime_for_process(**_kwargs: object) -> None:
 
 @worker_process_shutdown.connect
 def shutdown_observability_for_process(**_kwargs: object) -> None:
-    """Bound flushing and close child-owned diagnostic providers."""
+    """Dispose pooled worker DB engines and close child-owned diagnostic providers."""
+    shutdown_worker_async_runtime()
     shutdown_worker_observability()
 
 

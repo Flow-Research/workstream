@@ -13,7 +13,11 @@ from app.adapters.artifacts import (
     get_submission_operation_reader,
     get_submission_upload_authorization_command,
 )
-from app.api.deps.api_controls import enforce_submission_upload_authorization_rate_limit
+from sqlalchemy import text
+from app.api.deps.api_controls import (
+    enforce_admin_mutation_rate_limit,
+    enforce_submission_upload_authorization_rate_limit,
+)
 from app.api.deps.auth import (
     bearer_scheme,
     get_application_auth_verifier,
@@ -155,6 +159,9 @@ async def _get_submission_dispatch(
         raise unauthorized("Invalid bearer token", error_code="invalid_token") from exc
     async with get_session_factory()() as session:
         resolved = await resolve_authorization_actor(request, verified, session, rate_control)
+    await enforce_admin_mutation_rate_limit(
+        request=request, result=verified, service=rate_control,
+    )
     context = _authorization_context(resolved, request_id, correlation_id)
     return _SubmissionDispatch(
         credential_mode=False,
@@ -284,6 +291,31 @@ async def submit_source(
                     SubmissionFindingResponseInput,
                     SubmissionIntakeMetadata,
                 )
+
+                raw_cl = request.headers.get("content-length")
+                if raw_cl is not None:
+                    try:
+                        declared_cl = int(raw_cl.strip())
+                    except ValueError:
+                        declared_cl = -1
+                    max_multipart_bytes = request.app.state.settings.artifact_maximum_bytes + 524_288
+                    if declared_cl > max_multipart_bytes:
+                        raise SubmissionIntakeFailure("submission_archive_limit_exceeded")
+                async with get_session_factory()() as precheck_session:
+                    has_active_assignment = await precheck_session.scalar(
+                        text(
+                            "SELECT 1 FROM public.task_assignments "
+                            "WHERE id = :aid AND task_id = :tid AND contributor_id = :cid "
+                            "AND status = 'active' LIMIT 1"
+                        ),
+                        {
+                            "aid": str(metadata.assignment_id),
+                            "tid": str(task_id),
+                            "cid": str(dispatch.actor_profile_id),
+                        },
+                    )
+                if has_active_assignment is None:
+                    raise SubmissionIntakeFailure("submission_unavailable")
 
                 form = await request.form()
                 multipart_form = form

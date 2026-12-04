@@ -3,10 +3,9 @@
 from uuid import UUID
 
 from celery.utils.log import get_task_logger
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from app.db.session import get_database_url, worker_session_factory
 
 from app.adapters.outbox import production_outbox_delivery
-from app.db.session import get_database_url
 from app.modules.artifacts.api.submission_recovery import FINALIZATION_RECOVERY_EVENT
 from app.modules.tasks.api.routing_outcome import SUBMISSION_FEEDBACK_EMAIL_EVENT
 from app.workers.async_runner import run_async_task
@@ -104,14 +103,11 @@ def _run_delivery(self, event_id, project_id, *, queue, group):
 
 async def _deliver(event_id, project_id, task_id, group):
     """Compose once; shared delivery owns short transactions and invocation custody."""
-    engine = create_async_engine(get_database_url(), pool_pre_ping=True)
-    try:
+    async with worker_session_factory(get_database_url()) as session_factory:
         receipt = await production_outbox_delivery(
-            async_sessionmaker(engine, expire_on_commit=False), worker_group=group,
+            session_factory, worker_group=group,
         ).deliver(event_id, project_id, "celery:" + str(task_id), registered_only=True)
         return {"status": "delivery_recorded" if receipt is not None else "delivery_unavailable"}
-    finally:
-        await engine.dispose()
 
 
 @celery_app.task(name=OUTBOX_SCAN_TASK, bind=True, time_limit=OUTBOX_SCAN_HARD_LIMIT_SECONDS)
@@ -159,11 +155,8 @@ def _scan_pending(self, after=None):
 
 
 async def _candidates(after):
-    """Close every SQL resource before the caller publishes broker messages."""
-    engine = create_async_engine(get_database_url(), pool_pre_ping=True)
-    try:
+    """Run candidate scan using the worker-process pooled session factory."""
+    async with worker_session_factory(get_database_url()) as session_factory:
         return await production_outbox_delivery(
-            async_sessionmaker(engine, expire_on_commit=False)
+            session_factory
         ).candidates(after=after, limit=100)
-    finally:
-        await engine.dispose()

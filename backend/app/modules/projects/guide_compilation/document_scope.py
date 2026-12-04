@@ -60,12 +60,27 @@ class SqlAlchemyProjectGuideDocumentScope:
         } for item in items]
         if not items or manifest_items != stored_items:
             raise GuideDocumentUnavailable("guide_document_identity_mismatch")
-        originals = []
         for item in items:
             if item.source_kind != "document" or item.ingestion_adapter != "upload":
                 raise GuideDocumentUnavailable("guide_document_format_unsupported")
-            ingest = await self._session.scalar(select(GuideSourceArtifactIngest).where(
-                GuideSourceArtifactIngest.source_item_id == item.id).with_for_update(read=True))
+        if len(items) == 1:
+            single = await self._session.scalar(select(GuideSourceArtifactIngest).where(
+                GuideSourceArtifactIngest.source_item_id == items[0].id).with_for_update(read=True))
+            ingests_by_item = {items[0].id: single} if single is not None else {}
+        else:
+            item_ids = [item.id for item in items]
+            ingests_by_item = {
+                ingest.source_item_id: ingest
+                for ingest in (await self._session.scalars(
+                    select(GuideSourceArtifactIngest)
+                    .where(GuideSourceArtifactIngest.source_item_id.in_(item_ids))
+                    .order_by(GuideSourceArtifactIngest.source_item_id)
+                    .with_for_update(read=True)
+                )).all()
+            }
+        originals = []
+        for item in items:
+            ingest = ingests_by_item.get(item.id)
             if ingest is None or ingest.media_type != item.media_type:
                 raise GuideDocumentUnavailable("guide_documents_incomplete")
             originals.append(LabeledGuideOriginal(item.source_label, ProjectGuideDocumentSource(
@@ -128,12 +143,27 @@ class SqlAlchemyProjectGuideDocumentScope:
         )).all()
         if not items:
             raise GuideDocumentUnavailable("guide_documents_incomplete")
-        documents = []
         for item in items:
             if item.source_kind != "document" or item.ingestion_adapter != "upload":
                 raise GuideDocumentUnavailable("guide_document_format_unsupported")
-            ingest = await self._session.scalar(select(GuideSourceArtifactIngest).where(
-                GuideSourceArtifactIngest.source_item_id == item.id).with_for_update())
+        if len(items) == 1:
+            single = await self._session.scalar(select(GuideSourceArtifactIngest).where(
+                GuideSourceArtifactIngest.source_item_id == items[0].id).with_for_update())
+            ingests_by_item = {items[0].id: single} if single is not None else {}
+        else:
+            item_ids = [item.id for item in items]
+            ingests_by_item = {
+                ingest.source_item_id: ingest
+                for ingest in (await self._session.scalars(
+                    select(GuideSourceArtifactIngest)
+                    .where(GuideSourceArtifactIngest.source_item_id.in_(item_ids))
+                    .order_by(GuideSourceArtifactIngest.source_item_id)
+                    .with_for_update()
+                )).all()
+            }
+        documents = []
+        for item in items:
+            ingest = ingests_by_item.get(item.id)
             if ingest is None:
                 raise GuideDocumentUnavailable("guide_documents_incomplete")
             if item.media_type != ingest.media_type:

@@ -56,7 +56,12 @@ def fail_next_commit(
 
     async def fail_commit(session):
         nonlocal attempted
-        if attempted or (grant_operation is not None and session is not owner_session):
+        if (
+            attempted
+            or session.info.get("_workstream_rate_control")
+            or session.info.get("_workstream_actor_read_commit")
+            or (grant_operation is not None and session is not owner_session)
+        ):
             return await original(session)
         attempted = True
         await probe.capture(session)

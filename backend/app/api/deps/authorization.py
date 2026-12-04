@@ -28,7 +28,12 @@ from app.modules.actors.service import (
     ResolvedActor,
     UnsupportedSubjectKind,
 )
-from app.modules.api_controls.service import FIRST_ACCESS_SCOPE, RateControlService
+from app.modules.api_controls.service import (
+    ADMIN_MUTATION_SCOPE,
+    AUTHORIZATION_READ_SCOPE,
+    FIRST_ACCESS_SCOPE,
+    RateControlService,
+)
 from app.modules.authorization.kernel import AuthorizationService
 from app.modules.authorization.api import ActorIdentityFacts, ActorKind as PublicActorKind
 from app.modules.authorization.prepared import PreparedAuthorizationService
@@ -245,6 +250,8 @@ async def resolve_authorization_actor(
             return await service.resolve_service_for_authorization(result.token)
         existing = await service.find_actor_for_authorization(result.token)
         if existing is None:
+            if session.in_transaction():
+                await session.rollback()
             settings = request.app.state.settings
             await enforce_rate_control(
                 request=request,
@@ -255,11 +262,48 @@ async def resolve_authorization_actor(
                 window_seconds=settings.api_first_access_rate_window_seconds,
             )
         request_id, correlation_id = request_ids(request)
-        return await service.resolve_actor_for_authorization(
+        resolved = await service.resolve_actor_for_authorization(
             result.token,
             request_id=UUID(request_id),
             correlation_id=UUID(correlation_id),
         )
+        app_state = getattr(getattr(request, "app", None), "state", None)
+        req_settings = getattr(app_state, "settings", None)
+        if (
+            req_settings is not None
+            and getattr(req_settings, "database_url", None)
+            and rate_control is not None
+        ):
+            # Release the actor-lookup DB connection before RateControlService opens its own session.
+            if session.in_transaction():
+                session_info = getattr(session, "info", None)
+                if isinstance(session_info, dict):
+                    session_info["_workstream_actor_read_commit"] = True
+                try:
+                    await session.commit()
+                finally:
+                    if isinstance(session_info, dict):
+                        session_info.pop("_workstream_actor_read_commit", None)
+            method = getattr(request, "method", "GET").upper()
+            if method in {"GET", "HEAD", "OPTIONS"}:
+                await enforce_rate_control(
+                    request=request,
+                    result=result,
+                    service=rate_control,
+                    control_scope=AUTHORIZATION_READ_SCOPE,
+                    limit=req_settings.api_authorization_read_rate_limit,
+                    window_seconds=req_settings.api_authorization_read_rate_window_seconds,
+                )
+            else:
+                await enforce_rate_control(
+                    request=request,
+                    result=result,
+                    service=rate_control,
+                    control_scope=ADMIN_MUTATION_SCOPE,
+                    limit=req_settings.api_admin_mutation_rate_limit,
+                    window_seconds=req_settings.api_admin_mutation_rate_window_seconds,
+                )
+        return resolved
     except ActorRegistryError as exc:
         await session.rollback()
         raise actor_registry_http_error(exc) from exc
@@ -510,12 +554,28 @@ async def find_active_finance_authority_grant_id(
     actor_profile_id: UUID,
     *,
     project_id: UUID | None = None,
+    identity_link_id: UUID | None = None,
 ) -> UUID | None:
     """Return the active finance_authority AdminRoleGrant.id covering system or project."""
     return await AdminAuthorizationRepository(session).find_active_admin_grant_id(
         actor_profile_id=actor_profile_id,
         role="finance_authority",
         project_id=project_id,
+        identity_link_id=identity_link_id,
+    )
+
+
+async def has_any_active_finance_authority_grant(
+    session: AsyncSession,
+    actor_profile_id: UUID,
+    *,
+    identity_link_id: UUID | None = None,
+) -> bool:
+    """Return True if an active human actor holds any active system or project finance_authority grant."""
+    return await AdminAuthorizationRepository(session).has_any_active_admin_role(
+        actor_profile_id=actor_profile_id,
+        role="finance_authority",
+        identity_link_id=identity_link_id,
     )
 
 
@@ -524,11 +584,15 @@ async def has_active_finance_authority_grant(
     actor_profile_id: UUID,
     *,
     project_id: UUID | None = None,
+    identity_link_id: UUID | None = None,
 ) -> bool:
     """Check active human finance_authority grant via the canonical AUTH repository."""
     return (
         await find_active_finance_authority_grant_id(
-            session, actor_profile_id, project_id=project_id
+            session,
+            actor_profile_id,
+            project_id=project_id,
+            identity_link_id=identity_link_id,
         )
         is not None
     )

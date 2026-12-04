@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from html import escape
+import logging
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
 from typing import Any
@@ -12,6 +13,7 @@ from fastapi.openapi.docs import get_swagger_ui_oauth2_redirect_html
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.router import api_router
 from app.adapters.artifacts import (
@@ -39,6 +41,38 @@ from app.core.observability import ObservabilityMiddleware, ObservabilityRuntime
 from app.db.schema import verify_schema_readiness
 from app.db.session import get_session_factory
 from app.interfaces.artifacts import ArtifactStoreBootstrap, ArtifactStoreNamespaceClaim
+
+
+class _SecurityHeadersMiddleware:
+    """Attach baseline HTTP security response headers to every API response."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path = scope.get("path", "")
+
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                raw_headers = list(message.get("headers", ()))
+                present = {k.lower() for k, _ in raw_headers}
+                defaults: list[tuple[bytes, bytes]] = [
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"x-frame-options", b"DENY"),
+                    (b"referrer-policy", b"no-referrer"),
+                ]
+                if path.startswith("/api/v1/"):
+                    defaults.append((b"cache-control", b"no-store"))
+                for name, value in defaults:
+                    if name not in present:
+                        raw_headers.append((name, value))
+                message = {**message, "headers": raw_headers}
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
 
 ERROR_RESPONSE_HEADERS = {
     "X-Request-ID": {
@@ -114,6 +148,15 @@ async def _application_lifespan(app: FastAPI) -> AsyncIterator[None]:
                 await cleanup_stale_artifact_scratch(settings)
             finally:
                 bootstrap.close()
+        if settings.finance_paystack_secret_key_file is not None:
+            logging.getLogger(__name__).info(
+                "finance.paystack.configured",
+                extra={
+                    "paystack_domain": settings.finance_paystack_expected_domain,
+                    "paystack_integration_id": settings.finance_paystack_integration_id,
+                    "webhook_auth_mode": settings.finance_paystack_webhook_auth_mode,
+                },
+            )
         yield
     finally:
         runtime.shutdown()
@@ -193,6 +236,18 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException) 
     )
 
 
+def _default_security_headers(path: str) -> dict[str, str]:
+    """Return baseline HTTP security headers for API responses."""
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer",
+    }
+    if path.startswith("/api/v1/"):
+        headers["Cache-Control"] = "no-store"
+    return headers
+
+
 async def unhandled_exception_handler(request: Request, _exc: Exception) -> JSONResponse:
     """Return a constant private response for an unhandled application error."""
     return error_response(
@@ -200,6 +255,7 @@ async def unhandled_exception_handler(request: Request, _exc: Exception) -> JSON
         status_code=500,
         code="internal_error",
         message="Internal server error",
+        headers=_default_security_headers(request.url.path),
     )
 
 
@@ -299,6 +355,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.observability_runtime = runtime
     app.add_middleware(RequestContextMiddleware)
     app.add_middleware(ObservabilityMiddleware, runtime=runtime)
+    app.add_middleware(_SecurityHeadersMiddleware)
     return app
 
 

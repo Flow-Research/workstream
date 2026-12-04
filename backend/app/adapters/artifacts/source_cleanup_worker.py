@@ -2,7 +2,8 @@
 import asyncio
 from datetime import timedelta
 
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.exc import DBAPIError
+from app.db.session import get_database_url, worker_session_factory
 
 from app.adapters.artifacts import (
     create_artifact_store_bootstrap, create_submission_source_cleanup_provider,
@@ -12,7 +13,6 @@ from app.adapters.artifacts import (
 )
 from app.core.config import get_settings
 from app.core.identifiers import new_record_id
-from app.db.session import get_database_url
 from app.interfaces.artifacts import ArtifactStoreError, ArtifactStoreNamespaceClaim
 from app.modules.artifacts.api.submission_cleanup import SubmissionSourceCleanupProfile
 from workstream_external_services import ExternalServiceAdapterError
@@ -35,15 +35,12 @@ async def validate_source_cleanup_startup():
     """Validate dedicated credentials, namespace and current service before consumption."""
     settings = get_settings()
     profile, namespace, claim = _configuration(settings)
-    engine = create_async_engine(get_database_url(), pool_pre_ping=True)
-    try:
+    async with worker_session_factory(get_database_url()) as session_factory:
         async with asyncio.timeout(profile.run_seconds):
-            await submission_source_cleanup_candidates(async_sessionmaker(engine, expire_on_commit=False), namespace, 1)
+            await submission_source_cleanup_candidates(session_factory, namespace, 1)
             provider = create_submission_source_cleanup_provider(
                 settings=settings, namespace_claim=claim, upload_principal=profile.upload_principal)
             provider.close()
-    finally:
-        await engine.dispose()
 
 
 async def sweep_submission_sources(sessions, settings):
@@ -60,6 +57,11 @@ async def sweep_submission_sources(sessions, settings):
                         sessions, namespace, profile.maximum_candidates, operation_timeout_seconds=profile.lease_seconds)
             except TimeoutError:
                 timed_out = True
+            except DBAPIError as exc:
+                if getattr(exc.orig, "sqlstate", None) == "57014":
+                    timed_out = True
+                else:
+                    raise
             candidates = await submission_source_cleanup_candidates(sessions, namespace, profile.maximum_candidates)
             if candidates:
                 provider = create_submission_source_cleanup_provider(
@@ -74,6 +76,10 @@ async def sweep_submission_sources(sessions, settings):
                         # An uncertain attempt retains its claim/charge. A later
                         # sweep must regain authority and re-observe the target.
                         continue
+                    except DBAPIError as exc:
+                        if getattr(exc.orig, "sqlstate", None) == "57014":
+                            continue
+                        raise
                     confirmed += 1
     except TimeoutError:
         timed_out = True
@@ -85,10 +91,6 @@ async def sweep_submission_sources(sessions, settings):
 
 
 async def run_source_cleanup_sweep():
-    """Own DB/provider resources for one Celery process invocation."""
-    engine = create_async_engine(get_database_url(), pool_pre_ping=True)
-    try:
-        return await sweep_submission_sources(
-            async_sessionmaker(engine, expire_on_commit=False), get_settings())
-    finally:
-        await engine.dispose()
+    """Use the worker-process pooled session factory for one sweep."""
+    async with worker_session_factory(get_database_url()) as session_factory:
+        return await sweep_submission_sources(session_factory, get_settings())

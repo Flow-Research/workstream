@@ -91,6 +91,7 @@ def test_v01_graph_has_one_root_and_head() -> None:
 
     assert [revision.revision for revision in revisions] == [
         HEAD_REVISION,
+        "0016_human_rev_intake_expiry",
         "0015_weekly_payout_cadence",
         "0014_contributor_bank_accounts",
         "0013_finance_authority",
@@ -108,7 +109,7 @@ def test_v01_graph_has_one_root_and_head() -> None:
         "0002_submission_upload_auth",
         BASELINE_REVISION,
     ]
-    assert HEAD_REVISION == "0016_human_rev_intake_expiry"
+    assert HEAD_REVISION == "0017_security_and_perf"
     assert script.get_heads() == [HEAD_REVISION]
     assert script.get_bases() == [BASELINE_REVISION]
 

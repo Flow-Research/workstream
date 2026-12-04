@@ -16,11 +16,17 @@ from app.adapters.finance import (
     decode_aes256_key,
     finance_payout_adapter_factory,
 )
+from app.api.deps.api_controls import (
+    enforce_admin_mutation_rate_limit,
+    enforce_authorization_read_rate_limit,
+)
+from app.api.deps.auth import get_auth_verification_result
 from app.api.deps.authorization import (
     find_active_finance_authority_grant_id,
     get_authorization_actor,
-    get_authorization_actor_identity,
+    has_any_active_finance_authority_grant,
 )
+from app.api.deps.rate_controls import get_rate_control_service
 from app.core.api_controls import StructuredHTTPException
 from app.core.config import Settings
 from app.db.session import get_db_session
@@ -32,6 +38,7 @@ from app.interfaces.submission_feedback_email import (
     SubmissionFeedbackEmailAdapter,
 )
 from app.modules.actors.api.service_identities import ServiceIdentity
+from app.schemas.auth import AuthVerificationResult
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,85 +211,196 @@ def _principal_from_identity(identity, *, grant_id: UUID | None = None) -> Finan
     )
 
 
-async def require_human_contributor(
-    resolved=Depends(get_authorization_actor),
-    session: AsyncSession = Depends(get_db_session),
-) -> FinanceCallerPrincipal:
-    """Require an active human actor profile for contributor self-service bank routes."""
+def _status_value(raw: object) -> str:
+    return raw.value if hasattr(raw, "value") else str(raw)
+
+
+def _principal_from_resolved(resolved, *, grant_id: UUID | None = None) -> tuple[FinanceCallerPrincipal, str, str]:
+    """Read ORM fields before rollback so expired attributes never trigger MissingGreenlet."""
     raw_kind = getattr(resolved.profile, "actor_kind", "")
     kind_val = raw_kind.value if hasattr(raw_kind, "value") else str(raw_kind)
-    svc_val = resolved.profile.service_identity
+    raw_svc = getattr(resolved.profile, "service_identity", None)
+    svc_val = raw_svc.value if hasattr(raw_svc, "value") else raw_svc
+    profile_status = _status_value(getattr(resolved.profile, "status", ""))
+    link_status = _status_value(getattr(resolved.identity_link, "status", ""))
     principal = FinanceCallerPrincipal(
         actor_id=UUID(str(resolved.profile.id)),
         identity_link_id=UUID(str(resolved.identity_link.id)),
         kind=kind_val,
         service_identity=svc_val,
+        grant_id=grant_id,
         display_name=getattr(resolved.profile, "display_name", None),
         email=getattr(resolved.profile, "contact_email", None)
         or getattr(resolved.profile, "email", None),
     )
+    return principal, profile_status, link_status
+
+
+async def _enforce_finance_rate_limit(
+    request: Request,
+    result: AuthVerificationResult | None,
+    rate_control: object | None,
+) -> None:
+    if request is None or result is None or rate_control is None:
+        return
+    if request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
+        await enforce_admin_mutation_rate_limit(
+            request=request, result=result, service=rate_control,
+        )
+    else:
+        await enforce_authorization_read_rate_limit(
+            request=request, result=result, service=rate_control,
+        )
+
+
+async def require_human_contributor(
+    request: Request,
+    result: AuthVerificationResult = Depends(get_auth_verification_result),
+    rate_control: object = Depends(get_rate_control_service),
+    resolved=Depends(get_authorization_actor),
+    session: AsyncSession = Depends(get_db_session),
+) -> FinanceCallerPrincipal:
+    """Require an active human actor profile and active identity link, and enforce rate limits."""
+    principal, profile_status, link_status = _principal_from_resolved(resolved)
     await session.rollback()
-    if principal.kind != "human":
+    await _enforce_finance_rate_limit(request, result, rate_control)
+    if principal.kind != "human" or profile_status != "active" or link_status != "active":
         raise StructuredHTTPException(
             status_code=403,
-            detail="Human contributor account required.",
+            detail="Active human contributor account required.",
             error_code="permission_denied",
-            error_message="Human contributor account required.",
+            error_message="Active human contributor account required.",
         )
     return principal
 
 
 async def require_compensation_executor(
-    identity=Depends(get_authorization_actor_identity),
+    resolved=Depends(get_authorization_actor),
     session: AsyncSession = Depends(get_db_session),
 ) -> FinanceCallerPrincipal:
-    """Require the exact Workstream compensation-fulfillment executor service identity."""
+    """Require the exact active Workstream compensation-fulfillment executor service identity."""
+    principal, profile_status, link_status = _principal_from_resolved(resolved)
     await session.rollback()
-    principal = _principal_from_identity(identity)
     if (
         principal.kind != "service"
         or principal.service_identity != ServiceIdentity.COMPENSATION_FULFILLMENT_EXECUTOR.value
+        or profile_status != "active"
+        or link_status != "active"
     ):
         raise StructuredHTTPException(
             status_code=403,
-            detail="Compensation fulfillment executor identity required.",
+            detail="Active compensation fulfillment executor identity required.",
             error_code="permission_denied",
-            error_message="Compensation fulfillment executor identity required.",
+            error_message="Active compensation fulfillment executor identity required.",
         )
     return principal
 
 
-async def require_finance_authority_human(
+async def require_finance_human_identity(
     request: Request,
-    identity=Depends(get_authorization_actor_identity),
+    result: AuthVerificationResult = Depends(get_auth_verification_result),
+    rate_control: object = Depends(get_rate_control_service),
+    resolved=Depends(get_authorization_actor),
     session: AsyncSession = Depends(get_db_session),
 ) -> FinanceCallerPrincipal:
-    """Require an active human actor holding a system or matching-project finance_authority grant."""
-    principal = _principal_from_identity(identity)
-    if principal.kind != "human":
-        await session.rollback()
+    """Authenticate an active human caller and enforce rate limits before resource-scoped grant checks."""
+    principal, profile_status, link_status = _principal_from_resolved(resolved)
+    await session.rollback()
+    await _enforce_finance_rate_limit(request, result, rate_control)
+    if principal.kind != "human" or profile_status != "active" or link_status != "active":
         raise StructuredHTTPException(
             status_code=403,
-            detail="Finance authority human grant required.",
+            detail="Active finance authority human identity required.",
             error_code="permission_denied",
-            error_message="Finance authority human grant required.",
+            error_message="Active finance authority human identity required.",
         )
-    raw_project_id = request.path_params.get("project_id") or request.query_params.get("project_id")
-    scoped_project_id: UUID | None = None
-    if raw_project_id:
-        try:
-            scoped_project_id = UUID(str(raw_project_id))
-        except ValueError:
-            scoped_project_id = None
-    grant_id = await find_active_finance_authority_grant_id(
-        session, principal.actor_id, project_id=scoped_project_id
+    has_any = await has_any_active_finance_authority_grant(
+        session,
+        principal.actor_id,
+        identity_link_id=principal.identity_link_id,
     )
     await session.rollback()
-    if grant_id is None:
+    if not has_any:
         raise StructuredHTTPException(
             status_code=403,
             detail="Finance authority grant required.",
             error_code="permission_denied",
             error_message="Finance authority grant required.",
         )
-    return _principal_from_identity(identity, grant_id=grant_id)
+    return principal
+
+
+async def authorize_finance_project_access(
+    session: AsyncSession,
+    actor: FinanceCallerPrincipal,
+    project_id: UUID | None,
+    *,
+    conceal_as_not_found: tuple[str, str] | None = None,
+) -> UUID:
+    """Verify an active system or matching-project finance_authority grant for the presented identity link."""
+    grant_id = await find_active_finance_authority_grant_id(
+        session,
+        actor.actor_id,
+        project_id=project_id,
+        identity_link_id=actor.identity_link_id,
+    )
+    if grant_id is None:
+        if conceal_as_not_found is not None:
+            error_code, error_message = conceal_as_not_found
+            raise StructuredHTTPException(
+                status_code=404,
+                detail=error_message,
+                error_code=error_code,
+                error_message=error_message,
+            )
+        raise StructuredHTTPException(
+            status_code=403,
+            detail="Finance authority grant required.",
+            error_code="permission_denied",
+            error_message="Finance authority grant required.",
+        )
+    return grant_id
+
+
+async def require_system_finance_authority_human(
+    actor: FinanceCallerPrincipal = Depends(require_finance_human_identity),
+    session: AsyncSession = Depends(get_db_session),
+) -> FinanceCallerPrincipal:
+    """Require an active human actor holding a system-scoped finance_authority grant."""
+    grant_id = await authorize_finance_project_access(session, actor, project_id=None)
+    await session.rollback()
+    return FinanceCallerPrincipal(
+        actor_id=actor.actor_id,
+        identity_link_id=actor.identity_link_id,
+        kind=actor.kind,
+        service_identity=actor.service_identity,
+        grant_id=grant_id,
+        display_name=actor.display_name,
+        email=actor.email,
+    )
+
+
+async def require_finance_authority_human(
+    request: Request,
+    actor: FinanceCallerPrincipal = Depends(require_finance_human_identity),
+    session: AsyncSession = Depends(get_db_session),
+) -> FinanceCallerPrincipal:
+    """Require a system or path-matched project finance_authority grant (never trusts query params)."""
+    raw_project_id = request.path_params.get("project_id")
+    scoped_project_id: UUID | None = None
+    if raw_project_id:
+        try:
+            scoped_project_id = UUID(str(raw_project_id))
+        except ValueError:
+            scoped_project_id = None
+    grant_id = await authorize_finance_project_access(session, actor, project_id=scoped_project_id)
+    await session.rollback()
+    return FinanceCallerPrincipal(
+        actor_id=actor.actor_id,
+        identity_link_id=actor.identity_link_id,
+        kind=actor.kind,
+        service_identity=actor.service_identity,
+        grant_id=grant_id,
+        display_name=actor.display_name,
+        email=actor.email,
+    )

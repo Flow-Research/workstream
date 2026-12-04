@@ -24,8 +24,28 @@ from app.modules.finance.execution_service import FinanceExecutionService
 router = APIRouter(
     prefix="/finance/webhooks",
     tags=["finance-webhooks"],
-    responses={code: {"model": ApiErrorResponse} for code in (400, 401, 503)},
+    responses={code: {"model": ApiErrorResponse} for code in (400, 401, 413, 503)},
 )
+
+
+async def _read_bounded_webhook_body(request: Request) -> bytes | None:
+    """Read raw webhook bytes incrementally, aborting immediately above MAX_WEBHOOK_BODY_BYTES."""
+    raw_content_length = request.headers.get("content-length")
+    if raw_content_length is not None:
+        try:
+            declared = int(raw_content_length.strip())
+        except ValueError:
+            declared = -1
+        if declared > MAX_WEBHOOK_BODY_BYTES:
+            return None
+    buf = bytearray()
+    async for chunk in request.stream():
+        if not chunk:
+            continue
+        if len(buf) + len(chunk) > MAX_WEBHOOK_BODY_BYTES:
+            return None
+        buf.extend(chunk)
+    return bytes(buf)
 
 
 @router.post("/paystack")
@@ -36,13 +56,13 @@ async def paystack_webhook(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> JSONResponse:
     """Verify Paystack HMAC-SHA512 signature over raw bytes and persist normalized inbox (§13.3)."""
-    raw_body = await request.body()
-    if len(raw_body) > MAX_WEBHOOK_BODY_BYTES:
+    raw_body = await _read_bounded_webhook_body(request)
+    if raw_body is None:
         return error_response(
             request,
-            status_code=401,
-            code="webhook_authentication_failed",
-            message="Webhook signature verification failed.",
+            status_code=413,
+            code="webhook_payload_too_large",
+            message="Webhook payload exceeds maximum permitted size.",
         )
     auth_mode, signing_keys, legacy_secret = secrets
     try:

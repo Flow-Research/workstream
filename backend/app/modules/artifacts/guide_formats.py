@@ -204,7 +204,11 @@ class GuideFormatDetector:
                 if lower.endswith(".rels"):
                     if info.file_size > _MAXIMUM_RELATIONSHIP_BYTES:
                         return "limit_exceeded"
-                    relationship = archive.read(info)
+                    relationship = self._read_bounded_member(
+                        archive, info, _MAXIMUM_RELATIONSHIP_BYTES
+                    )
+                    if relationship is None:
+                        return "limit_exceeded"
                     if b"<!DOCTYPE" in relationship.upper():
                         return "malformed"
                     try:
@@ -220,13 +224,33 @@ class GuideFormatDetector:
                 if lower.endswith(".zip"):
                     if info.file_size > self._limits.maximum_nested_archive_bytes:
                         return "limit_exceeded"
-                    nested = archive.read(info)
+                    nested = self._read_bounded_member(
+                        archive, info, self._limits.maximum_nested_archive_bytes
+                    )
+                    if nested is None:
+                        return "limit_exceeded"
                     nested_result = self._inspect_archive(
                         BytesIO(nested), state=state, depth=depth + 1
                     )
                     if nested_result is not None:
                         return nested_result
         return None
+
+    @staticmethod
+    def _read_bounded_member(
+        archive: zipfile.ZipFile, info: zipfile.ZipInfo, limit: int
+    ) -> bytes | None:
+        """Read a ZIP member in 64 KiB chunks, aborting if actual bytes exceed limit."""
+        buf = bytearray()
+        with archive.open(info, "r") as stream:
+            while True:
+                chunk = stream.read(65_536)
+                if not chunk:
+                    break
+                if len(buf) + len(chunk) > limit:
+                    return None
+                buf.extend(chunk)
+        return bytes(buf)
 
     @staticmethod
     def _classified(detected_format: str) -> GuideFormatResult:

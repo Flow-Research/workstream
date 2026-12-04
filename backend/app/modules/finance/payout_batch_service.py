@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.identifiers import new_record_id
@@ -127,6 +127,8 @@ async def _load_eligible_planned_bank_rows(
     source_instance_id: UUID,
     project_id: UUID,
     cutoff_at: datetime,
+    limit: int | None = None,
+    for_update: bool = False,
 ) -> list[
     tuple[
         FinanceObligation,
@@ -172,6 +174,10 @@ async def _load_eligible_planned_bank_rows(
         )
         .order_by(FinanceObligation.id.asc())
     )
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    if for_update:
+        stmt = stmt.with_for_update(of=FinanceObligation)
     return list((await session.execute(stmt)).all())
 
 
@@ -288,7 +294,14 @@ async def release_project_payout_batch(
         source_instance_id=source_instance_id,
         project_id=project_id,
         cutoff_at=effective_cutoff,
+        limit=251,
+        for_update=True,
     )
+    if len(rows) > 250:
+        raise FinanceConflictError(
+            "BATCH_SIZE_EXCEEDS_LIMIT",
+            "Payout batch exceeds the 250-obligation per-release safety limit; pass an earlier cutoff_at to release in smaller batches.",
+        )
 
     batch_total_kobo = sum(int(plan.payout_minor_units or 0) for _, plan, _, _, _ in rows)
     if max_total_kobo is not None and batch_total_kobo > max_total_kobo:
@@ -356,9 +369,13 @@ async def get_contributor_earnings_summary(
     source_instance_id: UUID,
     contributor_id: UUID,
 ) -> ContributorEarningsSummary:
-    """Compute a contributor's accrued pending, in-flight, and paid NGN earnings."""
+    """Compute a contributor's accrued pending, in-flight, and paid NGN earnings via SQL aggregation."""
     stmt = (
-        select(FinanceObligation.operational_status, FinanceSettlementPlan.payout_minor_units)
+        select(
+            FinanceObligation.operational_status,
+            func.count().label("ob_count"),
+            func.coalesce(func.sum(FinanceSettlementPlan.payout_minor_units), 0).label("total_minor_units"),
+        )
         .join(
             FinanceSettlementPlan,
             FinanceObligation.current_plan_id == FinanceSettlementPlan.id,
@@ -369,6 +386,7 @@ async def get_contributor_earnings_summary(
             FinanceSettlementPlan.payout_currency == "NGN",
             FinanceSettlementPlan.payout_minor_units.is_not(None),
         )
+        .group_by(FinanceObligation.operational_status)
     )
     rows = (await session.execute(stmt)).all()
     accrued_kobo = 0
@@ -377,17 +395,18 @@ async def get_contributor_earnings_summary(
     pending_count = 0
     in_flight_count = 0
     paid_count = 0
-    for status, minor_units in rows:
-        amount = int(minor_units or 0)
+    for status, ob_count, total_minor_units in rows:
+        amount = int(total_minor_units or 0)
+        count = int(ob_count or 0)
         if status == "planned":
             accrued_kobo += amount
-            pending_count += 1
+            pending_count += count
         elif status in {"authorized", "dispatching", "otp_required", "pending_provider"}:
             in_flight_kobo += amount
-            in_flight_count += 1
+            in_flight_count += count
         elif status == "fulfilled":
             paid_kobo += amount
-            paid_count += 1
+            paid_count += count
 
     _, next_cutoff = compute_weekly_payout_window(_now())
     return ContributorEarningsSummary(

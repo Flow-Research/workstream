@@ -54,7 +54,11 @@ async def read_assignment_page(
     This is the single place that rule is applied for every reader.
     """
     assignment, task = TaskAssignment, WorkstreamTask
-    scoped = select(assignment.id).where(*scope).correlate(None)
+    active = assignment.status == "active"
+    scoped_filters = list(scope)
+    if state is not None:
+        scoped_filters.append(active if state == "active" else ~active)
+    scoped = select(assignment.id).where(*scoped_filters).correlate(None)
     submitted = select(
         Submission.task_assignment_id.label("assignment_id"), func.max(Submission.updated_at).label("stamp"),
     ).where(Submission.task_assignment_id.in_(scoped)).group_by(Submission.task_assignment_id).subquery()
