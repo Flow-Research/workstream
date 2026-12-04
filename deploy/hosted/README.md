@@ -163,7 +163,7 @@ not secret values. Select real Flow issuer, audience, JWKS and algorithm values.
 The release profile uses `WORKSTREAM_AUTH_PROVIDER=flow`; local Flow-HMAC and
 development authentication are absent.
 
-For invite-only accounts, the managed [Flow Identity provider](../identity/README.md)
+For invite-only accounts, the managed Flow Identity provider (`Flow-Research/flow-identity`)
 uses stock Keycloak browser login and OAuth. Set the `FLOW_IDENTITY_*` values and
 pin the backend to `https://IDENTITY_HOST/realms/flow`, audience `workstream-api`,
 RS256 and that realm's JWKS endpoint. The provider uses its own database and role;
@@ -362,7 +362,7 @@ self-profile observation with a designated test account. The worker uses the
 active Workstream actor's latest signed, verified mailbox and current exact-project
 Submitter grant. Existing actors can refresh the observation through an authorized
 `GET /api/v1/actors/me` using a fresh token. Historical or unverified mailboxes
-are ineligible. [Flow Identity mailbox claim](../identity/README.md#workstream-feedback-email-claim).
+are ineligible. See the Flow Identity mailbox claim documentation in `Flow-Research/flow-identity`.
 
 New governed POST quality outcomes request an email for a current revision
 return or immediate revision-limit rejection. The message uses the assignment
@@ -725,18 +725,20 @@ project checker images remain in their own project/runner registry (such as AWS
 ECR).
 
 When you are ready to roll out a merged `main` commit on your hosted app server,
-run one command on the host:
+copy the immutable `@sha256:` digests from the completed `Publish Hosted Release Images`
+workflow run and run one command on the host:
 
 ```bash
 cd /opt/workstream/source && git fetch origin main && git checkout --detach origin/main && \
   python3 deploy/hosted/rollout.py \
     --env-file /etc/workstream/release.env \
     --source-dir /opt/workstream/source \
-    --from-ghcr
+    --backend-image ghcr.io/flow-research/workstream/backend@sha256:<64-hex> \
+    --mcp-image ghcr.io/flow-research/workstream/mcp@sha256:<64-hex>
 ```
 
-`rollout.py` pulls the commit's GHCR images, resolves their exact immutable
-`@sha256:...` digests, backs up `/etc/workstream/release.env`, atomically
-updates only active image digest lines, runs `compose.py migrate -> stop -> up --detach --wait`,
-and verifies `GET /api/v1/health` — automatically restoring the backup and
-running `compose.py resume` if migration, startup, or healthcheck fails.
+`rollout.py` pulls only the exact immutable `@sha256:...` GHCR image digests,
+backs up `/etc/workstream/release.env`, atomically updates only active image
+digest lines, runs `compose.py migrate -> stop -> up --detach --wait`, and
+verifies `GET /api/v1/health` — automatically restoring the backup and running
+`compose.py resume` if migration, startup, or healthcheck fails.

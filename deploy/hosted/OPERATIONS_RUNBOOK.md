@@ -94,40 +94,36 @@ sudo systemctl enable --now workstream-hosted.service workstream-ingress.service
 
 ## 3. Deploy, Upgrade, and Rollback
 
-### 3.1 One-command rollout of latest `main` from GHCR
+### 3.1 One-command rollout of latest `main` using digest-pinned GHCR images
+Take the immutable `@sha256:` backend and MCP image digests from the completed
+`Publish Hosted Release Images` workflow run for the target `main` commit:
 ```bash
 cd /opt/workstream/source && git fetch origin main && git checkout --detach origin/main && \
   sudo python3 deploy/hosted/rollout.py \
     --env-file /etc/workstream/release.env \
     --source-dir /opt/workstream/source \
-    --from-ghcr
+    --backend-image ghcr.io/flow-research/workstream/backend@sha256:<64-hex> \
+    --mcp-image ghcr.io/flow-research/workstream/mcp@sha256:<64-hex>
 ```
 
-### 3.2 Dry-run a rollout (preview exact `@sha256:` digests without touching `release.env`)
+### 3.2 Dry-run a rollout (preview exact `@sha256:` updates without touching `release.env`)
 ```bash
 cd /opt/workstream/source
 sudo python3 deploy/hosted/rollout.py \
   --env-file /etc/workstream/release.env \
   --source-dir /opt/workstream/source \
-  --from-ghcr \
+  --backend-image ghcr.io/flow-research/workstream/backend@sha256:<64-hex> \
+  --mcp-image ghcr.io/flow-research/workstream/mcp@sha256:<64-hex> \
   --dry-run
 ```
 
-### 3.3 Roll out a specific commit SHA or explicit image digests
+### 3.3 Roll out a specific commit SHA by immutable digest
 ```bash
-# Specific commit from GHCR
 cd /opt/workstream/source && git fetch origin main && git checkout --detach <COMMIT_SHA> && \
   sudo python3 deploy/hosted/rollout.py \
     --env-file /etc/workstream/release.env \
     --source-dir /opt/workstream/source \
-    --from-ghcr \
-    --commit <COMMIT_SHA>
-
-# Explicit digests from any registry
-sudo python3 deploy/hosted/rollout.py \
-  --env-file /etc/workstream/release.env \
-  --source-dir /opt/workstream/source \
-  --backend-image ghcr.io/flow-research/workstream/backend@sha256:<64-hex> \
+    --backend-image ghcr.io/flow-research/workstream/backend@sha256:<64-hex> \
   --mcp-image ghcr.io/flow-research/workstream/mcp@sha256:<64-hex>
 ```
 
