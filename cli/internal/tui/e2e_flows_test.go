@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -51,7 +52,10 @@ func (f *fullFakeClient) SubmitSubmission(_ context.Context, task, key string, i
 	}}, nil
 }
 
-func (f *fullFakeClient) SubmissionOperation(_ context.Context, _, _, _ string) (api.Result[api.SubmissionProgress], error) {
+func (f *fullFakeClient) SubmissionOperation(_ context.Context, _, op, key string) (api.Result[api.SubmissionProgress], error) {
+	if (op == "") == (key == "") {
+		return api.Result[api.SubmissionProgress]{}, errors.New("pass exactly one of operation ID or idempotency key")
+	}
 	return api.Result[api.SubmissionProgress]{Raw: json.RawMessage(`{"stage":"submitted","status":"ok"}`)}, nil
 }
 
@@ -68,7 +72,10 @@ func (f *fullFakeClient) ProjectCatalogue(_ context.Context, _ int, _ *string) (
 	}}, nil
 }
 
-func (f *fullFakeClient) AdminRoleGrants(_ context.Context, _ *string, _ api.AdminGrantQuery) (api.Result[api.AdminRoleGrantPage], error) {
+func (f *fullFakeClient) AdminRoleGrants(_ context.Context, _ *string, q api.AdminGrantQuery) (api.Result[api.AdminRoleGrantPage], error) {
+	if q.Scope != "system" && q.Scope != "project" {
+		return api.Result[api.AdminRoleGrantPage]{}, errors.New("--scope must be system or project")
+	}
 	return api.Result[api.AdminRoleGrantPage]{Value: api.AdminRoleGrantPage{
 		Items: []api.AdminRoleGrant{{GrantID: "01a23a00-0000-7000-8000-000000000001", TargetActorProfileID: actorID, Role: "access_administrator", ScopeType: "system", Status: "active", GrantReason: "bootstrap"}},
 	}}, nil
@@ -220,6 +227,14 @@ func TestEndToEndContributorSubmitZipUnknownReplayAndSkip(t *testing.T) {
 	runCmd(m, cmd)
 	if m.flow.errMsg != "" || !strings.Contains(m.View().Content, "pre_checks_passed") {
 		t.Fatalf("expected replay success, got:\n%s", m.View().Content)
+	}
+	if strings.Contains(m.View().Content, `\u000A`) {
+		t.Fatalf("expected readable newlines in flow result summary, got escaped \\u000A:\n%s", m.View().Content)
+	}
+	_, cmd = m.Update(tea.KeyPressMsg{Code: 'o', Text: "o"})
+	runCmd(m, cmd)
+	if m.flow.errMsg != "" || !strings.Contains(m.View().Content, "Observed operation") {
+		t.Fatalf("expected observe operation success, got err=%q view:\n%s", m.flow.errMsg, m.View().Content)
 	}
 	press(t, m, "enter") // close modal
 

@@ -196,7 +196,7 @@ func (m *Model) fetchWorkspace(w workspace, tabIdx int) tea.Cmd {
 				}
 				return workspaceResponse{generation: gen, ws: w, tabIdx: tabIdx, rows: rows, details: details}
 			case 1: // Role Grants
-				res, err := ac.AdminRoleGrants(ctx, nil, api.AdminGrantQuery{Limit: 50})
+				res, err := ac.AdminRoleGrants(ctx, nil, api.AdminGrantQuery{Scope: "system", Limit: 50})
 				if err != nil {
 					return workspaceResponse{generation: gen, ws: w, tabIdx: tabIdx, err: err}
 				}

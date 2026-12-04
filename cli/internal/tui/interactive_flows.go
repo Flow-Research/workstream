@@ -449,7 +449,7 @@ func (m *Model) observeSubmissionOperation() tea.Cmd {
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.cancel = cancel
 	return func() tea.Msg {
-		res, err := sc.SubmissionOperation(ctx, f.targetID, f.operationID, f.idemKey)
+		res, err := sc.SubmissionOperation(ctx, f.targetID, f.operationID, "")
 		if err != nil {
 			return flowResponseMsg{kind: f.kind, err: err, operationID: f.operationID}
 		}
@@ -530,7 +530,7 @@ func (m *Model) renderFlowModal() string {
 				lines = append(lines, "", styles.caution.Render("Outcome unknown — press p to explicitly replay the exact same request."))
 			}
 		} else {
-			lines = append(lines, styles.success.Render("✓ Completed"), "", m.clean(m.flow.resultSummary))
+			lines = append(lines, styles.success.Render("✓ Completed"), "", m.prose(m.flow.resultSummary))
 		}
 		hint := "Enter / Esc close"
 		if m.flow.unknown {
