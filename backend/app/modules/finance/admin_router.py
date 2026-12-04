@@ -188,7 +188,12 @@ async def configure_source_binding(
                 enabled=body.enabled,
                 expected_revision=body.expected_revision,
             )
-            await authorize_finance_project_access(session, actor, row.project_id)
+            await authorize_finance_project_access(
+                session,
+                actor,
+                row.project_id,
+                conceal_as_not_found=("canonical_binding_not_found", "Canonical binding not found."),
+            )
     except FinanceError as exc:
         raise finance_http_error(exc) from None
     response.status_code = 201 if created else 200
@@ -649,7 +654,12 @@ async def update_rule_draft(
                     error_code="rule_not_found",
                     error_message="Rule not found.",
                 )
-            await authorize_finance_project_access(session, actor, existing.project_id)
+            await authorize_finance_project_access(
+                session,
+                actor,
+                existing.project_id,
+                conceal_as_not_found=("rule_not_found", "Rule not found."),
+            )
             row = await FinanceConfigService(session).update_rule_draft(
                 rule_id=rule_id,
                 expected_revision=body.expected_revision,
@@ -690,7 +700,12 @@ async def publish_rule(
                     error_code="rule_not_found",
                     error_message="Rule not found.",
                 )
-            await authorize_finance_project_access(session, actor, existing.project_id)
+            await authorize_finance_project_access(
+                session,
+                actor,
+                existing.project_id,
+                conceal_as_not_found=("rule_not_found", "Rule not found."),
+            )
             row = await FinanceConfigService(session).publish_rule(
                 rule_id=rule_id,
                 expected_revision=body.expected_revision,
@@ -727,7 +742,12 @@ async def get_rule(
             error_code="rule_not_found",
             error_message="Rule not found.",
         )
-    await authorize_finance_project_access(session, actor, row.project_id)
+    await authorize_finance_project_access(
+        session,
+        actor,
+        row.project_id,
+        conceal_as_not_found=("rule_not_found", "Rule not found."),
+    )
     return FinanceRuleResponse(
         rule_id=row.id,
         source_instance_id=row.source_instance_id,
@@ -845,7 +865,12 @@ async def get_obligation_detail(
             error_code="obligation_not_found",
             error_message="Obligation not found.",
         )
-    await authorize_finance_project_access(session, actor, ob.project_id)
+    await authorize_finance_project_access(
+        session,
+        actor,
+        ob.project_id,
+        conceal_as_not_found=("obligation_not_found", "Obligation not found."),
+    )
     plan_data = None
     if ob.current_plan_id is not None:
         plan = await session.get(FinanceSettlementPlan, ob.current_plan_id)
@@ -933,7 +958,12 @@ async def request_obligation_planning(
                     error_code="obligation_not_found",
                     error_message="Obligation not found.",
                 )
-            await authorize_finance_project_access(session, actor, existing.project_id)
+            await authorize_finance_project_access(
+                session,
+                actor,
+                existing.project_id,
+                conceal_as_not_found=("obligation_not_found", "Obligation not found."),
+            )
             exe = FinanceExecutionService(
                 session,
                 min_transfer_kobo=settings.finance_paystack_min_transfer_kobo,
@@ -977,7 +1007,12 @@ async def replace_obligation_plan(
                     error_code="obligation_not_found",
                     error_message="Obligation not found.",
                 )
-            await authorize_finance_project_access(session, actor, existing.project_id)
+            await authorize_finance_project_access(
+                session,
+                actor,
+                existing.project_id,
+                conceal_as_not_found=("obligation_not_found", "Obligation not found."),
+            )
             exe = FinanceExecutionService(
                 session,
                 min_transfer_kobo=settings.finance_paystack_min_transfer_kobo,
@@ -1029,7 +1064,12 @@ async def authorize_obligation_transfer(
                     error_code="obligation_not_found",
                     error_message="Obligation not found.",
                 )
-            grant_id = await authorize_finance_project_access(session, actor, existing.project_id)
+            grant_id = await authorize_finance_project_access(
+                session,
+                actor,
+                existing.project_id,
+                conceal_as_not_found=("obligation_not_found", "Obligation not found."),
+            )
             exe = FinanceExecutionService(
                 session,
                 min_transfer_kobo=settings.finance_paystack_min_transfer_kobo,
@@ -1090,11 +1130,16 @@ async def submit_transfer_otp(
         if ob is None:
             raise StructuredHTTPException(
                 status_code=404,
-                detail="Obligation not found.",
-                error_code="obligation_not_found",
-                error_message="Obligation not found.",
+                detail="Transfer attempt not found.",
+                error_code="attempt_not_found",
+                error_message="Transfer attempt not found.",
             )
-        await authorize_finance_project_access(session, actor, ob.project_id)
+        await authorize_finance_project_access(
+            session,
+            actor,
+            ob.project_id,
+            conceal_as_not_found=("attempt_not_found", "Transfer attempt not found."),
+        )
         auth = await session.get(FinanceFulfillmentAuthorization, attempt.authorization_id)
         if auth is None or auth.authorizer_actor_id != actor.actor_id:
             raise StructuredHTTPException(

@@ -377,3 +377,69 @@ async def test_security_hardening_s1_s2_s3_s5_and_headers(monkeypatch: pytest.Mo
         info = zf.getinfo("big.rels")
         assert GuideFormatDetector._read_bounded_member(zf, info, 1024) is None
         assert len(GuideFormatDetector._read_bounded_member(zf, info, 200_000) or b"") == 100_000
+
+
+@pytest.mark.asyncio
+async def test_finance_admin_cross_project_concealment_and_matching_or_system_access(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Out-of-scope rules/obligations return the same 404 as absent resources; matching & system grants succeed."""
+    from types import SimpleNamespace
+
+    from app.api.deps import finance as finance_deps
+    from app.core.api_controls import StructuredHTTPException
+    from app.modules.finance import admin_router
+
+    project_a, project_b = new_record_id(), new_record_id()
+    rule_id, obligation_id = new_record_id(), new_record_id()
+    grant_a, grant_sys = new_record_id(), new_record_id()
+    actor_a = finance_deps.FinanceCallerPrincipal(
+        actor_id=new_record_id(), identity_link_id=new_record_id(), kind="human", service_identity=None,
+    )
+    actor_sys = finance_deps.FinanceCallerPrincipal(
+        actor_id=new_record_id(), identity_link_id=new_record_id(), kind="human", service_identity=None,
+    )
+
+    async def _fake_find_grant(_session, caller_actor_id, *, project_id=None, identity_link_id=None):
+        if caller_actor_id == actor_sys.actor_id:
+            return grant_sys
+        if caller_actor_id == actor_a.actor_id and project_id == project_a:
+            return grant_a
+        return None
+
+    monkeypatch.setattr(finance_deps, "find_active_finance_authority_grant_id", _fake_find_grant)
+
+    rule_b = SimpleNamespace(
+        id=rule_id, source_instance_id=new_record_id(), project_id=project_b,
+        instrument="money", unit_code="NGN", version=1, status="active",
+        draft_revision=1, rule_digest="sha256:" + "0" * 64, rule_body={},
+    )
+    rule_a = SimpleNamespace(**{**rule_b.__dict__, "project_id": project_a})
+
+    class _FakeSession:
+        def __init__(self, row):
+            self._row = row
+
+        async def get(self, _model, _pk):
+            return self._row
+
+    # Cross-project rule (project B) returns exact same 404 rule_not_found as absent rule
+    for row in (None, rule_b):
+        with pytest.raises(StructuredHTTPException) as exc_info:
+            await admin_router.get_rule(rule_id, actor_a, _FakeSession(row))
+        assert exc_info.value.status_code == 404
+        assert exc_info.value.error_code == "rule_not_found"
+
+    # Matching-project grant (project A) and system grant (project B) both succeed
+    resp_a = await admin_router.get_rule(rule_id, actor_a, _FakeSession(rule_a))
+    assert resp_a.project_id == project_a
+    resp_sys = await admin_router.get_rule(rule_id, actor_sys, _FakeSession(rule_b))
+    assert resp_sys.project_id == project_b
+
+    # Cross-project obligation (project B) returns exact same 404 obligation_not_found as absent obligation
+    ob_b = SimpleNamespace(id=obligation_id, project_id=project_b)
+    for row in (None, ob_b):
+        with pytest.raises(StructuredHTTPException) as exc_info:
+            await admin_router.get_obligation_detail(obligation_id, actor_a, _FakeSession(row))
+        assert exc_info.value.status_code == 404
+        assert exc_info.value.error_code == "obligation_not_found"

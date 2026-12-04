@@ -334,6 +334,8 @@ async def authorize_finance_project_access(
     session: AsyncSession,
     actor: FinanceCallerPrincipal,
     project_id: UUID | None,
+    *,
+    conceal_as_not_found: tuple[str, str] | None = None,
 ) -> UUID:
     """Verify an active system or matching-project finance_authority grant for the presented identity link."""
     grant_id = await find_active_finance_authority_grant_id(
@@ -343,6 +345,14 @@ async def authorize_finance_project_access(
         identity_link_id=actor.identity_link_id,
     )
     if grant_id is None:
+        if conceal_as_not_found is not None:
+            error_code, error_message = conceal_as_not_found
+            raise StructuredHTTPException(
+                status_code=404,
+                detail=error_message,
+                error_code=error_code,
+                error_message=error_message,
+            )
         raise StructuredHTTPException(
             status_code=403,
             detail="Finance authority grant required.",
