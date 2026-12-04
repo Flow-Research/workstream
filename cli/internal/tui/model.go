@@ -42,12 +42,19 @@ type Model struct {
 	cancel                                            context.CancelFunc
 	token                                             string
 	plain, noColor                                    bool
-	backgroundKnown, darkBackground                   bool
+	backgroundKnown, darkBackground, themeToggle      bool
 	width, height                                     int
 	started, closed, blocked, picker, detail, loading bool
 	help, handoff, filtering                          bool
+	palette                                           paletteState
+	authProvider                                      AuthProvider
+	auth                                              authState
 	filter, savedFilter                               string
-	actor, project, projectName                       string
+	actor, actorLabel, project, projectName           string
+	adminRoles                                        []string
+	authRetried                                       bool
+	ws                                                workspaceState
+	flow                                              flowState
 	tab                                               tab
 	section                                           int
 	rows                                              []row
@@ -80,6 +87,19 @@ func New(ctx context.Context, client Client, token string, plain, noColor bool) 
 		noColor: noColor || plain, picker: true, page: 1, viewport: viewport.New()}
 }
 
+// NewWithAuth launches the in-TUI Flow Identity login screen when no session is present.
+func NewWithAuth(ctx context.Context, auth AuthProvider, plain, noColor bool) *Model {
+	m := New(ctx, nil, "", plain, noColor)
+	m.authProvider = auth
+	m.auth.active = true
+	return m
+}
+
+// SetAuthProvider enables in-TUI re-authentication if a saved session expires (HTTP 401).
+func (m *Model) SetAuthProvider(auth AuthProvider) {
+	m.authProvider = auth
+}
+
 func (m *Model) Init() tea.Cmd {
 	if m.noColor {
 		return nil
@@ -98,14 +118,61 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = min(max(msg.Width, 1), 300), min(max(msg.Height, 1), 150)
-		if !m.started && !m.tooSmall() {
+		if !m.auth.active && !m.started && !m.tooSmall() {
 			m.started = true
 			return m, m.begin(profileRead)
 		}
 	case tea.BackgroundColorMsg:
 		m.backgroundKnown, m.darkBackground = true, msg.IsDark()
+	case authStatusMsg:
+		if m.auth.active && m.auth.pending {
+			m.auth.lines = append(m.auth.lines, msg.line)
+			if len(m.auth.lines) > 6 {
+				m.auth.lines = m.auth.lines[len(m.auth.lines)-6:]
+			}
+			return m, waitAuthStatus(m.auth.stream, m.auth.done)
+		}
+	case authDoneMsg:
+		if m.auth.active {
+			m.auth.pending = false
+			m.auth.stream, m.auth.done = nil, nil
+			if msg.err != nil {
+				m.auth.lines = nil
+				m.auth.errMsg = msg.err.Error()
+				return m, nil
+			}
+			m.client = msg.client
+			m.token = msg.token
+			m.auth = authState{}
+			m.authRetried = false
+			m.blocked = false
+			m.failure = ""
+			m.actor = ""
+			m.actorLabel = ""
+			m.picker = true
+			m.clearPage()
+			m.started = true
+			return m, m.begin(profileRead)
+		}
+	case authRefreshMsg:
+		if msg.err == nil && msg.client != nil {
+			m.client = msg.client
+			m.token = msg.token
+			m.blocked = false
+			m.failure = ""
+			m.authRetried = true
+			return m, m.begin(msg.retry)
+		}
+		m.blocked = true
+		m.auth = authState{active: true, errMsg: "Session expired. Sign in again."}
+		return m, nil
 	case response:
 		return m, m.receive(msg)
+	case workspaceResponse:
+		return m, m.receiveWorkspace(msg)
+	case flowResponseMsg:
+		m.receiveFlow(msg)
+		return m, nil
 	case writeResponse:
 		m.receiveWrite(msg)
 		return m, nil
@@ -175,11 +242,20 @@ func (m *Model) selectedRow() (row, bool) {
 
 func (m *Model) key(key tea.KeyPressMsg) tea.Cmd {
 	k := key.String()
-	if k == "ctrl+c" || (!m.filtering && m.guideMode != guideDestination && m.write.mode != writeKeyEntry && k == "q") {
+	if m.auth.active {
+		return m.authKey(key)
+	}
+	if m.flow.kind != flowNone {
+		return m.flowKey(key)
+	}
+	if k == "ctrl+c" || (!m.palette.open && !m.filtering && m.guideMode != guideDestination && m.write.mode != writeKeyEntry && k == "q") {
 		m.closed = true
 		m.invalidate()
 		m.stop()
 		return tea.Quit
+	}
+	if m.palette.open {
+		return m.paletteKey(key)
 	}
 	if m.write.mode == writePending {
 		return nil
@@ -258,6 +334,33 @@ func (m *Model) key(key tea.KeyPressMsg) tea.Cmd {
 	if m.blocked || m.tooSmall() {
 		return nil
 	}
+	if k == "ctrl+k" || k == ":" {
+		m.openPalette()
+		return nil
+	}
+	if k == "t" && m.colorEnabled() {
+		m.themeToggle = !m.themeToggle
+		return nil
+	}
+	if k == "w" && m.actor != "" && len(m.availableWorkspaces()) > 1 {
+		return m.cycleWorkspace()
+	}
+	if m.ws.active != wsWork {
+		if k == "g" && m.actor != "" {
+			if m.ws.active == wsManage {
+				m.project, m.projectName = "", ""
+				m.ws.pmGuideID, m.ws.pmGuideDetail = "", nil
+				return m.fetchWorkspace(wsManage, 0)
+			}
+			m.ws = workspaceState{active: wsWork}
+			m.invalidate()
+			m.clearPage()
+			m.picker = true
+			m.project, m.projectName = "", ""
+			return m.begin(projectsRead)
+		}
+		return m.workspaceKey(key)
+	}
 	if k == "c" {
 		m.handoff = !m.handoff
 		m.viewport.GotoTop()
@@ -281,15 +384,16 @@ func (m *Model) key(key tea.KeyPressMsg) tea.Cmd {
 		m.openAction()
 		return nil
 	}
-	if !m.picker && (k == "1" || k == "2" || k == "3") {
-		target := tab(int(k[0] - '1'))
-		if target != m.tab || m.detail {
-			m.invalidate()
-			m.clearPage()
-			m.tab = target
-			return m.begin(pageRead)
-		}
+	if k == "s" && m.canSubmitZip() {
+		m.openSubmitZipFlow()
 		return nil
+	}
+	if k == "x" && m.canSubmitZip() {
+		m.openSkipTaskFlow()
+		return nil
+	}
+	if !m.picker && (k == "1" || k == "2" || k == "3") {
+		return m.jumpTab(tab(int(k[0] - '1')))
 	}
 	if k == "esc" && m.detail {
 		if m.tab == submissions && m.section == 1 {
@@ -315,23 +419,7 @@ func (m *Model) key(key tea.KeyPressMsg) tea.Cmd {
 		return m.begin(pageRead)
 	}
 	if k == "r" {
-		if m.detail {
-			m.guideNotice = ""
-			if m.tab == submissions && m.section == 1 {
-				m.findings, m.findingsCursor, m.findingsPageCursor, m.findingsPage = nil, "", "", 1
-				return m.begin(findingsRead)
-			}
-			m.context, m.intake, m.task, m.submission = nil, nil, nil, nil
-			return m.begin(m.detailKind())
-		}
-		m.clearPage()
-		if m.actor == "" {
-			return m.begin(profileRead)
-		}
-		if m.picker {
-			return m.begin(projectsRead)
-		}
-		return m.begin(pageRead)
+		return m.refreshCurrent()
 	}
 	if m.loading || m.failure != "" {
 		return nil
@@ -366,10 +454,10 @@ func (m *Model) key(key tea.KeyPressMsg) tea.Cmd {
 		}
 		if m.tab == mine && m.section == 3 && m.context != nil {
 			switch k {
-			case "up":
+			case "up", "k":
 				m.guideSelected = max(0, m.guideSelected-1)
 				m.viewport.GotoTop()
-			case "down":
+			case "down", "j":
 				m.guideSelected = min(max(0, len(m.context.GuideDocuments)-1), m.guideSelected+1)
 				m.viewport.GotoTop()
 			case "d":
@@ -395,9 +483,9 @@ func (m *Model) key(key tea.KeyPressMsg) tea.Cmd {
 	switch k {
 	case "/":
 		m.filtering, m.savedFilter = true, m.filter
-	case "up":
+	case "up", "k":
 		m.selected = max(0, m.selected-1)
-	case "down":
+	case "down", "j":
 		m.selected = min(max(0, len(m.visible())-1), m.selected+1)
 	case "n":
 		if m.cursor != nil {
@@ -443,11 +531,44 @@ func (m *Model) detailKind() readKind {
 	return taskRead
 }
 
+func (m *Model) jumpTab(target tab) tea.Cmd {
+	if m.picker {
+		return nil
+	}
+	if target != m.tab || m.detail {
+		m.invalidate()
+		m.clearPage()
+		m.tab = target
+		return m.begin(pageRead)
+	}
+	return nil
+}
+
+func (m *Model) refreshCurrent() tea.Cmd {
+	if m.detail {
+		m.guideNotice = ""
+		if m.tab == submissions && m.section == 1 {
+			m.findings, m.findingsCursor, m.findingsPageCursor, m.findingsPage = nil, "", "", 1
+			return m.begin(findingsRead)
+		}
+		m.context, m.intake, m.task, m.submission = nil, nil, nil, nil
+		return m.begin(m.detailKind())
+	}
+	m.clearPage()
+	if m.actor == "" {
+		return m.begin(profileRead)
+	}
+	if m.picker {
+		return m.begin(projectsRead)
+	}
+	return m.begin(pageRead)
+}
+
 func (m *Model) scroll(key string) tea.Cmd {
 	switch key {
-	case "down":
+	case "down", "j":
 		m.viewport.ScrollDown(1)
-	case "up":
+	case "up", "k":
 		m.viewport.ScrollUp(1)
 	case "pgdown":
 		m.viewport.ScrollDown(max(1, m.viewport.Height()-1))
