@@ -347,6 +347,11 @@ func (m *Model) key(key tea.KeyPressMsg) tea.Cmd {
 	}
 	if m.ws.active != wsWork {
 		if k == "g" && m.actor != "" {
+			if m.ws.active == wsManage {
+				m.project, m.projectName = "", ""
+				m.ws.pmGuideID, m.ws.pmGuideDetail = "", nil
+				return m.fetchWorkspace(wsManage, 0)
+			}
 			m.ws = workspaceState{active: wsWork}
 			m.invalidate()
 			m.clearPage()

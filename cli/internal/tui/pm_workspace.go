@@ -75,14 +75,43 @@ func pmTabs() []string {
 	return []string{"Dashboard", "Tasks", "Guides", "Team", "Submissions", "Records"}
 }
 
+func (m *Model) fetchManageProjects(ctx context.Context, gen uint64, tabIdx int) workspaceResponse {
+	var rows []row
+	var details []string
+	if ac, ok := m.client.(adminClient); ok {
+		if res, err := ac.ProjectCatalogue(ctx, 50, nil); err == nil {
+			for _, p := range res.Value.Items {
+				rows = append(rows, row{id: p.ProjectID, project: p.ProjectID, title: p.Name, status: p.Status})
+				details = append(details, fmt.Sprintf(
+					"%s\nStatus: %s\nProject ID: %s\n\nPress Enter to open Project Dashboard.\nPress p to create a new project.",
+					p.Name, p.Status, p.ProjectID,
+				))
+			}
+			return workspaceResponse{
+				generation: gen, ws: wsManage, tabIdx: tabIdx, rows: rows, details: details,
+				body: m.renderPMNoProject(),
+			}
+		}
+	}
+	if res, err := m.client.MyProjects(ctx, api.PageQuery{Limit: 50}); err == nil {
+		for _, p := range res.Value.Items {
+			rows = append(rows, row{id: p.ProjectID, project: p.ProjectID, title: p.Name, status: p.Status})
+			details = append(details, fmt.Sprintf(
+				"%s\nStatus: %s\nProject ID: %s\n\nPress Enter to open Project Dashboard.\nPress p to create a new project.",
+				p.Name, p.Status, p.ProjectID,
+			))
+		}
+		return workspaceResponse{
+			generation: gen, ws: wsManage, tabIdx: tabIdx, rows: rows, details: details,
+			body: m.renderPMNoProject(),
+		}
+	}
+	return workspaceResponse{generation: gen, ws: wsManage, tabIdx: tabIdx, body: m.renderPMNoProject()}
+}
+
 func (m *Model) fetchManageTab(ctx context.Context, gen uint64, project string, tabIdx int) workspaceResponse {
 	if project == "" {
-		return workspaceResponse{
-			generation: gen,
-			ws:         wsManage,
-			tabIdx:     tabIdx,
-			body:       m.renderPMNoProject(),
-		}
+		return m.fetchManageProjects(ctx, gen, tabIdx)
 	}
 
 	switch tabIdx {
@@ -157,6 +186,9 @@ func (m *Model) fetchManageTab(ctx context.Context, gen uint64, project string, 
 		return workspaceResponse{generation: gen, ws: wsManage, tabIdx: tabIdx, rows: rows, details: details, body: body}
 
 	case 2: // Guides
+		if m.ws.pmGuideID != "" {
+			return m.fetchManageGuideDetail(ctx, gen, project, m.ws.pmGuideID)
+		}
 		if gc, ok := m.client.(pmGuidesClient); ok {
 			res, err := gc.ProjectGuides(ctx, project, api.PageQuery{Limit: 50})
 			if err != nil {
@@ -170,9 +202,9 @@ func (m *Model) fetchManageTab(ctx context.Context, gen uint64, project string, 
 				if g.EffectiveAt != nil && *g.EffectiveAt != "" {
 					eff = *g.EffectiveAt
 				}
-				hint := "\n\nPress a to check activation readiness."
+				hint := "\n\nPress Enter to open Guide Setup Control Center.\nActions:  [n] New guide   [u] Upload doc   [s] Run setup   [v] Review   [x] Revision   [a] Activate"
 				if g.Status == "active" {
-					hint = "\n\nThis guide version is currently active."
+					hint = "\n\nThis guide version is currently active.\nPress Enter to inspect policies, or [n] to create a new version."
 				}
 				details = append(details, fmt.Sprintf(
 					"Guide %s\nStatus: %s\nGuide ID: %s\nCreated: %s\nEffective: %s%s",
@@ -181,7 +213,7 @@ func (m *Model) fetchManageTab(ctx context.Context, gen uint64, project string, 
 			}
 			return workspaceResponse{
 				generation: gen, ws: wsManage, tabIdx: tabIdx, rows: rows, details: details,
-				body: "No guides found for this project yet.",
+				body: "No guides found for this project yet.\n\nPress n to create your first guide version.",
 			}
 		}
 		// Fallback to ActiveGuide when client only implements manageClient.
@@ -485,25 +517,31 @@ func (m *Model) renderPMQuickActions() string {
 }
 
 func (m *Model) manageFooterHints() string {
+	if m.project == "" {
+		return "j/k select project  Enter open dashboard  p new project  r refresh  w role  : jump  q quit"
+	}
 	switch m.ws.tabIdx {
 	case 0:
-		return "n new task  p new project  1-6 tabs  g project  r refresh  w role  : jump  q quit"
+		return "n new task  p new project  1-6 tabs  g projects  r refresh  w role  : jump  q quit"
 	case 1:
 		filterLabel := "all"
 		if m.ws.pmTaskFilter != "" {
 			filterLabel = m.ws.pmTaskFilter
 		}
-		return fmt.Sprintf("j/k move  n new task  a publish  f status:%s  1-6 tabs  r refresh  q quit", filterLabel)
+		return fmt.Sprintf("j/k move  n new task  a publish  f status:%s  1-6 tabs  g projects  q quit", filterLabel)
 	case 2:
-		return "j/k move  a check readiness  1-6 tabs  r refresh  w role  : jump  q quit"
+		if m.ws.pmGuideID != "" {
+			return "u upload  s setup  i proposals  v review  x revision  o approve  a activate  Esc back"
+		}
+		return "j/k move  Enter setup  n new guide  u upload  s setup  v review  a activate  1-6 tabs"
 	case 3:
-		return "j/k move  n add member  x revoke  1-6 tabs  r refresh  w role  : jump  q quit"
+		return "j/k move  n add member  x revoke  1-6 tabs  g projects  r refresh  w role  q quit"
 	case 4:
-		return "j/k move  1-6 tabs  r refresh  g project  w role  : jump  q quit"
+		return "j/k move  1-6 tabs  g projects  r refresh  w role  : jump  q quit"
 	case 5:
-		return "j/k move  e export CSV  1-6 tabs  r refresh  w role  : jump  q quit"
+		return "j/k move  e export CSV  1-6 tabs  g projects  r refresh  w role  : jump  q quit"
 	default:
-		return "j/k move  1-6 tabs  r refresh  w role  : jump  q quit"
+		return "j/k move  1-6 tabs  g projects  r refresh  w role  : jump  q quit"
 	}
 }
 

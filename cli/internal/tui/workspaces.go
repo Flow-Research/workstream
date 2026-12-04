@@ -60,6 +60,7 @@ type workspaceResponse struct {
 	details       []string
 	body          string
 	pmDash        *pmDashboardData
+	pmGuideDetail *pmGuideControlData
 	reviewLeaseID string
 	reviewQueueID string
 	err           error
@@ -74,6 +75,8 @@ type workspaceState struct {
 	body          string
 	pmDash        *pmDashboardData
 	pmTaskFilter  string
+	pmGuideID     string
+	pmGuideDetail *pmGuideControlData
 	reviewLeaseID string
 	reviewQueueID string
 	loading       bool
@@ -165,6 +168,10 @@ func (m *Model) fetchWorkspace(w workspace, tabIdx int) tea.Cmd {
 	m.ws.selected = 0
 	m.ws.body = ""
 	m.ws.pmDash = nil
+	m.ws.pmGuideDetail = nil
+	if w != wsManage || tabIdx != 2 {
+		m.ws.pmGuideID = ""
+	}
 	gen := m.generation
 	project := m.project
 	client := m.client
@@ -390,6 +397,7 @@ func (m *Model) receiveWorkspace(msg workspaceResponse) tea.Cmd {
 	m.ws.details = msg.details
 	m.ws.body = msg.body
 	m.ws.pmDash = msg.pmDash
+	m.ws.pmGuideDetail = msg.pmGuideDetail
 	m.ws.reviewLeaseID = msg.reviewLeaseID
 	m.ws.reviewQueueID = msg.reviewQueueID
 	m.ws.selected = 0
@@ -434,9 +442,31 @@ func (m *Model) workspaceKey(key tea.KeyPressMsg) tea.Cmd {
 			switch m.ws.tabIdx {
 			case 0, 1:
 				m.openCreateTaskFlow()
+			case 2:
+				m.openCreateGuideFlow()
 			case 3:
 				m.openAddMemberFlow()
 			}
+		}
+	case "u":
+		if m.ws.active == wsManage && m.ws.tabIdx == 2 {
+			m.openUploadGuideDocFlow()
+		}
+	case "s":
+		if m.ws.active == wsManage && m.ws.tabIdx == 2 {
+			m.openRunGuideSetupFlow()
+		}
+	case "v":
+		if m.ws.active == wsManage && m.ws.tabIdx == 2 {
+			m.openConfigReviewPolicyFlow()
+		}
+	case "i":
+		if m.ws.active == wsManage && m.ws.tabIdx == 2 {
+			return m.openInspectGuideBundleFlow()
+		}
+	case "o":
+		if m.ws.active == wsManage && m.ws.tabIdx == 2 {
+			m.openApprovePrePolicyFlow()
 		}
 	case "p":
 		if m.ws.active == wsManage {
@@ -459,7 +489,9 @@ func (m *Model) workspaceKey(key tea.KeyPressMsg) tea.Cmd {
 			return m.exportProjectContributionsCSV()
 		}
 	case "x":
-		if m.ws.active == wsManage && m.ws.tabIdx == 3 {
+		if m.ws.active == wsManage && m.ws.tabIdx == 2 {
+			m.openConfigRevisionPolicyFlow()
+		} else if m.ws.active == wsManage && m.ws.tabIdx == 3 {
 			m.openRevokeMemberFlow()
 		} else {
 			m.openReviewReleaseFlow()
@@ -481,6 +513,17 @@ func (m *Model) workspaceKey(key tea.KeyPressMsg) tea.Cmd {
 	case "pgdown", "pgup":
 		return m.scroll(k)
 	case "enter":
+		// Pressing Enter on Manage Projects picker selects that project and opens PM Dashboard.
+		if m.ws.active == wsManage && m.project == "" && m.ws.selected >= 0 && m.ws.selected < len(m.ws.rows) {
+			chosen := m.ws.rows[m.ws.selected]
+			m.project, m.projectName = chosen.id, chosen.title
+			return m.fetchWorkspace(wsManage, 0)
+		}
+		// Pressing Enter on Manage -> Guides opens the Guide Setup Control Center.
+		if m.ws.active == wsManage && m.ws.tabIdx == 2 && m.ws.pmGuideID == "" && m.ws.selected >= 0 && m.ws.selected < len(m.ws.rows) {
+			m.ws.pmGuideID = m.ws.rows[m.ws.selected].id
+			return m.fetchWorkspace(wsManage, 2)
+		}
 		// Pressing Enter on an Admin -> Projects row selects that project for Manage/Finance/Work.
 		if m.ws.active == wsAdmin && m.ws.tabIdx == 0 && m.ws.selected >= 0 && m.ws.selected < len(m.ws.rows) {
 			chosen := m.ws.rows[m.ws.selected]
@@ -488,6 +531,11 @@ func (m *Model) workspaceKey(key tea.KeyPressMsg) tea.Cmd {
 			return m.switchWorkspace(wsManage)
 		}
 	case "esc":
+		if m.ws.active == wsManage && m.ws.tabIdx == 2 && m.ws.pmGuideID != "" {
+			m.ws.pmGuideID = ""
+			m.ws.pmGuideDetail = nil
+			return m.fetchWorkspace(wsManage, 2)
+		}
 		return m.switchWorkspace(wsWork)
 	}
 	return nil
@@ -502,6 +550,9 @@ func (m *Model) workspaceBody() string {
 	}
 	if m.ws.active == wsManage && m.ws.tabIdx == 0 && m.ws.pmDash != nil {
 		return m.renderPMDashboard(max(40, m.width-2))
+	}
+	if m.ws.active == wsManage && m.ws.tabIdx == 2 && m.ws.pmGuideDetail != nil {
+		return m.renderPMGuideControlCenter(max(40, m.width-2))
 	}
 	if len(m.ws.details) > 0 && m.ws.selected >= 0 && m.ws.selected < len(m.ws.details) {
 		return m.ws.details[m.ws.selected]

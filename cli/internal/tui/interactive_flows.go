@@ -54,6 +54,14 @@ const (
 	flowRetryChecker
 	flowCreateProject
 	flowCreateTask
+	flowCreateGuide
+	flowUploadGuideDoc
+	flowRunGuideSetup
+	flowConfigReviewPolicy
+	flowConfigRevisionPolicy
+	flowInspectGuideBundle
+	flowApprovePrePolicy
+	flowActivateGuide
 	flowAddMember
 	flowRevokeMember
 	flowGuideReadiness
@@ -161,8 +169,12 @@ func (m *Model) openWorkspaceAction() tea.Cmd {
 				secondaryID: m.project,
 				idemKey:     newUUIDv4(),
 			}
-		} else if m.ws.tabIdx == 2 && m.ws.selected >= 0 && m.ws.selected < len(m.ws.rows) {
-			return m.openGuideReadinessFlow(m.ws.rows[m.ws.selected].id)
+		} else if m.ws.tabIdx == 2 && m.activeGuideID() != "" {
+			if _, ok := m.client.(pmGuideActivateClient); ok {
+				m.openActivateGuideFlow()
+				return nil
+			}
+			return m.openGuideReadinessFlow(m.activeGuideID())
 		}
 	case wsAdmin:
 		if m.ws.tabIdx == 3 && m.ws.selected >= 0 && m.ws.selected < len(m.ws.rows) {
@@ -380,6 +392,28 @@ func (m *Model) flowKey(key tea.KeyPressMsg) tea.Cmd {
 				} else {
 					m.flow.decision = "submitter"
 				}
+			case flowCreateGuide:
+				switch m.flow.decision {
+				case "text/markdown":
+					m.flow.decision = "application/pdf"
+				case "application/pdf":
+					m.flow.decision = "text/plain"
+				default:
+					m.flow.decision = "text/markdown"
+				}
+			case flowRunGuideSetup:
+				if m.flow.decision == "assistant" {
+					m.flow.decision = "manager_authored"
+				} else {
+					m.flow.decision = "assistant"
+				}
+				m.flow.inputValue = m.flow.decision
+			case flowConfigReviewPolicy:
+				if m.flow.decision == "human_review=true" {
+					m.flow.decision = "human_review=false"
+				} else {
+					m.flow.decision = "human_review=true"
+				}
 			}
 			return nil
 		case "enter":
@@ -452,7 +486,22 @@ func (m *Model) validateFlowInput() error {
 		if info.Size() > api.MaxSubmissionZipBytes {
 			return errors.New("ZIP exceeds maximum allowed size")
 		}
-	case flowRetryChecker, flowReviewRelease, flowReviewDecide, flowCreateProject, flowCreateTask, flowAddMember, flowRevokeMember:
+	case flowUploadGuideDoc, flowApprovePrePolicy:
+		if val == "" {
+			return errors.New("enter a path to a regular file")
+		}
+		info, err := os.Stat(val)
+		if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 {
+			return errors.New("file must exist and be a non-empty regular file")
+		}
+	case flowActivateGuide:
+		if val != "" {
+			info, err := os.Stat(val)
+			if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 {
+				return errors.New("activation JSON file must exist and be non-empty")
+			}
+		}
+	case flowRetryChecker, flowReviewRelease, flowReviewDecide, flowCreateProject, flowCreateTask, flowCreateGuide, flowAddMember, flowRevokeMember:
 		if val == "" {
 			return errors.New("a short text value is required")
 		}
@@ -496,6 +545,9 @@ func (m *Model) dispatchFlow() tea.Cmd {
 				msg = flowResponseMsg{kind: f.kind, err: &api.Failure{Code: "request_failed", OutcomeUnknown: true}, unknown: true}
 			}
 		}()
+		if res, handled := dispatchGuideFlow(ctx, client, f); handled {
+			return res
+		}
 		switch f.kind {
 		case flowSubmitZip:
 			sc := client.(submissionClient)
@@ -738,6 +790,12 @@ func (m *Model) renderFlowModal() string {
 			lines = append(lines, styles.heading.Render("Task Size: "+m.flow.decision)+"  "+styles.muted.Render("(Tab to cycle)"))
 		case flowAddMember:
 			lines = append(lines, styles.heading.Render("Project Role: "+m.flow.decision)+"  "+styles.muted.Render("(Tab to cycle)"))
+		case flowCreateGuide:
+			lines = append(lines, styles.heading.Render("Document Media Type: "+m.flow.decision)+"  "+styles.muted.Render("(Tab to cycle)"))
+		case flowRunGuideSetup:
+			lines = append(lines, styles.heading.Render("Setup Mode: "+m.flow.decision)+"  "+styles.muted.Render("(Tab to cycle)"))
+		case flowConfigReviewPolicy:
+			lines = append(lines, styles.heading.Render("Review Mode: "+m.flow.decision)+"  "+styles.muted.Render("(Tab to toggle)"))
 		}
 		lines = append(lines,
 			styles.secondary.Render(m.flow.inputLabel),
