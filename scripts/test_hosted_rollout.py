@@ -65,7 +65,7 @@ class HostedRolloutTests(unittest.TestCase):
         )
         self.assertEqual(updates, {"WORKSTREAM_BACKEND_IMAGE": BACKEND_DIGEST})
 
-    def test_rollout_from_ghcr_resolves_digests_and_runs_health_check(self) -> None:
+    def test_rollout_pulls_explicit_digests_and_runs_health_check(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             compose_py = root / "deploy" / "hosted" / "compose.py"
@@ -90,22 +90,12 @@ class HostedRolloutTests(unittest.TestCase):
             def fake_runner(argv: list[str], *, cwd: Path | None = None) -> None:
                 commands.append(argv)
 
-            def fake_capturer(argv: list[str], *, cwd: Path | None = None) -> str:
-                if argv[:2] == ["git", "-C"]:
-                    return "abcdef1234567890abcdef1234567890abcdef12"
-                tag = argv[-1]
-                if "backend:" in tag:
-                    return BACKEND_DIGEST
-                if "mcp:" in tag:
-                    return MCP_DIGEST
-                raise AssertionError(f"unexpected inspect tag: {tag}")
-
             rollout_mod.rollout(
                 env_file=env_file,
                 source_dir=root,
-                from_ghcr=True,
+                backend_image=BACKEND_DIGEST,
+                mcp_image=MCP_DIGEST,
                 runner=fake_runner,
-                capturer=fake_capturer,
                 health_checker=health_ports.append,
             )
 
@@ -121,8 +111,8 @@ class HostedRolloutTests(unittest.TestCase):
             self.assertEqual(
                 pulled,
                 [
-                    ["docker", "pull", "ghcr.io/flow-research/workstream/backend:sha-abcdef123456"],
-                    ["docker", "pull", "ghcr.io/flow-research/workstream/mcp:sha-abcdef123456"],
+                    ["docker", "pull", BACKEND_DIGEST],
+                    ["docker", "pull", MCP_DIGEST],
                 ],
             )
             compose_cmds = [cmd[4:] for cmd in commands if cmd[:2] != ["docker", "pull"]]

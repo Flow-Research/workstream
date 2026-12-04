@@ -12,9 +12,13 @@ Prevent ad hoc workstation image builds or host-local registry pushes during hos
 
 - Allowed files:
   - `AGENTS.md`
+  - `deploy/hosted/rollout.py`
+  - `deploy/hosted/OPERATIONS_RUNBOOK.md`
+  - `deploy/hosted/README.md`
+  - `scripts/test_hosted_rollout.py`
   - `.commitrail/changes/hosted-deploy-ghcr-rule.md`
 - Prohibited changes:
-  - No runtime, infrastructure, workflow, or test changes.
+  - No runtime API, database, or workflow changes.
 
 ## Acceptance criteria
 

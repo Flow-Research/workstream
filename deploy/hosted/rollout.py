@@ -136,49 +136,18 @@ def _check_health(port: str) -> None:
         raise RolloutError(f"healthcheck failed for {url}: {exc}") from exc
 
 
-def resolve_ghcr_digests(
-    *,
-    source_dir: Path,
-    current_env: dict[str, str],
-    registry_prefix: str = DEFAULT_GHCR_PREFIX,
-    commit: str | None = None,
-    runner=_run,
-    capturer=_capture,
-) -> tuple[str, str | None]:
-    """Pull sha-<commit> tags from GHCR and return immutable @sha256: digests."""
-    resolved_commit = (commit or capturer(["git", "-C", str(source_dir), "rev-parse", "HEAD"])).lower()
-    if not _COMMIT_RE.fullmatch(resolved_commit):
-        raise RolloutError(f"invalid commit SHA: {resolved_commit!r}")
-    short_sha = resolved_commit[:12]
-    prefix = registry_prefix.rstrip("/")
-
-    def pull_and_digest(repo_name: str) -> str:
-        tag = f"{prefix}/{repo_name}:sha-{short_sha}"
-        runner(["docker", "pull", tag])
-        digest = capturer(["docker", "inspect", "--format", "{{index .RepoDigests 0}}", tag])
-        return validate_digest_image(repo_name, digest)
-
-    backend_digest = pull_and_digest("backend")
-    mcp_digest = pull_and_digest("mcp") if current_env.get("WORKSTREAM_MCP_IMAGE") else None
-    return backend_digest, mcp_digest
-
-
 def rollout(
     *,
     env_file: Path,
     source_dir: Path,
     backend_image: str | None = None,
     mcp_image: str | None = None,
-    from_ghcr: bool = False,
-    registry_prefix: str = DEFAULT_GHCR_PREFIX,
-    commit: str | None = None,
     dry_run: bool = False,
     allow_post_migration_rollback: bool = False,
     runner=_run,
-    capturer=_capture,
     health_checker=_check_health,
 ) -> dict[str, str]:
-    """Pull images, update release.env, migrate, restart safely, and roll back when schema-safe."""
+    """Pull digest-pinned images, update release.env, migrate, restart safely, and roll back when schema-safe."""
     env_file = env_file.resolve()
     source_dir = source_dir.resolve()
     if not env_file.is_file():
@@ -190,17 +159,8 @@ def rollout(
     original_text = env_file.read_text(encoding="utf-8")
     current_env = parse_env_map(original_text)
 
-    if from_ghcr:
-        backend_image, mcp_image = resolve_ghcr_digests(
-            source_dir=source_dir,
-            current_env=current_env,
-            registry_prefix=registry_prefix,
-            commit=commit,
-            runner=runner,
-            capturer=capturer,
-        )
-    elif not backend_image:
-        raise RolloutError("provide either --from-ghcr or --backend-image")
+    if not backend_image:
+        raise RolloutError("provide digest-pinned --backend-image (and --mcp-image when configured)")
 
     updates = compute_image_updates(
         current_env,
@@ -211,9 +171,8 @@ def rollout(
     if dry_run:
         return updates
 
-    if not from_ghcr:
-        for image in sorted(set(updates.values())):
-            runner(["docker", "pull", image])
+    for image in sorted(set(updates.values())):
+        runner(["docker", "pull", image])
 
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     backup_path = env_file.with_name(f"{env_file.name}.bak.{timestamp}")
@@ -256,10 +215,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--env-file", required=True, type=Path)
     parser.add_argument("--source-dir", required=True, type=Path)
-    parser.add_argument("--from-ghcr", action="store_true")
-    parser.add_argument("--registry-prefix", default=DEFAULT_GHCR_PREFIX)
-    parser.add_argument("--commit", default=None)
-    parser.add_argument("--backend-image", default=None)
+    parser.add_argument("--backend-image", required=True)
     parser.add_argument("--mcp-image", default=None)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument(
@@ -278,9 +234,6 @@ def main(argv: list[str] | None = None) -> int:
             source_dir=args.source_dir,
             backend_image=args.backend_image,
             mcp_image=args.mcp_image,
-            from_ghcr=args.from_ghcr,
-            registry_prefix=args.registry_prefix,
-            commit=args.commit,
             dry_run=args.dry_run,
             allow_post_migration_rollback=args.allow_post_migration_rollback,
         )

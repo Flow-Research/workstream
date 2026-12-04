@@ -167,17 +167,25 @@ definition or ownership boundary of Workstream.
   discovery, generic service locators, concrete-adapter imports in product
   services, compatibility aliases, fallback constructors, or dual factory
   paths.
-- Hosted deployments MUST deploy from merged `main` using the CI-built,
-  digest-pinned GHCR images published by `.github/workflows/deploy-hosted.yml`
+- Hosted deployments MUST deploy Workstream-built release images from merged
+  `main` using the CI-built, digest-pinned GHCR images published by
+  `.github/workflows/deploy-hosted.yml`
   (`ghcr.io/flow-research/workstream/backend@sha256:...` and
   `ghcr.io/flow-research/workstream/mcp@sha256:...`). Always pull `origin/main`
   (and verify the exact merged `main` commit SHA and its completed
-  `Publish Hosted Release Images` workflow run), pull ONLY those digest-pinned
-  GHCR images on the server, pin them in `/etc/workstream/release.env`, take a
-  pre-deploy backup, run `deploy/hosted/compose.py --env-file /etc/workstream/release.env migrate`,
-  and roll out with `deploy/hosted/compose.py --env-file /etc/workstream/release.env up --detach --wait`.
+  `Publish Hosted Release Images` workflow run), pull ONLY those immutable
+  `@sha256:` GHCR digests on the server (never mutable tags), pin them in
+  `/etc/workstream/release.env` via `deploy/hosted/rollout.py --backend-image ... --mcp-image ...`,
+  take a pre-deploy backup, run
+  `deploy/hosted/compose.py --env-file /etc/workstream/release.env migrate`,
+  and roll out with
+  `deploy/hosted/compose.py --env-file /etc/workstream/release.env up --detach --wait`.
   Never build production release images on a local workstation or tunnel/push
-  them into a host-local registry (`127.0.0.1:5000`).
+  them into a host-local registry (`127.0.0.1:5000`). Third-party dependency
+  images required by the optional local-data profile (`WORKSTREAM_POSTGRES_IMAGE`
+  and `WORKSTREAM_REDIS_IMAGE`) are exempt from the GHCR-only restriction, but
+  MUST still use reviewed `@sha256:` digests from their official upstream
+  registries.
 - Every non-trivial task starts with the smallest useful Commitrail record: one
   combined change record for meaningful bounded work, plus one concise
   initiative overview only for multi-PR work.

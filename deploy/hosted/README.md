@@ -725,18 +725,20 @@ project checker images remain in their own project/runner registry (such as AWS
 ECR).
 
 When you are ready to roll out a merged `main` commit on your hosted app server,
-run one command on the host:
+copy the immutable `@sha256:` digests from the completed `Publish Hosted Release Images`
+workflow run and run one command on the host:
 
 ```bash
 cd /opt/workstream/source && git fetch origin main && git checkout --detach origin/main && \
   python3 deploy/hosted/rollout.py \
     --env-file /etc/workstream/release.env \
     --source-dir /opt/workstream/source \
-    --from-ghcr
+    --backend-image ghcr.io/flow-research/workstream/backend@sha256:<64-hex> \
+    --mcp-image ghcr.io/flow-research/workstream/mcp@sha256:<64-hex>
 ```
 
-`rollout.py` pulls the commit's GHCR images, resolves their exact immutable
-`@sha256:...` digests, backs up `/etc/workstream/release.env`, atomically
-updates only active image digest lines, runs `compose.py migrate -> stop -> up --detach --wait`,
-and verifies `GET /api/v1/health` — automatically restoring the backup and
-running `compose.py resume` if migration, startup, or healthcheck fails.
+`rollout.py` pulls only the exact immutable `@sha256:...` GHCR image digests,
+backs up `/etc/workstream/release.env`, atomically updates only active image
+digest lines, runs `compose.py migrate -> stop -> up --detach --wait`, and
+verifies `GET /api/v1/health` — automatically restoring the backup and running
+`compose.py resume` if migration, startup, or healthcheck fails.
