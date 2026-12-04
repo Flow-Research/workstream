@@ -135,7 +135,8 @@ async def get_registry_registration(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> AsyncIterator[CheckerRegistryOperation]:
     """Bind a registration key to AUTH correlation and one root transaction."""
-    # Probe live runner image cache strictly outside the DB transaction/locks.
+    # Close any open actor-lookup transaction before outbound mTLS runner probes.
+    await session.rollback()
     cached_image_digests, runner_unavailable = await probe_runner_image_digests(
         request.app.state.settings
     )

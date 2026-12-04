@@ -78,6 +78,7 @@ class ProjectGuideReadOperation:
         if self._settings is not None:
             from app.adapters.checkers import probe_runner_image_digests
 
+            await self._runner.rollback()
             cached_image_digests, runner_unavailable = await probe_runner_image_digests(
                 self._settings
             )

@@ -426,17 +426,25 @@ def _validate_requirement_id_against_input_schema(
     entry: ExternalCheckerRegistryEntry,
 ) -> None:
     """Validate requirement_id against input_schema when it constrains requirement_id."""
-    properties = entry.input_schema.document.get("properties")
-    if not isinstance(properties, dict):
+    document = entry.input_schema.document
+    properties = document.get("properties")
+    if not isinstance(properties, dict) or "requirement_id" not in properties:
         return
-    req_schema = properties.get("requirement_id")
+    req_schema = properties["requirement_id"]
+    if req_schema is False:
+        raise ExternalCheckerPolicyError(
+            "selected requirement_id does not satisfy checker input_schema"
+        )
     if not isinstance(req_schema, dict):
         return
     from jsonschema import Draft202012Validator, ValidationError as JsonSchemaValidationError
+    from referencing.exceptions import Unresolvable
 
+    # Preserve root $defs / definitions so local JSON Pointer $ref resolves safely.
+    validator = Draft202012Validator(document).evolve(schema=req_schema)
     try:
-        Draft202012Validator(req_schema).validate(requirement_id)
-    except JsonSchemaValidationError as exc:
+        validator.validate(requirement_id)
+    except (JsonSchemaValidationError, Unresolvable) as exc:
         raise ExternalCheckerPolicyError(
             "selected requirement_id does not satisfy checker input_schema"
         ) from exc

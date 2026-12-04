@@ -63,7 +63,7 @@ Register separate `pre_submit` and `post_submit` entries with
   `runner-images`.
 - Pin `configuration_schema` to the exact configuration object the checker
   expects.
-- Pin `input_schema.properties.requirement_id` whenever the checker validates
+- Pin `input_schema.document.properties.requirement_id` whenever the checker validates
   `request["input"]["requirement_id"]`.
 - Supply a caller-owned `Idempotency-Key` UUID for safe replay.
 
@@ -94,7 +94,7 @@ committing the entry:
 **Fail-closed `approve-pre` gates:**
 
 - Every attached `requirement_id` is validated against the registry entry's
-  `input_schema.properties.requirement_id` (Draft 2020-12 JSON Schema). A
+  `input_schema.document.properties.requirement_id` (Draft 2020-12 JSON Schema). A
   mismatch (such as omitting a required `terminal.pre.` prefix) is rejected
   immediately instead of failing later at submission time.
 - Every attached `configuration` is validated against `configuration_schema`.
@@ -129,6 +129,6 @@ publish tasks, and issue project-scoped `submitter` grants to contributors.
 | Failure | Cause | Fix |
 | --- | --- | --- |
 | `422 external_checker_image_not_cached` on registration | `image_digest` is not cached on any healthy runner | Call `GET /api/v1/operations/external-checker-registry/runner-images`, cache the missing digest on the runner, or register the exact cached digest. |
-| `422 approval_blocked` on `approve-pre` | `requirement_id` violates `input_schema.properties.requirement_id`, `configuration` violates `configuration_schema`, or the attached image is not cached on a healthy runner | Inspect the registry entry's `input_schema` and `configuration_schema`, match `requirement_id` and `configuration` exactly, and confirm runner cache availability. |
+| `409 approval_blocked` on `approve-pre` | `requirement_id` violates `input_schema.document.properties.requirement_id`, `configuration` violates `configuration_schema`, or the attached image is not cached on a healthy runner | Inspect the registry entry's `input_schema` and `configuration_schema`, match `requirement_id` and `configuration` exactly, and confirm runner cache availability. |
 | `checker_image_not_cached` or `checker_runner_unavailable` in `readiness` / `activate` | Runner image was evicted/missing or runner node is down/draining | Restore runner health or cache the locked digest on the runner before activating. |
 | `404 proposal_unavailable` on guide setup/proposal | Caller lacks an exact project-scoped `project_manager` grant | Have an `access_administrator` issue an exact project-scoped `project_manager` grant on that project. |
