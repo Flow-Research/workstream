@@ -187,6 +187,9 @@ def project_guide_document_scope_port(session: AsyncSession) -> ProjectGuideDocu
 def project_guide_proposal_service(
     session: AsyncSession,
     authorization: GuideProposalAuthorizationPort,
+    *,
+    cached_image_digests: frozenset[str] | None = None,
+    runner_unavailable: bool = False,
 ) -> GuideProposalOperationsPort[ActorIdentityFacts]:
     """Compose the sole proposal owner with explicit authority."""
     from app.adapters.checkers import external_checker_registry_reader, model_profile_reader
@@ -197,6 +200,8 @@ def project_guide_proposal_service(
         authorization,
         external_checker_registry_reader(session),
         model_profile_reader(session),
+        cached_image_digests=cached_image_digests,
+        runner_unavailable=runner_unavailable,
     )
 
 
@@ -269,6 +274,8 @@ def project_guide_activation_port(
     *,
     contribution: GuideContributionPolicyPort,
     authorization: GuideActivationAuthorizationPort | None = None,
+    cached_image_digests: frozenset[str] | None = None,
+    runner_unavailable: bool = False,
 ) -> GuideActivationPort[ActorIdentityFacts]:
     """Compose canonical activation with explicit CON validation and authority."""
     from app.adapters.checkers import external_checker_registry_reader, model_profile_reader
@@ -280,6 +287,8 @@ def project_guide_activation_port(
         authorization=authorization,
         registry=external_checker_registry_reader(session),
         profiles=model_profile_reader(session),
+        cached_image_digests=cached_image_digests,
+        runner_unavailable=runner_unavailable,
     )
 
 

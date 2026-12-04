@@ -54,12 +54,23 @@ async def get_proposal_request(
     context = _authorization_context(resolved, request_id, correlation_id)
     actor = await get_authorization_actor_identity(resolved)
     await session.rollback()
+    cached_image_digests: frozenset[str] | None = None
+    runner_unavailable = False
+    if request.method == "POST" and request.url.path.endswith("/pre-submission-approval"):
+        from app.adapters.checkers import probe_runner_image_digests
+
+        cached_image_digests, runner_unavailable = await probe_runner_image_digests(
+            request.app.state.settings
+        )
     try:
         async with session.begin():
             yield ProposalRequest(
                 session,
                 project_guide_proposal_service(
-                    session, guide_proposal_authorization(session, context)
+                    session,
+                    guide_proposal_authorization(session, context),
+                    cached_image_digests=cached_image_digests,
+                    runner_unavailable=runner_unavailable,
                 ),
                 actor,
                 request_id,

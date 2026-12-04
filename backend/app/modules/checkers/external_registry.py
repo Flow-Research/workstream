@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.identifiers import new_record_id
 from app.modules.checkers.api.external import (
+    ExternalCheckerImageNotCached,
     ExternalCheckerRegistrationAuthorityFacts,
     ExternalCheckerRegistrationAuthorityPort,
     ExternalCheckerRegistrationCommand,
@@ -219,7 +220,11 @@ class ExternalCheckerRegistryService:
             raise ExternalCheckerRegistryUnavailable("external_checker_registry_unavailable")
 
     async def register(
-        self, command: ExternalCheckerRegistrationCommand
+        self,
+        command: ExternalCheckerRegistrationCommand,
+        *,
+        cached_image_digests: frozenset[str] | None = None,
+        runner_unavailable: bool = False,
     ) -> ExternalCheckerRegistryEntry:
         """Authorize, publish or exactly replay one immutable registry entry."""
         self._require_root_transaction()
@@ -284,6 +289,17 @@ class ExternalCheckerRegistryService:
                 )
             if replay is not None:
                 return _row_entry(replay)
+            if runner_unavailable:
+                raise ExternalCheckerRegistryUnavailable(
+                    "external_checker_registry_unavailable"
+                )
+            if (
+                cached_image_digests is not None
+                and command.spec.image_digest not in cached_image_digests
+            ):
+                raise ExternalCheckerImageNotCached(
+                    "external_checker_image_not_cached"
+                )
             spec = command.spec
             row = ExternalCheckerRegistryEntryRecord(
                 id=registry_entry_id,

@@ -12,6 +12,7 @@ from app.interfaces.external_checker_execution import (
     ExternalCheckerExecutionResponse,
     ExternalCheckerMaterialGrant,
     ExternalCheckerModelGrant,
+    ExternalCheckerRunnerInventoryPort,
     ExternalCheckerServiceHealth,
 )
 from workstream_external_services import (
@@ -224,6 +225,29 @@ class _ConfiguredExternalCheckerExecution:
     async def health(self) -> ExternalCheckerServiceHealth:
         """Resolve the sole provider before checking runtime readiness."""
         return await self._resolve().health()
+
+
+def configured_runner_inventory(settings) -> ExternalCheckerRunnerInventoryPort | None:
+    """Return the read-only runner inventory port when remote runners are configured."""
+    if settings.external_runner_endpoints is None:
+        return None
+    return configured_external_checker_execution_factory(settings).create(
+        EXTERNAL_CHECKER_PROVIDER_KEY
+    )
+
+
+async def probe_runner_image_digests(
+    settings,
+) -> tuple[frozenset[str] | None, bool]:
+    """Probe cached image digests outside DB locks; returns (digests, unavailable)."""
+    inventory = configured_runner_inventory(settings)
+    if inventory is None:
+        return None, False
+    try:
+        snapshot = await inventory.runner_inventory()
+    except ExternalServiceUnavailableError:
+        return None, True
+    return snapshot.digests, False
 
 
 def configured_forge_facts(settings):

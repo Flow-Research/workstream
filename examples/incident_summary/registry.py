@@ -35,6 +35,7 @@ def _schema(identifier: str, document: dict) -> ExternalCheckerSchema:
 
 def registry_spec(phase: str, image_digest: str) -> ExternalCheckerRegistrySpec:
     stage, check = CHECKS[phase]
+    requirement_id = f"terminal.{phase}.{check}"
     return ExternalCheckerRegistrySpec(
         capability_id="terminal.incident_summary",
         capability_version="v1",
@@ -49,7 +50,14 @@ def registry_spec(phase: str, image_digest: str) -> ExternalCheckerRegistrySpec:
                 "additionalProperties": False,
             },
         ),
-        input_schema=_schema(f"external_checker_{stage}_input", {"type": "object"}),
+        input_schema=_schema(
+            f"external_checker_{stage}_input",
+            {
+                "type": "object",
+                "properties": {"requirement_id": {"const": requirement_id}},
+                "required": ["requirement_id"],
+            },
+        ),
         output_schema=_schema("external_checker_result", {"type": "object"}),
         resources=ExternalCheckerResourceLimits(
             cpu_millis=500,

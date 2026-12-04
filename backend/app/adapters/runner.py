@@ -159,17 +159,25 @@ class RunnerTransport:
             return None
         return RunnerPlacement(endpoint, readiness)
 
+    async def probe_all(self, *, demand: dict[str, object] | None = None) -> tuple[RunnerPlacement, ...]:
+        """Observe authenticated readiness from every healthy, non-draining configured node."""
+        observed = await asyncio.gather(*(self.probe(endpoint, demand=demand) for endpoint in self.endpoints.root))
+        return tuple(
+            placement
+            for placement in observed
+            if placement is not None
+            and not placement.readiness.draining
+            and (demand is None or placement.readiness.fits_admission is True)
+        )
+
     async def select(
         self, claim_key: str, *, qualifies: Callable[[RunnerReadiness], bool],
         demand: dict[str, object] | None = None,
     ) -> RunnerPlacement | None:
         """Pick one qualified node deterministically, independent of probe arrival order."""
-        observed = await asyncio.gather(*(self.probe(endpoint, demand=demand) for endpoint in self.endpoints.root))
+        observed = await self.probe_all(demand=demand)
         return min(
-            (placement for placement in observed if placement is not None
-             and not placement.readiness.draining
-             and (demand is None or placement.readiness.fits_admission is True)
-             and qualifies(placement.readiness)),
+            (placement for placement in observed if qualifies(placement.readiness)),
             key=lambda placement: hashlib.sha256(
                 f"{claim_key}\0{placement.endpoint.server_name}".encode()
             ).digest(),

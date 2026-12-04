@@ -68,6 +68,10 @@ class ExternalCheckerRegistryNotFound(ExternalCheckerRegistryUnavailable):
     """Conceal an absent exact registry identity."""
 
 
+class ExternalCheckerImageNotCached(ExternalCheckerRegistryUnavailable):
+    """Reject registration of an image digest not cached on any healthy runner."""
+
+
 class ExternalCheckerValue(BaseModel):
     """Strict immutable values shared across the registry and execution protocol."""
 
@@ -312,11 +316,34 @@ class ExternalCheckerRegistrationAuthorityPort(Protocol):
         """Authorize disclosure of one exact immutable registry entry."""
 
 
+class ExternalCheckerRunnerImageSummary(ExternalCheckerValue):
+    """One digest-pinned checker image currently cached on a healthy runner."""
+
+    platform_manifest_digest: Sha256
+    config_image_id: Sha256
+
+
+class ExternalCheckerRunnerImagesResponse(ExternalCheckerValue):
+    """Live read-only inventory of cached checker images on configured runners."""
+
+    configured: bool
+    runtime: str | None = None
+    isolation_mode: str | None = None
+    operating_system: str | None = None
+    architecture: str | None = None
+    healthy_runners: int = 0
+    images: tuple[ExternalCheckerRunnerImageSummary, ...] = ()
+
+
 class ExternalCheckerRegistryPort(Protocol):
     """Hidden registry operation; policy and execution owners consume later."""
 
     async def register(
-        self, command: ExternalCheckerRegistrationCommand
+        self,
+        command: ExternalCheckerRegistrationCommand,
+        *,
+        cached_image_digests: frozenset[str] | None = None,
+        runner_unavailable: bool = False,
     ) -> ExternalCheckerRegistryEntry:
         """Publish or exactly replay one immutable authorized entry."""
 
