@@ -14,7 +14,11 @@ from pydantic import SecretStr
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core.config import decode_api_rate_limit_key_secret, get_settings
+from app.core.config import (
+    PRODUCTION_LIKE_ENVIRONMENTS,
+    decode_api_rate_limit_key_secret,
+    get_settings,
+)
 from app.db.session import get_session_factory
 from app.modules.api_controls.repository import ApiRateControlRepository
 
@@ -125,7 +129,7 @@ class RateControlService:
                 )
                 now_mono = time.monotonic()
                 should_prune = (
-                    get_settings().environment == "test"
+                    get_settings().environment not in PRODUCTION_LIKE_ENVIRONMENTS
                     or (now_mono - _LAST_PRUNE_BY_SCOPE.get(control_scope, 0.0))
                     >= PRUNE_INTERVAL_SECONDS
                 )
