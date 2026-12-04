@@ -7,7 +7,6 @@ from dataclasses import dataclass
 import hashlib
 import hmac
 import math
-import time
 from typing import TypeAlias
 
 from pydantic import SecretStr
@@ -35,8 +34,8 @@ RATE_SCOPES = {
 }
 MAX_IDENTITY_BYTES = 4_096
 PRUNE_BATCH_SIZE = 100
-PRUNE_INTERVAL_SECONDS = 30.0
-_LAST_PRUNE_BY_SCOPE: dict[str, float] = {}
+PRUNE_EVERY_N_CONSUMES = 20
+_CONSUME_COUNT_BY_SCOPE: dict[str, int] = {}
 MISSING_DATABASE_ERROR = "WORKSTREAM_DATABASE_URL must be set before database access"
 SessionFactory: TypeAlias = async_sessionmaker[AsyncSession]
 
@@ -127,14 +126,13 @@ class RateControlService:
                 consumed = await repository.consume(
                     control_scope, digest, window_seconds
                 )
-                now_mono = time.monotonic()
+                count = _CONSUME_COUNT_BY_SCOPE.get(control_scope, 0) + 1
+                _CONSUME_COUNT_BY_SCOPE[control_scope] = count
                 should_prune = (
                     get_settings().environment not in PRODUCTION_LIKE_ENVIRONMENTS
-                    or (now_mono - _LAST_PRUNE_BY_SCOPE.get(control_scope, 0.0))
-                    >= PRUNE_INTERVAL_SECONDS
+                    or count % PRUNE_EVERY_N_CONSUMES == 0
                 )
                 if should_prune:
-                    _LAST_PRUNE_BY_SCOPE[control_scope] = now_mono
                     await repository.prune_expired(
                         control_scope, digest, batch_size=PRUNE_BATCH_SIZE
                     )
