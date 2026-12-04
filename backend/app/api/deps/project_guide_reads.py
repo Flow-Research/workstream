@@ -32,11 +32,13 @@ class ProjectGuideReadOperation:
         self, runner: ProjectManagementReadRunner, *,
         guides: ProjectGuideReadPort, activation: GuideActivationReadinessPort,
         contribution: GuideContributionDiscoveryPort, documents: ProjectGuideDocumentContentPort,
+        settings=None,
     ) -> None:
         """Compose the read runner and the owner read ports for one request."""
         self._runner = runner
         self._guides, self._activation = guides, activation
         self._contribution, self._documents = contribution, documents
+        self._settings = settings
 
     async def guides(self, project_id: UUID, *, status: GuideStatus | None, limit: int, cursor: str | None):
         """C1: the project's guides by creation order, optionally by stored status."""
@@ -71,13 +73,28 @@ class ProjectGuideReadOperation:
 
     async def activation_readiness(self, project_id: UUID, guide_id: UUID) -> GuideActivationReadiness:
         """C3: activation's own conditions over the current selections, with no write or authority use."""
+        cached_image_digests: frozenset[str] | None = None
+        runner_unavailable = False
+        if self._settings is not None:
+            from app.adapters.checkers import probe_runner_image_digests
+
+            await self._runner.rollback()
+            cached_image_digests, runner_unavailable = await probe_runner_image_digests(
+                self._settings
+            )
         request = self._runner.request("project.guide.activation_readiness.read", project_id, {}, resource_id=guide_id)
 
         async def read(grant):
             """Readiness for a guide of the project, else the concealed answer."""
             if not await self._guides.guide_in_project(project_id, guide_id):
                 raise await self._runner.conceal()
-            return await self._activation.readiness(project_id, guide_id, contribution=self._contribution)
+            return await self._activation.readiness(
+                project_id,
+                guide_id,
+                contribution=self._contribution,
+                cached_image_digests=cached_image_digests,
+                runner_unavailable=runner_unavailable,
+            )
 
         return await self._runner.run(request, read, faults=_FAULTS)
 
@@ -139,4 +156,5 @@ async def get_project_guide_reads(
         ),
         contribution=GuideContributionPolicyDiscovery(published_contribution_policy_port(session)),
         documents=project_guide_documents_port(session, request.app.state.settings),
+        settings=request.app.state.settings,
     )

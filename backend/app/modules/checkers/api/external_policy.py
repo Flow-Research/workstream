@@ -372,16 +372,22 @@ async def compile_external_checker_policies(
     *,
     project_id: UUID | None = None,
     profiles: ModelProfileReaderPort | None = None,
+    cached_image_digests: frozenset[str] | None = None,
+    runner_unavailable: bool = False,
 ) -> tuple[LockedExternalPreSubmitPolicy, LockedExternalPostSubmitPolicy]:
     """Resolve exact human image attachments, independent of setup suggestions."""
     request = ExternalCheckerPolicyCompileRequest.model_validate(request)
     pre = await _resolve_attachments(
         request.pre_submit_attachments, registry, "pre_submit",
         project_id=project_id, profiles=profiles,
+        cached_image_digests=cached_image_digests,
+        runner_unavailable=runner_unavailable,
     )
     post = await _resolve_attachments(
         request.post_submit_attachments, registry, "post_submit",
         project_id=project_id, profiles=profiles,
+        cached_image_digests=cached_image_digests,
+        runner_unavailable=runner_unavailable,
     )
     return _make_policy(LockedExternalPreSubmitPolicy, pre), _make_policy(
         LockedExternalPostSubmitPolicy, post
@@ -394,10 +400,14 @@ async def compile_external_checker_policy_bundle(
     *,
     project_id: UUID | None = None,
     profiles: ModelProfileReaderPort | None = None,
+    cached_image_digests: frozenset[str] | None = None,
+    runner_unavailable: bool = False,
 ) -> LockedExternalCheckerPolicies:
     """Lock both execution phases into one immutable approval-time value."""
     pre, post = await compile_external_checker_policies(
         request, registry, project_id=project_id, profiles=profiles,
+        cached_image_digests=cached_image_digests,
+        runner_unavailable=runner_unavailable,
     )
     body = {
         "schema_version": "external_checker_policies.v1",
@@ -411,6 +421,35 @@ async def compile_external_checker_policy_bundle(
     )
 
 
+def _validate_requirement_id_against_input_schema(
+    requirement_id: str,
+    entry: ExternalCheckerRegistryEntry,
+) -> None:
+    """Validate requirement_id against input_schema when it constrains requirement_id."""
+    document = entry.input_schema.document
+    properties = document.get("properties")
+    if not isinstance(properties, dict) or "requirement_id" not in properties:
+        return
+    req_schema = properties["requirement_id"]
+    if req_schema is False:
+        raise ExternalCheckerPolicyError(
+            "selected requirement_id does not satisfy checker input_schema"
+        )
+    if not isinstance(req_schema, dict):
+        return
+    from jsonschema import Draft202012Validator, ValidationError as JsonSchemaValidationError
+    from referencing.exceptions import Unresolvable
+
+    # Preserve root $defs / definitions so local JSON Pointer $ref resolves safely.
+    validator = Draft202012Validator(document).evolve(schema=req_schema)
+    try:
+        validator.validate(requirement_id)
+    except (JsonSchemaValidationError, Unresolvable) as exc:
+        raise ExternalCheckerPolicyError(
+            "selected requirement_id does not satisfy checker input_schema"
+        ) from exc
+
+
 async def _resolve_attachments(
     attachments: tuple[ExternalCheckerImageAttachment, ...],
     registry: ExternalCheckerRegistryPort,
@@ -418,6 +457,8 @@ async def _resolve_attachments(
     *,
     project_id: UUID | None,
     profiles: ModelProfileReaderPort | None,
+    cached_image_digests: frozenset[str] | None = None,
+    runner_unavailable: bool = False,
 ) -> tuple[LockedExternalCheckerBinding, ...]:
     from app.modules.checkers.api.external import ExternalCheckerRegistryUnavailable
 
@@ -435,6 +476,13 @@ async def _resolve_attachments(
             or entry.phase != phase
         ):
             raise ExternalCheckerPolicyError("selected checker registry identity or phase mismatch")
+        if runner_unavailable:
+            raise ExternalCheckerPolicyError("checker runner is unavailable to verify image")
+        if cached_image_digests is not None and entry.image_digest not in cached_image_digests:
+            raise ExternalCheckerPolicyError(
+                "selected checker image digest is not cached on any healthy runner"
+            )
+        _validate_requirement_id_against_input_schema(attachment.requirement_id, entry)
         configuration = attachment.configuration
         entry.configuration_schema.validate_instance(configuration)
         validated_evaluation_context_roles(configuration, entry)

@@ -28,6 +28,8 @@ from app.interfaces.external_checker_execution import (
     ExternalCheckerMaterialGrant,
     ExternalCheckerModelGrant,
     ExternalCheckerServiceHealth,
+    RunnerCachedImage,
+    RunnerInventorySnapshot,
 )
 from workstream_external_services import (
     ExternalServiceAdapterIdentity,
@@ -491,6 +493,31 @@ class RemoteTlsExternalCheckerAdapter:
         if placement is None:
             raise ExternalServiceUnavailableError(self._identity)
         return placement.readiness.health
+
+    async def runner_inventory(self) -> RunnerInventorySnapshot:
+        """Return deduplicated cached images from all healthy, non-draining nodes."""
+        placements = await self._transport.probe_all(demand=None)
+        if not placements:
+            raise ExternalServiceUnavailableError(self._identity)
+        by_digest: dict[str, RunnerCachedImage] = {}
+        for placement in placements:
+            for image in placement.readiness.images:
+                by_digest.setdefault(
+                    image.platform_manifest_digest,
+                    RunnerCachedImage(
+                        platform_manifest_digest=image.platform_manifest_digest,
+                        config_image_id=image.config_image_id,
+                    ),
+                )
+        primary = placements[0].readiness.health
+        return RunnerInventorySnapshot(
+            operating_system=primary.operating_system,
+            architecture=primary.architecture,
+            runtime=primary.runtime,
+            isolation_mode=primary.isolation_mode,
+            healthy_runners=len(placements),
+            images=tuple(by_digest[digest] for digest in sorted(by_digest)),
+        )
 
 
 __all__ = (

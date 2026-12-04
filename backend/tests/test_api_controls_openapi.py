@@ -208,6 +208,9 @@ def _check_openapi_sources_and_ops(ns: dict) -> None:
     new_manager_reads |= source_actions.keys()
     registry_actions = {
         "POST /api/v1/operations/external-checker-registry": "checker.registry.register",
+        "GET /api/v1/operations/external-checker-registry/runner-images": (
+            "checker.registry.read"
+        ),
         "GET /api/v1/operations/external-checker-registry/{registry_entry_id}": (
             "checker.registry.read"
         ),
@@ -340,7 +343,7 @@ def _check_openapi_batches_and_models(ns: dict) -> None:
         operation = schema["paths"][path][method.lower()]
         assert operation["x-workstream-action-id"] == action
         assert operation["security"]
-    assert len(route_inventory) == 178
+    assert len(route_inventory) == 179
     contributor_journey_routes = {
         "GET /api/v1/actors/me/assignments/{assignment_id}",
         "GET /api/v1/projects/{project_id}/contributor-guide",
@@ -370,7 +373,7 @@ def _check_openapi_batches_and_models(ns: dict) -> None:
     assert sha256("\n".join(retained_routes).encode()).hexdigest() == (
         "accb5b5b91805552861c5316ab9be81515cef8c892a9e8a5a49d5f223bd69b6a"
     )
-    assert len(protected_inventory) == 175
+    assert len(protected_inventory) == 176
     ns.update(batch_actions=batch_actions, model_actions=model_actions, revision_repair=revision_repair, retained_protected=retained_protected)
 
 

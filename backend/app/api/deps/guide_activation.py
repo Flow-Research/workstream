@@ -43,6 +43,11 @@ async def get_activation_request(
     context = _authorization_context(resolved, request_id, correlation_id)
     actor = await get_authorization_actor_identity(resolved)
     await session.rollback()
+    from app.adapters.checkers import probe_runner_image_digests
+
+    cached_image_digests, runner_unavailable = await probe_runner_image_digests(
+        request.app.state.settings
+    )
     try:
         async with session.begin():
             yield ActivationRequest(
@@ -53,6 +58,8 @@ async def get_activation_request(
                         contribution_policy_validation_port(session)
                     ),
                     authorization=guide_activation_authorization(session, context),
+                    cached_image_digests=cached_image_digests,
+                    runner_unavailable=runner_unavailable,
                 ),
                 actor,
                 request_id,

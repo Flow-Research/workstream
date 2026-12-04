@@ -56,6 +56,8 @@ class GuideActivationService:
         authorization=None,
         registry: ExternalCheckerRegistryPort | None = None,
         profiles: ModelProfileReaderPort | None = None,
+        cached_image_digests: frozenset[str] | None = None,
+        runner_unavailable: bool = False,
     ):
         self.session = session
         self.authorization = authorization
@@ -65,6 +67,8 @@ class GuideActivationService:
         self.post = PostPolicyRepository(session)
         self.registry = registry
         self.profiles = profiles
+        self.cached_image_digests = cached_image_digests
+        self.runner_unavailable = runner_unavailable
 
     async def activate(
         self, command: GuideActivationCommand, *, actor, request_id: UUID
@@ -195,6 +199,8 @@ class GuideActivationService:
         guide_id: UUID,
         *,
         contribution: GuideContributionDiscoveryPort,
+        cached_image_digests: frozenset[str] | None = None,
+        runner_unavailable: bool = False,
     ) -> GuideActivationReadiness:
         """Dry-run activation's own conditions over the current selections.
 
@@ -244,6 +250,12 @@ class GuideActivationService:
                         published.contribution_policy_id,
                         published.contribution_policy_version_id,
                     ),
+                    cached_image_digests=(
+                        self.cached_image_digests
+                        if cached_image_digests is None
+                        else cached_image_digests
+                    ),
+                    runner_unavailable=self.runner_unavailable or runner_unavailable,
                 )
         except GuideProposalError as exc:
             if exc.code not in _PRODUCT_REFUSALS:
@@ -265,6 +277,8 @@ class GuideActivationService:
         *,
         expected: GuideActivationCommand | None,
         contribution_selection: tuple[UUID, UUID] | None,
+        cached_image_digests: frozenset[str] | None = None,
+        runner_unavailable: bool = False,
     ) -> "_CheckedActivation | None":
         """Every activation precondition, in activation's order, shared by activate and readiness.
 
@@ -347,7 +361,20 @@ class GuideActivationService:
                 snapshot_invalid = True
             if snapshot_invalid:
                 conditions.fail("approval_blocked", "source_snapshot_invalid")
-            await self._readiness(conditions, locked, policy, post_custody, review, revision)
+            await self._readiness(
+                conditions,
+                locked,
+                policy,
+                post_custody,
+                review,
+                revision,
+                cached_image_digests=(
+                    self.cached_image_digests
+                    if cached_image_digests is None
+                    else cached_image_digests
+                ),
+                runner_unavailable=self.runner_unavailable or runner_unavailable,
+            )
         contribution = None
         if contribution_selection is None:
             conditions.fail("proposal_stale", "contribution_policy_unpublished")
@@ -364,7 +391,18 @@ class GuideActivationService:
                 contribution = GuideContributionPolicyFacts.model_validate(selected)
         return _CheckedActivation(guide, previous, contribution)
 
-    async def _readiness(self, conditions, locked, policy, post, review, revision):
+    async def _readiness(
+        self,
+        conditions,
+        locked,
+        policy,
+        post,
+        review,
+        revision,
+        *,
+        cached_image_digests: frozenset[str] | None = None,
+        runner_unavailable: bool = False,
+    ):
         """Checker, requirement and approval-chain readiness of the locked approved generation."""
         approval = locked.view.approval_custody
         external = (
@@ -387,7 +425,8 @@ class GuideActivationService:
             )
         except ExternalCheckerPolicyError:
             conditions.fail("approval_blocked", "checker_model_profile_unavailable")
-        for binding in (*policies.pre_submit.entries, *policies.post_submit.entries):
+        bindings = (*policies.pre_submit.entries, *policies.post_submit.entries)
+        for binding in bindings:
             current = await self.registry.read_exact(
                 binding.registry.registry_entry_id,
                 binding.registry.entry_digest,
@@ -395,6 +434,13 @@ class GuideActivationService:
             if current != binding.registry:
                 conditions.fail("approval_blocked", "checker_registry_changed")
                 break
+        if runner_unavailable:
+            conditions.fail("approval_blocked", "checker_runner_unavailable")
+        elif cached_image_digests is not None and any(
+            binding.registry.image_digest not in cached_image_digests
+            for binding in bindings
+        ):
+            conditions.fail("approval_blocked", "checker_image_not_cached")
         try:
             ProjectService(self.session).validate_activation_ready(
                 locked.view.guide,

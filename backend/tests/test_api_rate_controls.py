@@ -1028,6 +1028,9 @@ CHECKER_REGISTRY_RATE_BINDINGS = {
     ("POST", "/operations/external-checker-registry"): {
         enforce_admin_mutation_rate_limit
     },
+    ("GET", "/operations/external-checker-registry/runner-images"): {
+        enforce_authorization_read_rate_limit
+    },
     ("GET", "/operations/external-checker-registry/{registry_entry_id}"): {
         enforce_authorization_read_rate_limit
     },

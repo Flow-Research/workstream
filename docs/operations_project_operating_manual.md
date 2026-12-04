@@ -3,6 +3,7 @@
 ## Purpose
 
 This manual defines how a project runs inside Workstream. It is the practical bridge between a project guide and daily work.
+For the step-by-step Operator and Project Manager workflow to verify cached runner images, register PRE/POST checkers, bind `requirement_id` contracts, and pass readiness/activation gates, see the [Operator and Project Manager checker setup guide](operations_checker_setup_guide.md).
 
 Every project has:
 

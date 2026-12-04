@@ -62,6 +62,8 @@ async def approve_proposal(
     request_id,
     registry: ExternalCheckerRegistryPort,
     profiles: ModelProfileReaderPort | None = None,
+    cached_image_digests: frozenset[str] | None = None,
+    runner_unavailable: bool = False,
 ) -> GuideProposalApprovalReceipt:
     """Compile and persist in the caller transaction after exact authority closes."""
     target = command.target
@@ -106,6 +108,8 @@ async def approve_proposal(
             new_record_id(),
             registry,
             profiles,
+            cached_image_digests=cached_image_digests,
+            runner_unavailable=runner_unavailable,
         )
         receipt = outputs.receipt
         facts = _facts(locator, target, request_digest, receipt, command)
@@ -200,6 +204,9 @@ async def _compile_approval(
     operation_id,
     registry,
     profiles,
+    *,
+    cached_image_digests: frozenset[str] | None = None,
+    runner_unavailable: bool = False,
 ) -> _CompiledApproval:
     target = command.target
     effective_body = ProjectService(session)._merge_effective_submission_artifact_policy(
@@ -215,6 +222,8 @@ async def _compile_approval(
             registry,
             project_id=target.project_id,
             profiles=profiles,
+            cached_image_digests=cached_image_digests,
+            runner_unavailable=runner_unavailable,
         )
     except (ExternalCheckerPolicyError, ValueError) as exc:
         raise GuideProposalError("approval_blocked") from exc

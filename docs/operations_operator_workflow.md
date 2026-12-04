@@ -15,7 +15,9 @@ requirements are public through ARCH-03C5. ARCH-03C6 exposes separate Manager,
 system-Operator and Audit Authority locked-context reads with exact current
 grants. ARCH-03C7 exposes bounded task history only to covered Audit Authority;
 Operator grants do not grant that access. See the
-[capability ledger](roadmap_status.md) for current availability.
+[capability ledger](roadmap_status.md) for current availability and the
+[Operator and Project Manager checker setup guide](operations_checker_setup_guide.md)
+for the end-to-end PRE/POST checker registration and activation workflow.
 
 ## Roles
 

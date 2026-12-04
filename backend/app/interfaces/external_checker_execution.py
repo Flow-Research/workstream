@@ -224,10 +224,45 @@ class ExternalCheckerExecutionAdapter(ExternalServiceAdapter, Protocol):
         """Return current runtime and cache readiness from the service."""
 
 
+@dataclass(frozen=True, slots=True)
+class RunnerCachedImage:
+    """One digest-pinned checker image currently cached on a healthy runner."""
+
+    platform_manifest_digest: str
+    config_image_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class RunnerInventorySnapshot:
+    """Live cached checker image inventory observed from healthy runner nodes."""
+
+    operating_system: str
+    architecture: str
+    runtime: str
+    isolation_mode: str
+    healthy_runners: int
+    images: tuple[RunnerCachedImage, ...]
+
+    @property
+    def digests(self) -> frozenset[str]:
+        """Return the set of cached platform manifest digests."""
+        return frozenset(image.platform_manifest_digest for image in self.images)
+
+
+class ExternalCheckerRunnerInventoryPort(Protocol):
+    """Read-only probe of cached checker images across configured runner nodes."""
+
+    async def runner_inventory(self) -> RunnerInventorySnapshot:
+        """Return live cached image digests or raise ExternalServiceUnavailableError."""
+
+
 __all__ = (
     "ExternalCheckerExecutionAdapter",
+    "ExternalCheckerRunnerInventoryPort",
     "ExternalPreSubmitSourceGrant",
     "MAXIMUM_PRE_SOURCE_CHUNK_BYTES",
+    "RunnerCachedImage",
+    "RunnerInventorySnapshot",
     "ExternalCheckerExecutionOutcomeUnknown",
     "ExternalCheckerExecutionResponse",
     "ExternalCheckerIsolationReceipt",

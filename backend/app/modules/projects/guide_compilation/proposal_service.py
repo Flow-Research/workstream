@@ -46,12 +46,17 @@ class GuideProposalService:
         authorization: GuideProposalAuthorizationPort,
         registry: ExternalCheckerRegistryPort | None = None,
         profiles: ModelProfileReaderPort | None = None,
+        *,
+        cached_image_digests: frozenset[str] | None = None,
+        runner_unavailable: bool = False,
     ) -> None:
         self.session = session
         self.authorization = authorization
         self.repository = GuideProposalRepository(session)
         self.registry = registry
         self.profiles = profiles
+        self.cached_image_digests = cached_image_digests
+        self.runner_unavailable = runner_unavailable
 
     async def review_package(
         self,
@@ -118,6 +123,8 @@ class GuideProposalService:
                 request_id=request_id,
                 registry=self.registry,
                 profiles=self.profiles,
+                cached_image_digests=self.cached_image_digests,
+                runner_unavailable=self.runner_unavailable,
             )
 
     def _require_transaction(self) -> None:

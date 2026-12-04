@@ -577,6 +577,7 @@ CHECKER_DELIVERY_MODULES = (
     "tests/checkers/external/test_postgresql.py",
     "tests/checkers/external/test_public_api.py",
     "tests/checkers/external/test_registry.py",
+    "tests/checkers/external/test_strict_checker_validation.py",
     "tests/checkers/external/test_policy.py",
     "tests/checkers/external/test_selected_post_submit.py",
     "tests/checkers/external/test_forge_locator.py",

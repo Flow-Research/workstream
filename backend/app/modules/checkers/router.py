@@ -14,6 +14,7 @@ from app.api.deps.checker_registry import (
     commit_registry_response,
     get_registry_read,
     get_registry_registration,
+    read_authorized_runner_images,
     require_registry_key,
 )
 from app.core.api_controls import ApiErrorResponse
@@ -53,6 +54,7 @@ from app.modules.checkers.api import (
     ExternalCheckerRegistrationCommand,
     ExternalCheckerRegistryEntry,
     ExternalCheckerRegistrySpec,
+    ExternalCheckerRunnerImagesResponse,
 )
 from app.modules.checkers.api.execution import (
     CheckerRetryPublicResult,
@@ -190,9 +192,28 @@ async def register_external_checker(
             actor_profile_id=operation.actor_profile_id,
             operation_id=operation_id,
             spec=payload,
-        )
+        ),
+        cached_image_digests=operation.cached_image_digests,
+        runner_unavailable=operation.runner_unavailable,
     )
     return await commit_registry_response(operation, response)
+
+
+@router.get(
+    "/operations/external-checker-registry/runner-images",
+    response_model=ExternalCheckerRunnerImagesResponse,
+    dependencies=[Depends(enforce_human_authorization_read)],
+    responses={code: {"model": ApiErrorResponse} for code in (403, 404, 503)},
+    openapi_extra={"x-workstream-action-id": "checker.registry.read"},
+)
+async def read_external_checker_runner_images(
+    response: Annotated[
+        ExternalCheckerRunnerImagesResponse,
+        Depends(read_authorized_runner_images),
+    ],
+) -> ExternalCheckerRunnerImagesResponse:
+    """List live cached checker image digests on healthy configured runners."""
+    return response
 
 
 @router.get(
