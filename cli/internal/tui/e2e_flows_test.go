@@ -21,6 +21,12 @@ type fullFakeClient struct {
 	submitUnknown   bool
 	skippedTask     bool
 	publishedTask   bool
+	createdProject  bool
+	createdTask     bool
+	addedMember     bool
+	revokedMember   bool
+	checkedGuide    bool
+	exportedCSV     bool
 	retriedChecker  bool
 	claimedReview   bool
 	decidedReview   string
@@ -133,6 +139,78 @@ func (f *fullFakeClient) ProjectSummary(_ context.Context, _ string) (api.Result
 func (f *fullFakeClient) PublishTask(_ context.Context, _, selector, _ string, _ *string) (api.Result[api.ManagerTask], error) {
 	f.publishedTask = true
 	return api.Result[api.ManagerTask]{Value: api.ManagerTask{MutationTask: api.MutationTask{ID: selector, Status: "ready"}}}, nil
+}
+
+func (f *fullFakeClient) CreateProject(_ context.Context, input api.ProjectCreate, _ string) (api.Result[api.Project], error) {
+	f.createdProject = true
+	return api.Result[api.Project]{Value: api.Project{ID: projectID, Name: input.Name, Status: "draft"}}, nil
+}
+
+func (f *fullFakeClient) CreateTask(_ context.Context, _ string, body json.RawMessage, _ string) (api.Result[api.ManagerTask], error) {
+	f.createdTask = true
+	var payload struct {
+		Title    string `json:"title"`
+		TaskSize string `json:"task_size"`
+	}
+	_ = json.Unmarshal(body, &payload)
+	return api.Result[api.ManagerTask]{Value: api.ManagerTask{
+		MutationTask: api.MutationTask{ID: taskID, Title: payload.Title, TaskSize: payload.TaskSize, Status: "draft"},
+	}}, nil
+}
+
+func (f *fullFakeClient) ProjectGuides(_ context.Context, _ string, _ api.PageQuery) (api.Result[api.ProjectGuidePage], error) {
+	eff := "2026-12-01T10:00:00Z"
+	return api.Result[api.ProjectGuidePage]{Value: api.ProjectGuidePage{
+		Items: []api.ProjectGuideSummary{
+			{GuideID: "01a23a00-0000-7000-8000-000000000051", Version: "v3", Status: "active", CreatedAt: eff, EffectiveAt: &eff},
+			{GuideID: "01a23a00-0000-7000-8000-000000000052", Version: "v4", Status: "draft", CreatedAt: eff},
+		},
+	}}, nil
+}
+
+func (f *fullFakeClient) GuideActivationReadiness(_ context.Context, _, _ string) (api.Result[api.GuideActivationReadiness], error) {
+	f.checkedGuide = true
+	return api.Result[api.GuideActivationReadiness]{Raw: json.RawMessage(`{"ready":true,"blockers":[]}`)}, nil
+}
+
+func (f *fullFakeClient) ProjectRoles(_ context.Context, _ string, _ int, _, _, _ *string) (api.Result[api.ProjectRolePage], error) {
+	return api.Result[api.ProjectRolePage]{Value: api.ProjectRolePage{
+		Items: []api.ProjectRoleGrant{{
+			ID:             "01a23a00-0000-7000-8000-000000000061",
+			ProjectID:      projectID,
+			ActorProfileID: actorID,
+			Role:           "submitter",
+			Status:         "active",
+			GrantedAt:      "2026-12-01T10:00:00Z",
+			GrantReason:    "Core contributor",
+		}},
+	}}, nil
+}
+
+func (f *fullFakeClient) IssueProjectRole(_ context.Context, _ string, _ json.RawMessage, _ string) (api.Result[api.ProjectRoleReceipt], error) {
+	f.addedMember = true
+	return api.Result[api.ProjectRoleReceipt]{Value: api.ProjectRoleReceipt{
+		ID: "01a23a00-0000-7000-8000-000000000062", ProjectID: projectID, ActorProfileID: actorID, Role: "reviewer", Status: "active", Version: 1,
+	}}, nil
+}
+
+func (f *fullFakeClient) RevokeProjectRole(_ context.Context, _, grant string, _ json.RawMessage, _ string) (api.Result[api.ProjectRoleReceipt], error) {
+	f.revokedMember = true
+	return api.Result[api.ProjectRoleReceipt]{Value: api.ProjectRoleReceipt{
+		ID: grant, ProjectID: projectID, ActorProfileID: actorID, Role: "submitter", Status: "revoked", Version: 2,
+	}}, nil
+}
+
+func (f *fullFakeClient) Contributions(_ context.Context, _ api.ContributionFilters, fn func(json.RawMessage) error) (int, error) {
+	raw := json.RawMessage(`{"contribution_id":"01a23a00-0000-7000-8000-000000000071","project_id":"` + projectID + `","task_id":"` + taskID + `","contributor_id":"` + actorID + `","contribution_type":"accepted_submission","task_title":"Coastal Sensor Audit","recorded_at":"2026-12-02T10:00:00Z","awards":[{"instrument":"money","unit":"USD","quantity":"42.500000000000000000"}]}`)
+	_ = fn(raw)
+	return 1, nil
+}
+
+func (f *fullFakeClient) ContributionCSV(_ context.Context, _ api.ContributionFilters, target *os.File) (int, error) {
+	f.exportedCSV = true
+	_, _ = target.WriteString("contribution_id,task_title\n01a23a00-0000-7000-8000-000000000071,Coastal Sensor Audit\n")
+	return 1, nil
 }
 
 func (f *fullFakeClient) ContributionPolicyVersions(_ context.Context, _ string, _ api.PageQuery) (api.Result[api.ContributionPolicyVersionPage], error) {
@@ -268,7 +346,44 @@ func TestEndToEndAdminManageFinanceAndReviewWorkspaces(t *testing.T) {
 		t.Fatalf("expected Manage workspace for %s, got ws=%v project=%s", projectID, m.ws.active, m.project)
 	}
 
-	// Publish draft task in Manage ('a' -> 's' -> 'y').
+	// Manage opens on Tab 1: Project Dashboard with KPI cards, active guide badge, and award totals!
+	dashView := m.View().Content
+	if !strings.Contains(dashView, "PROJECT DASHBOARD") || !strings.Contains(dashView, "127.500000000000000000") || !strings.Contains(dashView, "Active Guide v3") {
+		t.Fatalf("expected PM Dashboard KPIs and active guide badge, got:\n%s", dashView)
+	}
+
+	// Create New Project from Manage ('p').
+	press(t, m, "p")
+	for _, ch := range "Coastal Lab" {
+		m.Update(tea.KeyPressMsg{Code: ch, Text: string(ch)})
+	}
+	press(t, m, "enter")
+	press(t, m, "s")
+	_, cmd = m.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	runCmd(m, cmd)
+	if !f.createdProject {
+		t.Fatal("expected CreateProject to be dispatched")
+	}
+	press(t, m, "enter")
+
+	// Create Draft Task from Dashboard ('n' + Tab to cycle size).
+	press(t, m, "n")
+	press(t, m, "tab") // medium -> large
+	for _, ch := range "Verify sensor drift" {
+		m.Update(tea.KeyPressMsg{Code: ch, Text: string(ch)})
+	}
+	press(t, m, "enter")
+	press(t, m, "s")
+	_, cmd = m.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	runCmd(m, cmd)
+	if !f.createdTask {
+		t.Fatal("expected CreateTask to be dispatched")
+	}
+	press(t, m, "enter")
+
+	// Tab 2: Tasks -> Publish draft task ('a' -> 's' -> 'y') + cycle status filter ('f').
+	_, cmd = m.Update(tea.KeyPressMsg{Code: '2', Text: "2"})
+	runCmd(m, cmd)
 	press(t, m, "a")
 	press(t, m, "s")
 	_, cmd = m.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
@@ -278,12 +393,58 @@ func TestEndToEndAdminManageFinanceAndReviewWorkspaces(t *testing.T) {
 	}
 	press(t, m, "enter")
 
-	// Check Manage -> Summary (tab 4).
+	// Tab 3: Guides -> Check activation readiness ('a').
+	_, cmd = m.Update(tea.KeyPressMsg{Code: '3', Text: "3"})
+	runCmd(m, cmd)
+	_, cmd = m.Update(tea.KeyPressMsg{Code: 'a', Text: "a"})
+	runCmd(m, cmd)
+	if !f.checkedGuide {
+		t.Fatal("expected GuideActivationReadiness to be dispatched")
+	}
+	press(t, m, "enter")
+
+	// Tab 4: Team -> Add Member ('n' + Tab to reviewer) + Revoke Member ('x').
 	_, cmd = m.Update(tea.KeyPressMsg{Code: '4', Text: "4"})
 	runCmd(m, cmd)
-	if !strings.Contains(m.View().Content, "127.500000000000000000") {
-		t.Fatalf("expected exact award total in Manage Summary, got:\n%s", m.View().Content)
+	press(t, m, "n")
+	press(t, m, "tab") // submitter -> reviewer
+	for _, ch := range "alice@example.com" {
+		m.Update(tea.KeyPressMsg{Code: ch, Text: string(ch)})
 	}
+	press(t, m, "enter")
+	press(t, m, "s")
+	_, cmd = m.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	runCmd(m, cmd)
+	if !f.addedMember {
+		t.Fatal("expected IssueProjectRole to be dispatched")
+	}
+	press(t, m, "enter")
+
+	press(t, m, "x")
+	press(t, m, "enter")
+	press(t, m, "s")
+	_, cmd = m.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	runCmd(m, cmd)
+	if !f.revokedMember {
+		t.Fatal("expected RevokeProjectRole to be dispatched")
+	}
+	press(t, m, "enter")
+
+	// Tab 6: Records -> Verified contributions + Export CSV ('e').
+	origDir, _ := os.Getwd()
+	_ = os.Chdir(t.TempDir())
+	defer func() { _ = os.Chdir(origDir) }()
+	_, cmd = m.Update(tea.KeyPressMsg{Code: '6', Text: "6"})
+	runCmd(m, cmd)
+	if !strings.Contains(m.View().Content, "Coastal Sensor Audit") {
+		t.Fatalf("expected contribution record in Manage Records, got:\n%s", m.View().Content)
+	}
+	_, cmd = m.Update(tea.KeyPressMsg{Code: 'e', Text: "e"})
+	runCmd(m, cmd)
+	if !f.exportedCSV {
+		t.Fatal("expected ContributionCSV to be dispatched")
+	}
+	press(t, m, "enter")
 
 	// Switch to Finance -> Pay Rates.
 	runCmd(m, m.switchWorkspace(wsFinance))

@@ -149,6 +149,9 @@ func (m *Model) renderFooter() string {
 
 func (m *Model) footerText() string {
 	if m.ws.active != wsWork {
+		if m.ws.active == wsManage {
+			return m.manageFooterHints()
+		}
 		if m.ws.active == wsAdmin && m.ws.tabIdx == 0 {
 			return "j/k move  Enter open project  Tab section  w role  r refresh  : jump  q quit"
 		}

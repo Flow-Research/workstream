@@ -59,6 +59,7 @@ type workspaceResponse struct {
 	rows          []row
 	details       []string
 	body          string
+	pmDash        *pmDashboardData
 	reviewLeaseID string
 	reviewQueueID string
 	err           error
@@ -71,6 +72,8 @@ type workspaceState struct {
 	details       []string
 	selected      int
 	body          string
+	pmDash        *pmDashboardData
+	pmTaskFilter  string
 	reviewLeaseID string
 	reviewQueueID string
 	loading       bool
@@ -101,7 +104,7 @@ func (m *Model) workspaceTabs(w workspace) []string {
 	case wsReview:
 		return []string{"Queue"}
 	case wsManage:
-		return []string{"Tasks", "Active Guide", "Submissions", "Summary"}
+		return pmTabs()
 	case wsFinance:
 		return []string{"Pay Rates"}
 	case wsAdmin:
@@ -161,6 +164,7 @@ func (m *Model) fetchWorkspace(w workspace, tabIdx int) tea.Cmd {
 	m.ws.details = nil
 	m.ws.selected = 0
 	m.ws.body = ""
+	m.ws.pmDash = nil
 	gen := m.generation
 	project := m.project
 	client := m.client
@@ -263,76 +267,7 @@ func (m *Model) fetchWorkspace(w workspace, tabIdx int) tea.Cmd {
 			}
 
 		case wsManage:
-			if project == "" {
-				return workspaceResponse{generation: gen, ws: w, tabIdx: tabIdx, body: "Select a project first (press g, or open Admin -> Projects and press Enter)."}
-			}
-			mc, ok := client.(manageClient)
-			if !ok {
-				return workspaceResponse{generation: gen, ws: w, tabIdx: tabIdx, body: "Manage client unavailable."}
-			}
-			switch tabIdx {
-			case 0: // Tasks
-				res, err := mc.Tasks(ctx, project, 50, nil, api.TaskFilters{})
-				if err != nil {
-					return workspaceResponse{generation: gen, ws: w, tabIdx: tabIdx, err: err}
-				}
-				rows := make([]row, 0, len(res.Value.Items))
-				details := make([]string, 0, len(res.Value.Items))
-				for _, t := range res.Value.Items {
-					rows = append(rows, row{id: t.TaskID, task: t.TaskID, project: t.ProjectID, title: t.Title, status: t.Status})
-					details = append(details, fmt.Sprintf(
-						"%s\nStatus: %s\nTask ID: %s\nProject ID: %s\nCreated: %s\nUpdated: %s",
-						t.Title, t.Status, t.TaskID, t.ProjectID, t.CreatedAt, t.UpdatedAt,
-					))
-				}
-				return workspaceResponse{generation: gen, ws: w, tabIdx: tabIdx, rows: rows, details: details}
-			case 1: // Active Guide
-				res, err := mc.ActiveGuide(ctx, project)
-				if err != nil {
-					return workspaceResponse{generation: gen, ws: w, tabIdx: tabIdx, err: err}
-				}
-				return workspaceResponse{generation: gen, ws: w, tabIdx: tabIdx, body: prettyJSON(res.Value)}
-			case 2: // Submissions
-				res, err := mc.ProjectSubmissions(ctx, project, api.ProjectWorkQuery{PageQuery: api.PageQuery{Limit: 50}})
-				if err != nil {
-					return workspaceResponse{generation: gen, ws: w, tabIdx: tabIdx, err: err}
-				}
-				rows := make([]row, 0, len(res.Value.Items))
-				details := make([]string, 0, len(res.Value.Items))
-				for _, s := range res.Value.Items {
-					rows = append(rows, row{id: s.SubmissionID, task: s.TaskID, project: s.ProjectID, title: s.Title, status: s.Status})
-					details = append(details, fmt.Sprintf(
-						"%s\nStatus: %s\nSubmitter: %s\nSubmitted: %s\nSubmission ID: %s\nTask ID: %s",
-						s.Title, s.Status, s.SubmitterActorID, s.SubmittedAt, s.SubmissionID, s.TaskID,
-					))
-				}
-				return workspaceResponse{generation: gen, ws: w, tabIdx: tabIdx, rows: rows, details: details}
-			default: // Summary
-				mmc, ok := client.(manageMutationClient)
-				if !ok {
-					return workspaceResponse{generation: gen, ws: w, tabIdx: tabIdx, body: "Project summary client unavailable."}
-				}
-				res, err := mmc.ProjectSummary(ctx, project)
-				if err != nil {
-					return workspaceResponse{generation: gen, ws: w, tabIdx: tabIdx, err: err}
-				}
-				s := res.Value
-				var sb strings.Builder
-				fmt.Fprintf(&sb, "Project Summary (%s)\n\nAssignments: active=%v  closed=%v\nSubmissions: eval_pending=%v  review_pending=%v  accepted=%v  needs_revision=%v  rejected=%v\n",
-					s.ProjectID, s.Assignments.Active, s.Assignments.Closed,
-					s.Submissions.EvaluationPending, s.Submissions.ReviewPending, s.Submissions.Accepted,
-					s.Submissions.NeedsRevision, s.Submissions.Rejected)
-				if s.CheckerInfrastructureFailures != nil {
-					fmt.Fprintf(&sb, "Checker infrastructure failures: %s\n", s.CheckerInfrastructureFailures.String())
-				}
-				if len(s.AwardTotals) > 0 {
-					sb.WriteString("\nEarned Award Totals (earned, not payment proof):\n")
-					for _, a := range s.AwardTotals {
-						fmt.Fprintf(&sb, "  %s / %s: %s\n", a.Instrument, a.Unit, a.Quantity)
-					}
-				}
-				return workspaceResponse{generation: gen, ws: w, tabIdx: tabIdx, body: sb.String()}
-			}
+			return m.fetchManageTab(ctx, gen, project, tabIdx)
 
 		case wsFinance:
 			if project == "" {
@@ -454,6 +389,7 @@ func (m *Model) receiveWorkspace(msg workspaceResponse) tea.Cmd {
 	m.ws.rows = msg.rows
 	m.ws.details = msg.details
 	m.ws.body = msg.body
+	m.ws.pmDash = msg.pmDash
 	m.ws.reviewLeaseID = msg.reviewLeaseID
 	m.ws.reviewQueueID = msg.reviewQueueID
 	m.ws.selected = 0
@@ -486,15 +422,48 @@ func (m *Model) workspaceKey(key tea.KeyPressMsg) tea.Cmd {
 		if len(tabs) > 1 {
 			return m.fetchWorkspace(m.ws.active, (m.ws.tabIdx+len(tabs)-1)%len(tabs))
 		}
-	case "1", "2", "3", "4":
+	case "1", "2", "3", "4", "5", "6":
 		idx := int(k[0] - '1')
 		if idx < len(tabs) && idx != m.ws.tabIdx {
 			return m.fetchWorkspace(m.ws.active, idx)
 		}
 	case "a":
-		m.openWorkspaceAction()
+		return m.openWorkspaceAction()
+	case "n":
+		if m.ws.active == wsManage {
+			switch m.ws.tabIdx {
+			case 0, 1:
+				m.openCreateTaskFlow()
+			case 3:
+				m.openAddMemberFlow()
+			}
+		}
+	case "p":
+		if m.ws.active == wsManage {
+			m.openCreateProjectFlow()
+		}
+	case "f":
+		if m.ws.active == wsManage && m.ws.tabIdx == 1 {
+			nextIdx := 0
+			for i, st := range pmTaskFilterCycle {
+				if st == m.ws.pmTaskFilter {
+					nextIdx = (i + 1) % len(pmTaskFilterCycle)
+					break
+				}
+			}
+			m.ws.pmTaskFilter = pmTaskFilterCycle[nextIdx]
+			return m.fetchWorkspace(wsManage, 1)
+		}
+	case "e":
+		if m.ws.active == wsManage && m.ws.tabIdx == 5 {
+			return m.exportProjectContributionsCSV()
+		}
 	case "x":
-		m.openReviewReleaseFlow()
+		if m.ws.active == wsManage && m.ws.tabIdx == 3 {
+			m.openRevokeMemberFlow()
+		} else {
+			m.openReviewReleaseFlow()
+		}
 	case "up", "k":
 		if len(m.ws.rows) > 0 {
 			m.ws.selected = max(0, m.ws.selected-1)
@@ -530,6 +499,9 @@ func (m *Model) workspaceBody() string {
 	}
 	if m.ws.errMsg != "" {
 		return m.styles().error.Render(m.clean(m.ws.errMsg)) + "\n\nr refresh  w switch workspace"
+	}
+	if m.ws.active == wsManage && m.ws.tabIdx == 0 && m.ws.pmDash != nil {
+		return m.renderPMDashboard(max(40, m.width-2))
 	}
 	if len(m.ws.details) > 0 && m.ws.selected >= 0 && m.ws.selected < len(m.ws.details) {
 		return m.ws.details[m.ws.selected]

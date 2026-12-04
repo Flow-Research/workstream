@@ -52,6 +52,12 @@ const (
 	flowReviewRelease
 	flowPublishTask
 	flowRetryChecker
+	flowCreateProject
+	flowCreateTask
+	flowAddMember
+	flowRevokeMember
+	flowGuideReadiness
+	flowExportCSV
 )
 
 type flowStep int
@@ -81,11 +87,13 @@ type flowState struct {
 }
 
 type flowResponseMsg struct {
-	kind        flowKind
-	summary     string
-	operationID string
-	unknown     bool
-	err         error
+	kind           flowKind
+	summary        string
+	operationID    string
+	newProjectID   string
+	newProjectName string
+	unknown        bool
+	err            error
 }
 
 func newUUIDv4() string {
@@ -134,16 +142,16 @@ func (m *Model) openSkipTaskFlow() {
 	}
 }
 
-func (m *Model) openWorkspaceAction() {
+func (m *Model) openWorkspaceAction() tea.Cmd {
 	switch m.ws.active {
 	case wsManage:
-		if m.ws.tabIdx == 0 && m.ws.selected >= 0 && m.ws.selected < len(m.ws.rows) {
+		if m.ws.tabIdx == 1 && m.ws.selected >= 0 && m.ws.selected < len(m.ws.rows) {
 			if _, ok := m.client.(manageMutationClient); !ok {
-				return
+				return nil
 			}
 			r := m.ws.rows[m.ws.selected]
 			if r.status != "draft" {
-				return
+				return nil
 			}
 			m.flow = flowState{
 				kind:        flowPublishTask,
@@ -153,15 +161,17 @@ func (m *Model) openWorkspaceAction() {
 				secondaryID: m.project,
 				idemKey:     newUUIDv4(),
 			}
+		} else if m.ws.tabIdx == 2 && m.ws.selected >= 0 && m.ws.selected < len(m.ws.rows) {
+			return m.openGuideReadinessFlow(m.ws.rows[m.ws.selected].id)
 		}
 	case wsAdmin:
 		if m.ws.tabIdx == 3 && m.ws.selected >= 0 && m.ws.selected < len(m.ws.rows) {
 			if _, ok := m.client.(operatorClient); !ok {
-				return
+				return nil
 			}
 			r := m.ws.rows[m.ws.selected]
 			if r.status != "eligible" {
-				return
+				return nil
 			}
 			m.flow = flowState{
 				kind:        flowRetryChecker,
@@ -176,7 +186,7 @@ func (m *Model) openWorkspaceAction() {
 		}
 	case wsReview:
 		if _, ok := m.client.(reviewMutationClient); !ok {
-			return
+			return nil
 		}
 		if m.ws.reviewLeaseID != "" {
 			m.flow = flowState{
@@ -198,6 +208,109 @@ func (m *Model) openWorkspaceAction() {
 				secondaryID: m.project,
 				idemKey:     newUUIDv4(),
 			}
+		}
+	}
+	return nil
+}
+
+func (m *Model) openCreateProjectFlow() {
+	if _, ok := m.client.(pmProjectCreateClient); !ok {
+		return
+	}
+	m.flow = flowState{
+		kind:       flowCreateProject,
+		step:       flowStepInput,
+		title:      "Create New Project",
+		targetID:   "new-project",
+		inputLabel: "Project name (or Name | custom-slug)",
+		idemKey:    newUUIDv4(),
+	}
+}
+
+func (m *Model) openCreateTaskFlow() {
+	if m.project == "" {
+		return
+	}
+	if _, ok := m.client.(pmTaskCreateClient); !ok {
+		return
+	}
+	m.flow = flowState{
+		kind:        flowCreateTask,
+		step:        flowStepInput,
+		title:       "Create Draft Task",
+		targetID:    m.project,
+		secondaryID: m.project,
+		decision:    "medium",
+		inputLabel:  "Title | Description (description optional)",
+		idemKey:     newUUIDv4(),
+	}
+}
+
+func (m *Model) openAddMemberFlow() {
+	if m.project == "" {
+		return
+	}
+	if _, ok := m.client.(pmRolesWriteClient); !ok {
+		return
+	}
+	m.flow = flowState{
+		kind:        flowAddMember,
+		step:        flowStepInput,
+		title:       "Add Project Member",
+		targetID:    m.project,
+		secondaryID: m.project,
+		decision:    "submitter",
+		inputLabel:  "Member email or actor UUID",
+		idemKey:     newUUIDv4(),
+	}
+}
+
+func (m *Model) openRevokeMemberFlow() {
+	if m.ws.active != wsManage || m.ws.tabIdx != 3 || m.ws.selected < 0 || m.ws.selected >= len(m.ws.rows) {
+		return
+	}
+	if _, ok := m.client.(pmRolesWriteClient); !ok {
+		return
+	}
+	r := m.ws.rows[m.ws.selected]
+	if r.status != "active" {
+		return
+	}
+	m.flow = flowState{
+		kind:        flowRevokeMember,
+		step:        flowStepInput,
+		title:       "Revoke Project Member",
+		targetID:    r.id,
+		secondaryID: m.project,
+		inputLabel:  "Revocation reason (required)",
+		inputValue:  "Removed from project by project manager",
+		idemKey:     newUUIDv4(),
+	}
+}
+
+func (m *Model) openGuideReadinessFlow(guideID string) tea.Cmd {
+	rc, ok := m.client.(pmGuideReadinessClient)
+	if !ok || m.project == "" || guideID == "" {
+		return nil
+	}
+	project := m.project
+	ctx, cancel := context.WithCancel(m.ctx)
+	m.cancel = cancel
+	m.flow = flowState{
+		kind:        flowGuideReadiness,
+		step:        flowStepPending,
+		title:       "Guide Activation Readiness",
+		targetID:    guideID,
+		secondaryID: project,
+	}
+	return func() tea.Msg {
+		res, err := rc.GuideActivationReadiness(ctx, project, guideID)
+		if err != nil {
+			return flowResponseMsg{kind: flowGuideReadiness, err: err}
+		}
+		return flowResponseMsg{
+			kind:    flowGuideReadiness,
+			summary: "Guide Readiness (" + guideID + "):\n\n" + prettyJSON(res.Raw),
 		}
 	}
 }
@@ -242,7 +355,8 @@ func (m *Model) flowKey(key tea.KeyPressMsg) tea.Cmd {
 			m.flow = flowState{}
 			return nil
 		case "tab":
-			if m.flow.kind == flowReviewDecide {
+			switch m.flow.kind {
+			case flowReviewDecide:
 				switch m.flow.decision {
 				case "accept":
 					m.flow.decision = "needs_revision"
@@ -250,6 +364,21 @@ func (m *Model) flowKey(key tea.KeyPressMsg) tea.Cmd {
 					m.flow.decision = "reject"
 				default:
 					m.flow.decision = "accept"
+				}
+			case flowCreateTask:
+				switch m.flow.decision {
+				case "small":
+					m.flow.decision = "medium"
+				case "medium":
+					m.flow.decision = "large"
+				default:
+					m.flow.decision = "small"
+				}
+			case flowAddMember:
+				if m.flow.decision == "submitter" {
+					m.flow.decision = "reviewer"
+				} else {
+					m.flow.decision = "submitter"
 				}
 			}
 			return nil
@@ -323,12 +452,34 @@ func (m *Model) validateFlowInput() error {
 		if info.Size() > api.MaxSubmissionZipBytes {
 			return errors.New("ZIP exceeds maximum allowed size")
 		}
-	case flowRetryChecker, flowReviewRelease, flowReviewDecide:
+	case flowRetryChecker, flowReviewRelease, flowReviewDecide, flowCreateProject, flowCreateTask, flowAddMember, flowRevokeMember:
 		if val == "" {
 			return errors.New("a short text value is required")
 		}
 	}
 	return nil
+}
+
+func slugifyProjectName(name string) string {
+	var b strings.Builder
+	prevDash := false
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			prevDash = false
+		} else if !prevDash && b.Len() > 0 {
+			b.WriteByte('-')
+			prevDash = true
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if out == "" {
+		return "project"
+	}
+	if len(out) > 80 {
+		out = strings.TrimRight(out[:80], "-")
+	}
+	return out
 }
 
 func (m *Model) dispatchFlow() tea.Cmd {
@@ -434,6 +585,92 @@ func (m *Model) dispatchFlow() tea.Cmd {
 				return flowResponseMsg{kind: f.kind, err: err, unknown: isUnknownOutcome(err)}
 			}
 			return flowResponseMsg{kind: f.kind, summary: "Review decision recorded (" + f.decision + ").\n\n" + prettyJSON(res.Raw)}
+
+		case flowCreateProject:
+			pc := client.(pmProjectCreateClient)
+			parts := strings.SplitN(strings.TrimSpace(f.inputValue), "|", 2)
+			name := strings.TrimSpace(parts[0])
+			slug := slugifyProjectName(name)
+			if len(parts) == 2 && strings.TrimSpace(parts[1]) != "" {
+				slug = strings.TrimSpace(parts[1])
+			}
+			res, err := pc.CreateProject(ctx, api.ProjectCreate{Name: name, Slug: slug}, f.idemKey)
+			if err != nil {
+				return flowResponseMsg{kind: f.kind, err: err, unknown: isUnknownOutcome(err)}
+			}
+			return flowResponseMsg{
+				kind:           f.kind,
+				newProjectID:   res.Value.ID,
+				newProjectName: res.Value.Name,
+				summary:        fmt.Sprintf("Project created.\nName: %s\nSlug: %s\nProject ID: %s\nStatus: %s", res.Value.Name, slug, res.Value.ID, res.Value.Status),
+			}
+
+		case flowCreateTask:
+			tc := client.(pmTaskCreateClient)
+			parts := strings.SplitN(strings.TrimSpace(f.inputValue), "|", 2)
+			title := strings.TrimSpace(parts[0])
+			desc := title
+			if len(parts) == 2 && strings.TrimSpace(parts[1]) != "" {
+				desc = strings.TrimSpace(parts[1])
+			}
+			size := f.decision
+			if size == "" {
+				size = "medium"
+			}
+			payload, _ := json.Marshal(map[string]any{
+				"title":       title,
+				"description": desc,
+				"task_size":   size,
+				"skill_tags":  []string{},
+			})
+			res, err := tc.CreateTask(ctx, f.secondaryID, payload, f.idemKey)
+			if err != nil {
+				return flowResponseMsg{kind: f.kind, err: err, unknown: isUnknownOutcome(err)}
+			}
+			return flowResponseMsg{
+				kind:    f.kind,
+				summary: fmt.Sprintf("Draft task created.\nTitle: %s\nSize: %s\nTask ID: %s\nStatus: %s", res.Value.Title, res.Value.TaskSize, res.Value.ID, res.Value.Status),
+			}
+
+		case flowAddMember:
+			rc := client.(pmRolesWriteClient)
+			target := strings.TrimSpace(f.inputValue)
+			role := f.decision
+			if role == "" {
+				role = "submitter"
+			}
+			bodyMap := map[string]any{
+				"role":   role,
+				"reason": "Granted by project manager in TUI",
+			}
+			if strings.Contains(target, "@") {
+				bodyMap["target_actor_email"] = target
+			} else {
+				bodyMap["target_actor_profile_id"] = target
+			}
+			payload, _ := json.Marshal(bodyMap)
+			res, err := rc.IssueProjectRole(ctx, f.secondaryID, payload, f.idemKey)
+			if err != nil {
+				return flowResponseMsg{kind: f.kind, err: err, unknown: isUnknownOutcome(err)}
+			}
+			return flowResponseMsg{
+				kind:    f.kind,
+				summary: fmt.Sprintf("Member added.\nActor: %s\nRole: %s\nGrant ID: %s\nStatus: %s", res.Value.ActorProfileID, res.Value.Role, res.Value.ID, res.Value.Status),
+			}
+
+		case flowRevokeMember:
+			rc := client.(pmRolesWriteClient)
+			payload, _ := json.Marshal(map[string]string{
+				"reason": strings.TrimSpace(f.inputValue),
+			})
+			res, err := rc.RevokeProjectRole(ctx, f.secondaryID, f.targetID, payload, f.idemKey)
+			if err != nil {
+				return flowResponseMsg{kind: f.kind, err: err, unknown: isUnknownOutcome(err)}
+			}
+			return flowResponseMsg{
+				kind:    f.kind,
+				summary: fmt.Sprintf("Member grant revoked.\nActor: %s\nRole: %s\nStatus: %s", res.Value.ActorProfileID, res.Value.Role, res.Value.Status),
+			}
 		}
 		return flowResponseMsg{kind: f.kind, err: errors.New("unsupported action")}
 	}
@@ -479,6 +716,10 @@ func (m *Model) receiveFlow(msg flowResponseMsg) {
 	}
 	m.flow.errMsg = ""
 	m.flow.resultSummary = msg.summary
+	if msg.newProjectID != "" {
+		m.project = msg.newProjectID
+		m.projectName = msg.newProjectName
+	}
 }
 
 func (m *Model) renderFlowModal() string {
@@ -490,8 +731,13 @@ func (m *Model) renderFlowModal() string {
 
 	switch m.flow.step {
 	case flowStepInput:
-		if m.flow.kind == flowReviewDecide {
+		switch m.flow.kind {
+		case flowReviewDecide:
 			lines = append(lines, styles.heading.Render("Decision: "+m.flow.decision)+"  "+styles.muted.Render("(Tab to cycle)"))
+		case flowCreateTask:
+			lines = append(lines, styles.heading.Render("Task Size: "+m.flow.decision)+"  "+styles.muted.Render("(Tab to cycle)"))
+		case flowAddMember:
+			lines = append(lines, styles.heading.Render("Project Role: "+m.flow.decision)+"  "+styles.muted.Render("(Tab to cycle)"))
 		}
 		lines = append(lines,
 			styles.secondary.Render(m.flow.inputLabel),
@@ -510,8 +756,13 @@ func (m *Model) renderFlowModal() string {
 		if m.flow.inputValue != "" {
 			lines = append(lines, "Input: "+fitText(m.clean(m.flow.inputValue), max(1, inner-8)))
 		}
-		if m.flow.kind == flowReviewDecide {
+		switch m.flow.kind {
+		case flowReviewDecide:
 			lines = append(lines, "Decision: "+styles.heading.Render(m.flow.decision))
+		case flowCreateTask:
+			lines = append(lines, "Task Size: "+styles.heading.Render(m.flow.decision))
+		case flowAddMember:
+			lines = append(lines, "Project Role: "+styles.heading.Render(m.flow.decision))
 		}
 		if m.flow.acknowledged {
 			lines = append(lines, "", styles.success.Render("✓ Key saved — press y to send one request"))
