@@ -205,6 +205,7 @@ class ObservabilityRuntime:
                         metric_reader = bundle.metric_reader
                     except Exception:
                         logging.getLogger(__name__).error("observability_export_unavailable")
+                has_exporters = span_exporter is not None or metric_reader is not None
                 tracer_provider = TracerProvider(
                     sampler=TraceIdRatioBased(self.settings.observability_trace_sample_ratio),
                     resource=resource,
@@ -267,6 +268,7 @@ class ObservabilityRuntime:
                 self.task_duration = self.meter.create_histogram(
                     "workstream.celery.task.duration", unit="s"
                 )
+                self._has_exporters = has_exporters
                 self.started = True
             except Exception:
                 logging.getLogger(__name__).error("observability_export_unavailable")
@@ -404,7 +406,11 @@ class ObservabilityMiddleware:
         self.runtime = runtime
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or not self.runtime.started:
+        if (
+            scope["type"] != "http"
+            or not self.runtime.started
+            or not getattr(self.runtime, "_has_exporters", True)
+        ):
             await self.app(scope, receive, send)
             return
         method_value = str(scope.get("method", "")).upper()

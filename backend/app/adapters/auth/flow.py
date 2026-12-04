@@ -167,6 +167,7 @@ class FlowAuthVerifier:
         )
         self._refresh_lock = asyncio.Lock()
         self._keys: dict[str, dict[str, Any]] = {}
+        self._parsed_keys: dict[str, Any] = {}
         self._cache_expires_at = 0.0
         self._unknown_kid_refresh_at = 0.0
         self._refresh_retry_at = 0.0
@@ -325,7 +326,9 @@ class FlowAuthVerifier:
             raise AuthVerificationError("token algorithm does not match issuer key")
         claims: dict[str, Any] | None = None
         try:
-            signing_key = jwt.PyJWK.from_dict(jwk_data, algorithm=algorithm).key
+            signing_key = self._parsed_keys.get(kid)
+            if signing_key is None:
+                signing_key = jwt.PyJWK.from_dict(jwk_data, algorithm=algorithm).key
             claims = jwt.decode(
                 token,
                 signing_key,
@@ -552,6 +555,7 @@ class FlowAuthVerifier:
             raise AuthVerificationUnavailableError("issuer key set exceeds configured limit")
 
         keys: dict[str, dict[str, Any]] = {}
+        parsed_keys: dict[str, Any] = {}
         seen_kids: set[str] = set()
         for raw_key in raw_keys:
             if not isinstance(raw_key, dict):
@@ -571,17 +575,20 @@ class FlowAuthVerifier:
             if key_ops is not None and (not isinstance(key_ops, list) or "verify" not in key_ops):
                 continue
             key_is_valid = True
+            parsed_key: Any = None
             try:
-                jwt.PyJWK.from_dict(raw_key, algorithm=algorithm)
+                parsed_key = jwt.PyJWK.from_dict(raw_key, algorithm=algorithm).key
                 self._validate_jwk_strength(raw_key, algorithm=algorithm)
             except (AuthVerificationError, jwt.PyJWTError, ValueError, TypeError):
                 key_is_valid = False
             if not key_is_valid:
                 raise AuthVerificationUnavailableError("issuer key set is invalid")
             keys[kid] = raw_key
+            parsed_keys[kid] = parsed_key
         if not keys:
             raise AuthVerificationUnavailableError("issuer key set has no eligible signing keys")
         self._keys = keys
+        self._parsed_keys = parsed_keys
         now = self._monotonic()
         self._cache_expires_at = now + self._settings.token_jwks_cache_ttl_seconds
         self._unknown_kid_refresh_at = now + self._settings.token_unknown_kid_cache_ttl_seconds

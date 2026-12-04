@@ -59,10 +59,11 @@ class InProcessAuthVerifierMetrics:
         key = (name, tuple(sorted(labels.items())))
         with self._lock:
             self._counts[key] += 1
-        logger.info(
-            "auth_verifier_metric %s",
-            json.dumps({"metric": name, "labels": labels}, sort_keys=True),
-        )
+        if logger.isEnabledFor(logging.DEBUG):
+            logger.debug(
+                "auth_verifier_metric %s",
+                json.dumps({"metric": name, "labels": labels}, sort_keys=True),
+            )
 
     def verification(self, result: VerificationResult) -> None:
         self._increment("workstream_auth_verification_total", result=result)

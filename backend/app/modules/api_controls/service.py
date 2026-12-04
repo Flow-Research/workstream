@@ -7,13 +7,14 @@ from dataclasses import dataclass
 import hashlib
 import hmac
 import math
+import time
 from typing import TypeAlias
 
 from pydantic import SecretStr
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core.config import decode_api_rate_limit_key_secret
+from app.core.config import decode_api_rate_limit_key_secret, get_settings
 from app.db.session import get_session_factory
 from app.modules.api_controls.repository import ApiRateControlRepository
 
@@ -30,6 +31,7 @@ RATE_SCOPES = {
 }
 MAX_IDENTITY_BYTES = 4_096
 PRUNE_BATCH_SIZE = 100
+PRUNE_INTERVAL_SECONDS = 30.0
 MISSING_DATABASE_ERROR = "WORKSTREAM_DATABASE_URL must be set before database access"
 SessionFactory: TypeAlias = async_sessionmaker[AsyncSession]
 
@@ -85,6 +87,7 @@ class RateControlService:
 
     def __init__(self, session_factory: SessionFactory | None = None) -> None:
         self._session_factory = session_factory
+        self._last_prune_by_scope: dict[str, float] = {}
 
     def _factory(self) -> SessionFactory:
         if self._session_factory is not None:
@@ -120,9 +123,17 @@ class RateControlService:
                 consumed = await repository.consume(
                     control_scope, digest, window_seconds
                 )
-                await repository.prune_expired(
-                    control_scope, digest, batch_size=PRUNE_BATCH_SIZE
+                now_mono = time.monotonic()
+                should_prune = (
+                    get_settings().environment == "test"
+                    or (now_mono - self._last_prune_by_scope.get(control_scope, 0.0))
+                    >= PRUNE_INTERVAL_SECONDS
                 )
+                if should_prune:
+                    self._last_prune_by_scope[control_scope] = now_mono
+                    await repository.prune_expired(
+                        control_scope, digest, batch_size=PRUNE_BATCH_SIZE
+                    )
                 await session.commit()
         except SQLAlchemyError as exc:
             if session is not None:

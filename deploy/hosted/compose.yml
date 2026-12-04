@@ -19,6 +19,8 @@ x-backend-environment: &backend-environment
   WORKSTREAM_ARTIFACT_COMPLETE_READ_DEADLINE_SECONDS: ${WORKSTREAM_ARTIFACT_COMPLETE_READ_DEADLINE_SECONDS:?set the measured complete-read deadline}
   WORKSTREAM_AUTH_PROVIDER: flow
   WORKSTREAM_DEBUG: "false"
+  WORKSTREAM_DB_POOL_SIZE: "10"
+  WORKSTREAM_DB_MAX_OVERFLOW: "8"
   WORKSTREAM_ENVIRONMENT: production
   WORKSTREAM_OBSERVABILITY_LOG_LEVEL: ${WORKSTREAM_OBSERVABILITY_LOG_LEVEL:-INFO}
   WORKSTREAM_OBSERVABILITY_OTLP_ENDPOINT: ${WORKSTREAM_OBSERVABILITY_OTLP_ENDPOINT:-}
@@ -166,6 +168,11 @@ services:
       - 0.0.0.0
       - --port
       - "8000"
+      - --workers
+      - "2"
+      - --no-access-log
+      - --timeout-keep-alive
+      - "35"
     ports:
       - "127.0.0.1:${WORKSTREAM_API_HOST_PORT:-8000}:8000"
     volumes:

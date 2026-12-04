@@ -74,21 +74,36 @@ async def ready(request: Request) -> ReadinessResponse | JSONResponse:
         and (now - cached_at) < READINESS_CACHE_TTL_SECONDS
     ):
         return ReadinessResponse(status="ready")
-    try:
-        async with asyncio.timeout(READINESS_TIMEOUT_SECONDS):
-            async with get_session_factory()() as session:
-                connection = await session.connection()
-                await verify_schema_readiness(connection)
-    except Exception:
-        request.app.state._ready_ok_monotonic = None
-        return error_response(
-            request,
-            status_code=503,
-            code="service_unavailable",
-            message="Service is not ready.",
-            retryable=True,
-        )
-    if use_cache:
-        request.app.state._ready_ok_monotonic = now
-        request.app.state._ready_ok_cache_key = cache_key
-    return ReadinessResponse(status="ready")
+    ready_lock: asyncio.Lock | None = getattr(request.app.state, "_ready_lock", None)
+    if ready_lock is None:
+        ready_lock = asyncio.Lock()
+        request.app.state._ready_lock = ready_lock
+    async with ready_lock:
+        now = time.monotonic()
+        cached_at = getattr(request.app.state, "_ready_ok_monotonic", None)
+        cached_key = getattr(request.app.state, "_ready_ok_cache_key", None)
+        if (
+            use_cache
+            and cached_at is not None
+            and cached_key == cache_key
+            and (now - cached_at) < READINESS_CACHE_TTL_SECONDS
+        ):
+            return ReadinessResponse(status="ready")
+        try:
+            async with asyncio.timeout(READINESS_TIMEOUT_SECONDS):
+                async with get_session_factory()() as session:
+                    connection = await session.connection()
+                    await verify_schema_readiness(connection)
+        except Exception:
+            request.app.state._ready_ok_monotonic = None
+            return error_response(
+                request,
+                status_code=503,
+                code="service_unavailable",
+                message="Service is not ready.",
+                retryable=True,
+            )
+        if use_cache:
+            request.app.state._ready_ok_monotonic = time.monotonic()
+            request.app.state._ready_ok_cache_key = cache_key
+        return ReadinessResponse(status="ready")
