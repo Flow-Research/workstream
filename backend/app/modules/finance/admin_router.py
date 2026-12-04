@@ -28,9 +28,12 @@ from app.core.config import Settings
 from app.core.identifiers import new_record_id
 from app.db.session import get_db_session, get_session_factory
 from app.interfaces.finance_payout import FinancePayoutAdapter, FinancePayoutError
-from app.interfaces.fulfillment_currentness import FulfillmentSourceCurrentnessPort
+from app.interfaces.fulfillment_currentness import (
+    FulfillmentSourceCurrentnessError,
+    FulfillmentSourceCurrentnessPort,
+)
 from app.modules.finance.config_service import FinanceConfigService
-from app.modules.finance.errors import FinanceError
+from app.modules.finance.errors import FinanceError, FinanceNotFoundError
 from app.modules.finance.execution_service import FinanceExecutionService
 from app.modules.finance.models import (
     FinanceFulfillmentAuthorization,
@@ -177,6 +180,16 @@ async def configure_source_binding(
     """Handle configure source binding for Finance."""
     try:
         async with session.begin():
+            try:
+                canonical = await currentness.lock_binding(binding_id)
+            except FulfillmentSourceCurrentnessError as exc:
+                raise FinanceNotFoundError("CANONICAL_BINDING_NOT_FOUND") from exc
+            await authorize_finance_project_access(
+                session,
+                actor,
+                canonical.project_id,
+                conceal_as_not_found=("canonical_binding_not_found", "Canonical binding not found."),
+            )
             cfg = FinanceConfigService(
                 session,
                 currentness=currentness,
@@ -187,12 +200,6 @@ async def configure_source_binding(
                 unit_code=body.unit_code,
                 enabled=body.enabled,
                 expected_revision=body.expected_revision,
-            )
-            await authorize_finance_project_access(
-                session,
-                actor,
-                row.project_id,
-                conceal_as_not_found=("canonical_binding_not_found", "Canonical binding not found."),
             )
     except FinanceError as exc:
         raise finance_http_error(exc) from None
