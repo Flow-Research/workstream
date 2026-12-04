@@ -13,11 +13,7 @@ from pydantic import SecretStr
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core.config import (
-    PRODUCTION_LIKE_ENVIRONMENTS,
-    decode_api_rate_limit_key_secret,
-    get_settings,
-)
+from app.core.config import decode_api_rate_limit_key_secret
 from app.db.session import get_session_factory
 from app.modules.api_controls.repository import ApiRateControlRepository
 
@@ -34,8 +30,6 @@ RATE_SCOPES = {
 }
 MAX_IDENTITY_BYTES = 4_096
 PRUNE_BATCH_SIZE = 100
-PRUNE_EVERY_N_CONSUMES = 20
-_CONSUME_COUNT_BY_SCOPE: dict[str, int] = {}
 MISSING_DATABASE_ERROR = "WORKSTREAM_DATABASE_URL must be set before database access"
 SessionFactory: TypeAlias = async_sessionmaker[AsyncSession]
 
@@ -126,16 +120,9 @@ class RateControlService:
                 consumed = await repository.consume(
                     control_scope, digest, window_seconds
                 )
-                count = _CONSUME_COUNT_BY_SCOPE.get(control_scope, 0) + 1
-                _CONSUME_COUNT_BY_SCOPE[control_scope] = count
-                should_prune = (
-                    get_settings().environment not in PRODUCTION_LIKE_ENVIRONMENTS
-                    or count % PRUNE_EVERY_N_CONSUMES == 0
+                await repository.prune_expired(
+                    control_scope, digest, batch_size=PRUNE_BATCH_SIZE
                 )
-                if should_prune:
-                    await repository.prune_expired(
-                        control_scope, digest, batch_size=PRUNE_BATCH_SIZE
-                    )
                 await session.commit()
         except SQLAlchemyError as exc:
             if session is not None:
