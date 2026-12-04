@@ -163,7 +163,7 @@ not secret values. Select real Flow issuer, audience, JWKS and algorithm values.
 The release profile uses `WORKSTREAM_AUTH_PROVIDER=flow`; local Flow-HMAC and
 development authentication are absent.
 
-For invite-only accounts, the managed [Flow Identity provider](../identity/README.md)
+For invite-only accounts, the managed Flow Identity provider (`Flow-Research/flow-identity`)
 uses stock Keycloak browser login and OAuth. Set the `FLOW_IDENTITY_*` values and
 pin the backend to `https://IDENTITY_HOST/realms/flow`, audience `workstream-api`,
 RS256 and that realm's JWKS endpoint. The provider uses its own database and role;
@@ -362,7 +362,7 @@ self-profile observation with a designated test account. The worker uses the
 active Workstream actor's latest signed, verified mailbox and current exact-project
 Submitter grant. Existing actors can refresh the observation through an authorized
 `GET /api/v1/actors/me` using a fresh token. Historical or unverified mailboxes
-are ineligible. [Flow Identity mailbox claim](../identity/README.md#workstream-feedback-email-claim).
+are ineligible. See the Flow Identity mailbox claim documentation in `Flow-Research/flow-identity`.
 
 New governed POST quality outcomes request an email for a current revision
 return or immediate revision-limit rejection. The message uses the assignment
