@@ -102,7 +102,7 @@ class TaskEvaluationRevisionContext(BaseModel):
                 source.evaluation.submission_version,
             )
             != (prior.project_id, prior.task_id, prior.submission_id, prior.submission_version)
-            or source.evaluation.routing_recommendation != "needs_revision"
+            or source.evaluation.routing_recommendation not in {"needs_revision", "allow_review"}
         ):
             raise ValueError("revision evaluation source differs")
         return self

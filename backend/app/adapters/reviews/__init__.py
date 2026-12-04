@@ -31,13 +31,15 @@ def final_acceptance_read_port(session):
 
 
 async def expire_due_review_work(session) -> dict[str, int]:
-    """Run periodic lease and preference expiry inside the caller's transaction."""
+    """Run periodic lease, preference, and human-revision expiry inside the caller's transaction."""
+    from app.adapters.tasks import expire_due_human_revisions
     from app.modules.reviews.service import HumanReviewService
 
     service = HumanReviewService(session)
     return {
         "expired_leases": await service.expire_due_leases(),
         "expired_preferences": await service.expire_due_preferences(),
+        "expired_human_revisions": await expire_due_human_revisions(session),
     }
 
 

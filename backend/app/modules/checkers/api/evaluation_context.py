@@ -35,7 +35,7 @@ class PostSubmitRevisionEvaluation(CheckerValue):
     result_id: ResourceId
     result_digest: Sha256
     completion_event_id: ResourceId
-    routing_recommendation: Literal["needs_revision"]
+    routing_recommendation: Literal["needs_revision", "allow_review"]
 
 
 class PostSubmitRevisionSource(CheckerValue):
@@ -82,7 +82,7 @@ class PostSubmitEvaluationContext(CheckerValue):
         if (
             evaluation.submission_id != self.predecessor.submission_id
             or evaluation.submission_version != self.predecessor.submission_version
-            or evaluation.routing_recommendation != "needs_revision"
+            or evaluation.routing_recommendation not in {"needs_revision", "allow_review"}
         ):
             raise ValueError("revision predecessor differs from its source")
         if self.feedback is not None:

@@ -83,6 +83,29 @@ def revision_preparation_event(manifest, root, head=None) -> OutboxAppendInput:
 
 def revision_expired_event(receipt) -> OutboxAppendInput:
     """Publish the committed TASK rejection with exact receipt and authority refs."""
+    if getattr(receipt, "source_kind", "checker_routing") == "human_review":
+        if receipt.source_review_id is None:
+            raise ValueError("human-review revision expiration requires source_review_id")
+        return OutboxAppendInput(
+            event_type=REVISION_EXPIRED_EVENT, event_version=1,
+            aggregate_type="task", aggregate_id=UUID(str(receipt.task_id)),
+            project_id=UUID(str(receipt.project_id)),
+            correlation_id=str(receipt.source_review_id),
+            causation_event_id=None,
+            idempotency_key=f"task.revision.expired:human_review:{receipt.source_review_id}",
+            payload={
+                "project_id": str(receipt.project_id),
+                "task_id": str(receipt.task_id),
+                "assignment_id": str(receipt.assignment_id),
+                "contributor_id": str(receipt.contributor_id),
+                "source_submission_id": str(receipt.source_submission_id),
+                "source_kind": "human_review",
+                "source_review_id": str(receipt.source_review_id),
+                "expiration_receipt_id": str(receipt.id),
+                "deadline_at": receipt.deadline_at.isoformat(),
+                "expired_at": receipt.expired_at.isoformat(),
+            },
+        )
     return OutboxAppendInput(
         event_type=REVISION_EXPIRED_EVENT, event_version=1,
         aggregate_type="task", aggregate_id=UUID(str(receipt.task_id)),
