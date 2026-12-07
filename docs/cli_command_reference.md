@@ -128,7 +128,7 @@ workstream admin actor role-grants \
 | Field | Kind | Requirement | Description |
 | --- | --- | --- | --- |
 | `<ACTOR_ID>` | positional | Required | Positional argument `ACTOR_ID` |
-| `--project-id` | `string` | **Required** | Required exact project UUID for project scope only |
+| `--project-id` | `string` | Conditional | Required exact project UUID for project scope. Not needed for system scope. |
 | `--scope` | `string` | **Required** | Required system or project scope |
 | `--cursor` | `string` | Optional | Opaque next cursor from the prior page |
 | `--limit` | `int` | Optional | Page size, 1–100 (default 50) |
@@ -282,11 +282,11 @@ workstream admin role-grants issue \
 
 | Payload Field | Type | Requirement | Description |
 | --- | --- | --- | --- |
-| `target_actor_profile_id` | `UUID | null` | Optional (provide this OR target_actor_email) | Target actor profile UUID |
-| `target_actor_email` | `string | null` | Optional (provide this OR target_actor_profile_id) | Target verified human email address |
-| `role` | `string` | **Required** | Admin role: access_administrator | audit_authority | finance_authority | operator | project_manager |
-| `scope_type` | `string` | **Required** | Scope: system | project |
-| `scope_project_id` | `UUID | null` | Optional (required when scope_type=project) | Exact project UUID when scope_type is project; omit/null for system |
+| `target_actor_profile_id` | `UUID \| null` | Optional (provide this OR target_actor_email) | Target actor profile UUID |
+| `target_actor_email` | `string \| null` | Optional (provide this OR target_actor_profile_id) | Target verified human email address |
+| `role` | `string` | **Required** | Admin role: access_administrator \| audit_authority \| finance_authority \| operator \| project_manager |
+| `scope_type` | `string` | **Required** | Scope: system \| project |
+| `scope_project_id` | `UUID \| null` | Optional (required when scope_type=project) | Exact project UUID when scope_type is project; omit/null for system |
 | `reason` | `string` | **Required** | Non-blank authorization reason |
 
 ```json
@@ -295,7 +295,7 @@ workstream admin role-grants issue \
   "target_actor_email": "<VERIFIED_EMAIL_OR_OMIT>",
   "role": "<access_administrator|audit_authority|finance_authority|operator|project_manager>",
   "scope_type": "<system|project>",
-  "scope_project_id": "<PROJECT_UUID_IF_PROJECT_SCOPE_OR_NULL>",
+  "scope_project_id": null,
   "reason": "<REASON_TEXT>"
 }
 ```
@@ -775,7 +775,7 @@ workstream operations checker registry register \
 | --- | --- | --- | --- |
 | `capability_id` | `string` | **Required** | Stable checker capability ID (e.g. terminal.incident_summary) |
 | `capability_version` | `string` | **Required** | Immutable capability version tag (e.g. v1) |
-| `phase` | `string` | **Required** | Execution phase: pre_submit | post_submit |
+| `phase` | `string` | **Required** | Execution phase: pre_submit \| post_submit |
 | `image_digest` | `sha256` | **Required** | Exact cached runner platform_manifest_digest (sha256:...) |
 | `configuration_schema` | `object` | **Required** | JSON Schema envelope {schema_id, schema_version, document, schema_sha256} |
 | `input_schema` | `object` | **Required** | JSON Schema envelope; pin properties.requirement_id if checker validates it |
@@ -800,7 +800,7 @@ workstream operations checker registry register \
     "schema_sha256": "sha256:<64_HEX_CHARS>"
   },
   "input_schema": {
-    "schema_id": "external_checker_input",
+    "schema_id": "<external_checker_pre_submit_input|external_checker_post_submit_input>",
     "schema_version": "v1",
     "document": {
       "type": "object",
@@ -1224,25 +1224,25 @@ workstream project contribution-policy update \
 
 | Payload Field | Type | Requirement | Description |
 | --- | --- | --- | --- |
-| `instrument_type` | `string | null` | Optional (required if any rule is paid) | Instrument type (e.g. fiat_currency or null when unpaid) |
-| `unit_code` | `string | null` | Optional (required if any rule is paid) | Unit code (e.g. NGN, USD or null when unpaid) |
-| `adapter_binding_id` | `UUID | null` | Optional (required if paid via adapter) | Active compensation adapter binding UUID or null |
+| `instrument_type` | `string \| null` | Optional (required if any rule is paid) | Instrument type (e.g. fiat_currency or null when unpaid) |
+| `unit_code` | `string \| null` | Optional (required if any rule is paid) | Unit code (e.g. NGN, USD or null when unpaid) |
+| `adapter_binding_id` | `UUID \| null` | Optional (required if paid via adapter) | Active compensation adapter binding UUID or null |
 | `rules` | `array[object]` | **Required** | Complete replacement rules array for accepted_submission / completed_review |
-| `rules[].contribution_type` | `string` | **Required** | accepted_submission | completed_review |
-| `rules[].compensation_mode` | `string` | **Required** | unpaid | fixed_paid | sized_paid |
-| `rules[].quantity` | `decimal string | null` | Optional (used for fixed_paid) | Fixed payout amount string (e.g. "100.00") or null |
-| `rules[].quantities` | `object | null` | Optional (used for sized_paid) | Sized amounts {"small": "<AMT>", "medium": "<AMT>", "large": "<AMT>"} or null |
+| `rules[].contribution_type` | `string` | **Required** | accepted_submission \| completed_review |
+| `rules[].compensation_mode` | `string` | **Required** | unpaid \| fixed_paid \| sized_paid |
+| `rules[].quantity` | `decimal string \| null` | Optional (used for fixed_paid) | Fixed payout amount string (e.g. "100.00") or null |
+| `rules[].quantities` | `object \| null` | Optional (used for sized_paid) | Sized amounts {"small": "<AMT>", "medium": "<AMT>", "large": "<AMT>"} or null |
 
 ```json
 {
-  "instrument_type": "<INSTRUMENT_TYPE_OR_NULL>",
-  "unit_code": "<UNIT_CODE_OR_NULL>",
-  "adapter_binding_id": "<ADAPTER_BINDING_UUID_OR_NULL>",
+  "instrument_type": null,
+  "unit_code": null,
+  "adapter_binding_id": null,
   "rules": [
     {
       "contribution_type": "accepted_submission",
       "compensation_mode": "<unpaid|fixed_paid|sized_paid>",
-      "quantity": "<AMOUNT_OR_NULL>",
+      "quantity": null,
       "quantities": {
         "small": "<SMALL_AMOUNT>",
         "medium": "<MEDIUM_AMOUNT>",
@@ -1252,7 +1252,7 @@ workstream project contribution-policy update \
     {
       "contribution_type": "completed_review",
       "compensation_mode": "<unpaid|fixed_paid>",
-      "quantity": "<AMOUNT_OR_NULL>",
+      "quantity": null,
       "quantities": null
     }
   ]
@@ -1299,8 +1299,8 @@ workstream project create \
 | --- | --- | --- | --- |
 | `--idempotency-key` | `string` | **Required** | Required caller-owned UUID; retain with unchanged fields for manual replay |
 | `--description` | `string` | Optional | Optional project description |
-| `--name` | `string` | Optional | Project name (at most 200 characters) |
-| `--slug` | `string` | Optional | Project slug (at most 120 characters; preserved unchanged) |
+| `--name` | `string` | **Required** | Project name (at most 200 characters) |
+| `--slug` | `string` | **Required** | Project slug (at most 120 characters; preserved unchanged) |
 | `-o, --output` | `string` | Optional | Output format: `text` or `json` (default `text`) |
 
 ### `workstream project guide activate`
@@ -1336,12 +1336,12 @@ workstream project guide activate \
 | `revision` | `object` | **Required** | Selected revision policy {policy_id, generation, policy_hash} |
 | `contribution_policy_id` | `UUID` | **Required** | Published contribution policy UUID |
 | `contribution_policy_version_id` | `UUID` | **Required** | Published contribution policy version UUID |
-| `expected_previous_active_guide_id` | `UUID | null` | Optional (null for first active guide) | Current active guide UUID being superseded, or null |
-| `expected_previous_active_guide_generation` | `int | null` | Optional (null for first active guide) | Current active guide generation integer, or null |
+| `expected_previous_active_guide_id` | `UUID \| null` | **Required** (use `null` for first active guide) | Current active guide UUID being superseded, or `null` |
+| `expected_previous_active_guide_generation` | `int \| null` | **Required** (use `null` for first active guide) | Current active guide generation integer, or `null` |
 
 ```json
 {
-  "target": "<POST_POLICY_TARGET_OBJECT_FROM_POST_POLICY_COMMAND>",
+  "target": {},
   "post_approval_operation_id": "<POST_APPROVAL_OPERATION_UUID>",
   "post_approval_output_digest": "sha256:<64_HEX_CHARS>",
   "guide_mutation_generation": 1,
@@ -1357,7 +1357,7 @@ workstream project guide activate \
   },
   "contribution_policy_id": "<CONTRIBUTION_POLICY_UUID>",
   "contribution_policy_version_id": "<CONTRIBUTION_POLICY_VERSION_UUID>",
-  "expected_previous_active_guide_id": "<PREVIOUS_ACTIVE_GUIDE_UUID_OR_NULL>",
+  "expected_previous_active_guide_id": null,
   "expected_previous_active_guide_generation": null
 }
 ```
@@ -1395,7 +1395,7 @@ workstream project guide approve-post \
 
 ```json
 {
-  "target": "<POST_POLICY_TARGET_OBJECT_FROM_POST_POLICY_COMMAND>"
+  "target": {}
 }
 ```
 
@@ -1430,12 +1430,12 @@ workstream project guide approve-pre \
 | `pre_submit_attachments` | `array[object]` | **Required** | Exactly 1 registered PRE checker attachment |
 | `post_submit_attachments` | `array[object]` | **Required** | Exactly 1 registered POST checker attachment |
 | `acknowledged_warning_hashes` | `array[sha256]` | Optional | Warning hashes from proposal.warning_hashes (default []) |
-| `expected_previous_approval_operation_id` | `UUID | null` | Optional | Prior approval operation UUID when replacing an approval |
-| `expected_previous_approval_output_digest` | `sha256 | null` | Optional | Prior approval output digest when replacing an approval |
+| `expected_previous_approval_operation_id` | `UUID \| null` | Optional | Prior approval operation UUID when replacing an approval |
+| `expected_previous_approval_output_digest` | `sha256 \| null` | Optional | Prior approval output digest when replacing an approval |
 
 ```json
 {
-  "target": "<PROPOSAL_TARGET_OBJECT_FROM_PROPOSAL_COMMAND>",
+  "target": {},
   "pre_submit_attachments": [
     {
       "requirement_id": "<PRE_REQUIREMENT_ID>",
@@ -1560,7 +1560,7 @@ workstream project guide correct \
 
 ```json
 {
-  "target": "<PROPOSAL_TARGET_OBJECT_FROM_PROPOSAL_COMMAND>",
+  "target": {},
   "reason": "<CORRECTION_FEEDBACK_TEXT>"
 }
 ```
@@ -1599,7 +1599,7 @@ workstream project guide correct-post \
 
 ```json
 {
-  "target": "<POST_POLICY_TARGET_OBJECT_FROM_POST_POLICY_COMMAND>",
+  "target": {},
   "reason": "<CORRECTION_FEEDBACK_TEXT>"
 }
 ```
@@ -1628,14 +1628,14 @@ workstream project guide create \
 | Payload Field | Type | Requirement | Description |
 | --- | --- | --- | --- |
 | `version` | `string` | **Required** | Unique guide version label (e.g. terminal-systems-mvp-1) |
-| `change_summary` | `string | null` | Optional | Summary of what changed in this guide version |
+| `change_summary` | `string \| null` | Optional | Summary of what changed in this guide version |
 | `task_examples` | `array[object]` | **Required** | Non-empty list of example tasks ({content, title?, labels?}) |
 | `documents` | `array[object]` | **Required** | Declared guide documents to upload ({label, media_type}) |
 
 ```json
 {
   "version": "<GUIDE_VERSION_LABEL>",
-  "change_summary": "<OPTIONAL_CHANGE_SUMMARY_OR_NULL>",
+  "change_summary": null,
   "task_examples": [
     {
       "title": "<OPTIONAL_EXAMPLE_TITLE>",
@@ -1729,11 +1729,11 @@ workstream project guide edit \
 
 | Payload Field | Type | Requirement | Description |
 | --- | --- | --- | --- |
-| `change_summary` | `string | null` | Optional | Updated mutable change summary on the draft guide |
+| `change_summary` | `string \| null` | Optional | Updated mutable change summary on the draft guide |
 
 ```json
 {
-  "change_summary": "<UPDATED_CHANGE_SUMMARY_OR_NULL>"
+  "change_summary": null
 }
 ```
 
@@ -1862,10 +1862,10 @@ workstream project guide set-review-policy \
 | `human_review_required` | `boolean` | **Required** | true (human review required) or false (auto-accept on passing required checks) |
 | `review_preference_window_seconds` | `int` | **Required** | Prior-reviewer preference window in seconds (e.g. 3600) |
 | `review_lease_duration_seconds` | `int` | **Required** | Active review lease TTL in seconds (e.g. 1800) |
-| `max_active_review_leases_per_reviewer` | `int` | Optional | Concurrent active review leases per reviewer (default 1) |
-| `self_review_allowed` | `boolean` | Optional | Whether submitter may review own work (default false) |
-| `finding_evidence_requirement` | `string` | Optional | optional | required_for_blocking | required_for_all |
-| `requires_second_review` | `boolean` | Optional | Whether a second independent review is required (default false) |
+| `max_active_review_leases_per_reviewer` | `int` | Optional | Fixed value `1` (the backend only accepts `1`) |
+| `self_review_allowed` | `boolean` | Optional | Fixed value `false` (self-review is not allowed) |
+| `finding_evidence_requirement` | `string` | Optional | optional \| required_for_blocking \| required_for_all |
+| `requires_second_review` | `boolean` | Optional | Fixed value `false` (second review is not enabled) |
 | `allowed_decisions` | `array[string]` | Optional | Subset/full list of ["accept", "needs_revision", "reject"] |
 | `minimum_finding_fields` | `array[string]` | Optional | Additional required finding fields (default []) |
 
@@ -1913,7 +1913,7 @@ workstream project guide set-revision-policy \
 | `max_revision_rounds` | `int` | **Required** | Maximum allowed revision rounds (e.g. 3) |
 | `revision_deadline_hours` | `int` | **Required** | Hours allowed per revision round (e.g. 48) |
 | `allowed_resubmission_states` | `array[string]` | Optional | States allowing resubmission (default ["needs_revision"]) |
-| `reviewer_reassignment_rule` | `string | null` | Optional | Optional reviewer reassignment rule or null |
+| `reviewer_reassignment_rule` | `string \| null` | Optional | Optional reviewer reassignment rule or null |
 
 ```json
 {
@@ -2118,9 +2118,9 @@ workstream project role-grant issue \
 
 | Payload Field | Type | Requirement | Description |
 | --- | --- | --- | --- |
-| `target_actor_profile_id` | `UUID | null` | Optional (provide this OR target_actor_email) | Target contributor actor profile UUID |
-| `target_actor_email` | `string | null` | Optional (provide this OR target_actor_profile_id) | Target verified human email address |
-| `role` | `string` | **Required** | Project role: submitter | reviewer |
+| `target_actor_profile_id` | `UUID \| null` | Optional (provide this OR target_actor_email) | Target contributor actor profile UUID |
+| `target_actor_email` | `string \| null` | Optional (provide this OR target_actor_profile_id) | Target verified human email address |
+| `role` | `string` | **Required** | Project role: submitter \| reviewer |
 | `qualification` | `object` | Optional | Qualification snapshot {skills_snapshot, reputation_snapshot, prior_project_work_refs, external_expertise_refs} |
 | `reason` | `string` | **Required** | Non-blank grant reason |
 
@@ -2133,12 +2133,12 @@ workstream project role-grant issue \
     "skills_snapshot": {
       "availability": "<available|unavailable>",
       "reference_ids": ["<OPTIONAL_REF_ID>"],
-      "unavailable_reason": "<REASON_IF_UNAVAILABLE_OR_NULL>"
+      "unavailable_reason": null
     },
     "reputation_snapshot": {
       "availability": "<available|unavailable>",
       "reference_ids": [],
-      "unavailable_reason": "<REASON_IF_UNAVAILABLE_OR_NULL>"
+      "unavailable_reason": null
     },
     "prior_project_work_refs": [],
     "external_expertise_refs": []
@@ -2319,29 +2319,29 @@ workstream project task create \
 | --- | --- | --- | --- |
 | `title` | `string` | **Required** | Task title |
 | `description` | `string` | **Required** | Task instructions / markdown brief |
-| `task_size` | `string` | **Required** | small | medium | large |
-| `external_task_id` | `string | null` | Optional | Caller external reference ID |
-| `task_type` | `string | null` | Optional | Optional task type label |
-| `difficulty` | `string | null` | Optional | Optional difficulty label |
+| `task_size` | `string` | **Required** | small \| medium \| large |
+| `external_task_id` | `string \| null` | Optional | Caller external reference ID |
+| `task_type` | `string \| null` | Optional | Optional task type label |
+| `difficulty` | `string \| null` | Optional | Optional difficulty label |
 | `skill_tags` | `array[string]` | Optional | Optional skill tags |
-| `estimated_time_minutes` | `int | null` | Optional | Optional estimated duration in minutes |
-| `acceptance_criteria` | `string | null` | Optional | Optional acceptance criteria text |
-| `rejection_criteria` | `string | null` | Optional | Optional rejection criteria text |
-| `deadline_at` | `RFC3339 | null` | Optional | Optional ISO-8601 UTC deadline timestamp |
+| `estimated_time_minutes` | `int \| null` | Optional | Optional estimated duration in minutes |
+| `acceptance_criteria` | `string \| null` | Optional | Optional acceptance criteria text |
+| `rejection_criteria` | `string \| null` | Optional | Optional rejection criteria text |
+| `deadline_at` | `RFC3339 \| null` | Optional | Optional ISO-8601 UTC deadline timestamp |
 
 ```json
 {
   "title": "<TASK_TITLE>",
   "description": "<TASK_DESCRIPTION_MARKDOWN>",
   "task_size": "<small|medium|large>",
-  "external_task_id": "<OPTIONAL_EXTERNAL_ID_OR_NULL>",
-  "task_type": "<OPTIONAL_TASK_TYPE_OR_NULL>",
-  "difficulty": "<OPTIONAL_DIFFICULTY_OR_NULL>",
+  "external_task_id": null,
+  "task_type": null,
+  "difficulty": null,
   "skill_tags": ["<OPTIONAL_TAG_1>"],
   "estimated_time_minutes": 30,
-  "acceptance_criteria": "<OPTIONAL_ACCEPTANCE_CRITERIA_OR_NULL>",
-  "rejection_criteria": "<OPTIONAL_REJECTION_CRITERIA_OR_NULL>",
-  "deadline_at": "<OPTIONAL_RFC3339_UTC_TIMESTAMP_OR_NULL>"
+  "acceptance_criteria": null,
+  "rejection_criteria": null,
+  "deadline_at": null
 }
 ```
 
@@ -2374,29 +2374,29 @@ workstream project task edit \
 | --- | --- | --- | --- |
 | `title` | `string` | Optional | Updated draft task title |
 | `description` | `string` | Optional | Updated draft task description |
-| `task_size` | `string` | Optional | Updated size: small | medium | large |
-| `external_task_id` | `string | null` | Optional | Updated external reference ID |
-| `task_type` | `string | null` | Optional | Updated task type |
-| `difficulty` | `string | null` | Optional | Updated difficulty |
+| `task_size` | `string` | Optional | Updated size: small \| medium \| large |
+| `external_task_id` | `string \| null` | Optional | Updated external reference ID |
+| `task_type` | `string \| null` | Optional | Updated task type |
+| `difficulty` | `string \| null` | Optional | Updated difficulty |
 | `skill_tags` | `array[string]` | Optional | Updated skill tags |
-| `estimated_time_minutes` | `int | null` | Optional | Updated estimated minutes |
-| `acceptance_criteria` | `string | null` | Optional | Updated acceptance criteria |
-| `rejection_criteria` | `string | null` | Optional | Updated rejection criteria |
-| `deadline_at` | `RFC3339 | null` | Optional | Updated ISO-8601 UTC deadline |
+| `estimated_time_minutes` | `int \| null` | Optional | Updated estimated minutes |
+| `acceptance_criteria` | `string \| null` | Optional | Updated acceptance criteria |
+| `rejection_criteria` | `string \| null` | Optional | Updated rejection criteria |
+| `deadline_at` | `RFC3339 \| null` | Optional | Updated ISO-8601 UTC deadline |
 
 ```json
 {
   "title": "<UPDATED_TASK_TITLE>",
   "description": "<UPDATED_TASK_DESCRIPTION>",
   "task_size": "<small|medium|large>",
-  "external_task_id": "<OPTIONAL_EXTERNAL_ID_OR_NULL>",
-  "task_type": "<OPTIONAL_TASK_TYPE_OR_NULL>",
-  "difficulty": "<OPTIONAL_DIFFICULTY_OR_NULL>",
+  "external_task_id": null,
+  "task_type": null,
+  "difficulty": null,
   "skill_tags": ["<OPTIONAL_TAG_1>"],
   "estimated_time_minutes": 30,
-  "acceptance_criteria": "<OPTIONAL_ACCEPTANCE_CRITERIA_OR_NULL>",
-  "rejection_criteria": "<OPTIONAL_REJECTION_CRITERIA_OR_NULL>",
-  "deadline_at": "<OPTIONAL_RFC3339_UTC_TIMESTAMP_OR_NULL>"
+  "acceptance_criteria": null,
+  "rejection_criteria": null,
+  "deadline_at": null
 }
 ```
 
@@ -2488,11 +2488,11 @@ workstream project task-batch convert-csv \
 | --- | --- | --- | --- |
 | `title` | `CSV column` | **Required** | Task title |
 | `description` | `CSV column` | **Required** | Task description |
-| `task_size` | `CSV column` | **Required** | small | medium | large |
+| `task_size` | `CSV column` | **Required** | small \| medium \| large |
 | `external_task_id` | `CSV column` | Optional | External reference ID |
 | `task_type` | `CSV column` | Optional | Task type label |
 | `difficulty` | `CSV column` | Optional | Difficulty label |
-| `skill_tags` | `CSV column` | Optional | Comma/semicolon-separated skill tags |
+| `skill_tags` | `CSV column` | Optional | Semicolon-separated skill tags |
 | `estimated_time_minutes` | `CSV column` | Optional | Integer minutes |
 | `acceptance_criteria` | `CSV column` | Optional | Acceptance criteria |
 | `rejection_criteria` | `CSV column` | Optional | Rejection criteria |
@@ -2527,24 +2527,22 @@ workstream project task-batch import \
 | Payload Field | Type | Requirement | Description |
 | --- | --- | --- | --- |
 | `tasks` | `array[TaskCreate]` | **Required** | Array of task objects (same schema as workstream project task create) |
-| `label` | `string | null` | Optional | Optional human label for the import batch |
 
 ```json
 {
-  "label": "<OPTIONAL_BATCH_LABEL>",
   "tasks": [
     {
       "title": "<TASK_TITLE>",
       "description": "<TASK_DESCRIPTION>",
       "task_size": "<small|medium|large>",
-      "external_task_id": "<OPTIONAL_EXTERNAL_ID_OR_NULL>",
-      "task_type": "<OPTIONAL_TASK_TYPE_OR_NULL>",
-      "difficulty": "<OPTIONAL_DIFFICULTY_OR_NULL>",
+      "external_task_id": null,
+      "task_type": null,
+      "difficulty": null,
       "skill_tags": ["<OPTIONAL_TAG_1>"],
       "estimated_time_minutes": 30,
-      "acceptance_criteria": "<OPTIONAL_ACCEPTANCE_CRITERIA_OR_NULL>",
-      "rejection_criteria": "<OPTIONAL_REJECTION_CRITERIA_OR_NULL>",
-      "deadline_at": "<OPTIONAL_RFC3339_UTC_TIMESTAMP_OR_NULL>"
+      "acceptance_criteria": null,
+      "rejection_criteria": null,
+      "deadline_at": null
     }
   ]
 }
@@ -2809,7 +2807,7 @@ workstream review decide \
 | --- | --- | --- | --- |
 | `<LEASE_ID>` | positional | Required | Positional argument `LEASE_ID` |
 | `--idempotency-key` | `string` | **Required** | Required caller-owned UUID |
-| `--payload-file` | `string` | Optional | Path to JSON review decision payload |
+| `--payload-file` | `string` | **Required** | Path to JSON review decision payload |
 | `-o, --output` | `string` | Optional | Output format: `text` or `json` (default `text`) |
 
 ### `workstream review decline-preference`
@@ -2931,8 +2929,6 @@ Claim a task and immediately start work under current Submitter authority
 ```bash
 workstream task claim \
   <TASK_ID> \
-  <--idempotency-key> \
-  <UUID> \
   --idempotency-key <IDEMPOTENCY_KEY_UUID> \
   --reason <REASON> \
   -o <text|json>
@@ -2941,8 +2937,6 @@ workstream task claim \
 | Field | Kind | Requirement | Description |
 | --- | --- | --- | --- |
 | `<TASK_ID>` | positional | Required | Positional argument `TASK_ID` |
-| `<--idempotency-key>` | positional | Required | Positional argument `--idempotency-key` |
-| `<UUID>` | positional | Required | Positional argument `UUID` |
 | `--idempotency-key` | `string` | Optional | Caller-supplied UUID; retain it for an exact manual retry |
 | `--reason` | `string` | Optional | Optional transition reason (at most 1000 characters) |
 | `-o, --output` | `string` | Optional | Output format: `text` or `json` (default `text`) |
@@ -3035,8 +3029,6 @@ Voluntarily skip your active unsubmitted task assignment and return the task to 
 ```bash
 workstream task skip \
   <TASK_ID> \
-  <--idempotency-key> \
-  <UUID> \
   --idempotency-key <IDEMPOTENCY_KEY_UUID> \
   --reason <REASON> \
   -o <text|json>
@@ -3045,8 +3037,6 @@ workstream task skip \
 | Field | Kind | Requirement | Description |
 | --- | --- | --- | --- |
 | `<TASK_ID>` | positional | Required | Positional argument `TASK_ID` |
-| `<--idempotency-key>` | positional | Required | Positional argument `--idempotency-key` |
-| `<UUID>` | positional | Required | Positional argument `UUID` |
 | `--idempotency-key` | `string` | Optional | Caller-supplied UUID; retain it for an exact manual retry |
 | `--reason` | `string` | Optional | Optional transition reason (at most 1000 characters) |
 | `-o, --output` | `string` | Optional | Output format: `text` or `json` (default `text`) |
