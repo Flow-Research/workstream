@@ -13,10 +13,15 @@ from jsonschema import (  # type: ignore[import-untyped]
 )
 from mcp.types import CallToolResult, ContentBlock, TextContent, Tool, ToolAnnotations
 
-from workstream_mcp.errors import adapter_failure, validation_failure
+from workstream_mcp.errors import (
+    adapter_failure,
+    field_validation_failure,
+    validation_failure,
+)
 from workstream_mcp.http_gateway import WorkstreamGateway
 from workstream_mcp.schemas import (
     PROJECT_GRANT_INPUT_SCHEMAS,
+    advertised_input_schema,
     project_grant_output_schema,
 )
 
@@ -34,7 +39,9 @@ _DESCRIPTIONS = {
         "List one authorized page of privacy-safe contributor candidates for a project."
     ),
     "project_grants_issue": (
-        "Issue one project role with explicit qualification evidence through Workstream."
+        "Issue one project role ('submitter' or 'reviewer') through Workstream. "
+        "Provide exactly one of body.target_actor_profile_id or body.target_actor_email, "
+        "plus body.role and body.reason; body.qualification is optional."
     ),
     "project_grants_list": "List retained project-role grant history for one project.",
     "project_grants_get": "Read one project-role grant through its canonical project.",
@@ -62,7 +69,7 @@ def definitions() -> list[Tool]:
         Tool(
             name=tool_name,
             description=_DESCRIPTIONS[contract_name],
-            input_schema=PROJECT_GRANT_INPUT_SCHEMAS[contract_name],
+            input_schema=advertised_input_schema(PROJECT_GRANT_INPUT_SCHEMAS[contract_name]),
             output_schema=project_grant_output_schema(contract_name),
             annotations=ToolAnnotations(
                 title=_TITLES[contract_name],
@@ -105,7 +112,14 @@ async def invoke(
     except ValidationError as exc:
         return validation_failure(exc)
     if not _valid_reason(arguments):
-        return adapter_failure("invalid_tool_input", status=400)
+        return field_validation_failure(
+            ["body", "reason"],
+            "invalid_reason",
+            (
+                "Reason must be 1..500 UTF-8 bytes with no leading/trailing whitespace "
+                "or control characters."
+            ),
+        )
     if "limit" in arguments:
         arguments = {**arguments, "limit": int(arguments["limit"])}
 

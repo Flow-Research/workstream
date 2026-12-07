@@ -16,6 +16,7 @@ from workstream_mcp.errors import adapter_failure, validation_failure
 from workstream_mcp.http_gateway import WorkstreamGateway
 from workstream_mcp.schemas import (
     CONTRIBUTION_POLICY_INPUT_SCHEMAS,
+    advertised_input_schema,
     contribution_policy_output_schema,
 )
 
@@ -24,7 +25,11 @@ _DESCRIPTIONS = {
     "contribution_policy_current_get": "Discover the current contribution policy selection.",
     "contribution_policy_get": "Read one contribution policy version.",
     "contribution_policy_create": "Create a named contribution policy draft.",
-    "contribution_policy_update": "Replace one draft's complete contribution rule graph.",
+    "contribution_policy_update": (
+        "Replace one draft's complete contribution rule graph (2 rules: accepted_submission "
+        "and completed_review; instrument_type/unit_code/adapter_binding_id must all be null "
+        "when unpaid or all set when compensated)."
+    ),
     "contribution_policy_publish": "Publish one exact contribution policy version.",
     "contribution_policy_retire": "Retire one exact published contribution policy version.",
 }
@@ -51,7 +56,7 @@ def definitions() -> list[Tool]:
         Tool(
             name=f"workstream_{name}",
             description=description,
-            input_schema=CONTRIBUTION_POLICY_INPUT_SCHEMAS[name],
+            input_schema=advertised_input_schema(CONTRIBUTION_POLICY_INPUT_SCHEMAS[name]),
             output_schema=contribution_policy_output_schema(name),
             annotations=ToolAnnotations(
                 read_only_hint=name not in _MUTATIONS,

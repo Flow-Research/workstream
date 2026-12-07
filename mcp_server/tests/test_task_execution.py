@@ -11,7 +11,11 @@ from starlette.testclient import TestClient
 
 from workstream_mcp.config import Settings
 from workstream_mcp.http_gateway import TASK_EXECUTION_OPERATIONS, GatewayResult, WorkstreamGateway
-from workstream_mcp.schemas import TASK_EXECUTION_CONTRACT_NAMES, TASK_EXECUTION_INPUT_SCHEMAS
+from workstream_mcp.schemas import (
+    TASK_EXECUTION_CONTRACT_NAMES,
+    TASK_EXECUTION_INPUT_SCHEMAS,
+    advertised_input_schema,
+)
 from workstream_mcp.tools import task_execution
 
 TASK_ID = "019a2a00-0000-7000-8000-000000000701"
@@ -199,7 +203,7 @@ def test_task_execution_catalogue_is_exact_closed_and_does_not_dispatch(
     selected = [catalogue[name] for name in task_execution.TOOL_NAMES]
     assert [tool["name"] for tool in selected] == list(task_execution.TOOL_NAMES)
     for name, tool in zip(TASK_EXECUTION_CONTRACT_NAMES, selected, strict=True):
-        assert tool["inputSchema"] == TASK_EXECUTION_INPUT_SCHEMAS[name]
+        assert tool["inputSchema"] == advertised_input_schema(TASK_EXECUTION_INPUT_SCHEMAS[name])
         Draft202012Validator.check_schema(tool["inputSchema"])
         Draft202012Validator.check_schema(tool["outputSchema"])
         Draft202012Validator(

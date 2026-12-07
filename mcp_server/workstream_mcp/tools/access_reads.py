@@ -14,7 +14,11 @@ from mcp.types import CallToolResult, ContentBlock, TextContent, Tool, ToolAnnot
 
 from workstream_mcp.errors import adapter_failure, validation_failure
 from workstream_mcp.http_gateway import WorkstreamGateway
-from workstream_mcp.schemas import ACCESS_READ_INPUT_SCHEMAS, access_read_output_schema
+from workstream_mcp.schemas import (
+    ACCESS_READ_INPUT_SCHEMAS,
+    access_read_output_schema,
+    advertised_input_schema,
+)
 
 _DESCRIPTIONS = {
     "permissions_list": "Read Workstream permission definitions, not the caller's permissions.",
@@ -47,7 +51,7 @@ def definitions() -> list[Tool]:
         Tool(
             name=f"workstream_{name}",
             description=description,
-            input_schema=ACCESS_READ_INPUT_SCHEMAS[name],
+            input_schema=advertised_input_schema(ACCESS_READ_INPUT_SCHEMAS[name]),
             output_schema=access_read_output_schema(name),
             annotations=ToolAnnotations(
                 read_only_hint=True,

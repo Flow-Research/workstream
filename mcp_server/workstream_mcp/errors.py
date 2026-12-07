@@ -85,6 +85,11 @@ def _constraint_message(exc: ValidationError) -> str:
     if validator == "required":
         return "Provide this required field."
     if validator == "additionalProperties":
+        props = exc.schema.get("properties") if isinstance(exc.schema, dict) else None
+        if isinstance(props, dict) and props:
+            allowed = ", ".join(sorted(k for k in props if isinstance(k, str))[:12])
+            if allowed:
+                return f"Remove unlisted fields. Allowed fields: {allowed}."
         return "Remove fields that are not listed in this object's input schema."
     if validator == "type":
         if isinstance(value, str):
@@ -121,14 +126,46 @@ def _constraint_message(exc: ValidationError) -> str:
     if validator == "uniqueItems":
         return "Provide unique items without duplicates."
     if validator == "enum":
+        if isinstance(value, list) and value:
+            formatted = ", ".join(
+                "null" if item is None else str(item) for item in value[:12]
+            )
+            return f"Choose one of: {formatted}."
         return "Choose one of this field's documented values."
     if validator == "const":
-        return "Use this field's documented constant value."
+        formatted = "null" if value is None else str(value)
+        return f"Use the required value: {formatted}."
     if validator in {"anyOf", "oneOf"}:
+        if isinstance(value, list):
+            branches = []
+            for branch in value[:4]:
+                if isinstance(branch, dict) and isinstance(branch.get("required"), list):
+                    req = ", ".join(str(k) for k in branch["required"][:6])
+                    if req:
+                        branches.append(req)
+            if branches:
+                return f"Match exactly one variant (required: {' | '.join(branches)})."
         return "Provide a value matching one of this field's documented schema variants."
     if validator == "not":
+        if isinstance(value, dict) and isinstance(value.get("required"), list):
+            forbidden = ", ".join(str(k) for k in value["required"][:6])
+            if forbidden:
+                return f"Omit forbidden field(s) for this combination: {forbidden}."
         return "Remove or change this field to satisfy the input schema constraints."
     return "Provide a value matching this field's input schema."
+
+
+def field_validation_failure(
+    path: list[str], code: str, message: str
+) -> CallToolResult:
+    """Return a structured 400 failure for a post-schema field validation error."""
+    return SafeFailure(
+        error="invalid_tool_input",
+        status=400,
+        message=message,
+        violations=[{"path": path, "code": code, "message": message}],
+        violations_truncated=False,
+    ).result()
 
 
 def validation_failure(exc: ValidationError) -> CallToolResult:
