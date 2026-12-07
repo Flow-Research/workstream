@@ -425,7 +425,7 @@ workstream auth token \
 
 ### `workstream contributions`
 
-Read complete earned contribution evidence (not payment status)
+Read complete earned contribution evidence (not fulfillment status)
 
 ```bash
 workstream contributions \
@@ -1261,7 +1261,7 @@ workstream project contribution-policy update \
 
 ### `workstream project contributions`
 
-Read complete earned contribution evidence (not payment status)
+Read complete earned contribution evidence (not fulfillment status)
 
 ```bash
 workstream project contributions \
