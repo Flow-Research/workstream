@@ -1,11 +1,11 @@
 # MCP Tool Schema Compatibility, Agent UX Simplification & CLI Command Reference
 
-- **Initiative:** None
-- **Disposition:** Complete
-- **Risk Class:** L2
-- **Scope:** Standalone change to `mcp_server/` and `docs/`
+- Initiative: None
+- Durable disposition: Complete
+- Intended merge outcome: Client-safe flat advertised MCP `inputSchema` across all 132 tools while preserving strict runtime Draft 2020-12 validation, enriched non-echoing validation errors, clearer tool/property descriptions, optional empty `body` on contribution policy publish/retire, and complete CLI command & `--input` payload reference (`docs/cli_command_reference.md`).
+- Risk Class: L2
 
-## Intent & Problem Statement
+## Intent
 
 Live agent usage (the Garden agent attempting to call `workstream_project_grants_issue`) and a full 132-tool subagent audit exposed three concrete agent UX defects in Workstream's MCP server:
 
@@ -15,7 +15,9 @@ Live agent usage (the Garden agent attempting to call `workstream_project_grants
 
 Additionally, this PR adds the complete CLI command and `--input` payload reference (`docs/cli_command_reference.md`) covering all 133 `workstream` CLI commands with placeholders for required and optional fields.
 
-## Allowed Files
+## Bounded change
+
+### Allowed Files
 
 - `.commitrail/changes/mcp-tool-schema-and-ux-simplification.md`
 - `mcp_server/workstream_mcp/schemas.py`
@@ -25,13 +27,13 @@ Additionally, this PR adds the complete CLI command and `--input` payload refere
 - `mcp_server/tests/*.py`
 - `docs/cli_command_reference.md`
 
-## Prohibited Changes
+### Prohibited Changes
 
 - Do not weaken runtime `Draft202012Validator` validation, authorization checks, or backend API contracts.
 - Do not modify `mcp_server/contracts/*.json` or `backend/`.
 - Do not echo caller input values (`exc.instance`) or secret tokens in error messages or `TextContent`.
 
-## Acceptance Criteria
+## Acceptance criteria
 
 1. Zero of the 132 advertised MCP `list_tools()` `inputSchema` definitions contain `oneOf`, `allOf`, `if`, `then`, `else`, `not`, `contains`, `minContains`, `maxContains`, `$ref`, `$defs`, or multi-variant non-null `anyOf`.
 2. Runtime `Draft202012Validator` validation still rejects every invalid cross-field combination before backend dispatch on all 6 affected tools.
@@ -41,13 +43,13 @@ Additionally, this PR adds the complete CLI command and `--input` payload refere
 6. `docs/cli_command_reference.md` documents all 133 CLI commands and 27 `--input` payload schemas with required/optional placeholders.
 7. Full `mcp_server` test suite passes, including a new permanent regression test over all 132 advertised MCP schemas.
 
-## Verification
+## Evidence
 
 - `cd mcp_server && uv run pytest`
 - `cd mcp_server && uv run ruff check` (if configured)
 - Stale wording & markdown link check on `docs/cli_command_reference.md`
 
-## Reviewers & Human Review Focus
+## Risk and review routing
 
 - **Reviewers:** `qa-review`, `security-review` (verify no secret/PII/`exc.instance` leakage in enriched validation errors or `TextContent`), `senior-engineer-review`
 - **Human Review Focus:** Confirm `advertised_input_schema()` cleanly projects `contribution_policy_update` `rules.items` and the 5 other tools without altering runtime validation or contract parity.
