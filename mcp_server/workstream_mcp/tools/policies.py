@@ -12,7 +12,11 @@ from jsonschema import (  # type: ignore[import-untyped]
 )
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 
-from workstream_mcp.errors import adapter_failure, validation_failure
+from workstream_mcp.errors import (
+    adapter_failure,
+    field_validation_failure,
+    validation_failure,
+)
 from workstream_mcp.http_gateway import WorkstreamGateway
 from workstream_mcp.schemas import POLICY_INPUT_SCHEMAS, policy_output_schema
 
@@ -42,7 +46,8 @@ def definitions() -> list[Tool]:
             name="workstream_review_policy_put",
             description=(
                 "Append and select review rules for one draft guide using an exact "
-                "caller-owned policy precondition."
+                "caller-owned if_match precondition (pass '\"no-current-policy\"' for the "
+                "first policy, or '\"<policy_id>.<generation>.<sha256_hex>\"' when superseding)."
             ),
             input_schema=POLICY_INPUT_SCHEMAS["review_policy_put"],
             output_schema=policy_output_schema("review_policy_put"),
@@ -58,7 +63,8 @@ def definitions() -> list[Tool]:
             name="workstream_revision_policy_put",
             description=(
                 "Append and select revision-loop rules for one draft guide using an exact "
-                "caller-owned policy precondition."
+                "caller-owned if_match precondition (pass '\"no-current-policy\"' for the "
+                "first policy, or '\"<policy_id>.<generation>.<sha256_hex>\"' when superseding)."
             ),
             input_schema=POLICY_INPUT_SCHEMAS["revision_policy_put"],
             output_schema=policy_output_schema("revision_policy_put"),
@@ -89,7 +95,11 @@ async def invoke(
     except ValidationError as exc:
         return validation_failure(exc)
     if not _valid_strict_fields(contract_name, arguments):
-        return adapter_failure("invalid_tool_input", status=400)
+        return field_validation_failure(
+            ["body", "max_revision_rounds"],
+            "type",
+            "Provide an integer value for body.max_revision_rounds.",
+        )
 
     outcome = await gateway.policy_mutation(
         contract_name, bearer, arguments, correlation_id

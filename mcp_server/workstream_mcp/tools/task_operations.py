@@ -12,7 +12,11 @@ from jsonschema import (  # type: ignore[import-untyped]
 )
 from mcp.types import CallToolResult, ContentBlock, TextContent, Tool, ToolAnnotations
 
-from workstream_mcp.errors import adapter_failure, validation_failure
+from workstream_mcp.errors import (
+    adapter_failure,
+    field_validation_failure,
+    validation_failure,
+)
 from workstream_mcp.http_gateway import TASK_OPERATIONS, WorkstreamGateway
 from workstream_mcp.schemas import (
     TASK_OPERATION_CONTRACT_NAMES,
@@ -109,7 +113,11 @@ async def invoke(
     except ValidationError as exc:
         return validation_failure(exc)
     if not _path_project_matches_body(name, arguments):
-        return adapter_failure("invalid_tool_input", status=400)
+        return field_validation_failure(
+            ["body", "project_id"],
+            "project_id_mismatch",
+            "body.project_id must exactly match top-level project_id.",
+        )
 
     outcome = await gateway.task_operation(
         name,

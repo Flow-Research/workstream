@@ -12,7 +12,11 @@ from jsonschema import (  # type: ignore[import-untyped]
 )
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations
 
-from workstream_mcp.errors import adapter_failure, validation_failure
+from workstream_mcp.errors import (
+    adapter_failure,
+    field_validation_failure,
+    validation_failure,
+)
 from workstream_mcp.http_gateway import WorkstreamGateway
 from workstream_mcp.schemas import GUIDE_INPUT_SCHEMAS, guide_output_schema
 
@@ -111,7 +115,14 @@ async def invoke(
     except ValidationError as exc:
         return validation_failure(exc)
     if not _valid_task_examples(arguments):
-        return adapter_failure("invalid_tool_input", status=400)
+        return field_validation_failure(
+            ["body", "task_examples"],
+            "invalid_task_examples",
+            (
+                "Each task example must have non-blank content and total serialized "
+                "task_examples must be at most 128 KiB."
+            ),
+        )
 
     outcome = await gateway.guide_mutation(
         contract_name, bearer, arguments, correlation_id

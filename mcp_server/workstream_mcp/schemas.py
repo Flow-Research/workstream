@@ -60,8 +60,21 @@ _ACTOR_INPUT = {
     "additionalProperties": False,
 }
 _GRANT_PROPERTIES = {
-    "scope_type": {"type": "string", "enum": ["system", "project"]},
-    "scope_project_id": _UUID_INPUT,
+    "scope_type": {
+        "type": "string",
+        "enum": ["system", "project"],
+        "description": (
+            "Filter scope: 'system' (omit scope_project_id) "
+            "or 'project' (requires scope_project_id)."
+        ),
+    },
+    "scope_project_id": {
+        **_UUID_INPUT,
+        "description": (
+            "Project UUID. Required when scope_type is 'project'; "
+            "must be omitted when scope_type is 'system'."
+        ),
+    },
     "status": {"type": "string", "enum": ["active", "revoked", "all"]},
     "limit": {"type": "integer", "minimum": 1, "maximum": 100},
     "cursor": {"type": "string", "minLength": 1, "maxLength": 512},
@@ -103,13 +116,29 @@ ADMIN_GRANT_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
         "properties": {
             "body": {
                 "type": "object",
+                "description": (
+                    "Provide exactly one of target_actor_profile_id or target_actor_email "
+                    "(not both). Set scope_project_id to a project UUID when "
+                    "scope_type='project', or null/omitted when scope_type='system'. "
+                    "Roles 'access_administrator' and 'operator' require scope_type='system'."
+                ),
                 "properties": {
-                    "target_actor_profile_id": _UUID_INPUT,
+                    "target_actor_profile_id": {
+                        **_UUID_INPUT,
+                        "description": (
+                            "Target actor profile UUID. Mutually exclusive "
+                            "with target_actor_email."
+                        ),
+                    },
                     "target_actor_email": {
                         "type": "string",
                         "minLength": 3,
                         "maxLength": 320,
                         "pattern": r"^[^\s@]+@[^\s@]+\.[^\s@]+$",
+                        "description": (
+                            "Target verified human email. Mutually exclusive "
+                            "with target_actor_profile_id."
+                        ),
                     },
                     "role": {
                         "type": "string",
@@ -120,9 +149,26 @@ ADMIN_GRANT_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
                             "finance_authority",
                             "audit_authority",
                         ],
+                        "description": (
+                            "Admin role to grant. 'access_administrator' and 'operator' "
+                            "must use scope_type='system'."
+                        ),
                     },
-                    "scope_type": {"type": "string", "enum": ["system", "project"]},
-                    "scope_project_id": {"anyOf": [_UUID_INPUT, {"type": "null"}]},
+                    "scope_type": {
+                        "type": "string",
+                        "enum": ["system", "project"],
+                        "description": (
+                            "'system' (scope_project_id must be null/omitted) "
+                            "or 'project' (requires scope_project_id)."
+                        ),
+                    },
+                    "scope_project_id": {
+                        "anyOf": [_UUID_INPUT, {"type": "null"}],
+                        "description": (
+                            "Project UUID when scope_type='project'; "
+                            "null or omitted when scope_type='system'."
+                        ),
+                    },
                     "reason": _REASON_INPUT,
                 },
                 "required": ["role", "scope_type", "reason"],
@@ -261,6 +307,12 @@ _REFERENCE_TOKEN_INPUT = {
 }
 _QUALIFICATION_AVAILABILITY_INPUT = {
     "type": "object",
+    "description": (
+        "When availability='available', reference_ids must be non-empty and "
+        "unavailable_reason must be null. When availability='unavailable', "
+        "reference_ids must be [] and unavailable_reason must be one of "
+        "'not_collected', 'source_unavailable', or 'no_record'."
+    ),
     "properties": {
         "availability": {"type": "string", "enum": ["available", "unavailable"]},
         "reference_ids": {
@@ -341,13 +393,28 @@ PROJECT_GRANT_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
             "project_id": _UUID_INPUT,
             "body": {
                 "type": "object",
+                "description": (
+                    "Provide exactly one of target_actor_profile_id or target_actor_email "
+                    "(not both), plus role ('submitter' or 'reviewer') and reason. "
+                    "qualification is optional."
+                ),
                 "properties": {
-                    "target_actor_profile_id": _UUID_INPUT,
+                    "target_actor_profile_id": {
+                        **_UUID_INPUT,
+                        "description": (
+                            "Target contributor actor profile UUID. "
+                            "Mutually exclusive with target_actor_email."
+                        ),
+                    },
                     "target_actor_email": {
                         "type": "string",
                         "minLength": 3,
                         "maxLength": 320,
                         "pattern": r"^[^\s@]+@[^\s@]+\.[^\s@]+$",
+                        "description": (
+                            "Target verified human email. "
+                            "Mutually exclusive with target_actor_profile_id."
+                        ),
                     },
                     "role": {"type": "string", "enum": ["submitter", "reviewer"]},
                     "qualification": _PROJECT_ROLE_QUALIFICATION_INPUT,
@@ -519,6 +586,10 @@ _POLICY_SELECTOR_INPUT = {
     "type": "string",
     "minLength": 1,
     "pattern": r"^[\u0020-\u007e]+(?![\s\S])",
+    "description": (
+        "Exact ETag in surrounding double quotes: '\"no-current-policy\"' when setting "
+        "the first policy, or '\"<policy_id>.<generation>.<sha256_hex>\"' when superseding."
+    ),
 }
 POLICY_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
     "review_policy_put": {
@@ -823,10 +894,24 @@ TASK_EXECUTION_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "submission_operation_get": {
         "type": "object",
+        "description": (
+            "Provide task_id and exactly one of operation_id or idempotency_key (not both)."
+        ),
         "properties": {
             "task_id": _UUID_INPUT,
-            "operation_id": _UUID_INPUT,
-            "idempotency_key": _IDEMPOTENCY_KEY_INPUT,
+            "operation_id": {
+                **_UUID_INPUT,
+                "description": (
+                    "Submission operation UUID. Mutually exclusive with idempotency_key."
+                ),
+            },
+            "idempotency_key": {
+                **_IDEMPOTENCY_KEY_INPUT,
+                "description": (
+                    "Caller idempotency UUID used when submitting. "
+                    "Mutually exclusive with operation_id."
+                ),
+            },
         },
         "required": ["task_id"],
         "oneOf": [{"required": ["operation_id"]}, {"required": ["idempotency_key"]}],
@@ -836,22 +921,36 @@ TASK_EXECUTION_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
         "type": "object",
         "properties": {
             "task_id": _UUID_INPUT,
-            "assignment_id": _UUID_INPUT,
+            "assignment_id": {
+                **_UUID_INPUT,
+                "description": (
+                    "Active assignment UUID from workstream_task_claim "
+                    "or workstream_actor_assignments_list."
+                ),
+            },
             "idempotency_key": _IDEMPOTENCY_KEY_INPUT,
             "byte_count": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 524_288_000,
+                "description": "Exact byte size of the ZIP archive to upload.",
             },
             "sha256": {
                 "type": "string",
                 "pattern": r"^sha256:[0-9a-f]{64}$",
+                "description": (
+                    "Lowercase SHA-256 digest of the ZIP archive with literal 'sha256:' prefix."
+                ),
             },
             "feedback": {
                 "anyOf": [
                     _SUBMISSION_FEEDBACK_TEXT,
                     {"type": "null"},
-                ]
+                ],
+                "description": (
+                    "Optional single-line printable ASCII note "
+                    "(no leading/trailing whitespace) or null."
+                ),
             },
             "finding_responses": {
                 "type": "array",
@@ -1068,7 +1167,7 @@ CONTRIBUTION_POLICY_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
             "body": EMPTY_INPUT_SCHEMA,
             "idempotency_key": _IDEMPOTENCY_KEY_INPUT,
         },
-        "required": ["project_id", "policy_id", "version_id", "body", "idempotency_key"],
+        "required": ["project_id", "policy_id", "version_id", "idempotency_key"],
         "additionalProperties": False,
     },
     "contribution_policy_retire": {
@@ -1080,7 +1179,7 @@ CONTRIBUTION_POLICY_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
             "body": EMPTY_INPUT_SCHEMA,
             "idempotency_key": _IDEMPOTENCY_KEY_INPUT,
         },
-        "required": ["project_id", "policy_id", "version_id", "body", "idempotency_key"],
+        "required": ["project_id", "policy_id", "version_id", "idempotency_key"],
         "additionalProperties": False,
     },
 }
@@ -1683,3 +1782,97 @@ def task_operation_output_validator(name: str) -> Draft202012Validator:
         task_operation_output_schema(name),
         format_checker=_OUTPUT_FORMAT_CHECKER,
     )
+
+
+_STRIPPED_ADVERTISED_KEYWORDS = frozenset(
+    {"allOf", "if", "then", "else", "not", "contains", "minContains", "maxContains"}
+)
+
+
+def _merge_branch_property(existing: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
+    """Merge two property schemas from oneOf branches into one flat LLM-friendly property."""
+    vals: list[Any] = []
+    for candidate in (existing, incoming):
+        if "const" in candidate:
+            vals.append(candidate["const"])
+        elif isinstance(candidate.get("enum"), list):
+            vals.extend(candidate["enum"])
+    if vals and all(("const" in c or "enum" in c) for c in (existing, incoming)):
+        deduped: list[Any] = []
+        for item in vals:
+            if item not in deduped:
+                deduped.append(item)
+        merged: dict[str, Any] = {
+            "type": existing.get("type") or incoming.get("type") or "string",
+            "enum": deduped,
+        }
+        if "description" in existing:
+            merged["description"] = existing["description"]
+        return merged
+    return existing
+
+
+def _project_advertised_node(node: Any) -> Any:
+    """Project a strict runtime Draft 2020-12 schema into a flat MCP-client-compatible schema."""
+    if isinstance(node, list):
+        return [_project_advertised_node(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+
+    projected: dict[str, Any] = {}
+    for key, value in node.items():
+        if key in _STRIPPED_ADVERTISED_KEYWORDS:
+            continue
+        if key == "oneOf":
+            # If the enclosing object already declares its properties, drop oneOf so
+            # MCP clients render all properties instead of falling back to Record<string, unknown>.
+            if "properties" in node:
+                continue
+            # Otherwise (e.g. contribution_policy_update rules.items), merge object variants.
+            if isinstance(value, list) and value and all(
+                isinstance(branch, dict) and isinstance(branch.get("properties"), dict)
+                for branch in value
+            ):
+                merged_props: dict[str, Any] = {}
+                required_sets: list[set[str]] = []
+                for branch in value:
+                    clean_branch = _project_advertised_node(branch)
+                    for prop_name, prop_schema in clean_branch.get("properties", {}).items():
+                        if prop_name in merged_props:
+                            merged_props[prop_name] = _merge_branch_property(
+                                merged_props[prop_name], prop_schema
+                            )
+                        else:
+                            merged_props[prop_name] = prop_schema
+                    required_sets.append(set(clean_branch.get("required", [])))
+                projected["type"] = "object"
+                projected["properties"] = merged_props
+                common_required = sorted(set.intersection(*required_sets)) if required_sets else []
+                if common_required:
+                    projected["required"] = common_required
+                projected["additionalProperties"] = False
+                if "description" not in node:
+                    variants = []
+                    for branch in value:
+                        req = branch.get("required")
+                        if isinstance(req, list) and req:
+                            variants.append("(" + ", ".join(str(k) for k in req) + ")")
+                    if variants:
+                        projected["description"] = (
+                            "Provide one valid variant matching required fields: "
+                            + " | ".join(variants)
+                            + "."
+                        )
+            continue
+        projected[key] = _project_advertised_node(value)
+    return projected
+
+
+def advertised_input_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """Return a client-safe MCP inputSchema without oneOf/allOf/if/then/not combinators.
+
+    Runtime validation still uses the original strict schema via Draft202012Validator.
+    """
+    projected = cast(dict[str, Any], _project_advertised_node(deepcopy(schema)))
+    Draft202012Validator.check_schema(projected)
+    return projected

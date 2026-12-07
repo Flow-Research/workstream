@@ -23,14 +23,39 @@ from workstream_mcp.schemas import (
 _DESCRIPTIONS = {
     "project_guides_list": "List retained guides for one project.",
     "project_guide_get": "Read one project guide and its declared documents.",
-    "guide_activate": "Activate one approved and ready guide.",
+    "guide_activate": (
+        "Activate one approved and ready guide. Call workstream_guide_activation_readiness_get "
+        "and workstream_guide_post_policy_get (activation_context) for exact target, policy, and "
+        "generation fields; pass null for expected_previous_active_guide_id/generation "
+        "on first activation."
+    ),
     "guide_activation_readiness_get": "Dry-run guide activation readiness.",
-    "guide_proposal_correct": "Save a correction to one compiled guide proposal.",
-    "guide_correction_dispatch": "Dispatch one previously saved proposal correction.",
-    "guide_post_policy_get": "Read one compiled post-submission policy proposal.",
-    "guide_post_policy_approve": "Approve one compiled post-submission policy.",
-    "guide_post_policy_correct": "Save a correction to one post-submission policy.",
-    "guide_pre_submission_approve": "Approve one compiled pre-submission proposal.",
+    "guide_proposal_correct": (
+        "Save a correction to one compiled guide proposal "
+        "(copy body.target from workstream_guide_proposal_get)."
+    ),
+    "guide_correction_dispatch": (
+        "Dispatch one previously saved proposal correction (use operation_id from "
+        "workstream_guide_proposal_correct or correction.operation_id from "
+        "workstream_guide_post_policy_correct)."
+    ),
+    "guide_post_policy_get": (
+        "Read one compiled post-submission policy proposal and its activation_context."
+    ),
+    "guide_post_policy_approve": (
+        "Approve one compiled post-submission policy "
+        "(copy body.target from workstream_guide_post_policy_get)."
+    ),
+    "guide_post_policy_correct": (
+        "Save a correction to one post-submission policy "
+        "(copy body.target from workstream_guide_post_policy_get)."
+    ),
+    "guide_pre_submission_approve": (
+        "Approve one compiled pre-submission proposal. Get compilation_id from "
+        "workstream_guide_setup_latest_get, body.target from workstream_guide_proposal_get, "
+        "and registry_entry_id/digest from workstream_checker_registry_read; attachment "
+        "requirement_id and configuration are human-selected execution bindings."
+    ),
     "guide_proposal_get": "Read one compiled guide proposal.",
     "guide_document_upload_authorize": (
         "Authorize one single-use direct HTTPS streamed upload for a declared guide document."

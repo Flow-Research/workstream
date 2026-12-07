@@ -13,7 +13,11 @@ from jsonschema import (  # type: ignore[import-untyped]
 )
 from mcp.types import CallToolResult, ContentBlock, TextContent, Tool, ToolAnnotations
 
-from workstream_mcp.errors import adapter_failure, validation_failure
+from workstream_mcp.errors import (
+    adapter_failure,
+    field_validation_failure,
+    validation_failure,
+)
 from workstream_mcp.http_gateway import WorkstreamGateway
 from workstream_mcp.schemas import WORKSPACE_READ_INPUT_SCHEMAS, workspace_read_output_schema
 
@@ -87,7 +91,14 @@ async def invoke(
     except ValidationError as exc:
         return validation_failure(exc)
     if not _valid_interval(arguments):
-        return adapter_failure("invalid_tool_input", status=400)
+        return field_validation_failure(
+            ["recorded_from"],
+            "invalid_interval",
+            (
+                "recorded_from must be strictly earlier than recorded_before "
+                "(valid ISO-8601 UTC timestamps)."
+            ),
+        )
     if "limit" in arguments:
         arguments = {**arguments, "limit": int(arguments["limit"])}
     outcome = await gateway.workspace_read(name, bearer, arguments, correlation_id)

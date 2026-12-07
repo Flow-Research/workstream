@@ -9,6 +9,8 @@ import pytest
 from jsonschema import Draft202012Validator, FormatChecker
 from starlette.testclient import TestClient
 
+from workstream_mcp.schemas import ACCESS_READ_INPUT_SCHEMAS
+
 ACTOR_ID = "019a2a00-0000-7000-8000-000000000001"
 PROJECT_ID = "019a2a00-0000-7000-8000-000000000002"
 GRANT_ID = "019a2a00-0000-7000-8000-000000000003"
@@ -299,8 +301,10 @@ def test_invalid_scope_selector_relationship_rejected_before_dispatch(
 ) -> None:
     client, received, _ = adapter
     arguments = {**_arguments(name), **arguments}
-    schema = _catalogue(client)[name]["inputSchema"]
-    assert not Draft202012Validator(schema, format_checker=FormatChecker()).is_valid(arguments)
+    runtime_schema = ACCESS_READ_INPUT_SCHEMAS[name.removeprefix("workstream_")]
+    assert not Draft202012Validator(runtime_schema, format_checker=FormatChecker()).is_valid(
+        arguments
+    )
 
     result = call(client, name=name, arguments=arguments).json()["result"]
 

@@ -16,6 +16,7 @@ from workstream_mcp.errors import adapter_failure, validation_failure
 from workstream_mcp.http_gateway import WorkstreamGateway
 from workstream_mcp.schemas import (
     TASK_EXECUTION_INPUT_SCHEMAS,
+    advertised_input_schema,
     task_execution_output_schema,
     task_execution_output_validator,
 )
@@ -41,8 +42,8 @@ _DESCRIPTIONS = {
         "Read one ready or assigned task's locked guide original as bounded bytes."
     ),
     "submission_operation_get": (
-        "Read one authorized submission operation by operation ID or your idempotency key; "
-        "never resubmits."
+        "Read one authorized submission operation by exactly one of operation_id or "
+        "idempotency_key (not both); never resubmits."
     ),
     "submission_upload_authorize": (
         "Authorize one direct raw-ZIP submission upload by metadata (byte_count and sha256) "
@@ -83,7 +84,7 @@ def definitions() -> list[Tool]:
         Tool(
             name=f"workstream_{name}",
             description=description,
-            input_schema=TASK_EXECUTION_INPUT_SCHEMAS[name],
+            input_schema=advertised_input_schema(TASK_EXECUTION_INPUT_SCHEMAS[name]),
             output_schema=task_execution_output_schema(name),
             annotations=ToolAnnotations(
                 read_only_hint=name not in _MUTATIONS,

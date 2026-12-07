@@ -22,6 +22,7 @@ from workstream_mcp.schemas import (
     TASK_EXECUTION_INPUT_SCHEMAS,
     TASK_OPERATION_CONTRACT_NAMES,
     WORKSPACE_READ_INPUT_SCHEMAS,
+    advertised_input_schema,
     authorization_context_output_schema,
     checker_artifact_input_schema,
     guide_lifecycle_input_schema,
@@ -154,24 +155,27 @@ def test_mcp_tool_listing_exposes_exactly_the_chunk_catalogue(
         *REVIEW_TOOL_NAMES,
     ]
     assert [item["inputSchema"] for item in listed] == [
-        EMPTY_INPUT_SCHEMA,
-        PROFILE_UPDATE_INPUT_SCHEMA,
-        AUTHORIZATION_CONTEXT_INPUT_SCHEMA,
-        *list(ACCESS_READ_INPUT_SCHEMAS.values())[:3],
-        *ADMIN_GRANT_INPUT_SCHEMAS.values(),
-        *ACTOR_LIFECYCLE_INPUT_SCHEMAS.values(),
-        *list(ACCESS_READ_INPUT_SCHEMAS.values())[3:],
-        *PROJECT_INPUT_SCHEMAS.values(),
-        *PROJECT_GRANT_INPUT_SCHEMAS.values(),
-        *GUIDE_INPUT_SCHEMAS.values(),
-        *POLICY_INPUT_SCHEMAS.values(),
-        *WORKSPACE_READ_INPUT_SCHEMAS.values(),
-        *CONTRIBUTION_POLICY_INPUT_SCHEMAS.values(),
-        *(guide_lifecycle_input_schema(name) for name in GUIDE_LIFECYCLE_CONTRACT_NAMES),
-        *(checker_artifact_input_schema(name) for name in CHECKER_ARTIFACT_CONTRACT_NAMES),
-        *(TASK_EXECUTION_INPUT_SCHEMAS[name] for name in TASK_EXECUTION_CONTRACT_NAMES),
-        *(task_operation_input_schema(name) for name in TASK_OPERATION_CONTRACT_NAMES),
-        *REVIEW_INPUT_SCHEMAS.values(),
+        advertised_input_schema(schema)
+        for schema in [
+            EMPTY_INPUT_SCHEMA,
+            PROFILE_UPDATE_INPUT_SCHEMA,
+            AUTHORIZATION_CONTEXT_INPUT_SCHEMA,
+            *list(ACCESS_READ_INPUT_SCHEMAS.values())[:3],
+            *ADMIN_GRANT_INPUT_SCHEMAS.values(),
+            *ACTOR_LIFECYCLE_INPUT_SCHEMAS.values(),
+            *list(ACCESS_READ_INPUT_SCHEMAS.values())[3:],
+            *PROJECT_INPUT_SCHEMAS.values(),
+            *PROJECT_GRANT_INPUT_SCHEMAS.values(),
+            *GUIDE_INPUT_SCHEMAS.values(),
+            *POLICY_INPUT_SCHEMAS.values(),
+            *WORKSPACE_READ_INPUT_SCHEMAS.values(),
+            *CONTRIBUTION_POLICY_INPUT_SCHEMAS.values(),
+            *(guide_lifecycle_input_schema(name) for name in GUIDE_LIFECYCLE_CONTRACT_NAMES),
+            *(checker_artifact_input_schema(name) for name in CHECKER_ARTIFACT_CONTRACT_NAMES),
+            *(TASK_EXECUTION_INPUT_SCHEMAS[name] for name in TASK_EXECUTION_CONTRACT_NAMES),
+            *(task_operation_input_schema(name) for name in TASK_OPERATION_CONTRACT_NAMES),
+            *REVIEW_INPUT_SCHEMAS.values(),
+        ]
     ]
     task_op_start = len(listed) - len(REVIEW_TOOL_NAMES) - len(TASK_OPERATION_CONTRACT_NAMES)
     assert [

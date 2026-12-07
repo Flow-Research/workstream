@@ -15,6 +15,7 @@ from workstream_mcp.http_gateway import WorkstreamGateway
 from workstream_mcp.schemas import (
     ADMIN_GRANT_INPUT_SCHEMAS,
     admin_grant_output_schema,
+    advertised_input_schema,
 )
 
 TOOL_NAMES = (
@@ -28,7 +29,8 @@ _CONTRACT_NAMES = {
 _DESCRIPTIONS = {
     "admin_grants_issue": (
         "Issue another actor an administrative grant. Requires Access Administrator; "
-        "self-grant is forbidden."
+        "self-grant is forbidden. Provide exactly one of body.target_actor_profile_id or "
+        "body.target_actor_email, and set body.scope_project_id when body.scope_type is 'project'."
     ),
     "admin_grants_revoke": (
         "Revoke another actor administrative grant while preserving history. "
@@ -47,7 +49,7 @@ def definitions() -> list[Tool]:
         Tool(
             name=tool_name,
             description=_DESCRIPTIONS[contract_name],
-            input_schema=ADMIN_GRANT_INPUT_SCHEMAS[contract_name],
+            input_schema=advertised_input_schema(ADMIN_GRANT_INPUT_SCHEMAS[contract_name]),
             output_schema=admin_grant_output_schema(contract_name),
             annotations=ToolAnnotations(
                 title=_TITLES[contract_name],
