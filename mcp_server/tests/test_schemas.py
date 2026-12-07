@@ -239,6 +239,18 @@ def test_grant_issue_and_contribution_policy_advertised_schemas_expose_flat_prop
 
     for op in ("contribution_policy_publish", "contribution_policy_retire"):
         assert "body" not in CONTRIBUTION_POLICY_INPUT_SCHEMAS[op]["required"]
+        op_validator = Draft202012Validator(
+            CONTRIBUTION_POLICY_INPUT_SCHEMAS[op],
+            format_checker=FormatChecker(),
+        )
+        op_validator.validate(
+            {
+                "project_id": "019a2a00-0000-7000-8000-000000000001",
+                "policy_id": "019a2a00-0000-7000-8000-000000000002",
+                "version_id": "019a2a00-0000-7000-8000-000000000003",
+                "idempotency_key": "019a2a00-0000-7000-8000-000000000004",
+            }
+        )
 
 
 def test_enriched_validation_failure_surfaces_safe_static_metadata_without_echoing_input() -> None:

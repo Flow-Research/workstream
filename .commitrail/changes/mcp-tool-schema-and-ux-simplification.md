@@ -11,7 +11,7 @@ Live agent usage (the Garden agent attempting to call `workstream_project_grants
 
 1. **Client-incompatible JSON Schema combinators in advertised `inputSchema`:** 6 MCP tools (`workstream_project_grants_issue`, `workstream_admin_grants_issue`, `workstream_contribution_policy_update`, `workstream_submission_operation_get`, `workstream_admin_grants_list`, `workstream_actor_admin_grants_list`) advertised `oneOf`, `allOf`, `if`/`then`/`else`, `not`, `contains`, or multi-variant `anyOf` directly in their MCP `input_schema`. MCP client schema renderers cannot flatten these combinators and silently drop all `properties`, exposing `{ [k: string]: unknown }` to agents.
 2. **Opaque validation errors:** 6 tool handlers returned bare `adapter_failure("invalid_tool_input", status=400)` without field paths or explanations, and `errors.py` suppressed safe static schema metadata (`enum` values, `const` values, allowed `additionalProperties` keys, `oneOf` branch requirements, `not.required` forbidden fields).
-3. **Missing calling instructions & awkward shapes:** Several tools omitted upstream read-tool pointers (`if_match` quoted sentinel `'"no-current-policy"'`, `target` provenance in `guide_lifecycle.py`, `queue_entry_id`/`lease_id`/`finding_id` in `reviews.py`), `workstream_contribution_policy_publish`/`retire` required an empty `body: {}`, and `workstream_submission_upload_authorize` returned `content=[]`.
+3. **Missing calling instructions & awkward shapes:** Several tools omitted upstream read-tool pointers (`if_match` quoted sentinel `'"no-current-policy"'`, `target` provenance in `guide_lifecycle.py`, `queue_entry_id`/`lease_id`/`finding_id` in `reviews.py`), and `workstream_contribution_policy_publish`/`retire` required an empty `body: {}`.
 
 Additionally, this PR adds the complete CLI command and `--input` payload reference (`docs/cli_command_reference.md`) covering all 133 `workstream` CLI commands with placeholders for required and optional fields.
 
@@ -37,7 +37,7 @@ Additionally, this PR adds the complete CLI command and `--input` payload refere
 2. Runtime `Draft202012Validator` validation still rejects every invalid cross-field combination before backend dispatch on all 6 affected tools.
 3. `workstream_contribution_policy_publish` and `workstream_contribution_policy_retire` accept omitted `body` (as well as `body: {}`).
 4. All 6 custom post-schema validation handlers return structured `SafeFailure` with exact field path and message; `errors.py` surfaces safe static schema metadata (`enum`, `const`, allowed keys, `oneOf` branches, `not.required`) without leaking `exc.instance`.
-5. Tool and property descriptions clearly document `if_match` format/sentinel, mutually exclusive fields, conditional fields, and upstream read tools; `workstream_submission_upload_authorize` returns a non-secret instructional `TextContent` block.
+5. Tool and property descriptions clearly document `if_match` format/sentinel, mutually exclusive fields, conditional fields, and upstream read tools.
 6. `docs/cli_command_reference.md` documents all 133 CLI commands and 27 `--input` payload schemas with required/optional placeholders.
 7. Full `mcp_server` test suite passes, including a new permanent regression test over all 132 advertised MCP schemas.
 

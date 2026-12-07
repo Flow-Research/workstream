@@ -1852,12 +1852,17 @@ def _project_advertised_node(node: Any) -> Any:
                     projected["required"] = common_required
                 projected["additionalProperties"] = False
                 if "description" not in node:
-                    projected["description"] = (
-                        "Provide one valid variant: unpaid rule (omit quantity/quantities), "
-                        "accepted_submission compensated rule (provide quantities."
-                        "{small,medium,large}), or completed_review compensated rule "
-                        "(provide quantity)."
-                    )
+                    variants = []
+                    for branch in value:
+                        req = branch.get("required")
+                        if isinstance(req, list) and req:
+                            variants.append("(" + ", ".join(str(k) for k in req) + ")")
+                    if variants:
+                        projected["description"] = (
+                            "Provide one valid variant matching required fields: "
+                            + " | ".join(variants)
+                            + "."
+                        )
             continue
         projected[key] = _project_advertised_node(value)
     return projected
