@@ -35,9 +35,14 @@ ownership or limits its supported work domains.
 Both locked `ReviewPolicy` branches (`human_review_required=false` automatic
 acceptance and `human_review_required=true` human review and revision) are
 implemented across the backend API, durable Celery workers, Go CLI (`133`
-commands), and MCP server (`132` tools) and proven live on hosted AWS (see
-[WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md),
-commit `35813bb549bf`). `docs/spec_review_lifecycle.md` is normative; see
+commands), and MCP server (`132` tools). Hosted AWS drills cover
+`human_review_required=false`
+([WS-SUBMIT-001/OVERVIEW.md](../.commitrail/initiatives/WS-SUBMIT-001/OVERVIEW.md))
+and the `human_review_required=true` public API two-actor `needs_revision -> v2 -> accept`
+path ([WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md),
+commit `35813bb549bf`), while `reject -> ready`, deadline expiry, CLI, and MCP
+review flows are verified in local PostgreSQL tests.
+`docs/spec_review_lifecycle.md` is normative; see
 [roadmap_status.md](roadmap_status.md) for current release gates.
 
 The architecture stays modular enough to support different project types without becoming abstract to the point that no project can use it.

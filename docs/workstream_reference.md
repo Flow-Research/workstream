@@ -80,9 +80,12 @@ locked `ReviewPolicy`. After required post-submit checks pass:
   with no fabricated `Review` or reviewer contribution.
 
 Both branches are implemented across the backend API, durable Celery workers,
-Go CLI, and MCP server and proven live on hosted AWS (see the `2026-12-05`
-hosted two-actor drill at commit `35813bb549bf` recorded in
-[WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md)).
+Go CLI, and MCP server: hosted AWS drills cover `human_review_required=false`
+([WS-SUBMIT-001/OVERVIEW.md](../.commitrail/initiatives/WS-SUBMIT-001/OVERVIEW.md))
+and the `human_review_required=true` public API two-actor `needs_revision -> v2 -> accept`
+flow ([WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md),
+commit `35813bb549bf`), while `reject -> ready`, deadline expiry, CLI, and MCP
+review flows are verified in local PostgreSQL tests.
 The separate `requires_second_review` policy field is
 [fixed to `false`](../.commitrail/changes/enforce-requires-second-review-false.md)
 at input, immutable lineage, and database boundaries; second-review and
@@ -201,9 +204,12 @@ status. Both locked `ReviewPolicy` branches (`human_review_required=false`
 automatic acceptance and `human_review_required=true` human review, findings,
 revision resubmission, and reviewer `completed_review` contributions) are
 implemented across the backend API, durable Celery workers, Go CLI, and MCP
-server and proven live on hosted AWS (`2026-12-05` two-actor drill at commit
-`35813bb549bf` recorded in
-[WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md)).
+server; hosted AWS drills cover `human_review_required=false`
+([WS-SUBMIT-001/OVERVIEW.md](../.commitrail/initiatives/WS-SUBMIT-001/OVERVIEW.md))
+and the `human_review_required=true` public API two-actor `needs_revision -> v2 -> accept`
+flow ([WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md),
+commit `35813bb549bf`), while `reject -> ready`, deadline expiry, CLI, and MCP
+review paths are verified in local PostgreSQL tests.
 Claim starts work immediately (`ready ->
 in_progress`); voluntary skip returns an unsubmitted task to `ready`; required
 PRE failure prevents `Submission` creation; contributor-correctable POST

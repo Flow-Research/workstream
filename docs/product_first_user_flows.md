@@ -4,11 +4,15 @@
 
 Both locked `ReviewPolicy` branches (`human_review_required=true` default human
 review and `human_review_required=false` automatic acceptance) are implemented
-across the backend API, durable Celery workers, Go CLI, and MCP server and
-proven live on hosted AWS (see
-[WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md),
-commit `35813bb549bf`). Use the [capability ledger](roadmap_status.md) for
-current delivered capabilities and remaining v0.1 release gates.
+across the backend API, durable Celery workers, Go CLI, and MCP server. Hosted
+AWS drills cover `human_review_required=false`
+([WS-SUBMIT-001/OVERVIEW.md](../.commitrail/initiatives/WS-SUBMIT-001/OVERVIEW.md))
+and the `human_review_required=true` public API two-actor `needs_revision -> v2 -> accept`
+flow ([WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md),
+commit `35813bb549bf`); `reject -> ready`, deadline expiry, CLI, and MCP review
+paths are verified in local PostgreSQL tests. Use the
+[capability ledger](roadmap_status.md) for current delivered capabilities and
+remaining v0.1 release gates.
 
 The detailed review flow below describes `human_review_required=true`. When a
 project configures `human_review_required=false`, passing required post-submit
