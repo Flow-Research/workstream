@@ -124,14 +124,15 @@ Alembic migrations, `133` Go CLI commands, `132` MCP tools).
   Workstream owning storage), Smol microVM PRE/POST execution, OpenRouter model
   proxy POST evaluation, and Operator failure retry / uncertain-delivery
   reconciliation.
-- **Both `ReviewPolicy` branches implemented across API, durable workers, CLI,
-  and MCP:** `human_review_required=false` automatic acceptance (proven on
-  hosted AWS) AND `human_review_required=true` full human review (queue leasing,
-  packet inspection, self-review block, `accept` / `needs_revision` / `reject`,
+- **Both `ReviewPolicy` branches live and proven on hosted AWS:**
+  `human_review_required=false` automatic acceptance AND
+  `human_review_required=true` full human review (queue leasing, packet
+  inspection, self-review block, `accept` / `needs_revision` / `reject`,
   blocking findings, inherited-finding checks, v2 resubmission with
   `finding_responses`, reviewer `completed_review` contributions, and
-  `reject -> ready` re-claim; verified in local PostgreSQL drills with formal
-  hosted qualification report remaining a release gate).
+  `reject -> ready` re-claim; `2026-12-05` two-actor hosted AWS drill at commit
+  `35813bb549bf` recorded in
+  [WS-REV-001/OVERVIEW.md](.commitrail/initiatives/WS-REV-001/OVERVIEW.md)).
 - Atomic `FinalAcceptance`, immutable `ContributionRecord` facts, frozen
   `CompensationAward` rows, cursor-paginated JSON/CSV exports, and Audit
   Authority reads.
@@ -147,7 +148,8 @@ Alembic migrations, `133` Go CLI commands, `132` MCP tools).
 - Optional Resend email notifications for role grants and revision/rejection
   feedback.
 
-**Remaining before broad v0.1 release:**
+**Remaining before broad v0.1 release (v0.1 ships with REST API, Go CLI, and
+MCP Server; web frontend is deferred beyond v0.1):**
 
 - Live-mode Paystack payout qualification and Finance CLI/MCP exposure.
 - Public Operator API for `joint_lifecycle_release_control` (`#580`).
@@ -155,7 +157,6 @@ Alembic migrations, `133` Go CLI commands, `132` MCP tools).
   the Go CLI (`#562`).
 - Hosted qualification of live-AI `mode: "assistant"` guide setup and
   multi-node runner scaling.
-- Web frontend (React + Vite + TypeScript; no `frontend/` app exists yet).
 
 See [v0.1 Roadmap And Capability Status](docs/roadmap_status.md) for the
 complete capability scoreboard and release gates.

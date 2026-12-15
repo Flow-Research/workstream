@@ -4,9 +4,12 @@
 
 This is the live v0.1 human-review operating contract, implemented across the
 backend API (`11` `/api/v1/reviews/*` and review-chain routes), durable Celery
-workers, Go CLI (`11` review commands), and MCP (`8` review tools), and verified
-in local PostgreSQL drills (formal committed hosted AWS qualification remains a
-release gate). `spec_review_lifecycle.md` is normative; see the
+workers, Go CLI (`11` review commands), and MCP (`8` review tools), and proven
+live on hosted AWS (`2026-12-05` two-actor drill at commit `35813bb549bf`,
+recorded in
+[WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md);
+`reject -> ready` and deadline expiry are verified in local PostgreSQL tests).
+`spec_review_lifecycle.md` is normative; see the
 [capability ledger](roadmap_status.md) for overall v0.1 status.
 
 ## Reviewer Job

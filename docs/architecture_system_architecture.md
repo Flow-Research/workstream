@@ -35,9 +35,10 @@ ownership or limits its supported work domains.
 Both locked `ReviewPolicy` branches (`human_review_required=false` automatic
 acceptance and `human_review_required=true` human review and revision) are
 implemented across the backend API, durable Celery workers, Go CLI (`133`
-commands), and MCP server (`132` tools). `docs/spec_review_lifecycle.md` is
-normative; see [roadmap_status.md](roadmap_status.md) for current proof
-boundaries and release gates.
+commands), and MCP server (`132` tools) and proven live on hosted AWS (see
+[WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md),
+commit `35813bb549bf`). `docs/spec_review_lifecycle.md` is normative; see
+[roadmap_status.md](roadmap_status.md) for current release gates.
 
 The architecture stays modular enough to support different project types without becoming abstract to the point that no project can use it.
 
@@ -53,7 +54,7 @@ OmniClaw settlement orchestration, and USDC settlement.
 Clients
   Go CLI (`cli/`, 133 commands + interactive `workstream tui`)
   MCP Server (`mcp_server/`, 132 flattened tools)
-  Web Frontend (React + Vite + TypeScript — planned v0.1 gate, not yet built)
+  Web Frontend (React + Vite + TypeScript — deferred beyond v0.1; v0.1 ships with API, CLI, and MCP)
 
 Backend API (FastAPI, 179 routes)
   Actor & Authorization service

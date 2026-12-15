@@ -80,10 +80,10 @@ locked `ReviewPolicy`. After required post-submit checks pass:
   with no fabricated `Review` or reviewer contribution.
 
 Both branches are implemented across the backend API, durable Celery workers,
-Go CLI, and MCP server (`human_review_required=false` is proven in hosted AWS
-drills; `human_review_required=true` is verified in local PostgreSQL drills with
-formal committed hosted qualification remaining a release gate). The separate
-`requires_second_review` policy field is
+Go CLI, and MCP server and proven live on hosted AWS (see the `2026-12-05`
+hosted two-actor drill at commit `35813bb549bf` recorded in
+[WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md)).
+The separate `requires_second_review` policy field is
 [fixed to `false`](../.commitrail/changes/enforce-requires-second-review-false.md)
 at input, immutable lineage, and database boundaries; second-review and
 adjudication remain deferred.
@@ -201,10 +201,10 @@ status. Both locked `ReviewPolicy` branches (`human_review_required=false`
 automatic acceptance and `human_review_required=true` human review, findings,
 revision resubmission, and reviewer `completed_review` contributions) are
 implemented across the backend API, durable Celery workers, Go CLI, and MCP
-server (`human_review_required=false` proven in hosted AWS drills;
-`human_review_required=true` verified in local PostgreSQL drills with formal
-committed hosted qualification remaining a release gate). Claim starts work
-immediately (`ready ->
+server and proven live on hosted AWS (`2026-12-05` two-actor drill at commit
+`35813bb549bf` recorded in
+[WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md)).
+Claim starts work immediately (`ready ->
 in_progress`); voluntary skip returns an unsubmitted task to `ready`; required
 PRE failure prevents `Submission` creation; contributor-correctable POST
 failures route through bounded remediation; and infrastructure failures have
@@ -214,8 +214,10 @@ Finance and Paystack fulfillment backend routes (`35` `/api/v1/finance/*` and
 `4` `/api/v1/compensation/awards/*`) are merged and qualified in Paystack `test`
 mode; live-mode payout cutover, Finance CLI/MCP exposure, public release-control
 API (`#580`), CLI binary publication (`#562`), hosted live-AI guide-setup
-qualification, runner scaling, and the React/Vite/TS frontend remain tracked in
-the [capability ledger](roadmap_status.md#remaining-v01-release-gates).
+qualification, and multi-node runner scaling remain tracked in the
+[capability ledger](roadmap_status.md#remaining-v01-release-gates). Version 0.1
+ships with REST API, Go CLI, and MCP Server; a web frontend is deferred beyond
+v0.1.
 
 Guide originals and examples belong to the project. Setup assistance is optional
 (`POST /api/v1/projects/{project_id}/guides/{guide_id}/setup` with
