@@ -29,7 +29,7 @@ On `main` (`e96388684`):
   - `backend/app/modules/reviews/lifecycle/service.py` (REV-owned `allowed_next_phases`, `read_lifecycle_status`, and fenced `JointLifecycleController.transition_public` eliminating pre-fence replay races)
   - `backend/app/adapters/auth/__init__.py` and `backend/app/adapters/reviews/__init__.py` (thin composition helpers preserving the frozen AUTH import boundary)
   - `backend/app/api/routes/reviews.py` (`GET /api/v1/operations/review-lifecycle` and `POST /api/v1/operations/review-lifecycle/transition` using `get_authorization_actor`, `get_db_session`, single-tx AUTH, and `x-workstream-action-id: review.lifecycle.activation.manage`)
-  - `backend/tests/test_api_controls_openapi.py` and `backend/tests/reviews/lifecycle/test_transitions.py`
+  - `backend/tests/test_api_controls_openapi.py`, `backend/tests/test_api_rate_controls.py`, and `backend/tests/reviews/lifecycle/test_transitions.py`
 - Go CLI & tests:
   - `cli/internal/api/reviews.go`, `cli/internal/api/reviews_test.go`, `cli/internal/command/review.go`, `cli/internal/command/review_lifecycle_test.go` (add `workstream operations review lifecycle status` and `transition` with non-GET `GetBody=nil`, `OutcomeUnknown`, `safeMutationResponse`, and response binding)
   - `cli/internal/command/artifact_operator.go`, `cli/internal/api/artifact_operator.go`, `cli/tests/integration/test_artifact_operator_http.py`, `cli/tests/journey/artifact_work.py` (remove retired `operations artifact readiness` subcommand and obsolete test cases)

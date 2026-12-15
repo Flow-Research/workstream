@@ -1109,6 +1109,10 @@ def test_production_rate_dependencies_match_exact_route_allowlist() -> None:
         ("GET", "/operations/projects/{project_id}/model-usage/effects/{effect_id}"): {
             enforce_authorization_read_rate_limit
         },
+        ("GET", "/operations/review-lifecycle"): {enforce_authorization_read_rate_limit},
+        ("POST", "/operations/review-lifecycle/transition"): {
+            enforce_admin_mutation_rate_limit
+        },
         **CHECKER_REGISTRY_RATE_BINDINGS,
         **CHECKER_RECOVERY_RATE_BINDINGS,
     }
