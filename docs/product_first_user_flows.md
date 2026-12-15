@@ -4,9 +4,9 @@
 
 Both locked `ReviewPolicy` branches (`human_review_required=true` default human
 review and `human_review_required=false` automatic acceptance) are implemented
-across the backend API, durable Celery workers, Go CLI, and MCP server and
-proven live on hosted AWS. Use the [capability ledger](roadmap_status.md) for
-current delivered vs remaining v0.1 release gates.
+across the backend API, durable Celery workers, Go CLI, and MCP server. Use the
+[capability ledger](roadmap_status.md) for current proof boundaries and
+remaining v0.1 release gates.
 
 The detailed review flow below describes `human_review_required=true`. When a
 project configures `human_review_required=false`, passing required post-submit
@@ -139,16 +139,22 @@ Acceptance:
    ZIP archive.
 3. Contributor submits the raw ZIP directly through
    `POST /api/v1/tasks/{task_id}/submissions` (API/CLI) or obtains a single-use
-   500 MiB upload authorization via
+   500 MiB Workstream upload token via
    `POST /api/v1/tasks/{task_id}/submission-upload-authorizations` (MCP) and
-   streams the ZIP directly over HTTPS.
-4. Workstream runs one-session pre-submission intake checks: Workstream's
-   default PRE intake plus the task-locked project PRE image (`min=1, max=1`).
+   streams the ZIP over HTTPS to `POST /api/v1/tasks/{task_id}/submissions`
+   (Workstream owns all object storage).
+4. During `POST /api/v1/tasks/{task_id}/submissions`, Workstream runs
+   one-session pre-submission intake checks: Workstream's default PRE intake
+   plus the task-locked project PRE image (`min=1, max=1`).
 5. Failure returns actionable intake feedback and creates **no `Submission`**.
-6. Passing bytes are committed atomically to immutable artifact storage
-   (`ArtifactStore`) and finalized into an immutable `Submission`, moving the
-   task to `submitted` and dispatching durable POST evaluation
-   (`evaluation_pending`).
+6. On passing PRE, Workstream accepts the intake atomically and returns HTTP
+   `202` with an `operation_id`, `task_status_at_acceptance: evaluation_pending`,
+   and `processing_stage_at_acceptance: finalization_pending` (no `submission_id`
+   exists yet). Clients inspect operation progress via
+   `GET /api/v1/tasks/{task_id}/submission-operations/{operation_id}`.
+7. Asynchronous T5 finalization verifies the stored object in `ArtifactStore`,
+   commits the immutable `Submission` and `submission_id`, and dispatches
+   durable POST evaluation.
 
 Acceptance:
 

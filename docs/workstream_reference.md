@@ -80,9 +80,10 @@ locked `ReviewPolicy`. After required post-submit checks pass:
   with no fabricated `Review` or reviewer contribution.
 
 Both branches are implemented across the backend API, durable Celery workers,
-Go CLI, and MCP server, and proven live on hosted AWS under an
-Operator-authorized `live` `joint_lifecycle_release_control` generation. The
-separate `requires_second_review` policy field is
+Go CLI, and MCP server (`human_review_required=false` is proven in hosted AWS
+drills; `human_review_required=true` is verified in local PostgreSQL drills with
+formal committed hosted qualification remaining a release gate). The separate
+`requires_second_review` policy field is
 [fixed to `false`](../.commitrail/changes/enforce-requires-second-review-false.md)
 at input, immutable lineage, and database boundaries; second-review and
 adjudication remain deferred.
@@ -200,7 +201,10 @@ status. Both locked `ReviewPolicy` branches (`human_review_required=false`
 automatic acceptance and `human_review_required=true` human review, findings,
 revision resubmission, and reviewer `completed_review` contributions) are
 implemented across the backend API, durable Celery workers, Go CLI, and MCP
-server and proven live on hosted AWS. Claim starts work immediately (`ready ->
+server (`human_review_required=false` proven in hosted AWS drills;
+`human_review_required=true` verified in local PostgreSQL drills with formal
+committed hosted qualification remaining a release gate). Claim starts work
+immediately (`ready ->
 in_progress`); voluntary skip returns an unsubmitted task to `ready`; required
 PRE failure prevents `Submission` creation; contributor-correctable POST
 failures route through bounded remediation; and infrastructure failures have
@@ -334,9 +338,11 @@ without opening or committing a separate transaction.
 Infrastructure/provider/budget failures never spend a contributor attempt.
 Checker remediation creates no Review or reviewer contribution. Human review
 decisions (`accept`, `needs_revision`, `reject`) record an immutable reviewer
-`completed_review` contribution and, on `accept`, invoke the shared
-`FinalAcceptance` operation. Timeout and exhaustion create no contribution,
-award or fulfillment facts.
+`completed_review` contribution (including when a human `needs_revision`
+decision hits the revision cap, along with any applicable frozen reviewer award)
+and, on `accept`, invoke the shared `FinalAcceptance` operation. Checker-rooted
+exhaustion and revision-deadline expiry create no contribution, award, or
+fulfillment facts.
 
 Lifecycle state is a ledger, not a loose label. Submitted artifacts remain
 immutable and hash-bound to their checks; findings, responses, resolutions,

@@ -4,8 +4,9 @@
 
 This is the live v0.1 human-review operating contract, implemented across the
 backend API (`11` `/api/v1/reviews/*` and review-chain routes), durable Celery
-workers, Go CLI (`11` review commands), and MCP (`8` review tools), and proven
-end-to-end on hosted AWS. `spec_review_lifecycle.md` is normative; see the
+workers, Go CLI (`11` review commands), and MCP (`8` review tools), and verified
+in local PostgreSQL drills (formal committed hosted AWS qualification remains a
+release gate). `spec_review_lifecycle.md` is normative; see the
 [capability ledger](roadmap_status.md) for overall v0.1 status.
 
 ## Reviewer Job
@@ -35,15 +36,25 @@ prior or unrelated artifact bytes.
 
 ## Review Inputs
 
-The Review Context (`GET /api/v1/reviews/leases/{lease_id}/context`) contains:
+The Review Context (`GET /api/v1/reviews/leases/{lease_id}/context`) returns:
 
-- queue, lease, Submission, and admitting CheckerRun identity;
-- stamped Project Guide identity, version, and activation sequence;
-- task description and acceptance criteria;
-- submission summary and exact packet bindings;
-- checker results and bounded evidence;
-- prior immutable Reviews and findings when relevant;
-- revision preparation transition, submitter responses, and prior resolutions.
+- `lease` (`lease_id`, `reviewer_id`, `claimed_at`, `expires_at`, `status`) and
+  `queue` (`queue_entry_id`, `queued_at`, `routing_mode`, `routing_generation`);
+- `task` (`task_id`, `project_id`, `title`, `description`, `acceptance_criteria`,
+  `status`);
+- `submission` (`submission_id`, `version`, `assignment_id`, `contributor_id`,
+  `committed_at`, `revision_round`);
+- `guide` (`guide_id`, `guide_version`, and ordered `members` with `ingest_id`,
+  `item_order`, `label`, `media_type`);
+- `policies` (locked review policy ID/generation/hash, `human_review_required`,
+  `stored_reject_policy`, `effective_rejection_behavior`, `max_revision_rounds`,
+  `revision_deadline_hours`) and `compensation` (`contribution_policy_version_id`,
+  `mode`, `awards`);
+- `checker` (`checker_run_id`, `routing_recommendation`, `findings`);
+- `packet` (`packet_manifest_id`, `submission_media_type`, `guide_item_count`);
+- `history` (`prior_review`, `outstanding_blocking_findings`,
+  `contributor_responses`) and optional `revision` (`round`,
+  `max_revision_rounds` when `revision_round > 0`).
 
 ## Decisions
 

@@ -2,11 +2,16 @@
 
 ## Status And Authority
 
-This document is the active normative implementation contract for the planned
-Workstream v0.1 human review and revision lifecycle. The lifecycle described
-here is not yet available in the production API. Each owning REV chunk must
-merge hidden behavior, AUTH must activate the exact registered actions, and
-`WS-REV-001-13C` must pass the joint release gate before any surface is exposed.
+This document is the active normative contract for the Workstream v0.1 human
+review and revision lifecycle. The core lifecycle (`11` public & Operator
+`/api/v1/reviews/*` and review-chain routes, durable Celery workers, `11` Go CLI
+review commands, and `8` MCP review tools) is implemented and verified in local
+PostgreSQL drills (`WS-REV-001-HR01`/`HR02`), while dynamic human-review context
+rebase, `review.revision_context.repair`, `review.revision_context.legacy_close`,
+and queue-override actions remain planned extensions; see
+[roadmap_status.md](roadmap_status.md) and
+[WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md) for
+current proof boundaries and remaining release gates.
 
 The [Commitrail engineering index](../.commitrail/INDEX.md) identifies the next
 durable REV boundary. The canonical action-custody contract owns current
@@ -515,8 +520,9 @@ Review(needs_revision)
 ```text
 Review(reject)
 -> reviewer completed_review already created
--> block the same-task TaskAssignment
--> Task.status = rejected with bounded human reason
+-> Submission.attempt_status = rejected (status_reason = human_review_rejected)
+-> TaskAssignment.status = review_rejected
+-> Task.status = ready (assigned_to = NULL) with bounded human reason
 -> no FinalAcceptance
 -> no submitter ContributionRecord
 -> commit once
@@ -536,9 +542,9 @@ effects, FinalAcceptance, contributions, awards, audit, and outbox together.
 acceptance operation. There is no public/manual creation API, independent
 materialization action, second decision entity or automated acceptance engine.
 The REV-04C participant writes this fact and composes TASK/CON effects.
-ARCH-04E2-B invokes it in the authorized false-policy outcome. Selected
-production completion delivery can invoke that outcome while the reviewed REV
-generation is live. Human decision runtime remains unavailable.
+ARCH-04E2-B invokes it in the authorized false-policy outcome, and
+`ReviewDecisionService` invokes the same shared operation on human `accept`
+while the reviewed REV generation is `live`.
 If a false/pass completion reaches a held REV generation that is disabled,
 shadow or draining before any routing effects, delivery returns the shared
 OUTBOX bounded retry disposition after transaction rollback. Operators should

@@ -35,9 +35,9 @@ ownership or limits its supported work domains.
 Both locked `ReviewPolicy` branches (`human_review_required=false` automatic
 acceptance and `human_review_required=true` human review and revision) are
 implemented across the backend API, durable Celery workers, Go CLI (`133`
-commands), and MCP server (`132` tools) and proven live on hosted AWS.
-`docs/spec_review_lifecycle.md` is normative; see
-[roadmap_status.md](roadmap_status.md) for current release gates.
+commands), and MCP server (`132` tools). `docs/spec_review_lifecycle.md` is
+normative; see [roadmap_status.md](roadmap_status.md) for current proof
+boundaries and release gates.
 
 The architecture stays modular enough to support different project types without becoming abstract to the point that no project can use it.
 
@@ -378,7 +378,7 @@ GET  /api/v1/reviews/current
 POST /api/v1/reviews/claim
 POST /api/v1/reviews/leases/:lease_id/decision
 GET  /api/v1/projects/:id/contributions/export
-POST /api/v1/compensation/awards/:id/fulfillment-receipts
+POST /api/v1/compensation/awards/:award_id/fulfillment-reports
 ```
 
 ## v0.1 Gates

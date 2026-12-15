@@ -30,7 +30,7 @@ On `main` (`19115ed4b623`):
 - Rewrite `docs/roadmap_status.md` into a concise, structured v0.1 capability ledger linking to `.commitrail/` records and canonical specs.
 - Overhaul `README.md`, `docs/README.md`, `.commitrail/INDEX.md`, and `CONTRIBUTING.md`.
 - Reconcile `mcp_server/README.md`, `cli/README.md`, `deploy/hosted/README.md`, `deploy/hosted/PUBLIC_ACCESS.md`, `external_checkers/README.md`, and `examples/README.md`.
-- Reconcile `docs/workstream_reference.md`, `docs/architecture_lifecycle_state_machine.md`, `docs/architecture_lockdown.md`, `docs/architecture_system_architecture.md`, `docs/product_first_user_flows.md`, `docs/operations_reviewer_workflow.md`, `docs/operations_operator_workflow.md`, `docs/operations_roles_permissions.md`, `docs/operations_payment_reputation.md`, `docs/glossary.md`, broken link targets and stale CLI/setup examples in `docs/operations_authorization_service.md`, `docs/engineering/authorization_activation_custody.md`, `docs/spec_authorization_service.md`, and `docs/engineering/local-agent-loop.md`.
+- Reconcile `docs/workstream_reference.md`, `docs/architecture_lifecycle_state_machine.md`, `docs/architecture_lockdown.md`, `docs/architecture_system_architecture.md`, `docs/product_first_user_flows.md`, `docs/spec_review_lifecycle.md`, `docs/operations_reviewer_workflow.md`, `docs/operations_operator_workflow.md`, `docs/operations_roles_permissions.md`, `docs/operations_payment_reputation.md`, `docs/glossary.md`, broken link targets and stale CLI/setup examples in `docs/operations_authorization_service.md`, `docs/engineering/authorization_activation_custody.md`, `docs/spec_authorization_service.md`, and `docs/engineering/local-agent-loop.md`.
 
 ### Not allowed
 

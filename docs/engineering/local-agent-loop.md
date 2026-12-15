@@ -465,7 +465,7 @@ output as `POLICY_ID` and `VERSION_ID`:
 
 ```bash
 printf '{"name":"Agent loop contributions"}\n' > .local-agent-loop/policy-name.json
-printf '%s\n' '{"rules":[{"contribution_type":"accepted_submission","compensation_mode":"unpaid"},{"contribution_type":"completed_review","compensation_mode":"unpaid"}]}' \
+printf '%s\n' '{"instrument_type":null,"unit_code":null,"adapter_binding_id":null,"rules":[{"contribution_type":"accepted_submission","compensation_mode":"unpaid"},{"contribution_type":"completed_review","compensation_mode":"unpaid"}]}' \
   > .local-agent-loop/policy-rules.json
 ws_as local-finance project contribution-policy create "$PROJECT_ID" \
   --input .local-agent-loop/policy-name.json --idempotency-key "$(uuidgen | tr 'A-Z' 'a-z')" -o json
@@ -536,13 +536,15 @@ A compensated policy then names the unit and binding. For example, 10 Flow
 Points for an accepted submission and 3 for a completed review:
 
 ```bash
-jq -n --arg binding "$BINDING_ID" '{rules:[
-  {contribution_type:"accepted_submission",compensation_mode:"compensated",
-   instrument_type:"project_points",unit_code:"FLOW",adapter_binding_id:$binding,
-   quantities:{small:"10",medium:"10",large:"10"}},
-  {contribution_type:"completed_review",compensation_mode:"compensated",
-   instrument_type:"project_points",unit_code:"FLOW",adapter_binding_id:$binding,
-   quantity:"3"}]}' \
+jq -n --arg binding "$BINDING_ID" '{
+  instrument_type:"project_points",
+  unit_code:"FLOW",
+  adapter_binding_id:$binding,
+  rules:[
+    {contribution_type:"accepted_submission",compensation_mode:"compensated",
+     quantities:{small:"10",medium:"10",large:"10"}},
+    {contribution_type:"completed_review",compensation_mode:"compensated",
+     quantity:"3"}]}' \
   > .local-agent-loop/policy-rules.json
 ```
 

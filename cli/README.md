@@ -448,9 +448,11 @@ needed). Keep the included `LICENSE`. `--version`
 prints `vMAJOR.MINOR.PATCH+gFULL_COMMIT_SHA`; that SHA is the exact release
 source commit. For upgrades, first retain the installed binary privately,
 verify the new archive, then replace the binary. Rollback replaces it with a
-previously verified binary; removal deletes the installed executable and any
-PATH entry you added. Run `workstream logout` if you also want to clear a saved
-login from your OS credential store or opt-in `0600` session file.
+previously verified binary. Before removing the executable, run
+`workstream logout` (add `--store file` or set `WORKSTREAM_CREDENTIAL_STORE=file`
+for a file-backed session) to clear any saved login from your OS credential
+store or opt-in `0600` session file; removal then deletes the installed
+executable and any `PATH` entry you added.
 
 Checksums detect mismatch against the release page, not a compromised page or
 repository account; these binaries are not cryptographically signed. The macOS
@@ -1637,10 +1639,8 @@ workstream project guide document PROJECT_ID GUIDE_ID DOCUMENT_ID --download ./o
 workstream project active-guide PROJECT_ID --output json
 workstream project guide sufficiency list PROJECT_ID GUIDE_ID --output json
 workstream project guide sufficiency show PROJECT_ID GUIDE_ID REPORT_ID --output json
-workstream project guide sufficiency acknowledge-warnings PROJECT_ID GUIDE_ID REPORT_ID --input ./acknowledgement.json --idempotency-key UUID
 workstream project guide artifact-policy list PROJECT_ID GUIDE_ID --output json
 workstream project guide artifact-policy show PROJECT_ID GUIDE_ID POLICY_ID --output json
-workstream project guide artifact-policy update PROJECT_ID GUIDE_ID POLICY_ID --input ./manual-successor.json --idempotency-key UUID
 workstream project guide artifact-policy effective PROJECT_ID GUIDE_ID --output json
 workstream project guide pre-submit-policy PROJECT_ID GUIDE_ID --output json
 workstream project submissions PROJECT_ID --status review_pending --updated-since 2026-10-01T00:00:00Z
@@ -1672,35 +1672,10 @@ commands for a known older report or policy ID. The effective, pre-submit and
 active-guide reads concern the current approved chain only; draft, superseded,
 incomplete or stale bindings remain concealed by the backend. `active-guide`
 includes the locked non-compensation policy context, not a readiness calculation
-or a credential for a later write. Every invocation reauthorizes through the
-backend. Text is terminal-escaped; `--output json` preserves the complete
-successful public response.
-
-`sufficiency acknowledge-warnings` requires a current covering human Project
-Manager grant and accepts a JSON object with an optional `acknowledgement_note`
-(use `{}` for no note) for an eligible warning report. The backend checks
-guide/snapshot lineage, report status, authority, duplicates and exact replay;
-it does not run setup, approve policy or activate a guide. Retain the same UUID
-key and unchanged input file for a manual replay after an uncertain outcome.
-
-`artifact-policy update` selects one exact current manual draft by `POLICY_ID`
-and appends a successor. Its JSON file must include `expected_policy_hash` copied
-from that draft's exact `policy_hash` and a new `successor_policy_version`;
-optional `policy_body` replaces the body, while omission or explicit `null`
-retains it. Optional `change_summary` replaces the prior summary when supplied.
-For example:
-
-```json
-{"expected_policy_hash":"sha256:64_lowercase_hex_digits","successor_policy_version":"manual-v2","change_summary":"Revised draft"}
-```
-
-The backend rechecks authority, finalized setup lineage, exact predecessor,
-current draft status, hash precondition and same-key replay on every write.
-Keep the same UUID key and unchanged file for manual replay if a response is
-uncertain; the CLI never retries automatically. A manual policy remains a
-retained draft even after a successful write. It is not the compiled unified
-policy used for approval, effective-policy selection or guide activation;
-`artifact-policy effective` is an observation, not authority for a later write.
+or a credential for a later write. every invocation reauthorizes through the backend. Text is terminal-escaped;
+`--output json` preserves the complete successful public response. Sufficiency
+warning acknowledgement and manual artifact-policy writes are API/MCP
+operations, not CLI `guide` subcommands.
 
 `submissions` and `assignments` list every attempt and claim in the project
 with the submitter or contributor and the same fields as `me submissions` and

@@ -112,21 +112,26 @@ Alembic migrations, `133` Go CLI commands, `132` MCP tools).
 - External Flow Identity OIDC verification, actor profiles, independent
   `submitter`/`reviewer` project grants, and scoped system roles.
 - Project creation, guide upload authorizations, consolidated `/setup`
-  (`assistant` and `manager_authored`), separate human PRE/POST image selection
-  (`min=1, max=1`), policy locking, and runner-cache/`requirement_id` validation.
+  (`manager_authored`; hosted live-AI `assistant` setup remains a release gate),
+  separate human PRE/POST image selection (`min=1, max=1`), policy locking, and
+  runner-cache/`requirement_id` validation.
 - Single and JSON bulk task creation, unified `publish`, immediate `claim`
   (`ready -> in_progress`), voluntary `skip`, and `assignment_id`-scoped status
   reads.
-- Single-request raw-ZIP submission (API/CLI) and 500 MiB direct S3 upload
-  authorizations (MCP), Smol microVM PRE/POST execution, OpenRouter model proxy
-  POST evaluation, and Operator failure retry / uncertain-delivery
+- Single-request raw-ZIP submission (API/CLI) and 500 MiB single-use Workstream
+  upload authorizations (`POST /api/v1/tasks/{task_id}/submission-upload-authorizations`
+  returning an upload token for `POST /api/v1/tasks/{task_id}/submissions`, with
+  Workstream owning storage), Smol microVM PRE/POST execution, OpenRouter model
+  proxy POST evaluation, and Operator failure retry / uncertain-delivery
   reconciliation.
-- **Both `ReviewPolicy` branches live:** `human_review_required=false`
-  automatic acceptance AND `human_review_required=true` full human review
-  (queue leasing, packet inspection, self-review block, `accept` /
-  `needs_revision` / `reject`, blocking findings, inherited-finding checks,
-  v2 resubmission with `finding_responses`, reviewer `completed_review`
-  contributions, and `reject -> ready` re-claim).
+- **Both `ReviewPolicy` branches implemented across API, durable workers, CLI,
+  and MCP:** `human_review_required=false` automatic acceptance (proven on
+  hosted AWS) AND `human_review_required=true` full human review (queue leasing,
+  packet inspection, self-review block, `accept` / `needs_revision` / `reject`,
+  blocking findings, inherited-finding checks, v2 resubmission with
+  `finding_responses`, reviewer `completed_review` contributions, and
+  `reject -> ready` re-claim; verified in local PostgreSQL drills with formal
+  hosted qualification report remaining a release gate).
 - Atomic `FinalAcceptance`, immutable `ContributionRecord` facts, frozen
   `CompensationAward` rows, cursor-paginated JSON/CSV exports, and Audit
   Authority reads.
@@ -218,8 +223,8 @@ You need Git, Docker Engine, and Docker Compose v2.
     independent release approval; see `#562`).
 - **MCP Server (`mcp_server/`):** Authenticated Model Context Protocol adapter
   exposing `132` tools across 16 modules with client-safe flattened input
-  schemas, enriched validation errors, 500 MiB direct S3 upload authorizations
-  for ZIP submissions, and full human-review tool coverage.
+  schemas, enriched validation errors, 500 MiB single-use Workstream upload
+  authorizations for ZIP submissions, and full human-review tool coverage.
   - See [MCP Server Guide](mcp_server/README.md).
 
 ## Repository layout

@@ -50,17 +50,20 @@ tooling environment. Do not change dependency hashes to force a host install.
 
 Run the matching local suite for whichever component you change:
 
-- **Backend (`backend/`):** `uv run pytest`, `uv run ruff check`, and
-  `uv run mypy app` (see [Backend Testing Operations](docs/operations_backend_testing.md)).
+- **Backend (`backend/`):** `uv run pytest` and `uv run ruff check` (see
+  [Backend Testing Operations](docs/operations_backend_testing.md)).
 - **Go CLI (`cli/`):** `go test ./...` and `go vet ./...` from `cli/` (see
   [CLI Guide](cli/README.md)).
-- **MCP Server (`mcp_server/`):** `uv run pytest`, `uv run ruff check`, and
-  `uv run mypy src tests` from `mcp_server/` (see [MCP Server Guide](mcp_server/README.md)).
+- **MCP Server (`mcp_server/`):** `uv run --frozen pytest`,
+  `uv run --frozen ruff check workstream_mcp tests`, and
+  `uv run --frozen mypy workstream_mcp` from `mcp_server/` (see
+  [MCP Server Guide](mcp_server/README.md)).
 - **External Checkers (`external_checkers/`):** `cargo test` and
   `cargo clippy --all-targets` from `external_checkers/` (see
   [External Checkers Guide](external_checkers/README.md)).
-- **Shared External Services (`packages/external-services/`):**
-  `uv run pytest` from `packages/external-services/`.
+- **Shared External Services (`packages/external-services/`):** dependency-free
+  shared contract package exercised through the `backend/` and `mcp_server/`
+  test suites.
 
 For an editorial correction to README or ordinary documentation outside
 process-control paths, record intent and scope in the pull request. A meaningful

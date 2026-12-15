@@ -42,19 +42,26 @@ human-review, contribution, and finance foundations are merged on `main`
 by `25` Backend CI lanes, accompanied by `133` Go CLI commands and `132`
 client-safe flattened MCP tools).
 
-- **Both locked review-policy branches are implemented and proven live on hosted AWS:**
+- **Both locked review-policy branches are implemented across backend API,
+  durable Celery workers, Go CLI, and MCP:**
   - **`human_review_required=false`:** Passing required POST checks invokes the
     shared authorized `FinalAcceptance` operation, creating the immutable
     submitter `ContributionRecord` and applicable `CompensationAward` rows
-    atomically without fabricating a `Review` or reviewer contribution.
+    atomically without fabricating a `Review` or reviewer contribution (proven
+    in hosted AWS drills).
   - **`human_review_required=true` (default):** Passing required POST checks
     admits the submission into the human review queue for leased packet
     inspection, `accept` / `needs_revision` / `reject` decisions, blocking
     findings, contributor resubmission with `finding_responses`, reviewer
-    `completed_review` contributions, and shared `FinalAcceptance` on `accept`.
-- **Single-request submission & MCP direct upload:** Raw-ZIP submission via
-  API/CLI and 500 MiB single-use direct S3 upload authorizations for MCP
-  replace the removed two-step admission-backed preparation flow.
+    `completed_review` contributions, and shared `FinalAcceptance` on `accept`
+    (verified in local PostgreSQL drills; formal committed hosted qualification
+    report remains a release gate).
+- **Single-request submission & MCP upload authorizations:** Raw-ZIP submission
+  via API/CLI and 500 MiB single-use Workstream upload authorizations
+  (`POST /api/v1/tasks/{task_id}/submission-upload-authorizations` returning a
+  Workstream upload token and `/api/v1/tasks/{task_id}/submissions` endpoint;
+  clients stream ZIP bytes to Workstream, which owns S3/MinIO storage) replace
+  the removed two-step admission-backed preparation flow.
 - **External checker execution:** A self-hosted Smol microVM runner executes
   pinned container images for Workstream default PRE intake plus project-owned
   PRE and POST images, with runner image discovery, fail-closed cache and
@@ -81,7 +88,7 @@ Workstream strictly separates **pre-submission intake checks (PRE)** from
 
 | Dimension | Pre-Submission Checks (PRE) | Post-Submission Evaluation (POST) |
 |---|---|---|
-| **When it runs** | Before a `Submission` is created, during `POST /api/v1/tasks/{task_id}/submissions` or `POST /api/v1/tasks/{task_id}/submission-upload-authorizations`. | Asynchronously on a durable Celery worker (the submission-evaluation service) after an immutable `Submission` is committed. |
+| **When it runs** | Before a `Submission` is created, during `POST /api/v1/tasks/{task_id}/submissions` (including ZIP uploads authenticated with a single-use token from `POST /api/v1/tasks/{task_id}/submission-upload-authorizations`; the authorization call itself issues only the upload token and path without running PRE). | Asynchronously on a durable Celery worker (the submission-evaluation service) after an immutable `Submission` is committed. |
 | **Default vs project images** | Workstream's pinned default PRE intake runs first (ZIP safety, size bounds, structure), followed by **exactly one** (`min=1, max=1`) human-selected registered project PRE image. | **Exactly one** (`min=1, max=1`) human-selected registered project POST image, executing against the locked guide, task, and verified submission artifact. |
 | **Failure outcome** | Returns actionable intake feedback; **no `Submission` is created**. Contributor fixes the package and retries on the same assignment. | Checker verdicts supply evidence for policy-governed routing—never checker-owned acceptance. Failed required checks move the task to `needs_revision` (or exhaust revisions and return the task to `ready`). Infrastructure failures leave the submission recoverable via Operator retry. |
 | **Model-based judges** | PRE model selectors remain unsupported. | Supported through registered POST images using the trusted model proxy with per-project budgets, pinned callback authority, and replay-safe accounting. |
@@ -102,10 +109,10 @@ registered PRE and POST images and approves each policy phase.
 | **Projects, Guides & Setup (`POL`)** | **Deployed & Proven** | Project CRUD, direct guide-document upload authorizations, consolidated `/setup` (`assistant` / `manager_authored`), separate human PRE & POST image selection (`min=1, max=1`), policy locking, activation readiness checks, and strict runner-cache / `requirement_id` gates. | Manager-authored setup and locked policy activation proven live on hosted AWS. Full hosted qualification of live-AI assistant guide setup remains a v0.1 release gate. |
 | **Tasks, Claim, Skip & Publish (`TASK`)** | **Deployed & Proven** | Single and inline JSON bulk task draft creation, unified `publish` (for tasks and import batches), immediate `claim` (`ready -> in_progress`), voluntary contributor `skip` (`in_progress -> ready`), locked policy snapshot per assignment, and `assignment_id`-scoped status/feedback reads. | Proven live on hosted AWS across API, CLI, and MCP. Contributor claim timeout/expiry remains deferred unless prioritized. |
 | **Artifact Storage & Custody (`ART`)** | **Deployed & Proven** | Provider-neutral `ArtifactStore` (AWS S3 hosted, MinIO local/CI), bounded ephemeral `ArtifactScratchManager`, immutable SHA-256 receipts, `8` Operator artifact diagnostic/retry routes, and age-eligible S3 source cleanup Celery worker. | Proven on hosted AWS S3 (versioned custody, accepted-version retention, rejected-version cleanup, lost-ack recovery). Dead CLI `artifact readiness` subcommand cleanup tracked as minor hygiene. |
-| **Single-Request Submission & PRE (`SUBMIT`)** | **Deployed & Proven** | Raw-ZIP `POST /api/v1/tasks/{task_id}/submissions` (API/CLI) and 500 MiB direct S3 upload authorizations (`POST .../submission-upload-authorizations` for MCP), one-session default + project PRE, atomic `Submission` creation, and durable T5 finalization. | Proven live on hosted AWS with PRE rejection, same-assignment correction, and exact replay. Cold capacity/latency stress qualification remains pending. |
+| **Single-Request Submission & PRE (`SUBMIT`)** | **Deployed & Proven** | Raw-ZIP `POST /api/v1/tasks/{task_id}/submissions` (API/CLI) and 500 MiB single-use Workstream upload authorizations (`POST .../submission-upload-authorizations` issuing an upload token for `POST .../submissions`, with Workstream owning storage), one-session default + project PRE, atomic intake acceptance (`202`), and durable T5 finalization. | Proven live on hosted AWS with PRE rejection, same-assignment correction, and exact replay. Cold capacity/latency stress qualification remains pending. |
 | **External Checker Runtime (`EXEC`)** | **Deployed & Proven** | Rust `external_checkers/` service with self-hosted Smol microVM engine, pinned rootfs/OCI image cache, runner image discovery endpoint, trusted OpenRouter model proxy, and Operator retry / uncertain-delivery reconciliation APIs. | Proven live on hosted AWS including 12s runner-outage Celery retry recovery, concurrency lock (`409`), backpressure (`503`), and live OpenRouter POST proxy run. Multi-node horizontal scaling remains a release gate. |
 | **Automatic Acceptance (`human_review_required=false`)** | **Deployed & Proven** | Passing required POST checks triggers the shared authorized `FinalAcceptance` operation, creating the submitter `ContributionRecord` and applicable `CompensationAward` rows atomically with zero fabricated `Review`. | Proven live on hosted AWS end-to-end with PostgreSQL ground-truth verification and exact replay safety. Public API for `joint_lifecycle_release_control` remains tracked in `#580`. |
-| **Human Review & Revision (`REV`)** | **Deployed & Proven** | `11` human-review REST routes, `11` CLI review commands, `8` MCP review tools, bounded packet inspection, self-review block, `accept` / `needs_revision` / `reject` decisions, blocking findings, inherited-finding validation, `finding_responses` resubmission, reviewer `completed_review` contributions, `reject -> ready` re-claim, and periodic revision-deadline expiry. | Proven live on hosted AWS through full 2-round drill (`needs_revision` -> v2 resubmit -> inherited-finding `422` guard -> `accept` -> `2` reviews, `1` `FinalAcceptance`, `3` `ContributionRecord`s in PostgreSQL). |
+| **Human Review & Revision (`REV`)** | **Implemented & Exposed** | `11` human-review REST routes, `11` CLI review commands, `8` MCP review tools, bounded packet inspection, self-review block, `accept` / `needs_revision` / `reject` decisions, blocking findings, inherited-finding validation, `finding_responses` resubmission, reviewer `completed_review` contributions, `reject -> ready` re-claim, and periodic revision-deadline expiry. | Delivered and verified in local PostgreSQL/API/CLI/MCP drills (`WS-REV-001-HR01`/`HR02`). Formal committed hosted AWS qualification report remains a release gate. |
 | **Contribution Records & Exports (`CON`)** | **Deployed & Proven** | Immutable submitter (`accepted_submission`) and reviewer (`completed_review`) `ContributionRecord` rows, frozen `CompensationAward` generation, bounded cursor-paginated JSON/CSV exports, and Audit Authority task-audit reads. | Proven live on hosted AWS across REST API, CLI, and MCP. |
 | **Finance & Paystack Fulfillment (`FIN`)** | **Implemented (Test Mode / Partial Exposure)** | `35` mounted `/api/v1/finance/*` routes (beneficiaries, payout batches, approval/execution, ledger/reconciliation, Paystack webhook), `4` `/api/v1/compensation/awards/*` routes, and optional `compose.finance.yml` background worker. | Merged and tested against Paystack `test` mode. Live-mode Paystack cutover, hosted live payout proof, and Finance CLI/MCP commands remain open v0.1 gates. |
 | **Notifications (Resend Email)** | **Implemented & Exposed** | Optional branded HTML + plaintext Resend emails for project/admin role grants, reviewer grants, and `needs_revision` / rejection feedback (`assignment_id`-only privacy) via `compose.submission-feedback-email.yml`. | Verified in automated tests and hosted configuration; requires production domain/key configuration per deployment. |
@@ -162,7 +169,7 @@ here:
 | **Finance live-mode & client exposure** | Qualify Paystack live-mode payout execution, webhook reconciliation, and Finance CLI/MCP surfaces alongside the existing 35 backend routes. | `docs/operations_payment_reputation.md`, `deploy/hosted/compose.finance.yml` |
 | **Public lifecycle release-control API** | Expose authorized Operator API for `joint_lifecycle_release_control` (currently activated via controlled database/operator bootstrap). | GitHub `#580` |
 | **CLI release publication** | Complete independent human release approval and public GitHub Releases binary distribution for all 4 platforms. | GitHub `#562`, `docs/engineering/cli-release.md` |
-| **Hosted live-AI setup & external pilot qualification** | Qualify live-model `mode: "assistant"` guide setup end-to-end on hosted AWS with real customer guides and cold-capacity runner benchmarks. | `docs/operations_checker_models.md`, `deploy/hosted/README.md` |
+| **Hosted live-AI setup, human-review & external pilot qualification** | Qualify live-model `mode: "assistant"` guide setup, commit formal hosted AWS human-review qualification evidence, and run cold-capacity runner benchmarks with real customer guides. | `docs/operations_checker_models.md`, `.commitrail/initiatives/WS-REV-001/OVERVIEW.md`, `deploy/hosted/README.md` |
 | **Runner horizontal scaling** | Scale beyond a single Smol microVM runner node with multi-node dispatch, capacity telemetry, and interruption drills. | `external_checkers/README.md` |
 | **Web Frontend (React + Vite + TypeScript)** | Build the first v0.1 web client on top of the stabilized backend REST contracts. | Locked stack in `AGENTS.md` |
 | **Minor CLI hygiene** | Remove the retired `operations artifact readiness` subcommand from `cli/internal/command/artifact_operator.go` (matching removed backend route). | `cli/internal/command/artifact_operator.go` |

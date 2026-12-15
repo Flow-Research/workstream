@@ -85,9 +85,10 @@ authorizations for MCP). Guide policy approval requires **exactly one**
 registered project PRE image (`min=1, max=1`) and **exactly one** registered
 project POST image (`min=1, max=1`), separate from Workstream's default PRE
 intake, with fail-closed runner-cache and `requirement_id` validation. Both
-policy branches are implemented and proven live on hosted AWS under an
-Operator-authorized `live` `joint_lifecycle_release_control` generation; see the
-[capability ledger](roadmap_status.md). Raw checker results never confer
+policy branches are implemented across backend API, durable Celery workers, Go
+CLI, and MCP under an Operator-authorized `live` `joint_lifecycle_release_control`
+generation; see the [capability ledger](roadmap_status.md) for current proof
+boundaries and release gates. Raw checker results never confer
 acceptance authority. The `ReviewPolicy` field `requires_second_review` is fixed
 to `false` in v0.1; second-review and adjudication remain deferred.
 
