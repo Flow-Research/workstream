@@ -57,7 +57,12 @@ On `main` (`a9df59133`):
 
 ## Review findings
 
-Reconciled against PR #751 CodeRabbit feedback (ensuring every hosted proof claim cites a committed repository record with exact commit SHA).
+Internal `documentation` reviewer (`cb269c43`) inspected `ec516ce9d` and confirmed zero PII/secret leakage and valid markdown links/anchors, flagging two Medium consistency items resolved in the follow-up commit:
+
+- **`DOC-752-01` (Medium, resolved):** Clarified in `README.md` that the `2026-12-05` hosted AWS two-actor drill (`35813bb549bf`) proved `needs_revision -> v2 resubmit -> inherited-finding 422 -> accept`, while `reject -> ready` and deadline expiry are verified in local PostgreSQL/API/CLI/MCP tests.
+- **`DOC-752-02` (Medium, resolved):** Aligned `## v0.1 Stack` and `Frontend policy:` in `docs/architecture_system_architecture.md` to confirm React + Vite + TypeScript is locked by ADR 0004 for post-v0.1 UI work while v0.1 ships exclusively with REST API, Go CLI, and MCP Server.
+- **`DOC-752-03` (Low, disposed):** Pre-existing historical narrative sections deeper inside `docs/spec_review_lifecycle.md`, `WS-REV-001/OVERVIEW.md`, and unchanged `docs/diagrams/workstream_v01_container.md` remain intentionally out of scope for this bounded change.
+- Also refined `docs/roadmap_status.md` to reflect that multi-node runner dispatch (`1..8` nodes in `WORKSTREAM_EXTERNAL_RUNNER_ENDPOINTS`) is already implemented in `backend/app/adapters/runner.py`.
 
 ## Reconciliation
 

@@ -130,9 +130,13 @@ Alembic migrations, `133` Go CLI commands, `132` MCP tools).
   inspection, self-review block, `accept` / `needs_revision` / `reject`,
   blocking findings, inherited-finding checks, v2 resubmission with
   `finding_responses`, reviewer `completed_review` contributions, and
-  `reject -> ready` re-claim; `2026-12-05` two-actor hosted AWS drill at commit
-  `35813bb549bf` recorded in
-  [WS-REV-001/OVERVIEW.md](.commitrail/initiatives/WS-REV-001/OVERVIEW.md)).
+  `reject -> ready` re-claim). The `2026-12-05` two-actor hosted AWS drill at
+  commit `35813bb549bf` (recorded in
+  [WS-REV-001/OVERVIEW.md](.commitrail/initiatives/WS-REV-001/OVERVIEW.md))
+  proved `needs_revision -> v2 resubmit -> inherited-finding 422 -> accept`
+  (`2` reviews, `1` `FinalAcceptance`, `3` `ContributionRecord`s in PostgreSQL),
+  while `reject -> ready` and deadline expiry are verified in local
+  PostgreSQL/API/CLI/MCP tests.
 - Atomic `FinalAcceptance`, immutable `ContributionRecord` facts, frozen
   `CompensationAward` rows, cursor-paginated JSON/CSV exports, and Audit
   Authority reads.

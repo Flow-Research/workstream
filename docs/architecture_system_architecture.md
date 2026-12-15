@@ -149,7 +149,7 @@ The v0.1 stack is locked for implementation.
 
 Approved stack:
 
-- Frontend: React + Vite + TypeScript
+- Client surfaces: v0.1 ships with **REST API, Go CLI, and MCP Server**. React + Vite + TypeScript is locked by ADR 0004 as the future web frontend stack (deferred beyond v0.1).
 - Backend API: Python with FastAPI
 - ORM, migrations, and API schemas: SQLAlchemy 2.x async + Alembic + Pydantic schemas
 - Database: Postgres
@@ -173,11 +173,11 @@ Async policy:
 
 Rust, TypeScript, or another language can be introduced later for a specific layer only with a clear reason, such as high-throughput checker execution, execution-process isolation, frontend integration, or a specialized SDK/runtime requirement. They do not replace the Python/FastAPI API by default.
 
-Frontend policy:
+Frontend policy (deferred beyond v0.1; stack locked by ADR 0004 for future UI work):
 
-- React + Vite owns the internal operations UI.
-- The frontend talks to FastAPI through explicit API contracts.
-- The UI stays dashboard/form/workflow focused, not a marketing site.
+- v0.1 ships exclusively with REST API, Go CLI, and MCP Server; no `frontend/` web app is part of v0.1 release scope.
+- When built post-v0.1, React + Vite + TypeScript owns the internal operations UI and talks to FastAPI through explicit API contracts.
+- The future UI stays dashboard/form/workflow focused, not a marketing site.
 - Next.js is deferred unless server rendering, public pages, or full-stack React routing becomes a real requirement.
 
 The architecture avoids framework coupling in the domain model. Project, task,
