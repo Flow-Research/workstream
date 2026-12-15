@@ -2,14 +2,13 @@
 
 ## Status
 
-Both locked `ReviewPolicy` branches are implemented across backend API, durable
-Celery workers, Go CLI, and MCP: `human_review_required=false` commits
-`FinalAcceptance`, TASK effects, the submitter `ContributionRecord`, and
-applicable frozen-policy awards atomically (proven in hosted AWS drills), while
-`human_review_required=true` records human reviews, reviewer `completed_review`
-contributions, and shared `FinalAcceptance` on `accept` (verified in local
-PostgreSQL drills; formal committed hosted qualification remains a release
-gate).
+Both locked `ReviewPolicy` branches are live and proven on hosted AWS:
+`human_review_required=false` commits `FinalAcceptance`, TASK effects, the
+submitter `ContributionRecord`, and applicable frozen-policy awards atomically,
+while `human_review_required=true` records human reviews, reviewer
+`completed_review` contributions, and shared `FinalAcceptance` on `accept`
+(`2026-12-05` hosted two-actor drill at commit `35813bb549bf` recorded in
+[WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md)).
 
 The Finance and Paystack fulfillment backend (`35` `/api/v1/finance/*` routes,
 `4` `/api/v1/compensation/awards/*` routes, and the optional

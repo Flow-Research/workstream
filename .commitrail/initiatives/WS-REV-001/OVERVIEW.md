@@ -61,11 +61,47 @@ of review/revision behavior. The downstream owner contracts remain separate.
 - Delivered storage: [REV-03B](../WS-REV-001/WS-REV-001-03B.md) freezes exact
   lease packets with normalized live guide ingests; no resolver or byte authority.
   [REV-04A](../WS-REV-001/WS-REV-001-04A.md) adds complete immutable Review, findings, resolutions and completed request storage; no decision runtime.
-- Local proof: both the automated false-policy public/worker drill and the
-  `HR-A`..`HR-F` human-review end-to-end backend/API/CLI/MCP verification passed
-  locally against real PostgreSQL. Next usable boundary: hosted deployment
-  qualification of the human-review surface; setup-fault handling and payment
-  fulfillment delivery remain separate.
+- Local & hosted AWS proof:
+  - **Local PostgreSQL proof:** Both the automated false-policy public/worker
+    drill and the full `HR-A`..`HR-F` human-review end-to-end backend/API/CLI/MCP
+    suite (including `accept`, `needs_revision`, `reject -> ready`,
+    `revision_exhausted`, and `expire_due_human_revisions`) passed against real
+    PostgreSQL.
+  - **Hosted AWS two-actor drill (`2026-12-05`, deployed commit `35813bb549bf` on
+    `https://workstream.flowresearch.tech`, `joint_lifecycle_release_control`
+    `live` gen 2):** Activated guide `terminal-systems-mvp-9` with
+    `human_review_required=true` and `self_review_allowed=false`, published task
+    `01a244d6-7326-7684-9bc6-ea97ed56c2ae`, and verified end-to-end through the
+    public API, Flow Identity OIDC logins, Celery workers, AWS S3, and Smol
+    microVM runner:
+    1. Submitter uploaded v1 ZIP (`HTTP 202`, PRE + POST MicroVMs passed) ->
+       routed to `review_pending` (did not auto-accept).
+    2. Self-review guard verified: Submitter (also holding `reviewer`) called
+       `GET /api/v1/reviews/current` -> `HTTP 200 {"selection":"none"}`.
+    3. Independent Reviewer claimed lease, inspected frozen review context and
+       submission artifact (`614` bytes), and committed Round 1 `needs_revision`
+       (`HTTP 201`, review `01a245a4-e588-7d68-b565-9d36298d6e78`) with blocking
+       finding `01a245a4-e589-...` -> `task_status = needs_revision`.
+    4. Submitter verified `next_action = revise` and submitted v2 ZIP
+       (`01a245a8-6d83-7bbe-8f0f-95e9ddab74a7`, `HTTP 202`, PRE + POST passed)
+       -> routed back to `review_pending`.
+    5. Inherited-finding guard verified fail-closed: Reviewer attempted `accept`
+       without resolving Round 1's blocking finding -> `HTTP 422
+       review_findings_invalid`.
+    6. Reviewer resolved the blocking finding and committed Round 2 `accept`
+       (`HTTP 201`, review `01a245af-432a-77fa-8e0c-6d983bbe0db4`) ->
+       `task_status = accepted`, `GET /review-chain` returned `2` immutable
+       reviews.
+    7. PostgreSQL ground truth confirmed `2` immutable `reviews`, `1`
+       `final_acceptances` row (`01a245af-4344-7d5f-99f7-d2b27e198ef4`,
+       `acceptance_source = human_review`), and `3` atomic `contribution_records`
+       (`01a245a4-e5b6-7c2f-a8c9-3011088b8fde` and
+       `01a245af-433a-7826-8e98-32a68c03ba3d` as `completed_review`;
+       `01a245af-4382-7352-9870-47dee0f42262` as `accepted_submission`).
+  - Remaining adjacent scope: public Operator API for
+    `joint_lifecycle_release_control` (`#580`), dynamic human-review context
+    rebase (`review.revision_context.repair`), and setup-fault handling remain
+    separate follow-up work.
 - Governing sources: `docs/spec_review_lifecycle.md`,
   `docs/engineering/review_authorization_action_custody.md`, code, migrations,
   and tests.

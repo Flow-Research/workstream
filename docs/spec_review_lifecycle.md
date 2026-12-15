@@ -6,12 +6,15 @@ This document is the active normative contract for the Workstream v0.1 human
 review and revision lifecycle. The core lifecycle (`11` public & Operator
 `/api/v1/reviews/*` and review-chain routes, durable Celery workers, `11` Go CLI
 review commands, and `8` MCP review tools) is implemented and verified in local
-PostgreSQL drills (`WS-REV-001-HR01`/`HR02`), while dynamic human-review context
-rebase, `review.revision_context.repair`, `review.revision_context.legacy_close`,
-and queue-override actions remain planned extensions; see
-[roadmap_status.md](roadmap_status.md) and
-[WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md) for
-current proof boundaries and remaining release gates.
+PostgreSQL drills (`WS-REV-001-HR01`/`HR02`, covering `accept`,
+`needs_revision`, `reject -> ready`, deadline expiry, CLI, and MCP review
+flows), and the public API two-actor `needs_revision -> v2 -> accept` path is
+proven live on hosted AWS (`2026-12-05`, commit `35813bb549bf`,
+[WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md)).
+Dynamic human-review context rebase, `review.revision_context.repair`,
+`review.revision_context.legacy_close`, and queue-override actions remain
+planned extensions; see [roadmap_status.md](roadmap_status.md) for remaining
+release gates.
 
 The [Commitrail engineering index](../.commitrail/INDEX.md) identifies the next
 durable REV boundary. The canonical action-custody contract owns current

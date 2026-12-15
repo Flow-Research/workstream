@@ -35,9 +35,15 @@ ownership or limits its supported work domains.
 Both locked `ReviewPolicy` branches (`human_review_required=false` automatic
 acceptance and `human_review_required=true` human review and revision) are
 implemented across the backend API, durable Celery workers, Go CLI (`133`
-commands), and MCP server (`132` tools). `docs/spec_review_lifecycle.md` is
-normative; see [roadmap_status.md](roadmap_status.md) for current proof
-boundaries and release gates.
+commands), and MCP server (`132` tools). Hosted AWS drills cover
+`human_review_required=false`
+([WS-SUBMIT-001/OVERVIEW.md](../.commitrail/initiatives/WS-SUBMIT-001/OVERVIEW.md))
+and the `human_review_required=true` public API two-actor `needs_revision -> v2 -> accept`
+path ([WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md),
+commit `35813bb549bf`), while `reject -> ready`, deadline expiry, CLI, and MCP
+review flows are verified in local PostgreSQL tests.
+`docs/spec_review_lifecycle.md` is normative; see
+[roadmap_status.md](roadmap_status.md) for current release gates.
 
 The architecture stays modular enough to support different project types without becoming abstract to the point that no project can use it.
 
@@ -53,7 +59,7 @@ OmniClaw settlement orchestration, and USDC settlement.
 Clients
   Go CLI (`cli/`, 133 commands + interactive `workstream tui`)
   MCP Server (`mcp_server/`, 132 flattened tools)
-  Web Frontend (React + Vite + TypeScript — planned v0.1 gate, not yet built)
+  Web Frontend (React + Vite + TypeScript — deferred beyond v0.1; v0.1 ships with API, CLI, and MCP)
 
 Backend API (FastAPI, 179 routes)
   Actor & Authorization service
@@ -148,7 +154,7 @@ The v0.1 stack is locked for implementation.
 
 Approved stack:
 
-- Frontend: React + Vite + TypeScript
+- Client surfaces: v0.1 ships with **REST API, Go CLI, and MCP Server**. React + Vite + TypeScript is locked by ADR 0004 as the future web frontend stack (deferred beyond v0.1).
 - Backend API: Python with FastAPI
 - ORM, migrations, and API schemas: SQLAlchemy 2.x async + Alembic + Pydantic schemas
 - Database: Postgres
@@ -172,11 +178,11 @@ Async policy:
 
 Rust, TypeScript, or another language can be introduced later for a specific layer only with a clear reason, such as high-throughput checker execution, execution-process isolation, frontend integration, or a specialized SDK/runtime requirement. They do not replace the Python/FastAPI API by default.
 
-Frontend policy:
+Frontend policy (deferred beyond v0.1; stack locked by ADR 0004 for future UI work):
 
-- React + Vite owns the internal operations UI.
-- The frontend talks to FastAPI through explicit API contracts.
-- The UI stays dashboard/form/workflow focused, not a marketing site.
+- v0.1 ships exclusively with REST API, Go CLI, and MCP Server; no `frontend/` web app is part of v0.1 release scope.
+- When built post-v0.1, React + Vite + TypeScript owns the internal operations UI and talks to FastAPI through explicit API contracts.
+- The future UI stays dashboard/form/workflow focused, not a marketing site.
 - Next.js is deferred unless server rendering, public pages, or full-stack React routing becomes a real requirement.
 
 The architecture avoids framework coupling in the domain model. Project, task,

@@ -87,8 +87,13 @@ project POST image (`min=1, max=1`), separate from Workstream's default PRE
 intake, with fail-closed runner-cache and `requirement_id` validation. Both
 policy branches are implemented across backend API, durable Celery workers, Go
 CLI, and MCP under an Operator-authorized `live` `joint_lifecycle_release_control`
-generation; see the [capability ledger](roadmap_status.md) for current proof
-boundaries and release gates. Raw checker results never confer
+generation. Hosted AWS drills cover `human_review_required=false`
+([WS-SUBMIT-001/OVERVIEW.md](../.commitrail/initiatives/WS-SUBMIT-001/OVERVIEW.md))
+and the `human_review_required=true` public API two-actor `needs_revision -> v2 -> accept`
+flow ([WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md),
+commit `35813bb549bf`); `reject -> ready`, deadline expiry, CLI, and MCP review
+paths are verified in local PostgreSQL tests (see
+[roadmap_status.md](roadmap_status.md)). Raw checker results never confer
 acceptance authority. The `ReviewPolicy` field `requires_second_review` is fixed
 to `false` in v0.1; second-review and adjudication remain deferred.
 

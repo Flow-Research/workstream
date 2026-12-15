@@ -42,8 +42,7 @@ human-review, contribution, and finance foundations are merged on `main`
 by `25` Backend CI lanes, accompanied by `133` Go CLI commands and `132`
 client-safe flattened MCP tools).
 
-- **Both locked review-policy branches are implemented across backend API,
-  durable Celery workers, Go CLI, and MCP:**
+- **Both locked review-policy branches are implemented and proven live on hosted AWS:**
   - **`human_review_required=false`:** Passing required POST checks invokes the
     shared authorized `FinalAcceptance` operation, creating the immutable
     submitter `ContributionRecord` and applicable `CompensationAward` rows
@@ -54,8 +53,11 @@ client-safe flattened MCP tools).
     inspection, `accept` / `needs_revision` / `reject` decisions, blocking
     findings, contributor resubmission with `finding_responses`, reviewer
     `completed_review` contributions, and shared `FinalAcceptance` on `accept`
-    (verified in local PostgreSQL drills; formal committed hosted qualification
-    report remains a release gate).
+    (proven in the `2026-12-05` hosted AWS two-actor drill at commit
+    `35813bb549bf` recorded in
+    [WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md),
+    plus full local PostgreSQL tests covering `reject -> ready` and deadline
+    expiry).
 - **Single-request submission & MCP upload authorizations:** Raw-ZIP submission
   via API/CLI and 500 MiB single-use Workstream upload authorizations
   (`POST /api/v1/tasks/{task_id}/submission-upload-authorizations` returning a
@@ -75,11 +77,13 @@ client-safe flattened MCP tools).
 - **Hosted release discipline:** Deployments roll out digest-pinned (`@sha256:`)
   GHCR release images built from `main` by `.github/workflows/deploy-hosted.yml`
   using `deploy/hosted/rollout.py` and `deploy/hosted/compose.py`.
+- **v0.1 client surfaces:** Version 0.1 ships with **REST API, Go CLI, and MCP
+  Server**. A web frontend is explicitly deferred beyond v0.1.
 - **What still separates `main` from broad external v0.1 launch:** Live-mode
   Paystack payout qualification and Finance CLI/MCP exposure, public lifecycle
   release-control API (`#580`), published GitHub Releases CLI binaries (`#562`),
-  horizontal runner scaling, the React + Vite + TypeScript frontend, and
-  hosted live-AI guide-setup / external pilot qualification.
+  horizontal runner scaling, and hosted live-AI `mode: "assistant"` guide-setup
+  qualification.
 
 ## Pre-Submission And Post-Submission Checking
 
@@ -110,16 +114,15 @@ registered PRE and POST images and approves each policy phase.
 | **Tasks, Claim, Skip & Publish (`TASK`)** | **Deployed & Proven** | Single and inline JSON bulk task draft creation, unified `publish` (for tasks and import batches), immediate `claim` (`ready -> in_progress`), voluntary contributor `skip` (`in_progress -> ready`), locked policy snapshot per assignment, and `assignment_id`-scoped status/feedback reads. | Proven live on hosted AWS across API, CLI, and MCP. Contributor claim timeout/expiry remains deferred unless prioritized. |
 | **Artifact Storage & Custody (`ART`)** | **Deployed & Proven** | Provider-neutral `ArtifactStore` (AWS S3 hosted, MinIO local/CI), bounded ephemeral `ArtifactScratchManager`, immutable SHA-256 receipts, `8` Operator artifact diagnostic/retry routes, and age-eligible S3 source cleanup Celery worker. | Proven on hosted AWS S3 (versioned custody, accepted-version retention, rejected-version cleanup, lost-ack recovery). Dead CLI `artifact readiness` subcommand cleanup tracked as minor hygiene. |
 | **Single-Request Submission & PRE (`SUBMIT`)** | **Deployed & Proven** | Raw-ZIP `POST /api/v1/tasks/{task_id}/submissions` (API/CLI) and 500 MiB single-use Workstream upload authorizations (`POST .../submission-upload-authorizations` issuing an upload token for `POST .../submissions`, with Workstream owning storage), one-session default + project PRE, atomic intake acceptance (`202`), and durable T5 finalization. | Proven live on hosted AWS with PRE rejection, same-assignment correction, and exact replay. Cold capacity/latency stress qualification remains pending. |
-| **External Checker Runtime (`EXEC`)** | **Deployed & Proven** | Rust `external_checkers/` service with self-hosted Smol microVM engine, pinned rootfs/OCI image cache, runner image discovery endpoint, trusted OpenRouter model proxy, and Operator retry / uncertain-delivery reconciliation APIs. | Proven live on hosted AWS including 12s runner-outage Celery retry recovery, concurrency lock (`409`), backpressure (`503`), and live OpenRouter POST proxy run. Multi-node horizontal scaling remains a release gate. |
+| **External Checker Runtime (`EXEC`)** | **Deployed & Proven** | Rust `external_checkers/` service with self-hosted Smol microVM engine, pinned rootfs/OCI image cache, runner image discovery endpoint, multi-node mTLS placement for `1..8` nodes (`WORKSTREAM_EXTERNAL_RUNNER_ENDPOINTS`), trusted OpenRouter model proxy, and Operator retry / uncertain-delivery reconciliation APIs. | Proven live on hosted AWS (1-node runner) including 12s runner-outage Celery retry recovery, concurrency lock (`409`), backpressure (`503`), and live OpenRouter POST proxy run. Multi-node (2+) runner hosted verification and interruption drill remain a pre-launch release gate. |
 | **Automatic Acceptance (`human_review_required=false`)** | **Deployed & Proven** | Passing required POST checks triggers the shared authorized `FinalAcceptance` operation, creating the submitter `ContributionRecord` and applicable `CompensationAward` rows atomically with zero fabricated `Review`. | Proven live on hosted AWS end-to-end with PostgreSQL ground-truth verification and exact replay safety. Public API for `joint_lifecycle_release_control` remains tracked in `#580`. |
-| **Human Review & Revision (`REV`)** | **Implemented & Exposed** | `11` human-review REST routes, `11` CLI review commands, `8` MCP review tools, bounded packet inspection, self-review block, `accept` / `needs_revision` / `reject` decisions, blocking findings, inherited-finding validation, `finding_responses` resubmission, reviewer `completed_review` contributions, `reject -> ready` re-claim, and periodic revision-deadline expiry. | Delivered and verified in local PostgreSQL/API/CLI/MCP drills (`WS-REV-001-HR01`/`HR02`). Formal committed hosted AWS qualification report remains a release gate. |
+| **Human Review & Revision (`REV`)** | **Deployed & Proven** | `11` human-review REST routes, `11` CLI review commands, `8` MCP review tools, bounded packet inspection, self-review block, `accept` / `needs_revision` / `reject` decisions, blocking findings, inherited-finding validation, `finding_responses` resubmission, reviewer `completed_review` contributions, `reject -> ready` re-claim, and periodic revision-deadline expiry. | Proven live on hosted AWS in the `2026-12-05` two-actor drill (`35813bb549bf`, recorded in [WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md)): `needs_revision` -> v2 resubmit -> inherited-finding `422` guard -> `accept` -> `2` reviews, `1` `FinalAcceptance`, `3` `ContributionRecord`s in PostgreSQL. `reject -> ready` and deadline expiry are verified in local PostgreSQL/API/CLI/MCP tests. |
 | **Contribution Records & Exports (`CON`)** | **Deployed & Proven** | Immutable submitter (`accepted_submission`) and reviewer (`completed_review`) `ContributionRecord` rows, frozen `CompensationAward` generation, bounded cursor-paginated JSON/CSV exports, and Audit Authority task-audit reads. | Proven live on hosted AWS across REST API, CLI, and MCP. |
 | **Finance & Paystack Fulfillment (`FIN`)** | **Implemented (Test Mode / Partial Exposure)** | `35` mounted `/api/v1/finance/*` routes (beneficiaries, payout batches, approval/execution, ledger/reconciliation, Paystack webhook), `4` `/api/v1/compensation/awards/*` routes, and optional `compose.finance.yml` background worker. | Merged and tested against Paystack `test` mode. Live-mode Paystack cutover, hosted live payout proof, and Finance CLI/MCP commands remain open v0.1 gates. |
 | **Notifications (Resend Email)** | **Implemented & Exposed** | Optional branded HTML + plaintext Resend emails for project/admin role grants, reviewer grants, and `needs_revision` / rejection feedback (`assignment_id`-only privacy) via `compose.submission-feedback-email.yml`. | Verified in automated tests and hosted configuration; requires production domain/key configuration per deployment. |
 | **Go CLI & Terminal Workbench (`CLI`)** | **Implemented & Exposed** | `133` commands documented in [CLI Command Reference](cli_command_reference.md), including `login --device --store file`, offline session refresh, full contributor/manager/reviewer/operator flows, and opt-in interactive `workstream tui`. | Verified against live hosted API. Public GitHub Releases binary publication (`#562`) and Finance CLI commands remain open; `operations artifact readiness` stub awaits removal. |
 | **MCP Server (`MCP`)** | **Deployed & Proven** | `132` tools across 16 modules with client-safe flattened `inputSchema` (zero top-level `oneOf`/`allOf`/`if`/`then`/`else`/`not` combinators), enriched non-echoing validation errors, 500 MiB upload authorizations, and `8` human-review tools. | Deployed on hosted AWS via `@sha256:` GHCR image and verified live inside the container. Finance MCP tools remain open. |
 | **Hosted Deployment & Observability (`OPS`)** | **Deployed & Proven** | Digest-pinned GHCR images (`backend`, `mcp`), unified backend release image, `4` purpose-named Celery workers, `GET /api/v1/health` + `GET /api/v1/ready`, `deploy/hosted/rollout.py` + `compose.py`, Caddy TLS ingress, and `systemd` runner coupling. | Live on hosted AWS. Automated multi-node runner scaling and full disaster-recovery rehearsal remain operational improvements. |
-| **Web Frontend (React + Vite + TS)** | **Remaining v0.1 Gate** | Architecture and tech stack locked (React + Vite + TypeScript; backend-contract-first). No `frontend/` application directory exists on `main` yet. | Deferred until backend API contracts stabilized (now ready to plan/build). |
 
 ## Current Product Lifecycle Dependency Map
 
@@ -169,12 +172,13 @@ here:
 | **Finance live-mode & client exposure** | Qualify Paystack live-mode payout execution, webhook reconciliation, and Finance CLI/MCP surfaces alongside the existing 35 backend routes. | `docs/operations_payment_reputation.md`, `deploy/hosted/compose.finance.yml` |
 | **Public lifecycle release-control API** | Expose authorized Operator API for `joint_lifecycle_release_control` (currently activated via controlled database/operator bootstrap). | GitHub `#580` |
 | **CLI release publication** | Complete independent human release approval and public GitHub Releases binary distribution for all 4 platforms. | GitHub `#562`, `docs/engineering/cli-release.md` |
-| **Hosted live-AI setup, human-review & external pilot qualification** | Qualify live-model `mode: "assistant"` guide setup, commit formal hosted AWS human-review qualification evidence, and run cold-capacity runner benchmarks with real customer guides. | `docs/operations_checker_models.md`, `.commitrail/initiatives/WS-REV-001/OVERVIEW.md`, `deploy/hosted/README.md` |
-| **Runner horizontal scaling** | Scale beyond a single Smol microVM runner node with multi-node dispatch, capacity telemetry, and interruption drills. | `external_checkers/README.md` |
-| **Web Frontend (React + Vite + TypeScript)** | Build the first v0.1 web client on top of the stabilized backend REST contracts. | Locked stack in `AGENTS.md` |
+| **Hosted live-AI setup & cold-capacity qualification** | Qualify live-model `mode: "assistant"` guide setup on hosted AWS and run cold-capacity runner benchmarks with real customer guides. | `docs/operations_checker_models.md`, `deploy/hosted/README.md` |
+| **Multi-node runner hosted verification** | Backend multi-node dispatch (`1..8` nodes in `WORKSTREAM_EXTERNAL_RUNNER_ENDPOINTS` with parallel mTLS readiness/draining/capacity placement) is already implemented in `backend/app/adapters/runner.py`; provision a 2+-node runner pool and complete live failover, capacity telemetry, and interruption drills before broad v0.1 launch. | `backend/app/adapters/runner.py`, `external_checkers/README.md` |
 | **Minor CLI hygiene** | Remove the retired `operations artifact readiness` subcommand from `cli/internal/command/artifact_operator.go` (matching removed backend route). | `cli/internal/command/artifact_operator.go` |
 
 ### Explicitly Deferred Beyond v0.1
+
+- Web frontend UI (v0.1 ships with **REST API, Go CLI, and MCP Server**; React + Vite + TypeScript web UI is deferred post-v0.1).
 
 - Standalone versioned protocol specification and independent conformance suite.
 - Runtime reputation projection / scoring engine (v0.1 emits immutable contribution facts as inputs only).
