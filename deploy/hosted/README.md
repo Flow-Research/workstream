@@ -543,8 +543,8 @@ the app host and the two runner unit journals for diagnosis.
 
 Resume uses installed digest-pinned images with `--pull never`; registry login
 and network availability to the registry are unnecessary for reboot. A missing
-image fails recovery. It never initializes accounts, rotates credentials,
-migrates the schema or rotates credentials. Upgrades still follow the reviewed
+image fails recovery. It never initializes accounts, rotates credentials, or
+migrates the schema. Upgrades still follow the reviewed
 migration and storage qualification procedure. Container restart can begin independently
 before reconciliation; the unit repairs dependency races and checks readiness,
 not a new runtime health monitor. Record an actual reboot and post-reboot public

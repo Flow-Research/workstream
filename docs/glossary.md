@@ -159,10 +159,12 @@ artifact binding.
 ## ReviewPacketManifest
 
 The immutable WS-REV metadata projection for one exact queue entry,
-ReviewLease, Submission, admitting CheckerRun, stamped context, and ART binding
-IDs. Storage is delivered; authorized packet resolution and byte access remain
-separate work. The packet contains no contributor-response evidence. Separate
-reviewer-finding and contributor-response artifact uploads are outside v0.1.
+`ReviewLease`, `Submission`, admitting `CheckerRun`, stamped context, and ART
+binding IDs. Authorized packet resolution and bounded byte access are live
+through `GET /api/v1/reviews/leases/{lease_id}/packet/submission` and
+`.../packet/guide-items/{ingest_id}` (and MCP ranged reads). The packet contains
+no contributor-response evidence; separate reviewer-finding and
+contributor-response artifact uploads are outside v0.1.
 
 ## AdminRoleGrant
 
@@ -279,7 +281,11 @@ verdict and findings contract; they are evidence, never review decisions such as
 
 ## pre_submission_checker_failed
 
-The contributor-facing domain error code returned when submission-bundle preparation is blocked by pre-submit checks. The public authorized ZIP preparation route returns this code with the exact ordered bounded results in the same request. It is published in OpenAPI; the bounded local public API and Celery service drill starts from public guide inputs with recorded inference. The code is not a review decision. It must not be stored as `accept`, `needs_revision`, or `reject`.
+The contributor-facing domain error code returned when single-request ZIP
+submission (`POST /api/v1/tasks/{task_id}/submissions`) is blocked by
+pre-submission checks, returning the exact ordered bounded findings without
+creating a `Submission`. The code is not a review decision and must never be
+stored as `accept`, `needs_revision`, or `reject`.
 
 ## Task
 
@@ -289,10 +295,9 @@ A unit of work inside a project.
 
 The contributor-safe API projection of a task's guide, project summary, review
 policy, revision policy, and lifecycle state. Initial work reads the task's
-locked context. Checker remediation reads the current immutable
-TaskRevisionPreparation head/digest, eligibility and change summary; planned
-human-review revision uses its genuine Review-rooted preparation. Both read a
-frozen context rather than a moving active-guide pointer.
+locked context. Checker remediation and human-review revisions read the current
+immutable `TaskRevisionPreparation` head/digest, eligibility, and change
+summary—a frozen context rather than a moving active-guide pointer.
 It does not expose source snapshot
 hashes, private source/import refs, compiled checker bundles, checker configs,
 Celery ids, or setup errors.
@@ -360,16 +365,16 @@ The judgment layer where a reviewer accepts, rejects, or requests revision.
 
 ## ReviewQueueEntry
 
-The planned durable admission record connecting one exact finalized Submission
-and successful current CheckerRun, through the TASK-owned canonical
-`allow_review` manifest, to server-selected human-review routing. The manifest
-is a currentness/lineage handoff, not review authority or a review decision.
+The durable admission record connecting one exact finalized `Submission` and
+successful current `CheckerRun`, through the TASK-owned canonical `allow_review`
+manifest, to server-selected human-review routing. The manifest is a
+currentness/lineage handoff, not review authority or a review decision.
 
 ## ReviewLease
 
-The planned permanent identity of one reviewer claim attempt. It binds the
-canonical human reviewer, queue entry, exact Submission packet, lease timing,
-and ContributionPolicyVersion copied from the immutable Submission attempt
+The permanent identity of one reviewer claim attempt. It binds the canonical
+human reviewer, queue entry, exact `Submission` packet, lease timing, and
+`ContributionPolicyVersion` copied from the immutable `Submission` attempt
 stamp, transitively inherited from Task/Assignment without current-policy lookup.
 
 ## Review
@@ -386,9 +391,9 @@ required-fix text.
 
 ## SubmissionFindingResponse
 
-The planned immutable submitter response to one prior ReviewFinding, with
-bounded response text. Every unresolved blocking finding requires one response
-before revision submission. Storage and runtime await revision-preparation custody.
+The immutable submitter response to one prior `ReviewFinding`, with bounded
+response text submitted via `finding_responses` on v2+ resubmission. Every
+unresolved blocking finding requires one response before revision submission.
 
 ## FindingResolution
 
@@ -407,12 +412,14 @@ context without rewriting prior work.
 
 ## TaskRevisionPreparation
 
-The implemented immutable checker-rooted next-attempt context. TASK retains
-its exact routing manifest, prior Submission, assignment, complete prior/target
-context, PostgreSQL running/paused clock and remaining allowance, local round/cap, head digest and
-repair lineage. Contributor context exposes its bounded change summary and
-current eligibility; intake and creation bind the exact acknowledgement.
-Human Review integration remains separate work under the same revision policy.
+The immutable next-attempt revision context for both checker-rooted remediation
+(`source_kind='checker'`) and live human-review `needs_revision`
+(`source_kind='human_review'`). TASK retains its exact source reference, prior
+Submission, assignment, prior/target context, PostgreSQL running/paused clock
+and remaining allowance, local round/cap, head digest, and repair lineage.
+Contributor context exposes its bounded change summary and current eligibility;
+resubmission binds the exact acknowledgement. Dynamic context rebase on human
+`needs_revision` remains a planned extension.
 
 ## TaskRevisionExhaustion
 
@@ -433,10 +440,10 @@ resubmission ends a window; replay, upload and repair cannot reset it.
 ## FinalAcceptance
 
 The internal immutable accept-only fact and sole source of a submitter's
-`accepted_submission` ContributionRecord. REV-04B delivers storage and REV-04C
-delivers its hidden FinalAcceptance/TASK/CON participant; exact AUTH custody and
-the complete canonical shared operation remain required before runtime use. See [Final Acceptance](#final-acceptance)
-for human and planned automated source boundaries.
+`accepted_submission` `ContributionRecord`, committed atomically by the shared
+acceptance operation from either a human `Review(accept)` or an authorized
+`human_review_required=false` post-check success. See
+[Final Acceptance](#final-acceptance).
 
 ## Revision Replay
 
@@ -504,20 +511,15 @@ It is not a v0.1 review-transaction side effect.
 
 ## Contribution Record
 
-CON-03C supplies immutable storage; CON-07 supplies hidden submitter
-participation with complete frozen award staging and exact replay in the
-caller's transaction. REV-04C composes it with hidden FinalAcceptance/TASK
-effects. Live recognition still requires source authority, database closure,
-currentness proof, audit/outbox and runtime composition. Reviewer participation
-and fulfillment remain separate future work.
-
 The immutable, evidence-backed record of one completed contribution under locked
-project context. `completed_review` is created for every valid recorded human
-Review and binds directly to that Review and ReviewLease.
-`accepted_submission` is created only from FinalAcceptance and the exact
-TaskAssignment; it is never inferred directly from `Review.decision`.
-Compensation records may attach to either contribution type but do not replace
-the contribution record; reputation projections remain deferred.
+project context, live across both `human_review_required=true` and
+`human_review_required=false` branches. `completed_review` is created for every
+valid recorded human `Review` and binds directly to that `Review` and
+`ReviewLease`. `accepted_submission` is created only from `FinalAcceptance` and
+the exact `TaskAssignment`; it is never inferred directly from
+`Review.decision`. Compensation awards attach atomically when the frozen
+`ContributionPolicyVersion` is compensated (Finance/Paystack backend routes are
+merged in Paystack `test` mode); reputation projections remain deferred.
 
 ## Final Acceptance
 

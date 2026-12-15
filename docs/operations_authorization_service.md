@@ -1217,10 +1217,11 @@ Upload each declared document through
 with its declared content type and a UUID replay key. Exact membership and
 current ingest authority are checked before reading bytes. Committed readiness
 of every declared document creates no compilation request. The current human
-exact-project Project Manager explicitly calls the guide's `/setup` route for
-assistance or `/requirements/compile` for uploaded provider-free rules, with a
-UUID `Idempotency-Key` and no body. Both use
-`project.guide_compilation.request`; callers supply no runtime/model settings.
+exact-project Project Manager explicitly calls the consolidated guide `/setup`
+route (`POST /api/v1/projects/{project_id}/guides/{guide_id}/setup`) with
+`mode: "assistant"` or `mode: "manager_authored"` and a UUID `Idempotency-Key`.
+Both modes use `project.guide_compilation.request`; callers supply no
+runtime/model settings.
 Celery receives identifiers after request commit; prepared authorization handles
 must never appear in task arguments, logs or serialized state. Bounded recovery
 republishes only committed explicit requests, without another upload or attempt.

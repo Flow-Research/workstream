@@ -253,6 +253,7 @@ the [terminal presentation contract](../docs/design/cli-terminal-experience.md).
 | `workstream operations artifact audit-events RESOURCE_TYPE RESOURCE_ID` | `GET /api/v1/operator/artifacts/audit-events` |
 | `workstream operations artifact admission-usage PROJECT_ID` | `GET /api/v1/operator/artifacts/admission-usage` |
 | `workstream operations artifact retry JOB_ID` (explicit scope, reason, key and CAS) | `POST /api/v1/operator/artifacts/verification-jobs/JOB_ID/retry` |
+| `workstream review ...` (`9` commands) and `workstream operations review ...` (`2` commands) | Live human review queue, leasing, packet reads, decisions, chain, and Operator force-release (see [CLI Command Reference](../docs/cli_command_reference.md)) |
 
 Workstream verifies the caller's Flow bearer and owns identity resolution,
 authorization and lifecycle decisions. Reading a profile can admit a first-time
@@ -875,8 +876,8 @@ Diagnostics never include file paths, contents or raw provider/transport errors.
 ## Request guide setup explicitly
 
 ```sh
-workstream project guide setup PROJECT_ID GUIDE_ID --mode assistant --idempotency-key UUID --output json
-workstream project guide setup PROJECT_ID GUIDE_ID --mode manager_authored --idempotency-key UUID --output json
+workstream project guide setup-start PROJECT_ID GUIDE_ID --mode assistant --idempotency-key UUID --output json
+workstream project guide setup-start PROJECT_ID GUIDE_ID --mode manager_authored --idempotency-key UUID --output json
 ```
 
 After original documents are uploaded, a Project Manager explicitly triggers
@@ -1202,7 +1203,8 @@ allowance. Setup-blocked revision contexts show `clock_state=paused`, a null
 remainder; running repair preserves its deadline. Only immutable resubmission
 ends a running opportunity. Timeout also returns the task to ready. Anyone
 eligible may claim a new assignment at round 0, including a previous claimant;
-there is no contributor-count limit. Human decision integration remains #554.
+there is no contributor-count limit. Human review decisions and revision expiry
+follow the same locked `RevisionPolicy` cap and deadline.
 
 
 Built-process HTTP tests cover submission and progress response handling. Backend
@@ -1455,7 +1457,7 @@ deployment certification.
 
 ```sh
 workstream project task create PROJECT_ID --input task.json --idempotency-key CREATE_KEY --output json
-workstream project task update PROJECT_ID TASK_ID --input task-patch.json --if-match ETAG --idempotency-key UPDATE_KEY --output json
+workstream project task edit PROJECT_ID TASK_ID --input task-patch.json --if-match ETAG --idempotency-key EDIT_KEY --output json
 workstream project task publish PROJECT_ID TASK_ID --idempotency-key PUBLISH_KEY --reason "Ready for contribution" --output json
 ```
 
@@ -1480,7 +1482,7 @@ the backend create route. Inputs are bounded to 1MiB; management responses to
 supplied task selector on the wire. The project selector binds the returned
 project, not a client-side grant check or an additional backend request.
 
-Creation returns a `draft` task. `update` edits a draft task using optimistic
+Creation returns a `draft` task. `edit` edits a draft task using optimistic
 concurrency (`--if-match`). `publish` locks the backend-selected active guide
 and policies, verifies installed plans, and moves the task directly from `draft`
 to `ready` with an explicit nonblank decision reason. Only Workstream decides
@@ -2240,10 +2242,11 @@ correct ZIP through immutable Submission, passing POST, automatic
 FinalAcceptance and one unpaid submitter ContributionRecord, and a shaped but
 incorrect ZIP through failed POST and governed revision without contribution.
 It then configures a second project with the default human-review policy and
-observes `review_pending` without a fabricated contribution. The public review
-mutation and human acceptance authority are not mounted, so this drill does not
-claim a live human-review decision or acceptance. It also checks exact replay,
-public retained evidence, Operator custody and non-Operator concealment.
+observes `review_pending` without a fabricated contribution. This isolated
+`bootstrap.py` drill stops at `review_pending` and does not exercise human-review
+decisions (human review is exercised by its own suite and live hosted drill). It
+also checks exact replay, public retained evidence, Operator custody and
+non-Operator concealment.
 The real checker validates only the fixed incident-summary exercise; this is
 not hosted deployment, external Flow issuer, model inference, broad ZIP-size
 performance qualification or compensation fulfillment certification.

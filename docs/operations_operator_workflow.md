@@ -136,21 +136,26 @@ command and no adjudication/reopen step in v0.1.
 
 1. Reviewer rejects submission or task.
 2. Review must include a bounded human rejection reason.
-3. REV sets the Task to canonical `rejected`, blocks only the same-task
-   TaskAssignment, and binds that block to the reject Review. It changes no
-   actor grant or unrelated task.
+3. REV records `submissions.attempt_status = 'rejected'`
+   (`status_reason = 'human_review_rejected'`), closes the assignment as
+   `task_assignments.status = 'review_rejected'`, and returns
+   `workstream_tasks.status` to `ready` (`assigned_to = NULL`) for re-claim. It
+   changes no actor grant or unrelated task.
 4. The frozen reviewer contribution award rule determines whether the resulting
    `completed_review` contribution creates a `CompensationAward`; rejection
    creates no submitter `accepted_submission` contribution.
 
-For `needs_revision`, REV instead sets the Task to `needs_revision`, keeps the
-same TaskAssignment `active`, and creates no FinalAcceptance or submitter
-contribution. `closed/review_rejected` is not a canonical task state.
+For `needs_revision`, REV instead sets the Task to `needs_revision` (while
+revisions remain, keeping the same `TaskAssignment` `active`, or returning the
+task to `ready` as `revision_exhausted` when the revision cap is reached) and
+creates no `FinalAcceptance` or submitter contribution.
 
 ## Revision Recovery
 
-- A covered Project Manager may append an exact context-repair successor;
-  checker-rooted repair is public and human-rooted integration remains planned.
+- A covered Project Manager may append an exact checker-rooted context-repair
+  successor via public API (`project.task.revision.repair`); human-rooted
+  dynamic context rebase and `review.revision_context.repair` remain planned
+  (`apply_human_needs_revision` currently preserves the prior locked context).
 - Each fixable failure with another revision remaining starts a fresh PostgreSQL-time window using
   the failed attempt's locked RevisionPolicy. Only immutable resubmission ends
   it. Setup-blocked rebase pauses the allowance and publishes durable PM-attention
@@ -162,10 +167,9 @@ contribution. `closed/review_rejected` is not a canonical task state.
   task to `ready` without Review or economic facts. Final-attempt failure
   records exhaustion and releases immediately, without another window. Anyone
   eligible can claim a new assignment at round 0; no contributor-count cap applies.
-- Checker expiry/recovery is implemented. #554 owns future human decision
-  integration with the same intended policy. Provision the exact expirer
-  service and run Celery Beat and outbox delivery processes as described in
-  [Revision Replay](operations_revision_replay.md#limits-and-recovery).
+- Both checker-rooted and human-rooted revision expiry (`expire_due_human_revisions`)
+  are implemented and scheduled through Celery Beat and outbox delivery as
+  described in [Revision Replay](operations_revision_replay.md#limits-and-recovery).
 - Planned Operator closure applies only to evidence-linked unrecoverable
   historical human context. Operator authority never records a human Review
   or adjudication decision.

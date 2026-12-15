@@ -159,25 +159,21 @@ Required before entering:
 - from `REVIEW_PENDING`: the same TaskAssignment remains `active`, with no
   FinalAcceptance or submitter contribution
 
-In the planned human-Review path, before the contributor resumes, Workstream appends one
-immutable Review-rooted RevisionContextPreparation in the same transaction that
-enters `needs_revision`. It compares the complete prior stamped context with
-the active applicable guide/source, submission/checker, review, revision,
-task-execution, and submitter ContributionPolicy context. Exact component
-matches keep; every changed valid component rebases together. Missing,
-inconsistent, revoked, or unsafe context blocks the whole preparation for
-Project Manager repair. Changed context atomically rebases the continuing Task
-and TaskAssignment for the next submission attempt. The prior Submission,
-completed Review, ReviewLease, contribution, and award do not change.
-Checker-caused remediation uses a distinct TASK-owned `TaskRevisionPreparation`
-rooted in its exact CheckerRun routing manifest. The same complete-context
-comparison keeps, atomically rebases or blocks the next attempt. It creates no
-Review, ReviewFinding, human-Review-rooted preparation, reviewer contribution,
-or synthetic human actor. The corrected Submission links its immediate predecessor
-and ART admission; ART evidence/admission and the TASK dispatch retain the exact
-server-selected `checker_remediation_manifest_id` and AUTH receipts. That
-manifest identifies the authorized predecessor CheckerRun. A later retry cannot
-rewrite the committed cause or Submission lineage.
+On the live human-Review `needs_revision` path, when revisions remain
+(`source_round < max_rounds`), Workstream appends a `task_revision_preparations`
+row (`source_kind='human_review'`, `outcome='kept'`, preserving the locked
+context snapshot and setting `deadline_at`) in the same transaction that moves
+the task to `needs_revision`; when `source_round >= max_rounds`, the transaction
+instead marks `submissions.attempt_status = 'rejected'`
+(`status_reason = 'revision_limit_reached'`), closes the assignment as
+`revision_exhausted`, and returns the task directly to `ready` (`assigned_to = NULL`).
+Dynamic context rebase on human `needs_revision` and PM
+`review.revision_context.repair` remain planned future extensions; checker-caused
+remediation already supports complete-context comparison (`kept`, `rebased`, or
+`blocked` for PM repair) through `TaskRevisionPreparation` rooted in its exact
+`CheckerRun` routing manifest without creating a `Review`, `ReviewFinding`, or
+reviewer contribution. The prior Submission, completed Review, ReviewLease,
+contribution, and award never change.
 
 A revision context rebase never mutates the prior submitted attempt or
 completed contribution/award. It prepares and stamps only the next attempt. The
@@ -246,8 +242,8 @@ evaluation_pending -> accepted (required POST passed; human_review_required=fals
 evaluation_pending -> needs_revision (required POST failed; revisions remaining)
 evaluation_pending -> ready (required POST failed; revisions exhausted)
 review_pending -> accepted (human accept + shared FinalAcceptance)
-review_pending -> needs_revision (human needs_revision + blocking finding)
-review_pending -> ready (human reject: attempt_status=rejected, assignment=review_rejected)
+review_pending -> needs_revision (human needs_revision + blocking finding; revisions remaining)
+review_pending -> ready (human reject: attempt_status=rejected, assignment=review_rejected; OR human needs_revision cap exhausted: attempt_status=rejected, assignment=revision_exhausted)
 needs_revision -> submitted (contributor v2+ resubmission passing PRE)
 needs_revision -> ready (durable revision-deadline expiry and assignment release)
 ```
@@ -301,9 +297,11 @@ it and publish PM attention; repair resumes only the remainder. Only committed
 immutable resubmission ends the opportunity. Timeout records a distinct rejection
 and also releases the task to `READY`, atomically with AUTH/audit/outbox evidence.
 Any eligible contributor, including the previous claimant, can start a new
-assignment at round 0; no contributor-count limit applies. Neither rejection
-creates economic facts. Human Review integration remains #554 work under the
-same intended policy. Stale jobs cannot release newer work.
+assignment at round 0; no contributor-count limit applies. Neither exhaustion
+nor expiry creates submitter economic facts (a human `needs_revision` decision
+that exhausts the cap still records the reviewer's `completed_review`
+contribution). Both checker-rooted and human-rooted revision expiry run through
+the durable scheduler; stale jobs cannot release newer work.
 
 A checker coverage return (`needs_revision` with `checker_coverage_incomplete`,
 used when no failed member exists and the locked ReviewPolicy does not require

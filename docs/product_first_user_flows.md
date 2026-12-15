@@ -18,13 +18,11 @@ The first user flows prove that Workstream can run real work from intake to acce
 
 ## Flow 1: Project Manager Creates A Project
 
-Explicit Project Manager requests start compilation and the immutable draft/findings stop
-below. POL-05A delivers hidden manager proposal review, correction and pre-submit
-approval. AUTH-12F4 and POL-05B deliver public manager authority and manual
-dispatch. POL-06A owns post-policy projection/read/approval/correction;
-AUTH-12G supplies authority and POL-06B exposes public manager decisions plus
-automatic deterministic derivation after pre-submit approval. The complete
-activation flow below describes the target lifecycle.
+A Project Manager runs guide setup (`mode: "assistant"` or
+`mode: "manager_authored"`), reviews/approves the pre-submission and
+post-submission proposals with exact registered project image bindings
+(`min=1, max=1` per phase), configures review/revision policies, ensures a
+published `ContributionPolicyVersion` exists, and activates the guide:
 
 1. A system-scoped Project Manager creates the project.
 2. Project owner provides open-ended guide material and business terms.
@@ -212,9 +210,11 @@ Acceptance:
   FinalAcceptance and one submitter contribution.
 - Needs revision sets Task `needs_revision`, keeps Assignment `active`, and has
   neither FinalAcceptance nor submitter contribution.
-- Reject sets Task `rejected` with a bounded human reason, blocks only the
-  same-task Assignment with its source Review, changes no grant or unrelated
-  task, and has neither FinalAcceptance nor submitter contribution.
+- Reject records `submissions.attempt_status = 'rejected'`
+  (`status_reason = 'human_review_rejected'`) with a bounded human reason,
+  closes `task_assignments.status = 'review_rejected'`, returns the task to
+  `ready` (`assigned_to = NULL`) for re-claim, changes no grant or unrelated
+  task, and has neither `FinalAcceptance` nor submitter contribution.
 - FinalAcceptance has no manual API/action and no adjudication/reopen path.
 - Only accept has a submitter contribution.
 
@@ -258,14 +258,15 @@ Acceptance:
   results, so nonblocking findings such as coverage gaps stay visible; the CLI
   prints them. Intake feedback never decides acceptance.
 - Final-attempt failure immediately records exhaustion and returns the task to
-  ready without another window. At expiry, an immutable rejection
-  receipt, assignment release and return to `ready` commit atomically with
-  AUTH/audit/outbox evidence and no new economic facts. Checker expiry is
-  implemented; #554 owns the future genuine human trigger under the same policy.
+  `ready` without another window (for both checker-rooted and human-rooted
+  revisions). At expiry, an immutable rejection receipt, assignment release,
+  and return to `ready` commit atomically with AUTH/audit/outbox evidence and
+  no new economic facts; both checker and human revision expiry run through the
+  durable scheduler.
 
 ## Flow 7: Accepted Work, FinalAcceptance, And Submitter Contribution
 
-Both triggers use one shared acceptance operation. The planned human branch:
+Both triggers use one shared acceptance operation. On the human-review branch:
 
 1. Reviewer accepts task.
 2. The reviewer `completed_review` contribution created after the Review

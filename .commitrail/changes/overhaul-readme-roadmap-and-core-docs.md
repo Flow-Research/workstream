@@ -30,7 +30,7 @@ On `main` (`19115ed4b623`):
 - Rewrite `docs/roadmap_status.md` into a concise, structured v0.1 capability ledger linking to `.commitrail/` records and canonical specs.
 - Overhaul `README.md`, `docs/README.md`, `.commitrail/INDEX.md`, and `CONTRIBUTING.md`.
 - Reconcile `mcp_server/README.md`, `cli/README.md`, `deploy/hosted/README.md`, `deploy/hosted/PUBLIC_ACCESS.md`, `external_checkers/README.md`, and `examples/README.md`.
-- Reconcile `docs/workstream_reference.md`, `docs/architecture_lifecycle_state_machine.md`, `docs/architecture_lockdown.md`, `docs/architecture_system_architecture.md`, `docs/product_first_user_flows.md`, `docs/operations_reviewer_workflow.md`, `docs/operations_operator_workflow.md`, `docs/operations_roles_permissions.md`, `docs/operations_payment_reputation.md`, `docs/glossary.md`, and broken link targets in `docs/operations_authorization_service.md`, `docs/engineering/authorization_activation_custody.md`, `docs/spec_authorization_service.md`, and `docs/engineering/local-agent-loop.md`.
+- Reconcile `docs/workstream_reference.md`, `docs/architecture_lifecycle_state_machine.md`, `docs/architecture_lockdown.md`, `docs/architecture_system_architecture.md`, `docs/product_first_user_flows.md`, `docs/operations_reviewer_workflow.md`, `docs/operations_operator_workflow.md`, `docs/operations_roles_permissions.md`, `docs/operations_payment_reputation.md`, `docs/glossary.md`, broken link targets and stale CLI/setup examples in `docs/operations_authorization_service.md`, `docs/engineering/authorization_activation_custody.md`, `docs/spec_authorization_service.md`, and `docs/engineering/local-agent-loop.md`.
 
 ### Not allowed
 
@@ -56,7 +56,7 @@ On `main` (`19115ed4b623`):
 ## Risk and review routing
 
 - Risk class: L2
-- Required reviewers: `docs-review`, `qa-review`
+- Required reviewers: `documentation`, `product_ops`
 - Human review focus: Confirm that `README.md` and `docs/roadmap_status.md` accurately state v0.1 delivered vs remaining release gates without overclaiming hosted/live-mode readiness or omitting any supported policy branch.
 
 ## Evidence
@@ -70,7 +70,15 @@ On `main` (`19115ed4b623`):
 
 ## Review findings
 
-Recorded during pre-PR internal `docs-review` and `qa-review`; valid findings batched and resolved before marking ready.
+Internal `documentation` and `product_ops` reviewers inspected candidate `b7f2c8eb7` and identified valid findings, all batched and resolved in the follow-up candidate:
+
+- **`PO-001` / `DOC-001` (High, resolved):** Removed lower-file contradictions stating human `reject` sets Task status `rejected`; reconciled `docs/operations_reviewer_workflow.md`, `docs/operations_operator_workflow.md`, and `docs/product_first_user_flows.md` to match `backend/app/modules/reviews/decision/service.py` (`submissions.attempt_status='rejected'`, `task_assignments.status='review_rejected'`, `workstream_tasks.status='ready'`).
+- **`PO-002` (High, resolved):** Corrected `docs/operations_roles_permissions.md` prose to state `GET /api/v1/projects/{project_id}/contribution-policies` admits both covering `Project Manager` and `Finance Authority` grants (matching `management_reads.py`).
+- **`PO-003` / `DOC-003` (High, resolved):** Removed remaining stale `planned / REV-13 / #554 / not mounted` human-review and contribution-recognition statements in `docs/operations_roles_permissions.md`, `docs/architecture_system_architecture.md`, `docs/operations_operator_workflow.md`, `docs/operations_reviewer_workflow.md`, `docs/product_first_user_flows.md`, `docs/architecture_lifecycle_state_machine.md`, `docs/glossary.md`, and `cli/README.md`.
+- **`DOC-002` (High, resolved):** Fixed CLI subcommand names in `cli/README.md` (`project guide setup-start` and `project task edit`).
+- **`PO-004` / `PO-005` (Medium, resolved):** Documented live human `needs_revision` preparation/expiry (`human_revision.py`), added `review_pending -> ready` on human revision-cap exhaustion, and clarified v2+ PRE failure retains current task state in `docs/roadmap_status.md` Mermaid diagram.
+- **`DOC-004` / `DOC-005` / `DOC-006` (Medium, resolved/disposed):** Replaced leftover two-step ZIP preparation phrasing in `docs/architecture_lockdown.md` and `docs/glossary.md`, fixed `local-agent-loop.md` `contribution-policy` JSON and `task submit` CLI examples, and replaced `/requirements/compile` in `docs/operations_authorization_service.md`; broader historical AUTH spec wording (`spec_authorization_service.md` / `authorization_activation_custody.md`) remains intentionally out of scope for this PR.
+- **`PO-006` / `DOC-007` / `DOC-008` (Low/Info, resolved):** Aligned `MCP Server (MCP)` status label to `Deployed & Proven`, corrected CLI human-review command count from `12` to `11`, added review command summary row in `cli/README.md`, and fixed minor wording nits.
 
 ## Reconciliation
 

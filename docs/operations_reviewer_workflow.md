@@ -4,7 +4,7 @@
 
 This is the live v0.1 human-review operating contract, implemented across the
 backend API (`11` `/api/v1/reviews/*` and review-chain routes), durable Celery
-workers, Go CLI (`12` review commands), and MCP (`8` review tools), and proven
+workers, Go CLI (`11` review commands), and MCP (`8` review tools), and proven
 end-to-end on hosted AWS. `spec_review_lifecycle.md` is normative; see the
 [capability ledger](roadmap_status.md) for overall v0.1 status.
 
@@ -35,7 +35,7 @@ prior or unrelated artifact bytes.
 
 ## Review Inputs
 
-The planned Review Context contains:
+The Review Context (`GET /api/v1/reviews/leases/{lease_id}/context`) contains:
 
 - queue, lease, Submission, and admitting CheckerRun identity;
 - stamped Project Guide identity, version, and activation sequence;
@@ -174,10 +174,12 @@ Use reject when:
 Use reject carefully. If the work can be reasonably corrected through one
 revision cycle, use `needs_revision`.
 
-Recording `reject` sets the Task to canonical `rejected` with the bounded human
-reason and blocks only the same-task TaskAssignment with its source Review. It
-changes no actor grant or unrelated task and creates no FinalAcceptance or
-submitter contribution. `closed/review_rejected` is not a canonical state.
+Recording `reject` records `submissions.attempt_status = 'rejected'`
+(`status_reason = 'human_review_rejected'`) with the bounded human reason,
+closes the assignment as `task_assignments.status = 'review_rejected'`, and
+returns `workstream_tasks.status` to `ready` (`assigned_to = NULL`) so another
+eligible contributor can claim the task. It changes no actor grant or unrelated
+task and creates no `FinalAcceptance` or submitter contribution.
 
 Every valid recorded `needs_revision` or `reject` decision still creates the
 reviewer's `completed_review` contribution and evaluates that rule from the

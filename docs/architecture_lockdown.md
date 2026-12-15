@@ -229,12 +229,14 @@ host Docker arguments, paths, mounts, images, runtime, network or credentials,
 and it cannot trigger host work by returning a private continuation as its final
 result. Shared runtime code contains no project-specific rules or commands.
 
-Blocking pre-submit failures prevent submission creation. The public authorized ZIP preparation route returns
-`pre_submission_checker_failed` with exact ordered bounded results in the same
-request. It is published in OpenAPI alongside admission-backed Submission creation. Failures create no submission
-row, no submission version, no task transition to `submitted`, and no
-submission-created audit event. ART constructs a bounded audit-ready projection;
-publication as a task event named `pre_submission_check_failed` remains pending.
+Blocking pre-submit failures prevent submission creation. Single-request
+raw-ZIP submission (`POST /api/v1/tasks/{task_id}/submissions`, paired with
+single-use 500 MiB upload authorizations for MCP) returns
+`pre_submission_checker_failed` with exact ordered bounded results and creates
+no `Submission` row, no submission version, no task transition to `submitted`,
+and no submission-created audit event. ART constructs a bounded audit-ready
+projection; publication as a task event named `pre_submission_check_failed`
+remains pending.
 That event must contain only this closed, path-redacted projection: actor-profile ID, project ID, task ID, preparation
 attempt ID, effective-plan hash, terminal status, pass/warning/failure counts,
 and bounded ordered default or registered-image identities plus stable outcome codes.
@@ -363,9 +365,8 @@ old request/result decoders are removed.
 
 Contributor feedback contains bounded default/image findings and eligibility.
 It conceals scratch state, provider coordinates, credentials and raw checker
-output. Public contributor ZIP preparation and admission-backed Submission creation
-are implemented. CLI submit/status remains separate; the bounded local public API
-and Celery service drill starts from public guide inputs with recorded inference.
+output. Single-request raw-ZIP submission (API and CLI) and 500 MiB direct
+upload authorizations (MCP) are deployed and proven on hosted AWS.
 
 ### Contribution Records
 

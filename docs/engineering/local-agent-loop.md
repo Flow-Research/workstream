@@ -465,7 +465,7 @@ output as `POLICY_ID` and `VERSION_ID`:
 
 ```bash
 printf '{"name":"Agent loop contributions"}\n' > .local-agent-loop/policy-name.json
-printf '%s\n' '{"rules":[{"contribution_type":"accepted_submission","compensation_mode":"unpaid","definitions":[]},{"contribution_type":"completed_review","compensation_mode":"unpaid","definitions":[]}]}' \
+printf '%s\n' '{"rules":[{"contribution_type":"accepted_submission","compensation_mode":"unpaid"},{"contribution_type":"completed_review","compensation_mode":"unpaid"}]}' \
   > .local-agent-loop/policy-rules.json
 ws_as local-finance project contribution-policy create "$PROJECT_ID" \
   --input .local-agent-loop/policy-name.json --idempotency-key "$(uuidgen | tr 'A-Z' 'a-z')" -o json
@@ -538,9 +538,11 @@ Points for an accepted submission and 3 for a completed review:
 ```bash
 jq -n --arg binding "$BINDING_ID" '{rules:[
   {contribution_type:"accepted_submission",compensation_mode:"compensated",
-   definitions:[{instrument_type:"project_points",unit_code:"FLOW",quantity:"10",adapter_binding_id:$binding}]},
+   instrument_type:"project_points",unit_code:"FLOW",adapter_binding_id:$binding,
+   quantities:{small:"10",medium:"10",large:"10"}},
   {contribution_type:"completed_review",compensation_mode:"compensated",
-   definitions:[{instrument_type:"project_points",unit_code:"FLOW",quantity:"3",adapter_binding_id:$binding}]}]}' \
+   instrument_type:"project_points",unit_code:"FLOW",adapter_binding_id:$binding,
+   quantity:"3"}]}' \
   > .local-agent-loop/policy-rules.json
 ```
 
@@ -584,28 +586,26 @@ owner's draining path and is not part of this script.
 
 ## Contributor flow for the agent
 
-After guide activation and task release, the agent works as `agent-claude`.
+After guide activation and task publish, the agent works as `agent-claude`.
 Claim assigns and starts the task atomically; no separate start call is needed.
-`TASK_ID`, `ASSIGNMENT_ID`, `READY_ADMISSION_ID` and `SUBMISSION_ID` come from
-the preceding outputs:
+`TASK_ID`, `ASSIGNMENT_ID`, and `SUBMISSION_ID` come from the preceding outputs:
 
 ```bash
 CLAIM_KEY="$(uuidgen | tr 'A-Z' 'a-z')"
-PREPARE_KEY="$(uuidgen | tr 'A-Z' 'a-z')"
+SUBMIT_KEY="$(uuidgen | tr 'A-Z' 'a-z')"
 ws_as agent-claude task ready "$PROJECT_ID" -o json
 ws_as agent-claude task claim TASK_ID --idempotency-key "$CLAIM_KEY" -o json
 ws_as agent-claude task requirements TASK_ID -o json
 # work.zip contains proof.json at its root, plus whatever the guide requires
-ws_as agent-claude task prepare TASK_ID --assignment ASSIGNMENT_ID \
-  --file work.zip --idempotency-key "$PREPARE_KEY" --summary 'Completed work'
 ws_as agent-claude task submit TASK_ID --assignment ASSIGNMENT_ID \
-  --admission READY_ADMISSION_ID --summary 'Completed work'
-ws_as agent-claude submission findings SUBMISSION_ID -o json
+  --file work.zip --idempotency-key "$SUBMIT_KEY" -o json
+ws_as agent-claude task status ASSIGNMENT_ID -o json
 ws_as agent-claude contributions --project "$PROJECT_ID" -o json
 ```
 
-Keep each key with its command. A pending preparation is repeated with the same
-command, key and bytes. The [CLI contributor steps](../../cli/README.md#submit-and-inspect-contributor-work)
+Keep each key with its command. An uncertain submission is checked via
+`task operation` / `task status` and replayed with the same command, key, and
+bytes. The [CLI contributor steps](../../cli/README.md#submit-and-inspect-contributor-work)
 define replay and revision behavior.
 
 ## Stop or dispose
