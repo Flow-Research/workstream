@@ -14,7 +14,7 @@ They have separate policies and evidence boundaries. Deterministic policy
 compilation does not imply every evaluator is deterministic; see the
 [checker framework](architecture_checker_framework.md) for execution boundaries.
 
-The review components and diagrams below describe the human branch. The versioned
+The review components below describe the human branch. The versioned
 existing ReviewPolicy boolean `human_review_required` defaults true; false
 permits separately authorized automated FinalAcceptance and submitter
 contribution, with no human queue/lease/Review or reviewer contribution. This
@@ -27,13 +27,17 @@ typed input, locked lineage, and database boundaries. Second-review and
 adjudication behavior remain deferred.
 
 The product contract is source-agnostic. Flow Identity is the current v0.1
-external authentication adapter; manual, Markdown, and CSV intake are the
-current source boundary. Neither choice defines Workstream's long-term product
+external authentication adapter; manual task creation and inline JSON bulk
+import (`1..500` tasks, with local CLI CSV-to-JSON conversion) are the current
+source boundary. Neither choice defines Workstream's long-term product
 ownership or limits its supported work domains.
 
-The review/revision component described below is a planned target contract. Its
-routes remain unavailable until hidden REV behavior, exact AUTH activation, and
-the REV-13 joint release complete. `docs/spec_review_lifecycle.md` is normative.
+Both locked `ReviewPolicy` branches (`human_review_required=false` automatic
+acceptance and `human_review_required=true` human review and revision) are
+implemented across the backend API, durable Celery workers, Go CLI (`133`
+commands), and MCP server (`132` tools). `docs/spec_review_lifecycle.md` is
+normative; see [roadmap_status.md](roadmap_status.md) for current proof
+boundaries and release gates.
 
 The architecture stays modular enough to support different project types without becoming abstract to the point that no project can use it.
 
@@ -46,29 +50,20 @@ OmniClaw settlement orchestration, and USDC settlement.
 ## High-Level Components
 
 ```text
-Frontend
-  Project dashboard
-  Task queue
-  Task detail
-  Submission page
-  Checker results
-  Review queue
-  Review page
-  Compensation dashboard
-  Reputation dashboard (deferred)
+Clients
+  Go CLI (`cli/`, 133 commands + interactive `workstream tui`)
+  MCP Server (`mcp_server/`, 132 flattened tools)
+  Web Frontend (React + Vite + TypeScript — planned v0.1 gate, not yet built)
 
-Backend API
-  Actor service
-  Authorization service
-  Project service
-  Source/import service
-  Task service
-  Submission service
-  Checker service
-  Review service
-  Revision service
-  Contribution and compensation service
-  Evidence service
+Backend API (FastAPI, 179 routes)
+  Actor & Authorization service
+  Project & Guide setup service
+  Task & inline batch-import service
+  Single-request Submission & upload-authorization service
+  Checker orchestration & Smol runner adapter
+  Human Review & Revision service
+  Contribution, Compensation & Finance/Paystack service
+  Audit & Evidence service
   Reputation service (deferred)
 
 Storage
@@ -367,20 +362,23 @@ Every important lifecycle action creates an append-only audit event. State is re
 
 Use explicit domain APIs rather than generic CRUD-only endpoints.
 
-Existing APIs follow the `/api/v1` prefix. The examples below are conceptual;
-planned review/revision routes are not registered before REV-13.
+All public APIs follow the `/api/v1` prefix (`179` mounted FastAPI routes,
+including `11` human-review routes and `35` `/api/v1/finance/*` + `4`
+`/api/v1/compensation/awards/*` routes). Representative endpoints:
 
 ```text
-POST /projects
-POST /projects/:id/tasks
-POST /tasks/:id/claim
-POST /tasks/:id/submit
-GET /submissions/:id/checker-runs
-planned reviewer current-work read under /api/v1
-planned active-lease decision mutation under /api/v1
-planned revision submission through canonical task submission.create
-POST /contributions/:id/export
-POST /compensation-awards/:id/fulfillment-receipts
+POST /api/v1/projects
+POST /api/v1/projects/:id/tasks
+POST /api/v1/projects/:id/tasks/:task_id/publish
+POST /api/v1/tasks/:id/claim
+POST /api/v1/tasks/:id/skip
+POST /api/v1/tasks/:id/submissions
+POST /api/v1/tasks/:id/submission-upload-authorizations
+GET  /api/v1/reviews/current
+POST /api/v1/reviews/claim
+POST /api/v1/reviews/leases/:lease_id/decision
+GET  /api/v1/projects/:id/contributions/export
+POST /api/v1/compensation/awards/:award_id/fulfillment-reports
 ```
 
 ## v0.1 Gates
@@ -388,10 +386,14 @@ POST /compensation-awards/:id/fulfillment-receipts
 Workstream has three v0.1 quality gates:
 
 - project activation gate
-- task screening gate
-- submission quality gate
+- task publish gate (locking active guide and approved policies)
+- submission quality gate (PRE intake + POST evaluation)
 
-The proposal's origin qualification and task ingestion gates are future adapter concepts. In v0.1, manual, markdown, and CSV intake normalize into the same task contract and pass through project activation plus task screening before work reaches contributors.
+The proposal's origin qualification and task ingestion gates are future adapter
+concepts. In v0.1, manual task creation and inline JSON bulk import (`1..500`
+tasks, with optional local CLI CSV-to-JSON conversion) normalize into the same
+task contract and pass through project activation plus unified task publish
+before work reaches contributors.
 
 ## Audit Log
 

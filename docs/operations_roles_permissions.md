@@ -2,11 +2,9 @@
 
 ## Purpose
 
-This is the canonical operator-facing role and permission matrix for the target
+This is the canonical operator-facing role and permission matrix for the
 Workstream authorization service. ADR 0012 and
-`docs/spec_authorization_service.md` define precedence and implementation
-order. Until each WS-AUTH-001 cutover chunk merges, legacy runtime behavior is
-current-code evidence, not authority for new design.
+`docs/spec_authorization_service.md` are normative.
 
 ## Authentication Versus Authorization
 
@@ -63,7 +61,7 @@ mutation action.
 | Grant | Scope | Purpose |
 |---|---|---|
 | Submitter | exact project | Minimal project read, ready/detail discovery with locked compensation, claim under task guards, own submission creation/read. |
-| Reviewer | exact project | Minimal project read, ready/detail discovery with both locked contribution types, and the planned server-selected current-work/claim/release/decision capabilities under exact review guards. |
+| Reviewer | exact project | Minimal project read, ready/detail discovery with both locked contribution types, and server-selected current-work/claim/release/decision capabilities under exact review guards. |
 
 Contributor is the umbrella human product term. A contributor may hold
 independent exact-project Submitter and Reviewer grants. Celery,
@@ -84,7 +82,8 @@ or the exact project; own means record-level ownership still applies.
 | Project catalogue (ID/name/status only) | no | system only | system only | system only | system only | no | no |
 | Project identity read | no | system, full identity | covered, full identity | covered, full identity | covered, full identity | exact project minimal | exact project minimal |
 | Project, guide, submission/checker, review, and revision configuration | no | recovery-only where registered | covered | no | no | no | no |
-| Contribution policy and compensation-adapter binding | no | no | no | covered | no | no | no |
+| `ContributionPolicy` lifecycle (create/update/publish/retire) | no | no | covered | covered | no | no | no |
+| Compensation unit & adapter-binding administration | no | no | no | covered | no | no | no |
 | Project contributor grants | no | no | covered | no | read covered | no | no |
 | Task management | no | explicit recovery only | covered | no | read covered | no | no |
 | Checker revision-context repair | no | no | covered, exact preparation head | no | no | no | no |
@@ -157,8 +156,9 @@ always includes the project's award totals per instrument and unit, because
 the Project Manager role holds `compensation.award.read`; no Finance grant is
 needed. Award totals are earned facts, not payment or fulfillment claims.
 `GET /api/v1/projects/{project_id}/contribution-policies` lists every policy
-version under a covering Finance Authority grant. Any other caller, including
-a contributor of the project, receives the concealed not-found response.
+version under a covering Project Manager or covering Finance Authority grant. Any
+other caller, including a contributor of the project, receives the concealed
+not-found response.
 
 ## Separation Rules
 
@@ -192,7 +192,7 @@ Recovery is a separate, reasoned, audited path.
 | Setup model preparation and dispatch (active internal operations) | `project.guide_compilation.model.prepare`, `project.guide_compilation.model.dispatch` | Exact fixed service `workstream.project.setup`; current compilation attempt and snapshotted runtime/profile |
 | Setup model observation and completion (active internal operations) | `project.guide_compilation.model.observe`, `project.guide_compilation.model.complete` | Exact fixed service `workstream.project.setup`; retained paid effect and bounded evidence, with no new dispatch authority |
 | Model-call recovery child authorization | `project.model_call.recovery_child.authorize` | System Operator for an exact proven no-effect or fully settled failed parent; uncertain delivery is ineligible |
-| Review lease force release | `review.lease.force_release` | Operator under WS-REV-001 |
+| Review lease force release (active public Operator route) | `review.lease.force_release` | System Operator (`POST /api/v1/admin/reviews/leases/{lease_id}/force-release`) |
 | Checker revision-context repair (active public operation) | `project.task.manage` via `project.task.revision.repair` | Covered Project Manager |
 | Checker revision expiry (active internal operation) | `task.revision.expire` | Exact fixed service `workstream.task.revision_expirer` |
 | Retained checker revision recovery (active internal operation) | `task.revision.recover` | Exact fixed service `workstream.task.revision_expirer` |
@@ -228,11 +228,12 @@ active fixed-service profile and identity link; no human grant substitutes for
 that identity. Recovery preserves the source-policy window and cannot authorize
 a rebase. See [Revision Replay](operations_revision_replay.md).
 
-The human review lease and revision repair/legacy-close rows remain planned
-contracts. Their exact guards and release gates are defined in
-[Review And Revision Lifecycle](spec_review_lifecycle.md); no public human
-review route is exposed before REV-13. The active checker operations do not
-activate genuine human Review decisions or their #554 revision integration.
+Public human-review routes (`11` routes under `/api/v1/reviews/*`,
+`/api/v1/tasks/{task_id}/review-chain`, and `/api/v1/admin/.../reviews/...`,
+including human `Review` decisions and Operator `review.lease.force_release`)
+are active and proven live. Only `review.revision_context.repair`,
+`review.revision_context.legacy_close`, and queue-override actions remain
+planned contracts; see [Review And Revision Lifecycle](spec_review_lifecycle.md).
 
 ## Provisioning And Revocation
 

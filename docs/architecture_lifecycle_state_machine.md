@@ -2,30 +2,36 @@
 
 ## Task States
 
-These are target v0.1 states, not a claim of live route availability. The locked
-ReviewPolicy selects the success route: true requires human review; false
-uses the [same shared acceptance operation](spec_review_lifecycle.md#finalacceptance)
-after required post-submit checks pass. Authorized success outcomes and their
-AUTH/database custody are delivered, selected request/completion handlers are
-registered in production composition, and supported false-policy guides can
-activate. New false/pass effects still require a live REV generation. This is
-not a deployment claim; the bounded local public drill is recorded in the
-[capability ledger](roadmap_status.md).
+Workstream v0.1 persists eight canonical PostgreSQL task statuses
+(`backend/app/modules/tasks/models.py`). The locked `ReviewPolicy` selects the
+post-check success path: `human_review_required=true` (default) admits passing
+submissions into the human review queue (`review_pending`), while
+`human_review_required=false` invokes the
+[same shared acceptance operation](spec_review_lifecycle.md#finalacceptance)
+after required post-submit checks pass. Both branches are implemented and proven
+live on hosted AWS; see the [capability ledger](roadmap_status.md).
 
 ```text
-DRAFT
-SCREENING
-READY
-CLAIMED
-IN_PROGRESS
-SUBMITTED
-EVALUATION_PENDING
-REVIEW_PENDING
-NEEDS_REVISION
-ACCEPTED
-REJECTED
-CANCELLED
+draft
+ready
+in_progress
+submitted
+evaluation_pending
+review_pending
+needs_revision
+accepted
 ```
+
+Note: `SCREENING`, `CLAIMED`, `REJECTED`, and `CANCELLED` are **not** persisted
+v0.1 task statuses:
+
+- Unified `publish` validates locks and moves a task directly `draft -> ready`.
+- `claim` starts work immediately (`ready -> in_progress`); voluntary `skip`
+  returns an unsubmitted task `in_progress -> ready`.
+- Human `reject` records `submissions.attempt_status = 'rejected'`, closes the
+  assignment as `task_assignments.status = 'review_rejected'`, and returns the
+  task to `ready` (`assigned_to = NULL`) so another eligible contributor can
+  claim it.
 
 Compensation projection state is separate from task status:
 
@@ -43,44 +49,20 @@ External adapter pipeline states such as `INGESTED`, `FILTERED`, `NORMALIZED`, a
 
 ### DRAFT
 
-The task is being created. It is not available to contributors.
+The task is being created or edited (`PATCH` with `If-Match`). It is not
+available to contributors.
 
-Required before leaving:
+Required before leaving (`publish -> ready`):
 
-- project selected
-- guide version attached
-- source type recorded
-- title
-- description
-- project guide defines acceptance requirements; task-local criteria are optional
-- required output
-
-### SCREENING
-
-The task is structurally prepared but not yet released. This is the pre-release
-quality gate used to catch weak guides, vague acceptance criteria, missing
-submission artifact requirements, missing generated project
-pre-submit checker policy, missing approved generated project post-submit checker
-policy with matching provenance, missing review policy, or missing revision
-policy before contributors see the task.
-
-Required before entering:
-
-- draft task has required fields
-- project guide version is attached
-- task creator believes the task is ready for independent screening
-
-Required before leaving:
-
-- screening checklist passed
-- no open critical- or high-severity readiness finding
-- task status snapshot created
-- release decision recorded by an authorized covered Project Manager under the
-  task-management permission and screening guards
+- project selected and active approved guide present
+- title and description present (task-local acceptance criteria are optional;
+  the project guide supplies governed acceptance requirements)
+- unified `publish` called by an authorized covered Project Manager with a
+  nonblank decision reason, locking the active guide and policies atomically
 
 ### READY
 
-The task is available for assignment or claiming.
+The task is available for contributor claim.
 
 Required before entering:
 
@@ -105,20 +87,14 @@ Required before entering:
   retained; a controlled new guide/task context follows its
   owning policy/rebase path and never rewrites existing locked context
 
-### CLAIMED
-
-A contributor has claimed or been assigned the task.
-
-Required before entering:
-
-- the claimable task already has an immutable
-  `locked_contribution_policy_version_id` inherited from its active guide
-- TaskAssignment copies that exact task lock with no policy lookup
-- the `accepted_submission` rule is explicit: compensated or unpaid
-
 ### IN_PROGRESS
 
-The contributor is actively working on the task.
+An authorized Submitter claimed the `ready` task, atomically creating an active
+`TaskAssignment` that inherits the task's immutable locked guide and
+`locked_contribution_policy_version_id` (with explicit compensated or unpaid
+rules). The contributor is actively working on the task and may either submit a
+ZIP package or voluntarily `skip` the assignment back to `ready` before
+submitting.
 
 ### SUBMITTED
 
@@ -183,25 +159,21 @@ Required before entering:
 - from `REVIEW_PENDING`: the same TaskAssignment remains `active`, with no
   FinalAcceptance or submitter contribution
 
-In the planned human-Review path, before the contributor resumes, Workstream appends one
-immutable Review-rooted RevisionContextPreparation in the same transaction that
-enters `needs_revision`. It compares the complete prior stamped context with
-the active applicable guide/source, submission/checker, review, revision,
-task-execution, and submitter ContributionPolicy context. Exact component
-matches keep; every changed valid component rebases together. Missing,
-inconsistent, revoked, or unsafe context blocks the whole preparation for
-Project Manager repair. Changed context atomically rebases the continuing Task
-and TaskAssignment for the next submission attempt. The prior Submission,
-completed Review, ReviewLease, contribution, and award do not change.
-Checker-caused remediation uses a distinct TASK-owned `TaskRevisionPreparation`
-rooted in its exact CheckerRun routing manifest. The same complete-context
-comparison keeps, atomically rebases or blocks the next attempt. It creates no
-Review, ReviewFinding, human-Review-rooted preparation, reviewer contribution,
-or synthetic human actor. The corrected Submission links its immediate predecessor
-and ART admission; ART evidence/admission and the TASK dispatch retain the exact
-server-selected `checker_remediation_manifest_id` and AUTH receipts. That
-manifest identifies the authorized predecessor CheckerRun. A later retry cannot
-rewrite the committed cause or Submission lineage.
+On the live human-Review `needs_revision` path, when revisions remain
+(`source_round < max_rounds`), Workstream appends a `task_revision_preparations`
+row (`source_kind='human_review'`, `outcome='kept'`, preserving the locked
+context snapshot and setting `deadline_at`) in the same transaction that moves
+the task to `needs_revision`; when `source_round >= max_rounds`, the transaction
+instead marks `submissions.attempt_status = 'rejected'`
+(`status_reason = 'revision_limit_reached'`), closes the assignment as
+`revision_exhausted`, and returns the task directly to `ready` (`assigned_to = NULL`).
+Dynamic context rebase on human `needs_revision` and PM
+`review.revision_context.repair` remain planned future extensions; checker-caused
+remediation already supports complete-context comparison (`kept`, `rebased`, or
+`blocked` for PM repair) through `TaskRevisionPreparation` rooted in its exact
+`CheckerRun` routing manifest without creating a `Review`, `ReviewFinding`, or
+reviewer contribution. The prior Submission, completed Review, ReviewLease,
+contribution, and award never change.
 
 A revision context rebase never mutates the prior submitted attempt or
 completed contribution/award. It prepares and stamps only the next attempt. The
@@ -240,57 +212,40 @@ Task `accepted`, assignment `completed`, acceptance, submitter contribution,
 applicable awards, audit and outbox commit atomically for either trigger. False
 creates no Review/ReviewLease or reviewer award and never enters REVIEW_PENDING.
 
-### REJECTED
+### Human Rejection Outcome (Returns Task To `ready`)
 
-The task or submission is rejected.
+When a human Reviewer records `reject`:
 
-Required before entering:
+- a bounded human rejection reason is recorded on the immutable `Review`
+- reviewer `completed_review` contribution and any applicable reviewer award are
+  committed atomically
+- `submissions.attempt_status` is recorded as `rejected`
+- `task_assignments.status` is closed as `review_rejected`
+- `workstream_tasks.status` returns to `ready` (`assigned_to = NULL`) so another
+  eligible contributor can claim a fresh assignment
+- no `FinalAcceptance` or submitter `accepted_submission` contribution is created
 
-- rejection review decision
-- bounded human rejection reason
-- reviewer `completed_review` contribution and any applicable reviewer award
-- the same-task TaskAssignment is blocked
-- no FinalAcceptance or submitter contribution is created
-
-Required side effects:
-
-- same-task TaskAssignment is `blocked` and bound to the source reject Review
-- no other task, assignment, or actor grant changes
-- no FinalAcceptance or submitter `accepted_submission` exists
-
-### CANCELLED
-
-The task is cancelled before acceptance. Planned evidence-linked closure of
-unrecoverable historical human context uses this state with a bounded reason,
-releases the assignment and creates no synthetic Review or contribution.
-Normal revision timeout retains rejection evidence and returns the task to
-`READY` after releasing the outstanding assignment.
+Revision exhaustion and revision-deadline expiry also retain immutable evidence,
+close the assignment, and return the task to `ready` without fabricating a
+`Review` or contribution.
 
 ## Allowed Transitions
 
 ```text
-DRAFT -> SCREENING
-SCREENING -> READY
-SCREENING -> DRAFT
-READY -> CLAIMED
-CLAIMED -> IN_PROGRESS
-IN_PROGRESS -> SUBMITTED
-SUBMITTED -> EVALUATION_PENDING
-EVALUATION_PENDING -> REVIEW_PENDING
-EVALUATION_PENDING -> NEEDS_REVISION
-REVIEW_PENDING -> EVALUATION_PENDING
-REVIEW_PENDING -> ACCEPTED
-EVALUATION_PENDING -> ACCEPTED (locked false policy and authorized shared acceptance)
-REVIEW_PENDING -> NEEDS_REVISION
-REVIEW_PENDING -> REJECTED
-NEEDS_REVISION -> SUBMITTED
-NEEDS_REVISION -> READY (durable timeout rejection and assignment release)
-NEEDS_REVISION -> CANCELLED (unrecoverable historical human context)
-DRAFT -> CANCELLED
-SCREENING -> CANCELLED
-READY -> CANCELLED
-CLAIMED -> CANCELLED
-IN_PROGRESS -> CANCELLED
+draft -> ready (unified publish with locked guide and policies)
+ready -> in_progress (contributor claim)
+in_progress -> ready (voluntary contributor skip before submission)
+in_progress -> submitted (single-request ZIP / MCP upload auth after passing PRE)
+submitted -> evaluation_pending (durable POST evaluation dispatch)
+evaluation_pending -> review_pending (required POST passed; human_review_required=true)
+evaluation_pending -> accepted (required POST passed; human_review_required=false shared FinalAcceptance)
+evaluation_pending -> needs_revision (required POST failed; revisions remaining)
+evaluation_pending -> ready (required POST failed; revisions exhausted)
+review_pending -> accepted (human accept + shared FinalAcceptance)
+review_pending -> needs_revision (human needs_revision + blocking finding; revisions remaining)
+review_pending -> ready (human reject: attempt_status=rejected, assignment=review_rejected; OR human needs_revision cap exhausted: attempt_status=rejected, assignment=revision_exhausted)
+needs_revision -> submitted (contributor v2+ resubmission passing PRE)
+needs_revision -> ready (durable revision-deadline expiry and assignment release)
 ```
 
 ## Forbidden Transitions
@@ -342,9 +297,11 @@ it and publish PM attention; repair resumes only the remainder. Only committed
 immutable resubmission ends the opportunity. Timeout records a distinct rejection
 and also releases the task to `READY`, atomically with AUTH/audit/outbox evidence.
 Any eligible contributor, including the previous claimant, can start a new
-assignment at round 0; no contributor-count limit applies. Neither rejection
-creates economic facts. Human Review integration remains #554 work under the
-same intended policy. Stale jobs cannot release newer work.
+assignment at round 0; no contributor-count limit applies. Neither exhaustion
+nor expiry creates submitter economic facts (a human `needs_revision` decision
+that exhausts the cap still records the reviewer's `completed_review`
+contribution). Both checker-rooted and human-rooted revision expiry run through
+the durable scheduler; stale jobs cannot release newer work.
 
 A checker coverage return (`needs_revision` with `checker_coverage_incomplete`,
 used when no failed member exists and the locked ReviewPolicy does not require

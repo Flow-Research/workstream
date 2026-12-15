@@ -1,6 +1,9 @@
 # Workstream MCP Adapter
 
-An independently installed adapter exposing 123 tools under the caller's authority.
+An independently installed adapter exposing 132 tools across 16 modules under
+the caller's authority, with client-safe flattened JSON input schemas (zero
+top-level `oneOf`/`allOf`/`if`/`then`/`else`/`not` combinators) and enriched
+non-echoing validation errors.
 
 - `workstream_profile_get` calls `GET /api/v1/actors/me`.
 - `workstream_profile_update` calls the unkeyed `PATCH /api/v1/actors/me`.
@@ -66,9 +69,13 @@ An independently installed adapter exposing 123 tools under the caller's authori
   projections plus deliberate operator retry, reconciliation and registration.
 - Eight operator-artifact tools cover bindings, replicas, receipts,
   verification/recovery, admission usage and audit events.
-- Sixteen task-execution tools cover bounded submission ZIPs, contributor and
-  manager task context, claim, guide-document reads and
-  submission acceptance and immutable history.
+- Seventeen task-execution tools cover bounded submission upload authorizations,
+  contributor and manager task context, claim, voluntary skip
+  (`workstream_task_skip`), guide-document reads, submission acceptance, and
+  immutable history.
+- Eight human-review tools cover queue claiming, lease release, decline
+  preferences, bounded review context, `206` ranged packet reads, decisions, and
+  task review chains.
 - Twenty-two project, task-management (including draft edit with `If-Match`/ETag
   and single/batch publish), inline JSON task-batch import, audit, service-actor
   and model operations complete the current public product catalogue. Task-import
@@ -126,12 +133,15 @@ startup refuses a missing or unsafe credential. Its default path is
 `/run/secrets/mcp-exchange-secret`. This application credential belongs only to MCP,
 not browser clients or the Workstream API.
 
-Ordinary JSON responses default to a 512 KiB bound (configurable up to 4 MiB). Guide-document reads and
-submission-bundle uploads use separate 64 MiB bounds and a 120-second operation
-timeout so binary transfers do not enlarge the allowance or timeout for every API
-call. Configure document reads independently with `WORKSTREAM_MCP_MAX_DOCUMENT_BYTES` and
-`WORKSTREAM_MCP_DOCUMENT_TIMEOUT_SECONDS`; the adapter still buffers one bounded
-document before returning its Base64 representation.
+Ordinary JSON responses default to a 512 KiB bound (configurable up to 4 MiB).
+Guide-document reads use a separate 64 MiB bound and a 120-second operation
+timeout so binary transfers do not enlarge the allowance or timeout for every
+API call. Configure document reads independently with
+`WORKSTREAM_MCP_MAX_DOCUMENT_BYTES` and `WORKSTREAM_MCP_DOCUMENT_TIMEOUT_SECONDS`;
+the adapter still buffers one bounded document before returning its Base64
+representation. Guide-document uploads and submission ZIP uploads use
+metadata-only single-use upload authorizations rather than Base64 payloads
+(up to 500 MiB for submissions, subject to project limits).
 
 The profile read takes `{}` and retains read-only `contact_email` supplied by
 the verified issuer. Profile update accepts only `display_name`, preserving
@@ -228,15 +238,18 @@ output. Workstream owns visibility and pagination authority on every call.
 
 Contribution-policy reads expose current selectors and immutable version
 history without granting mutation authority. Create, update, publish and retire
-take a caller-supplied UUID `idempotency_key`; decision bodies are explicit
-empty objects. The adapter forwards each body and key once to its fixed route,
-binds successful receipts to the requested project, policy, version and
-operation IDs, and reports unverifiable success as uncertain execution.
+take a caller-supplied UUID `idempotency_key`; `body` on publish and retire is
+optional (defaulting to `{}`). The adapter forwards each body and key once to
+its fixed route, binds successful receipts to the requested project, policy,
+version and operation IDs, and reports unverifiable success as uncertain
+execution.
 
 Task execution uses separate contributor and manager read tools so the adapter
-never chooses an authority path on the caller's behalf. Screen, release and claim
-require typed UUID idempotency keys. Claim atomically assigns and starts a ready
-task through one request, returning `in_progress` and the started assignment.
+never chooses an authority path on the caller's behalf. Publish, claim, and
+voluntary skip (`workstream_task_skip`) require typed UUID idempotency keys.
+Claim atomically assigns and starts a ready task through one request, returning
+`in_progress` and the started assignment; skip returns an unsubmitted
+`in_progress` task to `ready`.
 Use `workstream_project_contributor_guide_get` to read the approved project guide
 before claiming a task. Use its version and document IDs with
 `workstream_project_contributor_guide_document_get` to retrieve verified originals.
@@ -246,13 +259,7 @@ that task's exact original even if a newer project guide is active.
 
 `workstream_guide_document_upload_authorize` takes `project_id`, `guide_id`, `document_id`, `idempotency_key`, and metadata (`media_type`, `byte_count`, `sha256`), returning a single-use `GuideDocumentUpload` descriptor for direct HTTPS raw-byte streaming to `POST /api/v1/projects/{project_id}/guides/{guide_id}/documents/{document_id}/content` (no Base64 payload).
 
-`workstream_submission_upload_authorize` takes `task_id`, `assignment_id`, `idempotency_key`, `byte_count`, `sha256`, and optional `feedback`, returning a single-use upload descriptor for direct HTTPS ZIP streaming to `POST /api/v1/tasks/{task_id}/submissions`.
-and a caller-supplied UUID `idempotency_key` for both initial work and revisions.
-MCP accepts up to 64 MiB of raw ZIP bytes. The CLI ceiling is 500 MiB and project
-limits apply to both clients. The optional `feedback` field accepts up to 4096
-printable ASCII bytes without leading or trailing whitespace. Workstream retains
-the exact text as project feedback. Workstream selects revision context and terms
-internally.
+`workstream_submission_upload_authorize` takes `task_id`, `assignment_id`, `idempotency_key`, `byte_count`, `sha256`, optional `feedback`, and optional `finding_responses` (for v2+ human-review revisions), returning a single-use upload descriptor for direct HTTPS ZIP streaming to `POST /api/v1/tasks/{task_id}/submissions` for both initial work and revisions. Direct upload authorizations support up to 500 MiB of raw ZIP bytes (matching the CLI ceiling), and project limits apply to both clients. The optional `feedback` field accepts up to 4096 printable ASCII bytes without leading or trailing whitespace. Workstream retains the exact text as project feedback and selects revision context and terms internally.
 
 A raw-ZIP `202` means Workstream admitted the attempt for durable evaluation.
 Both successful and rejected tool responses include applicable contributor-safe
@@ -288,7 +295,7 @@ retries. A mutation transport failure, upstream 5xx response, or unexpected
 success/redirect response is reported as non-retryable uncertain execution.
 Connections may be pooled, but
 caller credentials and results are not shared or cached. Response validation is
-pinned to the 135 selected public contracts in `contracts/`; upstream drift
+pinned to the 124 selected public contract snapshots in `contracts/`; upstream drift
 must be reviewed, not silently accepted. There is no fallback service or
 backend-private import.
 

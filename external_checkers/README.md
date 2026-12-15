@@ -468,7 +468,7 @@ after cancellation, EOF or expiry. Each used VM is destroyed.
 The [maintained intake tests](../backend/tests/test_trusted_intake.py) exercise
 the adapter and ART boundary. The retired PILOT-04 harness and simulated issuer
 are outside current qualification. Qualify the public lifecycle on the intended
-deployment with its [Flow Identity provider](../deploy/identity/README.md#verification-scope)
+deployment with its [Flow Identity provider](https://github.com/Flow-Research/flow-identity/blob/main/keycloak/README.md#verification-scope)
 and approved project images.
 
 ### Trusted root provisioning for single-session PRE

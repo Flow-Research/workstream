@@ -1,15 +1,20 @@
 # Workstream CLI
 
-An independent Go client for Workstream's public REST API, for humans and
-agents using the terminal. It provides human self-profile reads and editing,
-plus draft project/guide declaration and original upload, exact-project inspection, authority reads, manager task browsing and
+An independent Go client (`133` commands) for Workstream's public REST API, for
+humans and agents using the terminal. For the complete command-by-command flag
+and `--input` JSON payload reference, see
+[CLI Command Reference](../docs/cli_command_reference.md). It provides human
+self-profile reads and editing, draft project/guide declaration and original
+upload, exact-project inspection, authority reads, manager task browsing and
 administrative actor, identity-link and grant inspection and explicit writes,
-active-guide/intake-policy inspection,
-contributor work discovery, claim, locked guide documents and governing
-context/intake requirements, explicit draft task edit and single/batch publish, Finance
-policy management, single-request ZIP submission and operation progress, checker findings,
-system-Operator checker registration, terminal recovery and uncertain-delivery reconciliation, and
-contribution-evidence exports and exact Audit Authority task reads:
+active-guide/intake-policy inspection, contributor work discovery, claim,
+voluntary skip, locked guide documents and governing context/intake
+requirements, explicit draft task edit and single/batch publish, human review
+leasing/inspection/decisions (`workstream review ...`), contribution policy
+management, single-request ZIP submission and operation progress, checker
+findings, system-Operator checker registration, terminal recovery and
+uncertain-delivery reconciliation, and contribution-evidence exports and exact
+Audit Authority task reads:
 
 ## Sign in
 
@@ -247,8 +252,8 @@ the [terminal presentation contract](../docs/design/cli-terminal-experience.md).
 | `workstream operations artifact recovery-attempt ATTEMPT_ID` | `GET /api/v1/operator/artifacts/recovery-attempts/ATTEMPT_ID` |
 | `workstream operations artifact audit-events RESOURCE_TYPE RESOURCE_ID` | `GET /api/v1/operator/artifacts/audit-events` |
 | `workstream operations artifact admission-usage PROJECT_ID` | `GET /api/v1/operator/artifacts/admission-usage` |
-| `workstream operations artifact readiness` | `GET /api/v1/operator/artifacts/readiness` |
 | `workstream operations artifact retry JOB_ID` (explicit scope, reason, key and CAS) | `POST /api/v1/operator/artifacts/verification-jobs/JOB_ID/retry` |
+| `workstream review ...` (`9` commands) and `workstream operations review ...` (`2` commands) | Live human review queue, leasing, packet reads, decisions, chain, and Operator force-release (see [CLI Command Reference](../docs/cli_command_reference.md)) |
 
 Workstream verifies the caller's Flow bearer and owns identity resolution,
 authorization and lifecycle decisions. Reading a profile can admit a first-time
@@ -308,9 +313,9 @@ cursor or adding pagination flags.
 
 Text and JSON retain every public source/acceptance identity and award, including
 exact decimal strings and unpaid empty award sets. These are **earned facts,
-not payment status**. A completed-review record is evidence of an actual Review;
-reading existing records does not activate unfinished human review or its
-revision workflow.
+not payout confirmation**. A `completed_review` record is evidence of an actual
+human `Review`; reading existing records never mutates review or contribution
+state.
 
 `--csv FILE` requests the server's formula-neutralized CSV, one row per applicable selected award
 or one row for an unpaid contribution. It preserves those exact bytes after
@@ -344,11 +349,12 @@ checks current scope and authority. Grant histories and catalogues are
 observations, not authorization for a later action. Output is text or complete
 JSON, with bounded responses and no credential reflection.
 
-PILOT-02 supplies the
-[batch conversion/import/screen/release commands](#prepare-a-task-import-json-source)
-in the same CLI; contribution-evidence reads do not depend on using batch import.
-Submission preparation, creation, history and manager revision repair commands
-are described below; human-review commands remain outside this CLI inventory.
+Batch conversion, inline JSON import, and unified publish commands are described
+in [Prepare a task-import JSON source](#prepare-a-task-import-json-source);
+contribution-evidence reads do not depend on batch import. Submission,
+operation-status, manager revision repair, and human-review (`workstream review ...`)
+commands are covered below and in
+[CLI Command Reference](../docs/cli_command_reference.md).
 
 ## Read task audit context and evidence
 
@@ -414,7 +420,7 @@ The connected local CLI journey has separately exercised manager-authored
 setup, task work, ZIP intake, durable evaluation, unpaid automated acceptance
 and contribution evidence with PostgreSQL, MinIO and Celery; see
 [the journey evidence](../.commitrail/initiatives/WS-CLI-001/WS-CLI-001-43.md).
-That proof is not hosted deployment verification or proof of human review.
+That proof is local release-artifact verification, not hosted deployment certification.
 The [capability ledger](../docs/roadmap_status.md) identifies those remaining
 product boundaries. The interactive workspace exposes Claim, which immediately
 starts work, alongside contributor reads and guide downloads; explicit commands remain the interface
@@ -442,8 +448,11 @@ needed). Keep the included `LICENSE`. `--version`
 prints `vMAJOR.MINOR.PATCH+gFULL_COMMIT_SHA`; that SHA is the exact release
 source commit. For upgrades, first retain the installed binary privately,
 verify the new archive, then replace the binary. Rollback replaces it with a
-previously verified binary; removal deletes the installed executable and any
-PATH entry you added. The CLI does not store tokens or create state to migrate.
+previously verified binary. Before removing the executable, run
+`workstream logout` (add `--store file` or set `WORKSTREAM_CREDENTIAL_STORE=file`
+for a file-backed session) to clear any saved login from your OS credential
+store or opt-in `0600` session file; removal then deletes the installed
+executable and any `PATH` entry you added.
 
 Checksums detect mismatch against the release page, not a compromised page or
 repository account; these binaries are not cryptographically signed. The macOS
@@ -478,8 +487,8 @@ export WORKSTREAM_API_URL=https://your-workstream-api.example
 `WORKSTREAM_API_URL` is the API origin, without `/api/v1`, credentials, query or
 fragment. HTTPS is required except for loopback HTTP during local development.
 `WORKSTREAM_TOKEN` contains the caller's unprefixed bearer value. It is forwarded
-unchanged in the Authorization header. Avoid putting tokens in shell history;
-the CLI reads its environment and does not save credentials. Configure the API
+unchanged in the Authorization header and overrides any saved login from
+`workstream login` without writing credentials to disk. Configure the API
 origin you trust to receive that credential. Redirects and ambient HTTP proxies
 are disabled; system certificate verification remains enabled.
 
@@ -584,7 +593,7 @@ Each invocation sends one POST, not a preflight or a retry loop. AUTH verifies
 current admission, exact-project manager authority, eligible targets and
 self-protection, including on replay; the CLI never derives permission from a
 receipt. Project Manager is an AdminRole, not a contributor role. Issuing a
-Reviewer grant alone does not authorize claim or activate human review.
+Reviewer grant alone does not authorize task claiming (which requires a Submitter grant).
 
 The complete seven-field receipt identifies the grant, qualification snapshot,
 project, actor, role, status and version. Issue expects HTTP 201 with active/1
@@ -866,21 +875,22 @@ unknown outcomes. An otherwise valid unconfirmed-storage status also exits 1,
 sets `outcome_unknown` and leaves stdout empty rather than reporting success.
 Diagnostics never include file paths, contents or raw provider/transport errors.
 
-## Request guide compilation explicitly
+## Request guide setup explicitly
 
 ```sh
-workstream project guide assist PROJECT_ID GUIDE_ID --idempotency-key UUID --output json
-workstream project guide compile-requirements PROJECT_ID GUIDE_ID --idempotency-key UUID --output json
+workstream project guide setup-start PROJECT_ID GUIDE_ID --mode assistant --idempotency-key UUID --output json
+workstream project guide setup-start PROJECT_ID GUIDE_ID --mode manager_authored --idempotency-key UUID --output json
 ```
 
-After original documents are uploaded, a Project Manager chooses an explicit
-request: `assist` requests configured model assistance; `compile-requirements`
-compiles uploaded manager requirements without model inference. Uploading alone
-does not start either operation. Neither command approves policies or activates
-the guide. The backend owns current authority, input readiness and configured
-runtime selection; the CLI does not preflight or select a fallback mode.
+After original documents are uploaded, a Project Manager explicitly triggers
+guide setup via `POST /api/v1/projects/{project_id}/guides/{guide_id}/setup` in
+either `assistant` (configured model assistance) or `manager_authored` (no model
+inference) mode. Uploading alone does not start setup, and setup does not
+approve policies or activate the guide. The backend owns current authority,
+input readiness and configured runtime selection; the CLI does not preflight or
+select a fallback mode.
 
-Each command sends one bodyless POST with the unchanged caller-owned UUID key.
+Each call sends one POST with the chosen mode and unchanged caller-owned UUID key.
 A strict HTTP 202 receipt contains `operation_id`, `setup_run_id`, a positive
 `setup_generation` integer and the backend's current `status`. Exit 0 reports
 that dispatch state, including `enqueue_failed`; it does not mean compilation
@@ -1195,7 +1205,8 @@ allowance. Setup-blocked revision contexts show `clock_state=paused`, a null
 remainder; running repair preserves its deadline. Only immutable resubmission
 ends a running opportunity. Timeout also returns the task to ready. Anyone
 eligible may claim a new assignment at round 0, including a previous claimant;
-there is no contributor-count limit. Human decision integration remains #554.
+there is no contributor-count limit. Human review decisions and revision expiry
+follow the same locked `RevisionPolicy` cap and deadline.
 
 
 Built-process HTTP tests cover submission and progress response handling. Backend
@@ -1288,11 +1299,9 @@ or deployment proof.
 
 ```sh
 workstream project task-batch convert-csv --input briefs.csv --out briefs.json --label 'Evaluation briefs' --output json
-workstream project task-batch source-declare PROJECT_ID --input briefs.json --idempotency-key SOURCE_UUID --output json
-workstream project task-batch source-upload PROJECT_ID SOURCE_ID --input briefs.json --output json
-workstream project task-batch source-status PROJECT_ID SOURCE_ID --output json
-mkdir source-originals
-workstream project task-batch source-download PROJECT_ID SOURCE_ID --download source-originals --output json
+workstream project task-batch import PROJECT_ID --input briefs.json --idempotency-key IMPORT_UUID --output json
+workstream project task-batch status PROJECT_ID BATCH_ID --output json
+workstream project task-batch publish PROJECT_ID BATCH_ID --idempotency-key PUBLISH_UUID --reason 'All members are ready for work' --output json
 ```
 
 Conversion is local and needs no token or API configuration. It accepts quoted
@@ -1300,17 +1309,8 @@ UTF-8 CSV, including embedded commas/newlines and one optional UTF-8 BOM. It
 requires 1..500 task rows and bounds both input CSV and generated JSON to 8MiB.
 Invalid input produces no JSON file. `--out` must name a new file; an existing
 file is never overwritten. The report names the SHA-256 and byte count of the
-complete generated JSON, including its final newline. Upload those exact bytes.
-Workstream retains the converted JSON source; this does not retain the original
-CSV. Retain that original separately if your own workflow requires it.
-Download requires a currently verified source and an existing real directory.
-The CLI reads current source metadata, then independently asks the public API
-for its content; both requests remain subject to backend authorization. It
-checks the exact original SHA-256 and byte count and writes `SOURCE_ID.json`
-privately before publishing. An existing file or symlink is never overwritten;
-failed reads leave no partial download. JSON output names the downloaded file
-and source metadata, not the source bytes or storage coordinates. A successful
-read does not authorize a later import or other write.
+complete generated JSON, including its final newline. Workstream retains the
+submitted JSON source; retain the original CSV separately if needed.
 
 | CSV header | JSON task field | Conversion |
 | --- | --- | --- |
@@ -1327,47 +1327,22 @@ padded/control-character IDs, invalid UTF-8/NUL, malformed quoting and row/field
 limits are refused. No Task identities, guide locks or creator authority can be
 supplied through CSV. The canonical JSON contract is
 [`contracts/task-import.schema.json`](../contracts/task-import.schema.json).
-JSON files also receive bounded canonical validation before declaration/upload,
-including duplicate object members, strict field types and exact external IDs.
-Their original whitespace/bytes are preserved for the commitment and upload.
+JSON files also receive bounded canonical validation before import, including
+duplicate object members, strict field types and exact external IDs.
 
-Declaration, upload and status are separate operations under current covered-PM
-authority. Declaration sends only the exact JSON SHA/count with the caller's
-UUID key and returns a source ID. Upload sends one raw `application/json` PUT
-to that explicit project/source and carries no separate idempotency key; retained
-source custody controls its replay. Status reads the actual retained ART state.
-The CLI verifies returned selectors and, for writes, the exact file commitment.
-A returned source/status establishes byte custody only; it does not create,
-screen or release Tasks.
-
-Continue with explicit batch operations after source verification:
-
-```sh
-workstream project task-batch import PROJECT_ID SOURCE_ID --idempotency-key IMPORT_UUID --output json
-workstream project task-batch status PROJECT_ID BATCH_ID --output json
-workstream project task-batch screen PROJECT_ID BATCH_ID --idempotency-key SCREEN_UUID --reason 'Briefs meet the approved guide' --output json
-workstream project task-batch release PROJECT_ID BATCH_ID --idempotency-key RELEASE_UUID --reason 'All members are ready for work' --output json
-```
-
-Import returns the complete original ordered DRAFT creation facts. Status keeps
-those originals separate from the current member states. SCREEN and RELEASE
-select every member from immutable native membership and return ordered compact
-Task IDs, statuses and locked lineage. Normal guide/policy prerequisites still
-apply; release requires a nonblank reason. Each write requires its own retained
-caller UUID. No command combines upload/import/screen/release or chooses per-row
-retry keys. Responses are limited to 1..500 complete members: original/status
-JSON is bounded to 16MiB and compact transition JSON to 2MiB. Invalid, crossed,
+`import` submits the inline JSON payload directly under current covered-PM
+authority and returns the complete original ordered `draft` creation facts.
+`status` keeps those originals separate from the current member states.
+`publish` locks the active guide/policies and transitions every batch member
+from `draft` to `ready` in one atomic operation (requiring a nonblank reason
+and normal guide/policy readiness). Each write requires its own retained caller
+UUID. Responses are limited to 1..500 complete members: original/status JSON is
+bounded to 16MiB and compact transition JSON to 2MiB. Invalid, crossed,
 duplicate or partial responses are refused without partial output.
-
-A different verified source with identical SHA and byte count can recover the
-original batch with a new import key. The response retains the original source
-ID and rows; the CLI checks the selected source's public verified status before
-displaying it. Changing the source selector under an existing key conflicts.
-If the verification read fails after import, the write outcome remains unknown.
 
 Batch writes never retry automatically. An unknown outcome requires inspection
 of `status` as an observation, followed by manual replay of the unchanged project,
-source/batch, action, reason and key. SCREEN/RELEASE replay also requires every
+input/batch, action, reason and key. `publish` replay also requires every
 member to retain its original post-state, locked context and unassigned custody;
 later Task changes or revoked authority can prevent recovery with the same key.
 Import, SCREEN and RELEASE wait up to three minutes for their complete atomic
@@ -1484,8 +1459,8 @@ deployment certification.
 
 ```sh
 workstream project task create PROJECT_ID --input task.json --idempotency-key CREATE_KEY --output json
-workstream project task screen PROJECT_ID TASK_ID --idempotency-key SCREEN_KEY --reason "Guide requirements inspected" --output json
-workstream project task release PROJECT_ID TASK_ID --idempotency-key RELEASE_KEY --reason "Ready for contribution" --output json
+workstream project task edit PROJECT_ID TASK_ID --input task-patch.json --if-match ETAG --idempotency-key EDIT_KEY --output json
+workstream project task publish PROJECT_ID TASK_ID --idempotency-key PUBLISH_KEY --reason "Ready for contribution" --output json
 ```
 
 The input is the public `TaskCreate` JSON, for example:
@@ -1509,10 +1484,11 @@ the backend create route. Inputs are bounded to 1MiB; management responses to
 supplied task selector on the wire. The project selector binds the returned
 project, not a client-side grant check or an additional backend request.
 
-Creation returns a draft. Screening locks the backend-selected active guide and
-policies; release checks those locks and installed plans and requires an explicit
-nonblank decision reason. These are three independent calls, never automatic
-steps. Only Workstream decides authority, readiness and lifecycle transitions.
+Creation returns a `draft` task. `edit` edits a draft task using optimistic
+concurrency (`--if-match`). `publish` locks the backend-selected active guide
+and policies, verifies installed plans, and moves the task directly from `draft`
+to `ready` with an explicit nonblank decision reason. Only Workstream decides
+authority, readiness and lifecycle transitions.
 Text and JSON output retain the complete authorized management receipt, not
 the narrower contributor projection. Supply deadlines as RFC3339 timestamps;
 creation binds the returned instant, allowing timezone normalization and the
@@ -1521,7 +1497,7 @@ not Workstream record UUIDs.
 
 Keep each key with its unchanged request. Immediate replay returns the original
 receipt only while current authority, lifecycle and locked context permit it;
-for example, a draft-create key cannot replay after screening changes its locks.
+for example, a draft-create key cannot replay after publish changes its locks.
 Malformed success or transport uncertainty exits 1 with empty stdout. Text errors
 include deliberate unchanged-input/key recovery; JSON sets `outcome_unknown`.
 Do not substitute a new key because a task read appears unchanged.
@@ -1639,21 +1615,19 @@ workstream me projects
 workstream me assignments --state active
 workstream me submissions --status needs_revision --output json
 workstream me summary --project PROJECT_ID
-workstream task preparations TASK_ID
-workstream task preparation TASK_ID PREPARATION_ID --output json
+workstream task status ASSIGNMENT_ID --output json
 ```
 
 These read only your own records. `me projects` lists projects where you hold
 an exact grant, with your roles and the active guide version. The other reads
-return your assignments, attempts, preparations and totals only in projects
-where you currently hold a Submitter grant; another project, a task you never
-held or someone else's preparation is reported as not found. Each assignment
-carries the server's `next_action` (`prepare_submission`,
-`awaiting_evaluation`, `revise` or `none`) and, while a revision is open, the
-same revision fields as `task context`. Lists page with `--limit` and an opaque
-`--cursor` bound to the same filters; `--updated-since` is inclusive. Award
-totals are immutable earned terms, not payment status. Text output summarizes;
-use `--output json` for complete records, including preparation findings.
+return your assignments, attempts, status/feedback and totals only in projects
+where you currently hold a Submitter grant; another project or a task you never
+held is reported as not found. Each assignment carries the server's
+`next_action` and, while a revision is open, the same revision fields as
+`task context`. Lists page with `--limit` and an opaque `--cursor` bound to the
+same filters; `--updated-since` is inclusive. Award totals are immutable earned
+terms, not payout confirmation. Text output summarizes; use `--output json` for
+complete records, including PRE/POST findings.
 
 ## See a whole project as a Project Manager
 
@@ -1665,19 +1639,14 @@ workstream project guide document PROJECT_ID GUIDE_ID DOCUMENT_ID --download ./o
 workstream project active-guide PROJECT_ID --output json
 workstream project guide sufficiency list PROJECT_ID GUIDE_ID --output json
 workstream project guide sufficiency show PROJECT_ID GUIDE_ID REPORT_ID --output json
-workstream project guide sufficiency create PROJECT_ID GUIDE_ID --input ./report.json --idempotency-key UUID
-workstream project guide sufficiency acknowledge-warnings PROJECT_ID GUIDE_ID REPORT_ID --input ./acknowledgement.json --idempotency-key UUID
 workstream project guide artifact-policy list PROJECT_ID GUIDE_ID --output json
 workstream project guide artifact-policy show PROJECT_ID GUIDE_ID POLICY_ID --output json
-workstream project guide artifact-policy create PROJECT_ID GUIDE_ID --input ./manual-policy.json --idempotency-key UUID
-workstream project guide artifact-policy update PROJECT_ID GUIDE_ID POLICY_ID --input ./manual-successor.json --idempotency-key UUID
 workstream project guide artifact-policy effective PROJECT_ID GUIDE_ID --output json
 workstream project guide pre-submit-policy PROJECT_ID GUIDE_ID --output json
 workstream project submissions PROJECT_ID --status review_pending --updated-since 2026-10-01T00:00:00Z
 workstream project assignments PROJECT_ID --state active
 workstream project summary PROJECT_ID --output json
 workstream project import-batches PROJECT_ID
-workstream project preparations PROJECT_ID --outcome failed
 ```
 
 The existing guide list/detail/readiness/document and project-wide queue reads
@@ -1703,50 +1672,10 @@ commands for a known older report or policy ID. The effective, pre-submit and
 active-guide reads concern the current approved chain only; draft, superseded,
 incomplete or stale bindings remain concealed by the backend. `active-guide`
 includes the locked non-compensation policy context, not a readiness calculation
-or a credential for a later write. Every invocation reauthorizes through the
-backend. Text is terminal-escaped; `--output json` preserves the complete
-successful public response.
-
-The two sufficiency writes require a current covering human Project Manager
-grant. `create` records one human diagnostic against the current draft guide's
-source snapshot; its JSON file needs `source_snapshot_id`, `status` (`passed`,
-`blocked` or `passed_with_warnings`), and may include `findings` and `summary`.
-`acknowledge-warnings` accepts a JSON object with an optional
-`acknowledgement_note` (use `{}` for no note) for an eligible warning report.
-The backend checks guide/snapshot lineage, report status, authority, duplicates
-and exact replay; neither command runs setup, approves policy or activates a
-guide. Retain the same UUID key and unchanged input file for a manual replay
-after an uncertain outcome. These commands do not create or update artifact
-policies.
-
-The two `artifact-policy` writes are manual draft operations for a current
-covering human Project Manager, not a second setup or approval path. Create
-requires a genuinely finalized authoritative setup report for the exact guide
-and a JSON file with `source_snapshot_id`, a caller-chosen `policy_version`
-(not beginning `agent-`), and `policy_body` following the public submission
-artifact-policy schema; `change_summary` is optional. For example:
-
-```json
-{"source_snapshot_id":"SNAPSHOT_UUID","policy_version":"manual-v1","policy_body":{},"change_summary":"Manual draft"}
-```
-
-Update selects one exact current manual draft by `POLICY_ID` and appends a
-successor. Its JSON file must include `expected_policy_hash` copied from that
-draft's exact `policy_hash` and a new `successor_policy_version`; optional
-`policy_body` replaces the body, while omission or explicit `null` retains it. Optional
-`change_summary` replaces the prior summary when supplied. For example:
-
-```json
-{"expected_policy_hash":"sha256:64_lowercase_hex_digits","successor_policy_version":"manual-v2","change_summary":"Revised draft"}
-```
-
-The backend rechecks authority, finalized setup lineage, exact predecessor,
-current draft status, hash precondition and same-key replay on every write.
-Keep the same UUID key and unchanged file for manual replay if a response is
-uncertain; the CLI never retries automatically. A manual policy remains a
-retained draft even after a successful write. It is not the compiled unified
-policy used for approval, effective-policy selection or guide activation;
-`artifact-policy effective` is an observation, not authority for a later write.
+or a credential for a later write. every invocation reauthorizes through the backend. Text is terminal-escaped;
+`--output json` preserves the complete successful public response. Sufficiency
+warning acknowledgement and manual artifact-policy writes are API/MCP
+operations, not CLI `guide` subcommands.
 
 `submissions` and `assignments` list every attempt and claim in the project
 with the submitter or contributor and the same fields as `me submissions` and
@@ -1755,8 +1684,6 @@ by outcome, with the acceptance rate (accepted over decided attempts) and
 post-submission checker infrastructure failures, and the project's award totals
 per instrument and unit (none when no award exists).
 `import-batches` lists native task import batches with state and member counts.
-`preparations` lists every contributor's ZIP preparations, newest first, with
-finding counts only; `--outcome failed` shows intake checks that blocked a ZIP.
 Lists page with `--limit` and an opaque `--cursor` bound to the same filters;
 `--updated-since` is inclusive. Text output summarizes; use `--output json` for
 complete records.
@@ -1895,8 +1822,8 @@ The CLI validates the requested task identity,
 assignment/task/project/policy consistency, claim contributor/assigner identity,
 active/unreleased assignment and required timestamps before output. It rejects
 management-only fields. JSON preserves the API object; text prints every public
-field with escaped terminal controls. Separate submission commands are described
-below; claim does not invoke them or activate unfinished human review.
+field with escaped terminal controls. Separate submission and human-review
+commands are described below; claim only starts work on the claimed task.
 
 The API scopes keys by actor and action, and checks current authority before
 recovering a committed result. An exact retry can recover the same result only
@@ -2098,7 +2025,6 @@ workstream operations artifact verification-job JOB_ID -o json
 workstream operations artifact recovery-attempt ATTEMPT_ID -o json
 workstream operations artifact audit-events artifact_binding BINDING_ID -o json
 workstream operations artifact admission-usage PROJECT_ID --task-id TASK_ID -o json
-workstream operations artifact readiness -o json
 workstream operations artifact retry JOB_ID --project-id PROJECT_ID --task-id TASK_ID --submission-id SUBMISSION_ID --reason 'Provider availability restored' --idempotency-key UUID --expected-source-job-cas-version 3 -o json
 ```
 
@@ -2157,7 +2083,7 @@ output, one-request pagination, malformed/substituted replies and redirect refus
 Contributor proof reuses that API process and bootstrap, arranging approved
 upstream guide inputs through canonical fixtures. Guide inference and storage
 are scripted prerequisites, not live-provider proof; real AUTH activates the
-projects. Public task create/screen/release/claim operations supply persisted
+projects. Public task create/publish/claim operations supply persisted
 ready and assigned work. Reads prove pagination parity, draft/assigned exclusion,
 same-project non-owner concealment, independent authorized cursor substitution,
 exact Submitter grants, Reviewer-only/foreign/revoked denial and suspension after
@@ -2173,8 +2099,8 @@ identity, safe text, canonical errors and uncertain/no-retry behavior.
 Local Flow-compatible tokens are test fixtures, not deployed-provider proof.
 No coverage percentage or test-count target is used.
 
-Batch proof covers the built CLI's CSV conversion, source upload, atomic import,
-status, screen and release against real PostgreSQL/MinIO. Contribution-export
+Batch proof covers the built CLI's CSV conversion, atomic inline JSON import,
+status, and publish against real PostgreSQL/MinIO. Contribution-export
 proof covers self and authorized project reads, exact server CSV, fresh grant
 and lifecycle denials, and safe local publication failures. These are separate
 journeys in one binary, not proof of a complete public setup-to-acceptance journey.
@@ -2291,10 +2217,11 @@ correct ZIP through immutable Submission, passing POST, automatic
 FinalAcceptance and one unpaid submitter ContributionRecord, and a shaped but
 incorrect ZIP through failed POST and governed revision without contribution.
 It then configures a second project with the default human-review policy and
-observes `review_pending` without a fabricated contribution. The public review
-mutation and human acceptance authority are not mounted, so this drill does not
-claim a live human-review decision or acceptance. It also checks exact replay,
-public retained evidence, Operator custody and non-Operator concealment.
+observes `review_pending` without a fabricated contribution. This isolated
+`bootstrap.py` drill stops at `review_pending` and does not exercise human-review
+decisions (human review is exercised by its own suite and live hosted drill). It
+also checks exact replay, public retained evidence, Operator custody and
+non-Operator concealment.
 The real checker validates only the fixed incident-summary exercise; this is
 not hosted deployment, external Flow issuer, model inference, broad ZIP-size
 performance qualification or compensation fulfillment certification.

@@ -64,29 +64,33 @@ change, evidence, review, a pull request, and an explicit human merge decision.
 GitHub permissions and branch protection govern repository authority. That
 repository process is separate from every product lifecycle below.
 
-The canonical v0.1 scope remains narrower. The sequence below describes the
-human-review branch. Project configuration uses one existing
-ReviewPolicy boolean, `human_review_required`, default true. False permits
-authorized automated FinalAcceptance and submitter contribution after required
-post-submit checks pass, without human admission, a synthetic Review or a
-reviewer contribution. Its source/authority/CON design is defined in the
-[shared acceptance contract](spec_review_lifecycle.md#finalacceptance);
-REV-04C supplies its FinalAcceptance/TASK/CON transaction participant,
-and ARCH-04E2-B binds actual routing authority, immutable evidence and complete
-atomic outcomes under currentness custody. B8 supplies completion delivery;
-selected request/completion handlers are registered. ARCH-02I-B exposes public
-ZIP preparation and admission-backed initial/checker-remediation Submission
-creation in OpenAPI. A complete false-policy guide requires explicit approved
-PRE and POST image selections, including intentional empty lists, and the
-existing shared-acceptance guards. New false/pass effects still require a live REV
-generation; a pre-effect non-live refusal rolls back and uses bounded retry.
-The bounded local public API and Celery service drill starts from public guide inputs
-with recorded inference; this does not establish hosted deployment.
-This amendment does not enable raw checker results to create acceptance or
-change the existing human branch's implementation contract.
-The ReviewPolicy field `requires_second_review` is fixed to `false` in v0.1.
-Typed policy contracts and PostgreSQL enforce that invariant; no second-review
-or adjudication lifecycle is implied.
+The canonical v0.1 scope supports both locked `ReviewPolicy` branches under
+`human_review_required` (default `true`):
+
+- When `human_review_required=true`, passing required post-submit checks admits
+  the immutable `Submission` into the human review queue for leased packet
+  inspection, canonical `accept` / `needs_revision` / `reject` decisions,
+  reviewer `completed_review` contributions, and shared `FinalAcceptance` on
+  `accept`.
+- When `human_review_required=false`, passing required post-submit checks
+  invokes the same
+  [shared acceptance contract](spec_review_lifecycle.md#finalacceptance)
+  directly, committing `FinalAcceptance`, submitter `ContributionRecord`, and
+  applicable awards atomically with no fabricated `Review` or reviewer
+  contribution.
+
+Submission entry uses single-request raw-ZIP upload
+(`POST /api/v1/tasks/{task_id}/submissions`, plus single-use 500 MiB upload
+authorizations for MCP). Guide policy approval requires **exactly one**
+registered project PRE image (`min=1, max=1`) and **exactly one** registered
+project POST image (`min=1, max=1`), separate from Workstream's default PRE
+intake, with fail-closed runner-cache and `requirement_id` validation. Both
+policy branches are implemented across backend API, durable Celery workers, Go
+CLI, and MCP under an Operator-authorized `live` `joint_lifecycle_release_control`
+generation; see the [capability ledger](roadmap_status.md) for current proof
+boundaries and release gates. Raw checker results never confer
+acceptance authority. The `ReviewPolicy` field `requires_second_review` is fixed
+to `false` in v0.1; second-review and adjudication remain deferred.
 
 ```text
 Project guide
@@ -132,19 +136,20 @@ Workstream is source-agnostic, but v0.1 does not include external source adapter
 
 Allowed v0.1 intake:
 
-- manual task creation
-- controlled markdown import
-- controlled CSV import
+- manual single-task creation (`POST /api/v1/projects/{project_id}/tasks`)
+- inline JSON bulk task import (`1..500` tasks per batch, with optional local
+  CLI CSV-to-JSON conversion)
 
-Every imported or manually created task still normalizes into the same Workstream task contract.
+Every imported or manually created task normalizes into the same Workstream
+task contract and transitions `draft -> ready` via unified `publish`.
 
 ### Three Gates
 
 Workstream uses three separate quality gates:
 
 1. Project activation gate
-2. Task screening gate
-3. Submission quality gate
+2. Task publish gate (locking active guide and approved policies)
+3. Submission quality gate (PRE intake + POST evaluation)
 
 ### Authorization Boundary
 
@@ -225,12 +230,14 @@ host Docker arguments, paths, mounts, images, runtime, network or credentials,
 and it cannot trigger host work by returning a private continuation as its final
 result. Shared runtime code contains no project-specific rules or commands.
 
-Blocking pre-submit failures prevent submission creation. The public authorized ZIP preparation route returns
-`pre_submission_checker_failed` with exact ordered bounded results in the same
-request. It is published in OpenAPI alongside admission-backed Submission creation. Failures create no submission
-row, no submission version, no task transition to `submitted`, and no
-submission-created audit event. ART constructs a bounded audit-ready projection;
-publication as a task event named `pre_submission_check_failed` remains pending.
+Blocking pre-submit failures prevent submission creation. Single-request
+raw-ZIP submission (`POST /api/v1/tasks/{task_id}/submissions`, paired with
+single-use 500 MiB upload authorizations for MCP) returns
+`pre_submission_checker_failed` with exact ordered bounded results and creates
+no `Submission` row, no submission version, no task transition to `submitted`,
+and no submission-created audit event. ART constructs a bounded audit-ready
+projection; publication as a task event named `pre_submission_check_failed`
+remains pending.
 That event must contain only this closed, path-redacted projection: actor-profile ID, project ID, task ID, preparation
 attempt ID, effective-plan hash, terminal status, pass/warning/failure counts,
 and bounded ordered default or registered-image identities plus stable outcome codes.
@@ -359,9 +366,8 @@ old request/result decoders are removed.
 
 Contributor feedback contains bounded default/image findings and eligibility.
 It conceals scratch state, provider coordinates, credentials and raw checker
-output. Public contributor ZIP preparation and admission-backed Submission creation
-are implemented. CLI submit/status remains separate; the bounded local public API
-and Celery service drill starts from public guide inputs with recorded inference.
+output. Single-request raw-ZIP submission (API and CLI) and 500 MiB direct
+upload authorizations (MCP) are deployed and proven on hosted AWS.
 
 ### Contribution Records
 

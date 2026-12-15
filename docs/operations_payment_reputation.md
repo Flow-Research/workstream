@@ -2,11 +2,22 @@
 
 ## Status
 
-Automatic acceptance for `human_review_required=false` commits FinalAcceptance,
-TASK effects, the submitter ContributionRecord and applicable frozen-policy awards
-atomically. The live human Review/reviewer contribution path and external award
-fulfillment remain unavailable; reputation is deferred. See the
-[capability ledger](roadmap_status.md) and [contribution contract](spec_contribution_compensation.md).
+Both locked `ReviewPolicy` branches are implemented across backend API, durable
+Celery workers, Go CLI, and MCP: `human_review_required=false` commits
+`FinalAcceptance`, TASK effects, the submitter `ContributionRecord`, and
+applicable frozen-policy awards atomically (proven in hosted AWS drills), while
+`human_review_required=true` records human reviews, reviewer `completed_review`
+contributions, and shared `FinalAcceptance` on `accept` (verified in local
+PostgreSQL drills; formal committed hosted qualification remains a release
+gate).
+
+The Finance and Paystack fulfillment backend (`35` `/api/v1/finance/*` routes,
+`4` `/api/v1/compensation/awards/*` routes, and the optional
+`compose.finance.yml` background worker) is merged on `main` and qualified in
+Paystack `test` mode. Live-mode Paystack payout cutover and Finance CLI/MCP
+exposure remain open v0.1 release gates; runtime reputation projection remains
+deferred. See the [capability ledger](roadmap_status.md) and
+[contribution contract](spec_contribution_compensation.md).
 
 ## Compensation Principle
 

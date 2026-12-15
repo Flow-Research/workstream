@@ -2,12 +2,12 @@
 
 ## Status
 
-Existing project and task operations retain their owning implementation status.
-Human review and its revision/contribution behavior below remain planned until
-owning REV chunks, exact AUTH activation and the joint release complete. Checker
-revision preparation, PM repair and durable timeout rejection/release are
-implemented through TASK. Automated acceptance has its separately recorded
-availability; see the capability ledger.
+Both locked `ReviewPolicy` branches (`human_review_required=false` automatic
+acceptance and `human_review_required=true` human review, findings, revision
+resubmission, and reviewer contributions) are implemented across the backend
+API, durable Celery workers, Go CLI, and MCP server and proven live on hosted
+AWS. See the [capability ledger](roadmap_status.md) for current v0.1 status and
+remaining release gates.
 
 Contributor, management and operational task queues have exact-authorized public
 reads with distinct fields and signed pagination. Contributor/Manager detail and
@@ -24,9 +24,9 @@ for the end-to-end PRE/POST checker registration and activation workflow.
 ### Project Manager
 
 Creates projects when system-scoped and manages guides, tasks,
-submission/checker configuration, review/revision configuration, and
-contributor grants only for covered projects. This grant cannot publish
-contribution policy or bind compensation adapters.
+submission/checker configuration, review/revision configuration,
+`ContributionPolicy` lifecycle, and contributor grants for covered projects.
+Compensation unit and adapter-binding administration remain Finance-only.
 
 ### Contributor
 
@@ -62,8 +62,8 @@ Reads authorized immutable and operational evidence without mutation.
 
 ```text
 1. Project Manager: check the covered-project task queue.
-2. Project Manager: create drafts, then screen and release tasks under project lifecycle guards.
-3. Contributor: claim a ready task under an exact-project Submitter grant.
+2. Project Manager: create drafts (or import inline JSON batches), then publish tasks directly to `ready` under project lifecycle guards.
+3. Contributor: claim a `ready` task (`ready -> in_progress`) under an exact-project Submitter grant, or voluntarily `skip` it back to `ready` before submission.
 4. Reviewer: consume current work as active lease, one server-selected offer, or none.
 5. Reviewer and Submitter: issue and respond to `needs_revision`; Project Manager
    observes the covered-project queue without recording either party's action.
@@ -79,16 +79,17 @@ Reads authorized immutable and operational evidence without mutation.
 
 1. Select the covered project.
 2. Create a draft with its title and description, adding task-local acceptance
-   criteria and skill tags when useful. Task-local criteria are optional,
-   including through screening/release; the guide supplies governed requirements.
-   An active guide is not required to create the draft.
-3. Before screening and release, confirm the active approved guide and policies,
-   including the required artifact outputs and a published ContributionPolicyVersion
-   with explicit submitter and reviewer compensated/unpaid rules. Task readiness
-   locks that policy before `READY`; Assignment copies it and Submission stamps
-   the attempt value. ReviewLease will later copy that immutable stamp.
-4. Screen the draft under the current project guide and lifecycle guards.
-5. Release the screened task to `READY` for contributor claim.
+   criteria and skill tags when useful. Task-local criteria are optional; the
+   guide supplies governed requirements. An active guide is not required to create
+   the draft.
+3. Before publishing, confirm the active approved guide and policies, including
+   the required artifact outputs and a published `ContributionPolicyVersion`
+   with explicit submitter and reviewer compensated/unpaid rules. Unified
+   `publish` locks those policies atomically when transitioning `draft -> ready`;
+   `TaskAssignment` copies that lock on claim, `Submission` stamps the attempt
+   value, and `ReviewLease` copies the immutable stamp.
+4. Edit the draft if needed (`PATCH` with `If-Match`) and call unified `publish`
+   with a nonblank reason to move the task to `ready` for contributor claim.
 
 ## Contributor Submission Workflow
 
@@ -135,21 +136,26 @@ command and no adjudication/reopen step in v0.1.
 
 1. Reviewer rejects submission or task.
 2. Review must include a bounded human rejection reason.
-3. REV sets the Task to canonical `rejected`, blocks only the same-task
-   TaskAssignment, and binds that block to the reject Review. It changes no
-   actor grant or unrelated task.
+3. REV records `submissions.attempt_status = 'rejected'`
+   (`status_reason = 'human_review_rejected'`), closes the assignment as
+   `task_assignments.status = 'review_rejected'`, and returns
+   `workstream_tasks.status` to `ready` (`assigned_to = NULL`) for re-claim. It
+   changes no actor grant or unrelated task.
 4. The frozen reviewer contribution award rule determines whether the resulting
    `completed_review` contribution creates a `CompensationAward`; rejection
    creates no submitter `accepted_submission` contribution.
 
-For `needs_revision`, REV instead sets the Task to `needs_revision`, keeps the
-same TaskAssignment `active`, and creates no FinalAcceptance or submitter
-contribution. `closed/review_rejected` is not a canonical task state.
+For `needs_revision`, REV instead sets the Task to `needs_revision` (while
+revisions remain, keeping the same `TaskAssignment` `active`, or returning the
+task to `ready` as `revision_exhausted` when the revision cap is reached) and
+creates no `FinalAcceptance` or submitter contribution.
 
 ## Revision Recovery
 
-- A covered Project Manager may append an exact context-repair successor;
-  checker-rooted repair is public and human-rooted integration remains planned.
+- A covered Project Manager may append an exact checker-rooted context-repair
+  successor via public API (`project.task.revision.repair`); human-rooted
+  dynamic context rebase and `review.revision_context.repair` remain planned
+  (`apply_human_needs_revision` currently preserves the prior locked context).
 - Each fixable failure with another revision remaining starts a fresh PostgreSQL-time window using
   the failed attempt's locked RevisionPolicy. Only immutable resubmission ends
   it. Setup-blocked rebase pauses the allowance and publishes durable PM-attention
@@ -161,10 +167,9 @@ contribution. `closed/review_rejected` is not a canonical task state.
   task to `ready` without Review or economic facts. Final-attempt failure
   records exhaustion and releases immediately, without another window. Anyone
   eligible can claim a new assignment at round 0; no contributor-count cap applies.
-- Checker expiry/recovery is implemented. #554 owns future human decision
-  integration with the same intended policy. Provision the exact expirer
-  service and run Celery Beat and outbox delivery processes as described in
-  [Revision Replay](operations_revision_replay.md#limits-and-recovery).
+- Both checker-rooted and human-rooted revision expiry (`expire_due_human_revisions`)
+  are implemented and scheduled through Celery Beat and outbox delivery as
+  described in [Revision Replay](operations_revision_replay.md#limits-and-recovery).
 - Planned Operator closure applies only to evidence-linked unrecoverable
   historical human context. Operator authority never records a human Review
   or adjudication decision.

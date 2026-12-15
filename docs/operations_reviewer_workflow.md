@@ -2,9 +2,12 @@
 
 ## Status
 
-This is the planned v0.1 operating contract. Reviewer routes and jobs remain
-unavailable until their hidden REV behavior, exact AUTH activation, and the
-REV-13 joint release complete. `spec_review_lifecycle.md` is normative.
+This is the live v0.1 human-review operating contract, implemented across the
+backend API (`11` `/api/v1/reviews/*` and review-chain routes), durable Celery
+workers, Go CLI (`11` review commands), and MCP (`8` review tools), and verified
+in local PostgreSQL drills (formal committed hosted AWS qualification remains a
+release gate). `spec_review_lifecycle.md` is normative; see the
+[capability ledger](roadmap_status.md) for overall v0.1 status.
 
 ## Reviewer Job
 
@@ -33,15 +36,25 @@ prior or unrelated artifact bytes.
 
 ## Review Inputs
 
-The planned Review Context contains:
+The Review Context (`GET /api/v1/reviews/leases/{lease_id}/context`) returns:
 
-- queue, lease, Submission, and admitting CheckerRun identity;
-- stamped Project Guide identity, version, and activation sequence;
-- task description and acceptance criteria;
-- submission summary and exact packet bindings;
-- checker results and bounded evidence;
-- prior immutable Reviews and findings when relevant;
-- revision preparation transition, submitter responses, and prior resolutions.
+- `lease` (`lease_id`, `reviewer_id`, `claimed_at`, `expires_at`, `status`) and
+  `queue` (`queue_entry_id`, `queued_at`, `routing_mode`, `routing_generation`);
+- `task` (`task_id`, `project_id`, `title`, `description`, `acceptance_criteria`,
+  `status`);
+- `submission` (`submission_id`, `version`, `assignment_id`, `contributor_id`,
+  `committed_at`, `revision_round`);
+- `guide` (`guide_id`, `guide_version`, and ordered `members` with `ingest_id`,
+  `item_order`, `label`, `media_type`);
+- `policies` (locked review policy ID/generation/hash, `human_review_required`,
+  `stored_reject_policy`, `effective_rejection_behavior`, `max_revision_rounds`,
+  `revision_deadline_hours`) and `compensation` (`contribution_policy_version_id`,
+  `mode`, `awards`);
+- `checker` (`checker_run_id`, `routing_recommendation`, `findings`);
+- `packet` (`packet_manifest_id`, `submission_media_type`, `guide_item_count`);
+- `history` (`prior_review`, `outstanding_blocking_findings`,
+  `contributor_responses`) and optional `revision` (`round`,
+  `max_revision_rounds` when `revision_round > 0`).
 
 ## Decisions
 
@@ -62,9 +75,12 @@ TaskAssignment active, creates no FinalAcceptance, and creates no submitter
 contribution.
 
 `reject` means the work is not reasonably salvageable or violates the governing
-contract. It requires a bounded human reason, blocks the same-task assignment,
-sets the task to `rejected`, and creates no FinalAcceptance or submitter
-contribution.
+contract. It requires a bounded human reason, records
+`submissions.attempt_status = 'rejected'`, closes the assignment as
+`task_assignments.status = 'review_rejected'`, returns the task to `ready`
+(`assigned_to = NULL`) for re-claim, and creates no `FinalAcceptance` or
+submitter contribution (while still recording the reviewer's `completed_review`
+contribution).
 
 ## Findings
 
@@ -169,10 +185,12 @@ Use reject when:
 Use reject carefully. If the work can be reasonably corrected through one
 revision cycle, use `needs_revision`.
 
-Recording `reject` sets the Task to canonical `rejected` with the bounded human
-reason and blocks only the same-task TaskAssignment with its source Review. It
-changes no actor grant or unrelated task and creates no FinalAcceptance or
-submitter contribution. `closed/review_rejected` is not a canonical state.
+Recording `reject` records `submissions.attempt_status = 'rejected'`
+(`status_reason = 'human_review_rejected'`) with the bounded human reason,
+closes the assignment as `task_assignments.status = 'review_rejected'`, and
+returns `workstream_tasks.status` to `ready` (`assigned_to = NULL`) so another
+eligible contributor can claim the task. It changes no actor grant or unrelated
+task and creates no `FinalAcceptance` or submitter contribution.
 
 Every valid recorded `needs_revision` or `reject` decision still creates the
 reviewer's `completed_review` contribution and evaluates that rule from the
