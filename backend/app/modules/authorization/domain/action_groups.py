@@ -169,6 +169,9 @@ def supports_prepared_denial(action_id: ActionId, resource_context: object) -> b
     from app.modules.authorization.domain.checker_retry import (
         CheckerRetryPrepareDenialResourceContext,
     )
+    from app.modules.authorization.domain.lifecycle import (
+        ReviewLifecyclePrepareDenialResourceContext,
+    )
     from app.modules.authorization.runtime import (
         TaskImportSourceResourceContext,
         ProjectGuideMutationPrepareDenialResourceContext,
@@ -200,6 +203,10 @@ def supports_prepared_denial(action_id: ActionId, resource_context: object) -> b
         or (
             action_id is ActionId.OPERATIONS_CHECKER_RETRY
             and type(resource_context) is CheckerRetryPrepareDenialResourceContext
+        )
+        or (
+            action_id is ActionId.REVIEW_LIFECYCLE_ACTIVATION_MANAGE
+            and type(resource_context) is ReviewLifecyclePrepareDenialResourceContext
         )
         or
         (

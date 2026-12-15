@@ -80,6 +80,7 @@ _PUBLIC_ERROR_CODES = frozenset(
         "artifact_storage_error",
         "artifact_storage_unavailable",
         "attempt_unavailable",
+        "auth_unavailable",
         "authority_unavailable",
         "authorization_handle_invalid",
         "authorization_service_unavailable",
@@ -97,6 +98,7 @@ _PUBLIC_ERROR_CODES = frozenset(
         "duplicate_external_task_id",
         "empty_task_edit",
         "external_task_id_conflict",
+        "forbidden",
         "grant_not_found",
         "guide_document_integrity_unavailable",
         "guide_document_not_uploaded",
@@ -120,6 +122,9 @@ _PUBLIC_ERROR_CODES = frozenset(
         "invalid_role_scope",
         "invalid_token",
         "last_access_administrator",
+        "lifecycle_transition_conflict",
+        "lifecycle_transition_unavailable",
+        "lifecycle_unavailable",
         "missing_token",
         "operation_conflict",
         "output_too_large",
@@ -2849,12 +2854,38 @@ class WorkstreamGateway:
                         payload = json.loads(body)
                         if not isinstance(payload, dict):
                             return GatewayResult(
-                                failure=SafeFailure("invalid_api_response", status=502)
+                                failure=SafeFailure(
+                                    "invalid_api_response",
+                                    status=502,
+                                    correlation_id=request_id,
+                                )
+                            )
+                        if not _valid_review_lifecycle_payload(name, payload, idempotency_key):
+                            return GatewayResult(
+                                failure=SafeFailure(
+                                    "invalid_api_response",
+                                    status=502,
+                                    correlation_id=request_id,
+                                )
                             )
                         return GatewayResult(data=payload)
         except TimeoutError:
+            if method != "GET":
+                return GatewayResult(
+                    failure=SafeFailure(
+                        "workstream_execution_uncertain",
+                        status=504,
+                        retryable=False,
+                        correlation_id=request_id,
+                    )
+                )
             return GatewayResult(
-                failure=SafeFailure("workstream_timeout", status=504, retryable=True)
+                failure=SafeFailure(
+                    "workstream_timeout",
+                    status=504,
+                    retryable=True,
+                    correlation_id=request_id,
+                )
             )
         except ResponseTooLarge:
             if method != "GET":
@@ -2862,7 +2893,7 @@ class WorkstreamGateway:
                     failure=SafeFailure(
                         "workstream_execution_uncertain",
                         status=502,
-                        retryable=True,
+                        retryable=False,
                         correlation_id=request_id,
                     )
                 )
@@ -2874,11 +2905,31 @@ class WorkstreamGateway:
                 )
             )
         except httpx.HTTPError:
+            if method != "GET":
+                return GatewayResult(
+                    failure=SafeFailure(
+                        "workstream_execution_uncertain",
+                        status=503,
+                        retryable=False,
+                        correlation_id=request_id,
+                    )
+                )
             return GatewayResult(
-                failure=SafeFailure("workstream_unavailable", status=503, retryable=True)
+                failure=SafeFailure(
+                    "workstream_unavailable",
+                    status=503,
+                    retryable=True,
+                    correlation_id=request_id,
+                )
             )
         except ValueError:
-            return GatewayResult(failure=SafeFailure("invalid_api_response", status=502))
+            return GatewayResult(
+                failure=SafeFailure(
+                    "invalid_api_response",
+                    status=502,
+                    correlation_id=request_id,
+                )
+            )
 
     async def review_packet_read(
         self,
@@ -2965,6 +3016,53 @@ class WorkstreamGateway:
             return GatewayResult(
                 failure=SafeFailure("workstream_unavailable", status=503, retryable=True)
             )
+
+
+_REVIEW_LIFECYCLE_PHASES = frozenset({"disabled", "shadow", "live", "draining"})
+
+
+def _is_uuid_str(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        UUID(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _valid_review_lifecycle_payload(
+    name: str, payload: dict[str, Any], idempotency_key: str | None
+) -> bool:
+    if name == "operations_review_lifecycle_get":
+        allowed = payload.get("allowed_next_phases")
+        gen = payload.get("generation")
+        return (
+            _is_uuid_str(payload.get("singleton_id"))
+            and payload.get("phase") in _REVIEW_LIFECYCLE_PHASES
+            and type(gen) is int
+            and gen >= 0
+            and isinstance(payload.get("new_effects_enabled"), bool)
+            and isinstance(allowed, list)
+            and all(item in _REVIEW_LIFECYCLE_PHASES for item in allowed)
+            and isinstance(payload.get("created_at"), str)
+        )
+    if name == "operations_review_lifecycle_transition":
+        gen = payload.get("generation")
+        return (
+            idempotency_key is not None
+            and payload.get("operation_id") == idempotency_key
+            and _is_uuid_str(payload.get("singleton_id"))
+            and payload.get("previous_phase") in _REVIEW_LIFECYCLE_PHASES
+            and payload.get("phase") in _REVIEW_LIFECYCLE_PHASES
+            and type(gen) is int
+            and gen > 0
+            and isinstance(payload.get("new_effects_enabled"), bool)
+            and _is_uuid_str(payload.get("authorization_decision_event_id"))
+            and isinstance(payload.get("created_at"), str)
+            and isinstance(payload.get("replayed"), bool)
+        )
+    return True
 
 
 def create_http_client(settings: Settings) -> httpx.AsyncClient:

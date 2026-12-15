@@ -23,33 +23,33 @@ On `main` (`e96388684`):
 ### Allowed
 
 - Create this standalone Commitrail change record `.commitrail/changes/operator-review-lifecycle-api-cli-mcp.md`.
-- Backend API & adapter composition:
+- Backend AUTH, REV lifecycle owner, adapters, routes, and tests:
+  - `backend/app/modules/authorization/domain/lifecycle.py`, `backend/app/modules/authorization/domain/action_groups.py`, `backend/app/modules/authorization/domain/audit_targets.py`, `backend/app/modules/authorization/runtime.py`, `backend/app/modules/authorization/kernel.py`, `backend/app/modules/authorization/prepared.py`, `backend/app/modules/authorization/lifecycle_authorization.py` (canonical system-Operator `authorize_status_read` and `record_transition_denial` audit evidence under `review.lifecycle.activation.manage`)
   - `backend/app/modules/reviews/api/public.py` (closed strict Pydantic request/response models for review-lifecycle status & transition)
-  - `backend/app/adapters/auth/__init__.py` and `backend/app/adapters/reviews/__init__.py` (thin composition helpers wrapping `JointLifecycleController`, `JointLifecycleReleaseControl`, `lifecycle_transition_authorization`, and `compensation_fulfillment_readiness` while preserving the frozen AUTH import boundary)
-  - `backend/app/api/routes/reviews.py` (`GET /api/v1/operations/review-lifecycle` and `POST /api/v1/operations/review-lifecycle/transition` with active human system-Operator authority, idempotency-key exact replay vs conflict, and `x-workstream-action-id: review.lifecycle.activation.manage`)
-  - `backend/tests/test_api_controls_openapi.py` (add the two new OpenAPI action declarations)
-  - `backend/tests/reviews/test_human_review_http_cli_mcp.py` and `backend/tests/reviews/lifecycle/test_public_api.py` (and `backend/tests/test_ci_lane_catalogue.py` if registering the new test file)
+  - `backend/app/modules/reviews/lifecycle/service.py` (REV-owned `allowed_next_phases`, `read_lifecycle_status`, and fenced `JointLifecycleController.transition_public` eliminating pre-fence replay races)
+  - `backend/app/adapters/auth/__init__.py` and `backend/app/adapters/reviews/__init__.py` (thin composition helpers preserving the frozen AUTH import boundary)
+  - `backend/app/api/routes/reviews.py` (`GET /api/v1/operations/review-lifecycle` and `POST /api/v1/operations/review-lifecycle/transition` using `get_authorization_actor`, `get_db_session`, single-tx AUTH, and `x-workstream-action-id: review.lifecycle.activation.manage`)
+  - `backend/tests/test_api_controls_openapi.py` and `backend/tests/reviews/lifecycle/test_transitions.py`
 - Go CLI & tests:
-  - `cli/internal/api/reviews.go`, `cli/internal/api/reviews_test.go`, `cli/internal/command/review.go` (add `workstream operations review lifecycle status` and `transition`)
+  - `cli/internal/api/reviews.go`, `cli/internal/api/reviews_test.go`, `cli/internal/command/review.go`, `cli/internal/command/review_lifecycle_test.go` (add `workstream operations review lifecycle status` and `transition` with non-GET `GetBody=nil`, `OutcomeUnknown`, `safeMutationResponse`, and response binding)
   - `cli/internal/command/artifact_operator.go`, `cli/internal/api/artifact_operator.go`, `cli/tests/integration/test_artifact_operator_http.py`, `cli/tests/journey/artifact_work.py` (remove retired `operations artifact readiness` subcommand and obsolete test cases)
-- MCP Server & tests:
-  - `mcp_server/workstream_mcp/tools/reviews.py`, `mcp_server/workstream_mcp/http_gateway.py`, `mcp_server/tests/test_reviews_tools.py`, `mcp_server/README.md` (add flat-schema `workstream_operations_review_lifecycle_get` and `workstream_operations_review_lifecycle_transition`)
-- Docs:
-  - `README.md`, `docs/cli_command_reference.md`, `docs/roadmap_status.md`
+- MCP Server, container test, & docs:
+  - `mcp_server/workstream_mcp/tools/reviews.py`, `mcp_server/workstream_mcp/http_gateway.py`, `mcp_server/tests/test_reviews_tools.py`, `mcp_server/README.md`, `scripts/test_hosted_mcp_container.py` (add flat-schema `workstream_operations_review_lifecycle_get` and `workstream_operations_review_lifecycle_transition` with response binding, uncertainty handling, and `REVIEWED_TOOL_COUNT = 134`)
+- Docs & Commitrail navigation:
+  - `README.md`, `cli/README.md`, `docs/README.md`, `docs/cli_command_reference.md`, `docs/roadmap_status.md`, `.commitrail/INDEX.md`
 
 ### Not allowed
 
-- No changes to `JointLifecycleController` state machine edges, database schema/migrations, `LifecycleAuthorizationAdapter`, or `backend/app/modules/reviews/lifecycle/service.py` ownership boundaries.
-- No parallel lifecycle state store, compatibility alias, or bypass of `review.lifecycle.activation.manage`.
+- No changes to `JointLifecycleController` state machine edges, database schema/migrations, or `REV_12A4A_CONTROL_TARGETS` file layout.
+- No parallel lifecycle state store, raw-SQL AUTH bypass, compatibility alias, or bypass of `review.lifecycle.activation.manage`.
 - No secrets, tokens, private IPs, or personal emails in committed files.
 - No live-mode Paystack changes or frontend work.
 
 ## Design and decisions
 
-- **Single shared owner (`JointLifecycleController`):** The new `POST /api/v1/operations/review-lifecycle/transition` route constructs a `LifecycleTransitionCommand` and delegates directly to `JointLifecycleController.transition(...)` under `LifecycleAuthorizationAdapter` (`review.lifecycle.activation.manage`, system scope) and `compensation_fulfillment_readiness`, sharing the exact PostgreSQL fence, AUTH audit event, and `JointLifecycleTransition` history with `backend/scripts/transition_review_lifecycle.py`.
-- **Exact idempotent replay without weakening `JointLifecycleController`:** `JointLifecycleController.transition` verifies `retained.command == checked` (including `deadline`) and re-validates AUTH replay via `authority.validate_replay(...)`. When an existing `JointLifecycleTransition` exists for `operation_id` and all caller-supplied fields (`actor_profile_id`, `identity_link_id`, `singleton_id`, `expected_generation`, `current_phase`, `target_phase`, `reason`) match `retained.command`, the adapter passes `retained.command.deadline` into `JointLifecycleController.transition(...)` so AUTH replay validation still executes and returns HTTP `200` (`replayed: true`). Any mismatch falls through with fresh input and returns `409 Conflict`.
-- **System-scope Operator read guard:** `GET /api/v1/operations/review-lifecycle` requires an active human actor holding a **system-scoped** active `operator` grant (`scope_type = 'system'`); project-scoped operators, project managers, contributors, and service actors are denied with `403 Forbidden`.
-- **Flat MCP schemas:** Both new MCP tools declare flat object `input_schema`s with explicit `additionalProperties: false` and zero `oneOf` unions.
+- **Single shared owner (`JointLifecycleController`) & fenced replay:** `JointLifecycleController.transition_public` acquires the PostgreSQL advisory fence (`self._fence.lock_controller()`) FIRST, resolves any matching retained `JointLifecycleTransition` deadline inside the fence (eliminating concurrent same-key replay races), and then enters `self._authorization.lock_scope(command)` to run AUTH `validate_replay` or `consume_new`. No pre-fence ORM queries or duplicated edge tables remain in `app/adapters/reviews/__init__.py`.
+- **Canonical AUTH custody & denial audit evidence on both `GET` and `POST`:** Both routes use `get_authorization_actor` + `_authorization_context` + `get_db_session` (eliminating double rate-limit charging and raw SQL on `admin_role_grants`). `GET` authorizes via `LifecycleAuthorizationAdapter.authorize_status_read` (locking actor, identity link, and active system `AdminRole.OPERATOR` grant in the same transaction, persisting `SensitiveAuthorizationDenied` on any denial while preserving PostgreSQL's `joint_lifecycle_authority_closure` invariant that `SensitiveAuthorizationAllowed` for `review.lifecycle.activation.manage` corresponds 1:1 with committed `joint_lifecycle_transitions` rows). `POST` persists `SensitiveAuthorizationDenied` via `PreparedAuthorizationService.deny_unsupported` over `ReviewLifecyclePrepareDenialResourceContext` in a clean transaction after product rollback.
+- **Flat MCP schemas & safe mutation uncertainty:** Both MCP tools declare flat object `input_schema`s with explicit `additionalProperties: false`, zero `oneOf` unions, int64 bounds, response-payload binding, and `workstream_execution_uncertain` (`retryable=false`) on non-GET transport/timeout failures.
 - **Dead CLI cleanup:** Removing `workstream operations artifact readiness` eliminates a command bound to a deleted backend route before v0.1 CLI release (`#562`).
 
 ## Acceptance criteria
@@ -72,7 +72,7 @@ On `main` (`e96388684`):
 
 | Claim | Command or proof | Result | Remaining uncertainty |
 |---|---|---|---|
-| Public Operator review-lifecycle API enforces auth, transitions, replay, conflicts, and OpenAPI/boundary invariants | Real PostgreSQL 16 (`tests/reviews/lifecycle/test_transitions.py`), OpenAPI & ownership (`tests/test_api_controls_openapi.py`, `tests/test_behavior_ownership.py` — 182 passed), `module_boundaries`, `authorization_boundary`, `test_structure_boundary`, `behavior_ownership`, `ruff`, `docstr-coverage` (80.4%) | Verified locally | Full 25-lane CI matrix runs on PR |
-| Go CLI lifecycle commands & retired `operations artifact readiness` removal pass | `cd cli && go test ./... && go vet ./...` + built-binary `cli/tests/integration/test_artifact_operator_http.py` (10 passed) | Verified locally | Real-API CLI contract CI job runs on PR |
-| MCP Server flattened lifecycle tools pass | `uv --directory mcp_server run pytest --ignore=tests/integration -q` (959 passed, 0 failed), `ruff check`, `mypy` (32 files, 0 issues) | Verified locally | MCP real-API contract CI job runs on PR |
-| Repo docs, wording, links, Commitrail, and agent gates pass | All 6 check scripts (`check_stale_*`, `check_markdown_links`, `check_commitrail_records`) + `test_lightweight_agent_gates.py` (31 passed) | Verified locally | None |
+| Public Operator review-lifecycle API enforces AUTH, fenced concurrent replay, audit denials, conflicts, and OpenAPI/boundary invariants | Real PostgreSQL 16 (`tests/reviews/lifecycle/{test_contracts,test_fence,test_transition_storage,test_authority_binding,test_transitions}.py`: all 62 tests passed including 6/6 public API tests covering `SensitiveAuthorizationDenied` audit rows, suspended operator `actor_suspended`, concurrent `asyncio.gather` replay, 422s, cross-operator 409, and post-revocation 403), `module_boundaries`, `authorization_boundary`, `test_structure_boundary`, `behavior_ownership`, `ruff`, `docstr-coverage` (80.4%), and 364 architecture/OpenAPI/catalogue/contract tests | Verified locally | Full 25-lane CI matrix runs on PR |
+| Go CLI lifecycle commands & retired `operations artifact readiness` removal pass | `cd cli && go test ./... && go vet ./...` (including `TestAdminReviewLifecycleClientEndpoints` and `TestOperationsReviewLifecycleCommands`) + built-binary `cli/tests/integration/test_artifact_operator_http.py` (10 passed) | Verified locally | Real-API CLI contract CI job runs on PR |
+| MCP Server flattened lifecycle tools, error passthrough, uncertainty handling, and container count pass | `uv --directory mcp_server run --frozen pytest --ignore=tests/integration -q` (959 passed + 10/10 `test_reviews_tools.py`), `ruff check`, `mypy` (32 files, 0 issues), `scripts/test_hosted_mcp_container.py` (`REVIEWED_TOOL_COUNT = 134`) | Verified locally | MCP real-API contract & container CI jobs run on PR |
+| Repo docs, wording, links, Commitrail, and agent gates pass | All 6 check scripts (`check_commitrail_records`, `check_markdown_links`, `check_stale_*`) + `scripts/test_lightweight_agent_gates.py` (31 passed, 182 subtests) | Verified locally | None |

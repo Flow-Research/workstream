@@ -12,7 +12,11 @@ from app.modules.authorization.domain.submission_intake import (
 
 from app.modules.authorization.catalogue import ActionId
 from app.modules.authorization.domain.fulfillment_evidence import FulfillmentEvidenceResourceContext
-from app.modules.authorization.domain.lifecycle import ReviewLifecycleActivationContract
+from app.modules.authorization.domain.lifecycle import (
+    ReviewLifecycleActivationContract,
+    ReviewLifecyclePrepareDenialResourceContext,
+    ReviewLifecycleStatusReadResourceContext,
+)
 from app.modules.authorization.domain.post_submit_routing import PostSubmitRoutingResourceContext
 from app.modules.authorization.domain.post_submit import PostSubmitResourceContext
 from app.modules.authorization.domain.pre_submit import PreSubmitResourceContext
@@ -138,7 +142,11 @@ def project_authority_audit_target(
         ProjectGuideActivationResourceContext,
     )
 
-    if type(resource) is ReviewLifecycleActivationContract:
+    if type(resource) in (
+        ReviewLifecycleActivationContract,
+        ReviewLifecyclePrepareDenialResourceContext,
+        ReviewLifecycleStatusReadResourceContext,
+    ):
         return None, resource.resource_type, str(resource.resource_id), "joint_lifecycle_control", str(resource.resource_id)
     if type(resource) is TaskImportBatchResourceContext:
         project_id, resource_id = str(resource.scope_project_id), str(resource.resource_id)

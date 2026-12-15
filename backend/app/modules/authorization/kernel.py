@@ -839,7 +839,10 @@ class AuthorizationService:
                 **checker_registry.checker_registry_grant_filters(action.action_id),
             }
         )
-        if action.action_id in {ActionId.OPERATIONS_SUBMISSION_GATE_REPAIR} | checker_retry.CHECKER_RETRY_ACTIONS | post_submit_deliveries.POST_SUBMIT_DELIVERY_MUTATION_ACTIONS | checker_models.MODEL_ADMIN_ACTIONS | artifact_operator.ARTIFACT_OPERATOR_ACTIONS:
+        if action.action_id in {
+            ActionId.REVIEW_LIFECYCLE_ACTIVATION_MANAGE,
+            ActionId.OPERATIONS_SUBMISSION_GATE_REPAIR,
+        } | checker_retry.CHECKER_RETRY_ACTIONS | post_submit_deliveries.POST_SUBMIT_DELIVERY_MUTATION_ACTIONS | checker_models.MODEL_ADMIN_ACTIONS | artifact_operator.ARTIFACT_OPERATOR_ACTIONS:
             grant_filters["allowed_roles"] = (AdminRole.OPERATOR,)
         matched = await self._admin.find_effective_grant(
             context.actor_profile_id,

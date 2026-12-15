@@ -25,7 +25,11 @@ from app.api.deps.api_controls import (
     enforce_authorization_read_rate_limit,
 )
 from app.api.deps.auth import bearer_scheme, get_application_auth_verifier, unauthorized
-from app.api.deps.authorization import resolve_authorization_actor
+from app.api.deps.authorization import (
+    _authorization_context,
+    get_authorization_actor,
+    resolve_authorization_actor,
+)
 from app.api.deps.rate_controls import get_rate_control_service
 from app.core.api_controls import (
     ApiErrorResponse,
@@ -35,7 +39,7 @@ from app.core.api_controls import (
 )
 from app.core.config import get_settings
 from app.core.identifiers import new_record_id
-from app.db.session import get_session_factory
+from app.db.session import get_db_session, get_session_factory
 from app.interfaces.auth import AuthVerificationError, AuthVerificationUnavailableError, AuthVerifier
 from app.modules.reviews.api.public import (
     AdminReviewQueuePage,
@@ -804,30 +808,6 @@ async def force_release_review_lease(
     return receipt
 
 
-async def _require_system_operator_grant(
-    session: AsyncSession,
-    *,
-    actor_profile_id: UUID,
-) -> UUID:
-    grant_id = await session.scalar(
-        text(
-            "SELECT id FROM public.admin_role_grants "
-            "WHERE target_actor_profile_id = :aid AND status = 'active' "
-            "AND role = 'operator' AND scope_type = 'system' "
-            "LIMIT 1"
-        ),
-        {"aid": str(actor_profile_id)},
-    )
-    if grant_id is None:
-        raise StructuredHTTPException(
-            status_code=403,
-            detail="forbidden",
-            error_code="forbidden",
-            error_message="Active system-scoped Operator authority is required.",
-        )
-    return UUID(str(grant_id))
-
-
 @router.get(
     "/operations/review-lifecycle",
     response_model=ReviewLifecycleStatusResponse,
@@ -835,14 +815,20 @@ async def _require_system_operator_grant(
     openapi_extra={"x-workstream-action-id": "review.lifecycle.activation.manage"},
 )
 async def get_review_lifecycle_status(
-    resolved=Depends(_authenticate_human),
+    request: Request,
+    resolved: Annotated[object, Depends(get_authorization_actor)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
 ):
     """Read current joint review lifecycle release-control phase and generation."""
-    actor_id = UUID(str(resolved.profile.id))
+    req_id, corr_id = (UUID(v) for v in request_ids(request))
+    context = _authorization_context(resolved, req_id, corr_id)
+    await session.rollback()
     try:
-        async with get_session_factory()() as session:
-            await _require_system_operator_grant(session, actor_profile_id=actor_id)
-            return await read_joint_lifecycle_status(session)
+        return await read_joint_lifecycle_status(
+            session,
+            context=context,
+            correlation_id=corr_id,
+        )
     except ReviewDomainError as exc:
         _raise_http(exc)
 
@@ -859,25 +845,23 @@ async def transition_review_lifecycle(
     response: Response,
     body: ReviewLifecycleTransitionRequest,
     idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
-    resolved=Depends(_authenticate_human),
+    resolved: Annotated[object, Depends(get_authorization_actor)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
 ):
     """Transition the joint review lifecycle controller under system Operator AUTH."""
     req_id, _ = (UUID(v) for v in request_ids(request))
-    actor_id = UUID(str(resolved.profile.id))
-    link_id = UUID(str(resolved.identity_link.id))
+    context = _authorization_context(resolved, req_id, idempotency_key)
+    await session.rollback()
     try:
-        async with get_session_factory()() as session, session.begin():
-            receipt, replayed = await transition_joint_lifecycle(
-                session,
-                actor_profile_id=actor_id,
-                identity_link_id=link_id,
-                request_id=req_id,
-                operation_id=idempotency_key,
-                expected_generation=body.expected_generation,
-                current_phase=body.current_phase,
-                target_phase=body.target_phase,
-                reason=body.reason,
-            )
+        receipt, replayed = await transition_joint_lifecycle(
+            session,
+            context=context,
+            operation_id=idempotency_key,
+            expected_generation=body.expected_generation,
+            current_phase=body.current_phase,
+            target_phase=body.target_phase,
+            reason=body.reason,
+        )
     except ReviewDomainError as exc:
         _raise_http(exc)
     response.status_code = 200 if replayed else 201

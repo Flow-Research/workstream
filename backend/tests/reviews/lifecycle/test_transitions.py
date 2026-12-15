@@ -224,7 +224,7 @@ async def test_public_review_lifecycle_api_denies_unauthenticated_and_non_system
     admin_access,
 ):
     from uuid import uuid4
-    from tests.authorization.admin_access.support import create_project
+    from tests.authorization.admin_access.support import authority_events, create_project
 
     access = admin_access
     client = access.signed.client
@@ -266,6 +266,159 @@ async def test_public_review_lifecycle_api_denies_unauthenticated_and_non_system
         )
         assert denied_post.status_code == 403
         assert denied_post.json()["error"]["code"] == "forbidden"
+
+    denied_events = await authority_events(
+        action="review.lifecycle.activation.manage",
+        event_type="SensitiveAuthorizationDenied",
+    )
+    assert len(denied_events) == 6
+    assert {e.actor_id for e in denied_events} == {
+        str(access.admin.id),
+        str(project_manager.id),
+        str(revoked_operator.id),
+    }
+
+
+async def test_public_review_lifecycle_api_denies_suspended_operator_with_audit(admin_access):
+    from uuid import uuid4
+    from tests.authorization.admin_access.support import authority_events
+
+    access = admin_access
+    client = access.signed.client
+    await access.signed.grant(access.admin, access.target, role="operator")
+    suspend = await client.post(
+        f"/api/v1/actors/{access.target.id}/suspend",
+        headers=access.admin.headers | {"Idempotency-Key": str(uuid4())},
+        json={"reason": "Suspended operator lifecycle test"},
+    )
+    assert suspend.status_code == 200, suspend.text
+    assert (
+        await client.get("/api/v1/operations/review-lifecycle", headers=access.target.headers)
+    ).status_code == 403
+    denied_post = await client.post(
+        "/api/v1/operations/review-lifecycle/transition",
+        headers=access.target.headers | {"Idempotency-Key": str(uuid4())},
+        json={
+            "expected_generation": 0,
+            "current_phase": "disabled",
+            "target_phase": "shadow",
+            "reason": "Suspended operator attempt",
+        },
+    )
+    assert denied_post.status_code == 403
+    events = await authority_events(
+        action="review.lifecycle.activation.manage",
+        event_type="SensitiveAuthorizationDenied",
+    )
+    assert len(events) == 2
+    assert all(e.denial_code == "actor_suspended" for e in events)
+
+
+async def test_public_review_lifecycle_api_allows_status_read_and_concurrent_replay(admin_access):
+    from uuid import uuid4
+    from tests.authorization.admin_access.support import authority_events
+
+    access = admin_access
+    client = access.signed.client
+    await access.signed.grant(access.admin, access.target, role="operator")
+    op = access.target
+
+    status_resp = await client.get("/api/v1/operations/review-lifecycle", headers=op.headers)
+    assert status_resp.status_code == 200, status_resp.text
+    assert status_resp.json()["phase"] == "disabled"
+    assert (
+        await authority_events(
+            action="review.lifecycle.activation.manage",
+            event_type="SensitiveAuthorizationAllowed",
+        )
+        == []
+    )
+
+    op_key = str(uuid4())
+    body = {
+        "expected_generation": 0,
+        "current_phase": "disabled",
+        "target_phase": "shadow",
+        "reason": "Concurrent replay drill",
+    }
+    r_a, r_b = await asyncio.gather(
+        client.post(
+            "/api/v1/operations/review-lifecycle/transition",
+            headers=op.headers | {"Idempotency-Key": op_key},
+            json=body,
+        ),
+        client.post(
+            "/api/v1/operations/review-lifecycle/transition",
+            headers=op.headers | {"Idempotency-Key": op_key},
+            json=body,
+        ),
+    )
+    assert {r_a.status_code, r_b.status_code} == {200, 201}, (r_a.text, r_b.text)
+    ja, jb = r_a.json(), r_b.json()
+    assert {ja["replayed"], jb["replayed"]} == {False, True}
+    assert ja["authorization_decision_event_id"] == jb["authorization_decision_event_id"]
+
+
+async def test_public_review_lifecycle_api_validation_revocation_and_cross_operator_conflict(
+    admin_access,
+):
+    from uuid import uuid4
+    from tests.authorization.admin_access.support import authority_events
+
+    access = admin_access
+    client = access.signed.client
+    grant_1 = await access.signed.grant(access.admin, access.target, role="operator")
+    op_2 = await access.signed.actor("second-operator", roles=("viewer",))
+    await access.signed.grant(access.admin, op_2, role="operator")
+
+    for invalid_body in (
+        {"expected_generation": 0, "current_phase": "disabled", "target_phase": "disabled", "reason": "x"},
+        {"expected_generation": 0, "current_phase": "shadow", "target_phase": "live", "reason": "x"},
+        {"expected_generation": 0, "current_phase": "disabled", "target_phase": "shadow", "reason": "   "},
+        {"expected_generation": 0, "current_phase": "disabled", "target_phase": "shadow", "reason": "a" * 513},
+    ):
+        resp = await client.post(
+            "/api/v1/operations/review-lifecycle/transition",
+            headers=access.target.headers | {"Idempotency-Key": str(uuid4())},
+            json=invalid_body,
+        )
+        assert resp.status_code == 422
+
+    op_key = str(uuid4())
+    valid_body = {
+        "expected_generation": 0,
+        "current_phase": "disabled",
+        "target_phase": "shadow",
+        "reason": "Cross-operator and post-revocation test",
+    }
+    first = await client.post(
+        "/api/v1/operations/review-lifecycle/transition",
+        headers=access.target.headers | {"Idempotency-Key": op_key},
+        json=valid_body,
+    )
+    assert first.status_code == 201
+
+    cross_op = await client.post(
+        "/api/v1/operations/review-lifecycle/transition",
+        headers=op_2.headers | {"Idempotency-Key": op_key},
+        json=valid_body,
+    )
+    assert cross_op.status_code == 409
+    assert cross_op.json()["error"]["code"] == "lifecycle_transition_conflict"
+
+    assert (await access.signed.revoke(access.admin, grant_1)).status_code == 200
+    after_revoke = await client.post(
+        "/api/v1/operations/review-lifecycle/transition",
+        headers=access.target.headers | {"Idempotency-Key": op_key},
+        json=valid_body,
+    )
+    assert after_revoke.status_code == 403
+    denied = await authority_events(
+        action="review.lifecycle.activation.manage",
+        event_type="SensitiveAuthorizationDenied",
+    )
+    assert len(denied) == 1
+    assert denied[0].actor_id == str(access.target.id)
 
 
 async def test_public_review_lifecycle_api_replay_conflict_and_stale_generation(admin_access):

@@ -1,4 +1,4 @@
-"""Built-binary wire, response and one-shot boundaries for nine ART routes."""
+"""Built-binary wire, response and one-shot boundaries for eight ART routes."""
 
 import json
 
@@ -138,7 +138,7 @@ def retry_args(*extra):
     )
 
 
-def test_exact_eight_read_routes_and_safe_text(cli):
+def test_exact_seven_read_routes_and_safe_text(cli):
     cases = (
         (
             ("bindings", "task", TASK),

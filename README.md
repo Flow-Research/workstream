@@ -112,18 +112,21 @@ Alembic migrations, `134` Go CLI commands, `134` MCP tools).
 - External Flow Identity OIDC verification, actor profiles, independent
   `submitter`/`reviewer` project grants, and scoped system roles.
 - Project creation, guide upload authorizations, consolidated `/setup`
-  (`manager_authored`; hosted live-AI `assistant` setup remains a release gate),
-  separate human PRE/POST image selection (`min=1, max=1`), policy locking, and
-  runner-cache/`requirement_id` validation.
+  (`manager_authored` AND live-AI `assistant` — proven `2026-12-15` on hosted
+  AWS with 4 metered OpenRouter `openai/gpt-5.6-luna` calls via
+  `workstream-model-proxy-1`), separate human PRE/POST image selection
+  (`min=1, max=1`), policy locking, and runner-cache/`requirement_id`
+  validation.
 - Single and JSON bulk task creation, unified `publish`, immediate `claim`
   (`ready -> in_progress`), voluntary `skip`, and `assignment_id`-scoped status
   reads.
 - Single-request raw-ZIP submission (API/CLI) and 500 MiB single-use Workstream
   upload authorizations (`POST /api/v1/tasks/{task_id}/submission-upload-authorizations`
   returning an upload token for `POST /api/v1/tasks/{task_id}/submissions`, with
-  Workstream owning storage), Smol microVM PRE/POST execution, OpenRouter model
-  proxy POST evaluation, and Operator failure retry / uncertain-delivery
-  reconciliation.
+  Workstream owning storage), 3-node KVM Smol microVM PRE/POST runner pool
+  (balanced rendezvous placement + live 1-node outage failover proven
+  `2026-12-15` on hosted AWS), OpenRouter model proxy POST evaluation, and
+  Operator failure retry / uncertain-delivery reconciliation.
 - **Both `ReviewPolicy` branches live and proven on hosted AWS:**
   `human_review_required=false` automatic acceptance AND
   `human_review_required=true` full human review (queue leasing, packet
@@ -156,11 +159,10 @@ Alembic migrations, `134` Go CLI commands, `134` MCP tools).
 MCP Server; web frontend is deferred beyond v0.1):**
 
 - Live-mode Paystack payout qualification and Finance CLI/MCP exposure.
-- Public Operator API for `joint_lifecycle_release_control` (`#580`).
+- Hosted GHCR rollout of the merged `#580` public Operator
+  `joint_lifecycle_release_control` API, CLI, and MCP tools.
 - Independent human approval and public GitHub Releases binary publication for
   the Go CLI (`#562`).
-- Hosted qualification of live-AI `mode: "assistant"` guide setup and
-  multi-node runner scaling.
 
 See [v0.1 Roadmap And Capability Status](docs/roadmap_status.md) for the
 complete capability scoreboard and release gates.

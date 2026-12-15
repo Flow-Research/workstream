@@ -20,7 +20,7 @@ Generated directly from the `workstream` CLI binary (`134` commands) and validat
 - [`workstream login`](#workstream-login) (1 command)
 - [`workstream logout`](#workstream-logout) (1 command)
 - [`workstream me`](#workstream-me) (4 commands)
-- [`workstream operations`](#workstream-operations) (19 commands)
+- [`workstream operations`](#workstream-operations) (20 commands)
 - [`workstream profile`](#workstream-profile) (1 command)
 - [`workstream project`](#workstream-project) (66 commands)
 - [`workstream review`](#workstream-review) (9 commands)

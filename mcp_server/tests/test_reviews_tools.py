@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 
-import httpx
+import httpx2 as httpx
 import pytest
 
 from workstream_mcp.config import Settings
@@ -258,3 +258,123 @@ async def test_operations_review_lifecycle_get_and_transition():
         {**tr_args, "reason": "   "},
     )
     assert blank_reason.is_error
+
+    gen_zero_non_disabled = await reviews.invoke(
+        gw,
+        "workstream_operations_review_lifecycle_transition",
+        "Bearer tok",
+        None,
+        {**tr_args, "expected_generation": 0, "current_phase": "shadow", "target_phase": "live"},
+    )
+    assert gen_zero_non_disabled.is_error
+
+    gen_overflow = await reviews.invoke(
+        gw,
+        "workstream_operations_review_lifecycle_transition",
+        "Bearer tok",
+        None,
+        {**tr_args, "expected_generation": 9_223_372_036_854_775_807},
+    )
+    assert gen_overflow.is_error
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("status_code", "error_code"),
+    [
+        (403, "forbidden"),
+        (409, "lifecycle_transition_conflict"),
+        (409, "lifecycle_transition_unavailable"),
+        (503, "lifecycle_unavailable"),
+        (503, "auth_unavailable"),
+    ],
+)
+async def test_operations_review_lifecycle_error_codes_pass_through(
+    status_code: int, error_code: str
+):
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            status_code,
+            json={
+                "error": {
+                    "code": error_code,
+                    "message": "failed",
+                    "retryable": status_code == 503,
+                }
+            },
+        )
+
+    gw = _gateway_with_transport(handler)
+    res = await reviews.invoke(
+        gw,
+        "workstream_operations_review_lifecycle_transition",
+        "Bearer tok",
+        None,
+        {
+            "idempotency_key": IDEM_KEY,
+            "expected_generation": 0,
+            "current_phase": "disabled",
+            "target_phase": "shadow",
+            "reason": "Error pass-through check",
+        },
+    )
+    assert res.is_error
+    assert res.structured_content["error"] == "workstream_request_failed"
+    assert res.structured_content["code"] == error_code
+
+
+@pytest.mark.anyio
+async def test_operations_review_lifecycle_mutation_timeout_and_response_mismatch():
+    def timeout_handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    gw_timeout = _gateway_with_transport(timeout_handler)
+    res = await reviews.invoke(
+        gw_timeout,
+        "workstream_operations_review_lifecycle_transition",
+        "Bearer tok",
+        None,
+        {
+            "idempotency_key": IDEM_KEY,
+            "expected_generation": 0,
+            "current_phase": "disabled",
+            "target_phase": "shadow",
+            "reason": "Timeout uncertainty check",
+        },
+    )
+    assert res.is_error
+    assert res.structured_content["error"] == "workstream_execution_uncertain"
+    assert res.structured_content["retryable"] is False
+
+    def mismatch_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            201,
+            json={
+                "operation_id": FINDING_ID,
+                "singleton_id": PROJECT_ID,
+                "previous_phase": "disabled",
+                "phase": "shadow",
+                "generation": 1,
+                "new_effects_enabled": False,
+                "authorization_decision_event_id": PACKET_ID,
+                "created_at": "2026-12-15T00:00:01Z",
+                "replayed": False,
+            },
+        )
+
+    gw_mismatch = _gateway_with_transport(mismatch_handler)
+    bad = await reviews.invoke(
+        gw_mismatch,
+        "workstream_operations_review_lifecycle_transition",
+        "Bearer tok",
+        None,
+        {
+            "idempotency_key": IDEM_KEY,
+            "expected_generation": 0,
+            "current_phase": "disabled",
+            "target_phase": "shadow",
+            "reason": "Mismatch check",
+        },
+    )
+    assert bad.is_error
+    assert bad.structured_content["error"] == "invalid_api_response"

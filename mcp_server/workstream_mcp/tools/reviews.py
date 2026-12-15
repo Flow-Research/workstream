@@ -188,6 +188,7 @@ REVIEW_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
             "expected_generation": {
                 "type": "integer",
                 "minimum": 0,
+                "maximum": 9_223_372_036_854_775_806,
                 "description": (
                     "Observed generation from workstream_operations_review_lifecycle_get."
                 ),

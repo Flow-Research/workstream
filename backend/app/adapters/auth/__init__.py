@@ -576,34 +576,6 @@ def lifecycle_transition_authorization(session: AsyncSession, context):
     return LifecycleAuthorizationAdapter(session, context)
 
 
-def human_lifecycle_transition_authorization(
-    session: AsyncSession,
-    *,
-    actor_profile_id: UUID,
-    identity_link_id: UUID,
-    request_id: UUID,
-    correlation_id: UUID,
-):
-    """Compose active human system-Operator lifecycle authority behind the AUTH adapter."""
-    from app.modules.authorization.runtime import (
-        ActorKind,
-        ActorStatus,
-        HumanAuthorizationContext,
-        IdentityLinkStatus,
-    )
-
-    context = HumanAuthorizationContext(
-        actor_profile_id=actor_profile_id,
-        identity_link_id=identity_link_id,
-        actor_kind=ActorKind.HUMAN,
-        actor_status=ActorStatus.ACTIVE,
-        identity_link_status=IdentityLinkStatus.ACTIVE,
-        request_id=request_id,
-        correlation_id=correlation_id,
-    )
-    return lifecycle_transition_authorization(session, context)
-
-
 def authorization_boundary_errors():
     """Return typed AUTH denial and unavailability exception tuples."""
     from app.modules.authorization.api import (

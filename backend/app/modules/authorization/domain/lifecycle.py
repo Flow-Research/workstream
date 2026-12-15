@@ -29,6 +29,31 @@ class ReviewLifecycleActivationContract(BaseModel):
         return self
 
 
+class ReviewLifecyclePrepareDenialResourceContext(BaseModel):
+    """Bind a prepare-time denial to the exact lifecycle command without observations."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True, revalidate_instances="always")
+    action_id: Literal[ActionId.REVIEW_LIFECYCLE_ACTIVATION_MANAGE] = ACTION
+    resource_type: Literal["joint_lifecycle_control"] = "joint_lifecycle_control"
+    resource_id: UUID
+    command: LifecycleTransitionCommand
+
+    @model_validator(mode="after")
+    def exact_identity(self):
+        if self.resource_id != self.command.singleton_id:
+            raise ValueError("lifecycle denial resource mismatch")
+        return self
+
+
+class ReviewLifecycleStatusReadResourceContext(BaseModel):
+    """Closed system-Operator status read context; grants no transition authority."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True, revalidate_instances="always")
+    action_id: Literal[ActionId.REVIEW_LIFECYCLE_ACTIVATION_MANAGE] = ACTION
+    resource_type: Literal["joint_lifecycle_control"] = "joint_lifecycle_control"
+    resource_id: UUID
+
+
 def parse_lifecycle_prepare(action, caller_input, scope, context):
     """Close all request selectors over the authenticated human and system scope."""
     if action != ACTION:
@@ -53,3 +78,12 @@ def lifecycle_matches(binding, resource):
         return True
     checked = ReviewLifecycleActivationContract.model_validate(resource.model_dump(), strict=True)
     return binding == checked.facts.command
+
+
+def lifecycle_denial_matches(binding, resource) -> bool:
+    """Verify prepare-time denial facts match the bound lifecycle command."""
+    return (
+        type(resource) is ReviewLifecyclePrepareDenialResourceContext
+        and binding is not None
+        and binding == resource.command
+    )
