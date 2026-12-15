@@ -17,4 +17,4 @@ proposes checks from the guide and examples, never executable image selections.
 Engineering builds project-owned images and an authorized manager binds their
 exact registered identities and configuration. Shared execution belongs to
 [`external_checkers/`](../external_checkers/README.md); deployed authentication
-uses [Flow Identity](../deploy/identity/README.md).
+uses [Flow Identity](https://github.com/Flow-Research/flow-identity/blob/main/keycloak/README.md).

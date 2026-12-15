@@ -64,29 +64,32 @@ change, evidence, review, a pull request, and an explicit human merge decision.
 GitHub permissions and branch protection govern repository authority. That
 repository process is separate from every product lifecycle below.
 
-The canonical v0.1 scope remains narrower. The sequence below describes the
-human-review branch. Project configuration uses one existing
-ReviewPolicy boolean, `human_review_required`, default true. False permits
-authorized automated FinalAcceptance and submitter contribution after required
-post-submit checks pass, without human admission, a synthetic Review or a
-reviewer contribution. Its source/authority/CON design is defined in the
-[shared acceptance contract](spec_review_lifecycle.md#finalacceptance);
-REV-04C supplies its FinalAcceptance/TASK/CON transaction participant,
-and ARCH-04E2-B binds actual routing authority, immutable evidence and complete
-atomic outcomes under currentness custody. B8 supplies completion delivery;
-selected request/completion handlers are registered. ARCH-02I-B exposes public
-ZIP preparation and admission-backed initial/checker-remediation Submission
-creation in OpenAPI. A complete false-policy guide requires explicit approved
-PRE and POST image selections, including intentional empty lists, and the
-existing shared-acceptance guards. New false/pass effects still require a live REV
-generation; a pre-effect non-live refusal rolls back and uses bounded retry.
-The bounded local public API and Celery service drill starts from public guide inputs
-with recorded inference; this does not establish hosted deployment.
-This amendment does not enable raw checker results to create acceptance or
-change the existing human branch's implementation contract.
-The ReviewPolicy field `requires_second_review` is fixed to `false` in v0.1.
-Typed policy contracts and PostgreSQL enforce that invariant; no second-review
-or adjudication lifecycle is implied.
+The canonical v0.1 scope supports both locked `ReviewPolicy` branches under
+`human_review_required` (default `true`):
+
+- When `human_review_required=true`, passing required post-submit checks admits
+  the immutable `Submission` into the human review queue for leased packet
+  inspection, canonical `accept` / `needs_revision` / `reject` decisions,
+  reviewer `completed_review` contributions, and shared `FinalAcceptance` on
+  `accept`.
+- When `human_review_required=false`, passing required post-submit checks
+  invokes the same
+  [shared acceptance contract](spec_review_lifecycle.md#finalacceptance)
+  directly, committing `FinalAcceptance`, submitter `ContributionRecord`, and
+  applicable awards atomically with no fabricated `Review` or reviewer
+  contribution.
+
+Submission entry uses single-request raw-ZIP upload
+(`POST /api/v1/tasks/{task_id}/submissions`, plus single-use 500 MiB upload
+authorizations for MCP). Guide policy approval requires **exactly one**
+registered project PRE image (`min=1, max=1`) and **exactly one** registered
+project POST image (`min=1, max=1`), separate from Workstream's default PRE
+intake, with fail-closed runner-cache and `requirement_id` validation. Both
+policy branches are implemented and proven live on hosted AWS under an
+Operator-authorized `live` `joint_lifecycle_release_control` generation; see the
+[capability ledger](roadmap_status.md). Raw checker results never confer
+acceptance authority. The `ReviewPolicy` field `requires_second_review` is fixed
+to `false` in v0.1; second-review and adjudication remain deferred.
 
 ```text
 Project guide
@@ -132,19 +135,20 @@ Workstream is source-agnostic, but v0.1 does not include external source adapter
 
 Allowed v0.1 intake:
 
-- manual task creation
-- controlled markdown import
-- controlled CSV import
+- manual single-task creation (`POST /api/v1/projects/{project_id}/tasks`)
+- inline JSON bulk task import (`1..500` tasks per batch, with optional local
+  CLI CSV-to-JSON conversion)
 
-Every imported or manually created task still normalizes into the same Workstream task contract.
+Every imported or manually created task normalizes into the same Workstream
+task contract and transitions `draft -> ready` via unified `publish`.
 
 ### Three Gates
 
 Workstream uses three separate quality gates:
 
 1. Project activation gate
-2. Task screening gate
-3. Submission quality gate
+2. Task publish gate (locking active guide and approved policies)
+3. Submission quality gate (PRE intake + POST evaluation)
 
 ### Authorization Boundary
 

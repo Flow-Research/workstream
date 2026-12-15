@@ -163,20 +163,19 @@ not secret values. Select real Flow issuer, audience, JWKS and algorithm values.
 The release profile uses `WORKSTREAM_AUTH_PROVIDER=flow`; local Flow-HMAC and
 development authentication are absent.
 
-For invite-only accounts, the managed Flow Identity provider (`Flow-Research/flow-identity`)
-uses stock Keycloak browser login and OAuth. Set the `FLOW_IDENTITY_*` values and
-pin the backend to `https://IDENTITY_HOST/realms/flow`, audience `workstream-api`,
-RS256 and that realm's JWKS endpoint. The provider uses its own database and role;
-its credentials are never mounted into the API or workers. Follow the provider
-guide for offline first-administrator bootstrap and participant provisioning.
-
-The issuer port stays on loopback. The [Caddy ingress](public.Caddyfile) exposes
-realm login, assets and the authenticated administration console on the fixed
-identity hostname. Health, metrics and dynamic registration remain hidden. Confirm real login and token validation before switching the backend.
-An issuer administrator receives no Workstream administrative grant. Preserve
-retained actor links and records during any non-disposable cutover; never
-substitute identities by matching email. Explicitly authorized development
-resets use fresh actors and the existing guarded Workstream bootstrap.
+For invite-only accounts, the standalone Flow Identity deployment
+(`Flow-Research/flow-identity`) runs Keycloak separately from this Compose stack.
+Pin the backend to `https://IDENTITY_HOST/realms/flow`, audience `workstream-api`,
+RS256, and that realm's JWKS endpoint. Follow the
+[Flow Identity guide](https://github.com/Flow-Research/flow-identity/blob/main/keycloak/README.md)
+for issuer deployment, offline first-administrator bootstrap, and participant
+provisioning. The [Caddy ingress](public.Caddyfile) in this repository handles
+Workstream API and MCP traffic only. Confirm real login and token validation
+before switching the backend. An issuer administrator receives no Workstream
+administrative grant. Preserve retained actor links and records during any
+non-disposable cutover; never substitute identities by matching email.
+Explicitly authorized development resets use fresh actors and the existing
+guarded Workstream bootstrap.
 
 Create each secret named by a nonempty configured path as a one-value regular
 file. Make it owned by the runtime UID/GID with mode `0400`. The explicit role loader gives the
@@ -187,12 +186,13 @@ gets the database and broker. For read-only GitHub forge facts, optionally set
 Leave all three blank when unused. The private file contains the complete PEM,
 including its newlines, with the same runtime ownership and `0400` mode.
 The checked release command selects `compose.github.yml` only for this pair.
-Only the outbox worker receives the mounted key and App settings; API/migrations,
-Beat, parser and model proxy receive none. Preflight reads file
-metadata only; the worker loader sets the adapter's existing private-key variable
-without evaluating or logging its contents. Never put a raw private key in the
-release environment. Follow the
-[GitHub App instructions](../../examples/garden/github-app.md) for read-only permissions.
+Only `guide-setup-worker` receives the mounted key and App settings;
+API/migrations, other workers, Beat, parser, and model proxy receive none.
+Preflight reads file metadata only; the worker loader sets the adapter's
+existing private-key variable without evaluating or logging its contents. Never
+put a raw private key in the release environment. Follow the
+[GitHub App instructions](../../examples/garden/github-app.md) for read-only
+permissions.
 
 `WORKSTREAM_MODEL_PROXY_ENABLED=true` starts one
 trusted model-proxy process independently of the setup runtime. Only that process
@@ -239,9 +239,10 @@ same release. The parser receives only its fixed socket selector. The example
 selects `openai_agents_sdk` through OpenRouter with
 `openai/gpt-5.6-terra`; changing a trusted selector requires another reviewed
 release and never changes retained attempt evidence.
-To select `omnicore_agent`, publish and choose the `omnicore` worker image digest,
-retain the separate `agents` proxy digest, and retain OpenRouter with
-`chat_completions`; ordinary model identity remains a reviewed release choice.
+The unified backend release image (`Dockerfile.release`) packages both the
+`agents` and `omnicore` extras in one digest-pinned `WORKSTREAM_BACKEND_IMAGE`.
+Selecting `omnicore_agent` uses that same pinned backend digest with OpenRouter
+and `chat_completions`; ordinary model identity remains a reviewed release choice.
 OpenRouter models with a colon routing suffix and
 `openrouter/*` router identities are rejected.
 
@@ -262,8 +263,9 @@ The hosted profile uses `WORKSTREAM_ARTIFACT_S3_CREDENTIAL_MODE=aws_access_key`.
 Set `WORKSTREAM_ARTIFACT_S3_RUNTIME_USER_ARN` to the dedicated IAM user and
 `WORKSTREAM_ARTIFACT_S3_DIRECT_USER_CREDENTIAL_HOST_FILE` to its private JSON
 credential file. Compose mounts it read-only at
-`/run/workstream-artifact-credentials/aws-access-key.json` only in API, general
-worker, exclusive finalization worker and model-proxy. Set
+`/run/workstream-artifact-credentials/aws-access-key.json` only in `api`,
+`guide-setup-worker`, `submission-evaluation-worker`, `platform-ops-worker`,
+and `model-proxy`. Set
 `WORKSTREAM_ARTIFACT_S3_CLEANUP_USER_ARN` and
 `WORKSTREAM_ARTIFACT_S3_CLEANUP_USER_CREDENTIAL_HOST_FILE` to the separately
 authorized deletion identity. Only the exclusive source-cleanup worker receives
@@ -306,22 +308,25 @@ template intentionally contains sentinels rather than guessed values. Static
 preflight rejects missing or malformed objects and requires the cleanup
 profile's `upload_principal` to equal the runtime upload ARN. Full preflight,
 every `up`, and reboot reconciliation then run the canonical strict profile
-validators from the pinned backend image before activating services. The
-guide compilation, project control, artifact work, outbox scanning, POST delivery,
-submission finalization, and source cleanup each have one dedicated prefork
-worker consuming exactly one named queue. Beat always
-receives the required cleanup profile, so the cleanup schedule cannot disappear
-because of an omitted setting.
+validators from the pinned backend image before activating services. The core
+stack runs four purpose-named prefork workers (`guide-setup-worker`,
+`submission-evaluation-worker`, `platform-ops-worker`, and
+`submission-source-cleanup-worker`), plus optional overlays for
+`compose.finance.yml` (`finance-worker`) and
+`compose.submission-feedback-email.yml`. Beat always receives the required
+cleanup profile, so the cleanup schedule cannot disappear because of an omitted
+setting.
 
 Set the PRE window in `WORKSTREAM_SUBMISSION_EXECUTION_PROFILE` at
 `runtime.aggregate_deadline_ms`. Use `300000` for five minutes and bind the same
 approved runtime profile and digest on the runner. Keep `upload_total_seconds`
 and `upload_idle_seconds` separately configured. The CLI allows 360 seconds for
-response headers and 660 seconds overall. The MCP submission tool allows 660
-seconds overall and the hosted `/mcp` proxy allows 675 seconds for headers.
-Guide transfers retain their own deadlines. If a later deployment extends the
-upload or PRE window beyond these client budgets, adjust and qualify the matching
-submission client and proxy limits together.
+response headers and 660 seconds overall. MCP submission uses metadata-only
+`workstream_submission_upload_authorize` calls followed by direct HTTPS ZIP
+streaming to the API, while the hosted `/mcp` proxy allows 675 seconds for
+long-running tool headers. Guide transfers retain their own deadlines. If a
+later deployment extends the upload or PRE window beyond these client budgets,
+adjust and qualify the matching submission client and proxy limits together.
 
 `WORKSTREAM_ARTIFACT_PREPARATION_TOTAL_DEADLINE_SECONDS` explicitly carries the
 existing ART processing deadline to every backend role. The
@@ -527,8 +532,8 @@ sudo systemctl status workstream-hosted.service
 ```
 
 The unit runs exactly `compose.py --env-file /etc/workstream/release.env resume`
-after Docker and network startup. This reconciles optional local data and identity
-services and waits for the enabled model proxy. It requires configured remote
+after Docker and network startup. This reconciles optional local data services
+and waits for the enabled model proxy. It requires configured remote
 runner and intake readiness before reconciling API, workers and scheduler. MCP is held
 out of the API health wait, then recreated against the current API namespace and
 verified. Each attempt has management
@@ -646,14 +651,11 @@ Do not repair product rows directly. Record provider backup IDs, restore target,
 source/image/config identities, timestamps and bounded results without document
 bytes, tokens, connection URLs or credentials.
 
-Audit validation uses function-local search paths after
-`0060_audit_restore_path`, so PostgreSQL's empty restore search path does not
-prevent loading retained audit facts. Take a fresh backup after applying this
-migration. Earlier archives retain their earlier function definitions and need
-an operator-reviewed schema correction on the isolated restore target before
-data loading; the two-function correction is defined by
-[the v0.1 baseline migration](../../backend/alembic/versions/0001_v01_baseline.py).
-Do not disable validation or edit retained rows to force a restore to finish.
+Audit validation uses function-local search paths built into
+[the v0.1 baseline migration](../../backend/alembic/versions/0001_v01_baseline.py),
+so PostgreSQL's empty restore search path does not prevent loading retained
+audit facts. Do not disable validation or edit retained rows to force a restore
+to finish.
 
 Run the selected provider's documented backup and restore operations for the
 actual deployment. Record the exact commands or API operations, provider backup
@@ -740,5 +742,8 @@ cd /opt/workstream/source && git fetch origin main && git checkout --detach orig
 `rollout.py` pulls only the exact immutable `@sha256:...` GHCR image digests,
 backs up `/etc/workstream/release.env`, atomically updates only active image
 digest lines, runs `compose.py migrate -> stop -> up --detach --wait`, and
-verifies `GET /api/v1/health` — automatically restoring the backup and running
-`compose.py resume` if migration, startup, or healthcheck fails.
+verifies `GET /api/v1/health`. If failure occurs **before** migrations succeed,
+it automatically restores the backup and runs `compose.py resume`. Because
+database migrations are forward-only, once `migrate` has succeeded `rollout.py`
+does **not** automatically roll back to older images unless
+`--allow-post-migration-rollback` is explicitly passed.

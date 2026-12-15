@@ -5,60 +5,80 @@ This index lists the main Workstream documents. Start with the
 
 ## Start Here
 
-- [Protocol and Implementation](protocol-and-implementation.md)
-- [Developer Setup](engineering/developer-setup.md)
-- [Workstream Technical Reference](workstream_reference.md)
-- [Contribution Guide](../CONTRIBUTING.md)
+- [README](../README.md)
 - [v0.1 Roadmap And Capability Status](roadmap_status.md)
-- [Product Principles](product_principles.md)
-- [Product Brief](product_brief.md)
-- [Architecture Lockdown](architecture_lockdown.md)
-- [System Architecture](architecture_system_architecture.md)
+- [Protocol And Implementation](protocol-and-implementation.md)
+- [Workstream Technical Reference](workstream_reference.md)
+- [Developer Setup](engineering/developer-setup.md)
+- [Contribution Guide](../CONTRIBUTING.md)
 - [Glossary](glossary.md)
 
-## Product And Operations Documentation
+## Product
 
 - [Product Principles](product_principles.md)
 - [Product Brief](product_brief.md)
 - [First User Flows](product_first_user_flows.md)
-- [Architecture Diagrams](diagrams/README.md)
+- [Process Pattern Baseline](process_pattern_baseline.md)
+- [Risk Register](risk_register.md)
+
+## Architecture & Specifications
+
+- [Architecture Lockdown](architecture_lockdown.md)
 - [System Architecture](architecture_system_architecture.md)
+- [Architecture Diagrams](diagrams/README.md)
 - [Data Model](architecture_data_model.md)
 - [Lifecycle State Machine](architecture_lifecycle_state_machine.md)
-- [Project Guides and Policy Approval](spec_project_guides.md)
-- [Tasks and Assignments](spec_task_assignment.md)
 - [Checker Framework](architecture_checker_framework.md)
-- [Operator Workflow](operations_operator_workflow.md)
-- [Project Operating Manual](operations_project_operating_manual.md)
-- [Queue Policy](operations_queue_policy.md)
-- [Workspace And Packet Convention](operations_workspace_packet_convention.md)
-- [Reviewer Workflow](operations_reviewer_workflow.md)
-- [Revision Replay](operations_revision_replay.md)
+- [Project Guides And Policy Approval](spec_project_guides.md)
+- [Tasks And Assignments](spec_task_assignment.md)
+- [Single-Request Submission Execution](spec_submission_execution.md)
+- [MCP Submission Upload Authorization](spec_mcp_submission_upload.md)
 - [Review And Revision Lifecycle](spec_review_lifecycle.md)
-- [Roles And Permissions](operations_roles_permissions.md)
 - [Authorization Service](spec_authorization_service.md)
 - [Immutable Artifact Storage](spec_artifact_storage_service.md)
 - [Contribution And Compensation](spec_contribution_compensation.md)
+
+## Operations & Runbooks
+
+- [Project Operating Manual](operations_project_operating_manual.md)
+- [Checker Setup Guide](operations_checker_setup_guide.md)
+- [Checker Model Operations](operations_checker_models.md)
+- [Operator Workflow](operations_operator_workflow.md)
+- [Reviewer Workflow](operations_reviewer_workflow.md)
+- [Revision Replay](operations_revision_replay.md)
+- [Queue Policy](operations_queue_policy.md)
+- [Workspace And Packet Convention](operations_workspace_packet_convention.md)
+- [Roles And Permissions](operations_roles_permissions.md)
 - [Authorization Operations](operations_authorization_service.md)
 - [Compensation And Reputation](operations_payment_reputation.md)
-- [Risk Register](risk_register.md)
-- [Process Pattern Baseline](process_pattern_baseline.md)
-- [Glossary](glossary.md)
+- [Artifact Storage Operations](operations_artifact_storage.md)
+- [AWS S3 Credentials](operations_aws_s3_credentials.md)
+- [Backend Testing Operations](operations_backend_testing.md)
 
-## Engineering and deployment
+## CLI, MCP & Deployment
 
-- [Hosted deployment](../deploy/hosted/README.md)
-- [Flow Identity accounts, API login and OAuth](../deploy/identity/README.md)
-- [MCP server](../mcp_server/README.md) and [CLI](../cli/README.md)
-- [Architecture boundary enforcement](engineering/repository_architecture_boundaries.md)
-- [Guide checker specifications](engineering/guide-checker-specification.md)
-- [Checker image development](engineering/checker-images.md)
+- [CLI Command Reference](cli_command_reference.md) (`133` commands)
+- [CLI Guide](../cli/README.md) and [CLI Terminal Experience Design](design/cli-terminal-experience.md)
+- [MCP Server Guide](../mcp_server/README.md) (`132` flattened tools)
+- [External Checkers & Smol Runner](../external_checkers/README.md)
+- [Hosted Deployment Runbook](../deploy/hosted/README.md)
+- [Hosted Operations Runbook](../deploy/hosted/OPERATIONS_RUNBOOK.md)
+- [Hosted Public Access Guide](../deploy/hosted/PUBLIC_ACCESS.md)
+- [Flow Identity Accounts, API Login & OAuth (external repo)](https://github.com/Flow-Research/flow-identity/blob/main/keycloak/README.md)
+
+## Engineering
+
+- [Architecture Boundary Enforcement](engineering/repository_architecture_boundaries.md)
+- [Authorization Activation Custody](engineering/authorization_activation_custody.md)
+- [Review Authorization Action Custody](engineering/review_authorization_action_custody.md)
+- [Guide Checker Specifications](engineering/guide-checker-specification.md)
+- [Checker Image Development](engineering/checker-images.md)
 - [Observability](engineering/observability.md)
-- [External API qualification](engineering/external-api-drill.md)
-- [CLI release qualification](engineering/cli-release.md)
-- [Local environment](engineering/local-pilot.md) and [agent loop](engineering/local-agent-loop.md)
-- [Engineering records](engineering/commitrail.md)
-- [Reviewer selection](../.ci/reviewer-evidence/REVIEWER_MATRIX.md)
+- [External API Qualification](engineering/external-api-drill.md) and [Findings](engineering/external-api-drill-findings.md)
+- [CLI Release Qualification](engineering/cli-release.md)
+- [Local Environment](engineering/local-pilot.md) and [Local Agent Loop](engineering/local-agent-loop.md)
+- [Engineering Records (Commitrail)](engineering/commitrail.md)
+- [Reviewer Selection Matrix](../.ci/reviewer-evidence/REVIEWER_MATRIX.md)
 
 ## Templates
 
@@ -69,6 +89,7 @@ This index lists the main Workstream documents. Start with the
 - [Review Readiness Evidence Template](template_preflight_evidence.md)
 - [Submission Packet Template](template_submission_packet.md)
 - [Review Packet Template](template_review_packet.md)
+- [Revision Replay Template](template_revision_replay.md)
 - [Task Status Template](template_task_status.md)
 - [Prior Feedback Checklist Template](template_prior_feedback_checklist.md)
 
@@ -91,7 +112,7 @@ This index lists the main Workstream documents. Start with the
 - [ADR 0015: Project Contributor Roles Are Independent](decision_0015_project_contributor_roles_are_independent.md)
 - [ADR 0016: Contribution Recognition Precedes External Fulfillment](decision_0016_contribution_compensation_boundary.md)
 
-## Historical sources
+## Historical Sources
 
 Superseded implementation plans and drill reports are available through
 [Git history](historical_planning.md), not maintained as parallel specifications.

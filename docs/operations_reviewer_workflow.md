@@ -2,9 +2,11 @@
 
 ## Status
 
-This is the planned v0.1 operating contract. Reviewer routes and jobs remain
-unavailable until their hidden REV behavior, exact AUTH activation, and the
-REV-13 joint release complete. `spec_review_lifecycle.md` is normative.
+This is the live v0.1 human-review operating contract, implemented across the
+backend API (`11` `/api/v1/reviews/*` and review-chain routes), durable Celery
+workers, Go CLI (`12` review commands), and MCP (`8` review tools), and proven
+end-to-end on hosted AWS. `spec_review_lifecycle.md` is normative; see the
+[capability ledger](roadmap_status.md) for overall v0.1 status.
 
 ## Reviewer Job
 
@@ -62,9 +64,12 @@ TaskAssignment active, creates no FinalAcceptance, and creates no submitter
 contribution.
 
 `reject` means the work is not reasonably salvageable or violates the governing
-contract. It requires a bounded human reason, blocks the same-task assignment,
-sets the task to `rejected`, and creates no FinalAcceptance or submitter
-contribution.
+contract. It requires a bounded human reason, records
+`submissions.attempt_status = 'rejected'`, closes the assignment as
+`task_assignments.status = 'review_rejected'`, returns the task to `ready`
+(`assigned_to = NULL`) for re-claim, and creates no `FinalAcceptance` or
+submitter contribution (while still recording the reviewer's `completed_review`
+contribution).
 
 ## Findings
 

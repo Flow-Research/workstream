@@ -78,11 +78,10 @@ Canonical request actor and identity-link facts used by AUTH after external toke
 verification. Product authority comes from current Workstream grants. The removed
 token-role `ActorContext` has no runtime replacement or compatibility projection.
 
-## ActorIdentity
+## ActorIdentity (Historical Pre-v0.1 Reference)
 
-Legacy registry record for a verified Flow actor. WS-AUTH-001 classifies each
-row before migrating safe UUID actor identifiers into canonical
-`ActorProfile.id` plus a new `ActorIdentityLink`. It is not a grant or
+Legacy pre-v0.1 registry record name superseded by the squashed v0.1 baseline's
+canonical `ActorProfile` and `ActorIdentityLink` records. It is not a grant or
 Workstream-owned authentication.
 
 ## ActorProfile
@@ -101,13 +100,14 @@ actor IDs or grants.
 The active-or-revoked link between one canonical issuer/opaque subject and one
 ActorProfile. Raw tokens, provider credentials, and full claims are not stored.
 
-## SubmissionBundlePreparation
+## SubmissionBundlePreparation (Historical / Superseded)
 
-The bounded process-local operation that receives one contributor outer ZIP,
-inspects and checks its internal tree in private scratch, and hands passing bytes
-once to immutable artifact admission. It is not durable candidate storage, a
-Submission, or review authority; process loss before durable intent requires
-reupload.
+Superseded pre-cutover term from the removed two-step admission-backed upload
+flow. Current v0.1 submission execution uses single-request raw-ZIP submission
+(`POST /api/v1/tasks/{task_id}/submissions`) and single-use 500 MiB upload
+authorizations for MCP (`spec_submission_execution.md`,
+`spec_mcp_submission_upload.md`). Retained historical preparation evidence is
+never deleted.
 
 ## ArtifactContent
 
@@ -115,14 +115,13 @@ Workstream's provider-neutral immutable content identity: server-computed
 SHA-256, byte count, and bounded media metadata. Opaque provider identifiers and
 protocol observations are replica details, not this record's identity.
 
-## SubmissionBundleAdmission
+## SubmissionBundleAdmission (Historical / Superseded)
 
-The capacity-charged verified result of one passing submission-bundle
-preparation. Its closed lifecycle is `ready -> consumed|stale`. A ready admission
-may remain unbound through client abandonment; consumption is atomic with one
-immutable Submission and binding, while proven task/predecessor/locked-context
-drift may make it stale. No state expires, releases storage capacity, or
-authorizes deletion in v0.1.
+Superseded pre-cutover admission record from the removed two-step
+preparation/admission upload flow. Current v0.1 submission execution commits
+passing raw-ZIP uploads directly through `spec_submission_execution.md` and
+`spec_mcp_submission_upload.md`; retained historical admission rows are never
+deleted.
 
 ## ArtifactBinding
 

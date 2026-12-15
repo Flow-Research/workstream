@@ -27,13 +27,17 @@ typed input, locked lineage, and database boundaries. Second-review and
 adjudication behavior remain deferred.
 
 The product contract is source-agnostic. Flow Identity is the current v0.1
-external authentication adapter; manual, Markdown, and CSV intake are the
-current source boundary. Neither choice defines Workstream's long-term product
+external authentication adapter; manual task creation and inline JSON bulk
+import (`1..500` tasks, with local CLI CSV-to-JSON conversion) are the current
+source boundary. Neither choice defines Workstream's long-term product
 ownership or limits its supported work domains.
 
-The review/revision component described below is a planned target contract. Its
-routes remain unavailable until hidden REV behavior, exact AUTH activation, and
-the REV-13 joint release complete. `docs/spec_review_lifecycle.md` is normative.
+Both locked `ReviewPolicy` branches (`human_review_required=false` automatic
+acceptance and `human_review_required=true` human review and revision) are
+implemented across the backend API, durable Celery workers, Go CLI (`133`
+commands), and MCP server (`132` tools) and proven live on hosted AWS.
+`docs/spec_review_lifecycle.md` is normative; see
+[roadmap_status.md](roadmap_status.md) for current release gates.
 
 The architecture stays modular enough to support different project types without becoming abstract to the point that no project can use it.
 
@@ -46,29 +50,20 @@ OmniClaw settlement orchestration, and USDC settlement.
 ## High-Level Components
 
 ```text
-Frontend
-  Project dashboard
-  Task queue
-  Task detail
-  Submission page
-  Checker results
-  Review queue
-  Review page
-  Compensation dashboard
-  Reputation dashboard (deferred)
+Clients
+  Go CLI (`cli/`, 133 commands + interactive `workstream tui`)
+  MCP Server (`mcp_server/`, 132 flattened tools)
+  Web Frontend (React + Vite + TypeScript — planned v0.1 gate, not yet built)
 
-Backend API
-  Actor service
-  Authorization service
-  Project service
-  Source/import service
-  Task service
-  Submission service
-  Checker service
-  Review service
-  Revision service
-  Contribution and compensation service
-  Evidence service
+Backend API (FastAPI, 179 routes)
+  Actor & Authorization service
+  Project & Guide setup service
+  Task & inline batch-import service
+  Single-request Submission & upload-authorization service
+  Checker orchestration & Smol runner adapter
+  Human Review & Revision service
+  Contribution, Compensation & Finance/Paystack service
+  Audit & Evidence service
   Reputation service (deferred)
 
 Storage

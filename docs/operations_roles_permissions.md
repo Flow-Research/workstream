@@ -2,11 +2,9 @@
 
 ## Purpose
 
-This is the canonical operator-facing role and permission matrix for the target
+This is the canonical operator-facing role and permission matrix for the
 Workstream authorization service. ADR 0012 and
-`docs/spec_authorization_service.md` define precedence and implementation
-order. Until each WS-AUTH-001 cutover chunk merges, legacy runtime behavior is
-current-code evidence, not authority for new design.
+`docs/spec_authorization_service.md` are normative.
 
 ## Authentication Versus Authorization
 
@@ -63,7 +61,7 @@ mutation action.
 | Grant | Scope | Purpose |
 |---|---|---|
 | Submitter | exact project | Minimal project read, ready/detail discovery with locked compensation, claim under task guards, own submission creation/read. |
-| Reviewer | exact project | Minimal project read, ready/detail discovery with both locked contribution types, and the planned server-selected current-work/claim/release/decision capabilities under exact review guards. |
+| Reviewer | exact project | Minimal project read, ready/detail discovery with both locked contribution types, and server-selected current-work/claim/release/decision capabilities under exact review guards. |
 
 Contributor is the umbrella human product term. A contributor may hold
 independent exact-project Submitter and Reviewer grants. Celery,
@@ -84,7 +82,8 @@ or the exact project; own means record-level ownership still applies.
 | Project catalogue (ID/name/status only) | no | system only | system only | system only | system only | no | no |
 | Project identity read | no | system, full identity | covered, full identity | covered, full identity | covered, full identity | exact project minimal | exact project minimal |
 | Project, guide, submission/checker, review, and revision configuration | no | recovery-only where registered | covered | no | no | no | no |
-| Contribution policy and compensation-adapter binding | no | no | no | covered | no | no | no |
+| `ContributionPolicy` lifecycle (create/update/publish/retire) | no | no | covered | covered | no | no | no |
+| Compensation unit & adapter-binding administration | no | no | no | covered | no | no | no |
 | Project contributor grants | no | no | covered | no | read covered | no | no |
 | Task management | no | explicit recovery only | covered | no | read covered | no | no |
 | Checker revision-context repair | no | no | covered, exact preparation head | no | no | no | no |

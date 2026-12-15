@@ -9,7 +9,7 @@ OAuth tokens and exchanges them for API tokens under the same user identity.
 ## Prepare the deployment
 
 First complete the [hosted deployment](README.md) and configure the independent
-[identity provider](../identity/README.md). Retain its PostgreSQL account,
+[identity provider](https://github.com/Flow-Research/flow-identity/blob/main/keycloak/README.md). Retain its PostgreSQL account,
 configuration and signing state. An issuer account is not Workstream admission or a project
 grant. Email is an unverified login identifier; send initial credentials through
 a private channel, not email-service automation or source control.
@@ -57,7 +57,7 @@ only after the public path passes; retain the separate upstream TLS certificate.
 3. CLI/browser clients complete authorization code with S256 PKCE for
    `workstream-api`. Curl users may instead POST email/password to the issuer
    using the dedicated `workstream-api-login` client after the initial browser
-   password change; see the [direct token commands](../identity/README.md#curl-emailpassword-to-api-token). Keep access and refresh tokens out of URLs, process arguments,
+   password change; see the [direct token commands](https://github.com/Flow-Research/flow-identity/blob/main/keycloak/README.md#curl-emailpassword-to-api-token). Keep access and refresh tokens out of URLs, process arguments,
    logs and shell history.
 4. Garden uses its registered OAuth client and exact callback to obtain a token
    for `https://HOST/mcp`. MCP exchanges that token into a bounded API token for

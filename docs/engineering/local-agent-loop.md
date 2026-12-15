@@ -605,7 +605,7 @@ ws_as agent-claude contributions --project "$PROJECT_ID" -o json
 ```
 
 Keep each key with its command. A pending preparation is repeated with the same
-command, key and bytes. The [CLI contributor steps](../../cli/README.md#prepare-submit-and-inspect-contributor-work)
+command, key and bytes. The [CLI contributor steps](../../cli/README.md#submit-and-inspect-contributor-work)
 define replay and revision behavior.
 
 ## Stop or dispose

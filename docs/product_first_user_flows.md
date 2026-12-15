@@ -2,24 +2,17 @@
 
 ## Status
 
-These flows describe the target v0.1 behavior, not a list of active endpoints.
-Use the [capability ledger](roadmap_status.md) for delivered and remaining work.
-Human review and its revision integration remain planned until the owning REV
-chunks, exact AUTH activation and joint release complete. Checker-triggered
-revision preparation, acknowledgement, PM repair and timeout rejection/release
-are implemented through TASK. Earlier project/task/submission/checker behavior keeps
-its separately recorded implementation status.
+Both locked `ReviewPolicy` branches (`human_review_required=true` default human
+review and `human_review_required=false` automatic acceptance) are implemented
+across the backend API, durable Celery workers, Go CLI, and MCP server and
+proven live on hosted AWS. Use the [capability ledger](roadmap_status.md) for
+current delivered vs remaining v0.1 release gates.
 
-The detailed review flow below describes `human_review_required=true`, the
-default in the existing versioned ReviewPolicy setting. The selected backend
-composition implements the false-policy post-check TASK handoff to authorized
-FinalAcceptance and CON, without human queues, leases, Reviews or reviewer
-contributions. Required checks and exact immutable evidence still apply. The
-[shared acceptance contract](spec_review_lifecycle.md#finalacceptance) defines
-both triggers. New false/pass effects require an Operator-authorized live REV
-generation and verified authority, currentness and evidence through the shared
-FinalAcceptance/TASK/CON participant. The bounded local public durable-worker
-drill starts from public guide inputs with recorded inference; this is not a deployment claim.
+The detailed review flow below describes `human_review_required=true`. When a
+project configures `human_review_required=false`, passing required post-submit
+checks invokes the same
+[shared acceptance contract](spec_review_lifecycle.md#finalacceptance) directly,
+without human queues, leases, `Review` rows, or reviewer contributions.
 
 The first user flows prove that Workstream can run real work from intake to acceptance. These flows come before any advanced routing or settlement.
 
@@ -39,9 +32,11 @@ activation flow below describes the target lifecycle.
    ordinary-text task example in PostgreSQL and uploads the assigned
    PDF/DOCX/PPTX or UTF-8 Markdown (`.md`) guide originals to ArtifactStore/S3.
 4. Once ART commits every assigned original guide document, the exact-project
-   Project Manager explicitly calls `POST /api/v1/projects/{project_id}/guides/{guide_id}/setup`
-   for assistance, or `POST /api/v1/projects/{project_id}/guides/{guide_id}/requirements/compile`
-   for uploaded manager-authored rules. Upload alone invokes no inference.
+   Project Manager explicitly calls
+   `POST /api/v1/projects/{project_id}/guides/{guide_id}/setup` with
+   `mode: "assistant"` (for configured model assistance) or
+   `mode: "manager_authored"` (for uploaded manager-authored rules without model
+   inference). Upload alone invokes no inference.
 5. One unified compilation assesses sufficiency and proposes artifact,
    pre-submission and post-submission policy components from the exact guide
    and task examples, or validates the uploaded manager rules without inference.
@@ -68,9 +63,10 @@ activation flow below describes the target lifecycle.
     are new. Correction does not satisfy activation.
 15. An authorized covered Project Manager enables review policy.
 16. An authorized covered Project Manager enables revision policy.
-17. The owning Finance Authority publishes the ContributionPolicy version
-    selected by the active policy, with explicit submitter and reviewer
-    compensated/unpaid rules.
+17. A covering Project Manager or Finance Authority publishes the
+    `ContributionPolicy` version selected by the active policy, with explicit
+    submitter and reviewer compensated/unpaid rules (compensation unit and
+    adapter-binding administration remain Finance-only).
 18. Project becomes active.
 
 Acceptance:
@@ -109,44 +105,52 @@ Acceptance:
   project page; contribution policy/version is an independently governed
   project record.
 
-## Flow 2: Project Manager Creates A Task
+## Flow 2: Project Manager Creates And Publishes A Task
 
 1. A covered Project Manager selects the active project.
-2. The Project Manager creates a draft with title and description, plus any
+2. The Project Manager creates a `draft` task (individually or via inline JSON
+   batch import of `1..500` tasks) with title and description, plus any
    applicable source reference, task-local acceptance/rejection criteria,
-   deadline and difficulty. Task-local criteria are optional supplementary text;
+   deadline, and difficulty. Task-local criteria are optional supplementary text;
    the project guide supplies governed acceptance requirements.
-3. Workstream validates the task source and reviewability fields, then confirms the task fits the active project guide and policy bundle.
-4. Task enters `SCREENING`.
-5. Screening locks the guide source snapshot id/hash, effective project
-   submission artifact policy hash, project pre-submit checker bundle hash, and
-   approved provenance-matched project post-submit checker policy reference,
-   then confirms the task contract, review policy, revision policy, and
-   reviewability.
-6. Task enters `READY`.
+3. Optional draft edits use `PATCH` with optimistic concurrency (`If-Match`).
+4. The Project Manager invokes unified `publish` (single task or batch) with a
+   nonblank decision reason. Workstream locks the guide source snapshot id/hash,
+   effective project submission artifact policy hash, project pre-submit checker
+   bundle hash, approved provenance-matched project post-submit checker policy,
+   review policy, revision policy, and published `ContributionPolicyVersion`,
+   and transitions the task directly from `draft` to `ready`.
 
 Acceptance:
 
-- Blank title/description or missing active-guide custody blocks `SCREENING`.
-- Missing required policy locks or release validation blocks `READY`.
-- Omitted/null task-local acceptance criteria do not block either transition;
-  this does not waive the locked guide or its approved policies.
+- Blank title/description or missing active-guide / locked-policy custody blocks
+  `publish`.
+- Omitted/null task-local acceptance criteria do not block `publish`; this does
+  not waive the locked guide or its approved policies.
 - Task shows project guide, required artifacts, generated project pre-submit
   checker policy summary, permission-appropriate post-submit checker policy
-  summary, review policy, and revision policy. After claim, the contributor sees
-  the Assignment-frozen submitter compensation terms.
+  summary, review policy, and revision policy. After claim (`ready ->
+  in_progress`), the contributor sees the Assignment-frozen submitter
+  compensation terms.
 
 ## Flow 3: Contributor Submits Work
 
-1. Contributor opens assigned task.
-2. Contributor uploads one outer ZIP containing every required output and evidence file.
-3. Contributor writes the required summary and attestation.
-4. Workstream safely inspects and manifests the ZIP in bounded private scratch.
-5. Workstream executes the single effective pre-submission plan: platform defaults plus the task-locked Project Guide policy.
-6. Failure returns bounded same-request `pre_submission_checker_failed` details and creates no submission or durable artifact.
-7. Passing bytes are stored and independently verified, producing a ready admission.
-8. Contributor creates the immutable Submission by consuming that admission under fresh authority.
-9. Task enters `SUBMITTED`.
+1. Contributor claims a `ready` task (`ready -> in_progress`) and opens the
+   assigned task (or voluntarily skips it back to `ready` before submission).
+2. Contributor bundles every required output and evidence file into one outer
+   ZIP archive.
+3. Contributor submits the raw ZIP directly through
+   `POST /api/v1/tasks/{task_id}/submissions` (API/CLI) or obtains a single-use
+   500 MiB upload authorization via
+   `POST /api/v1/tasks/{task_id}/submission-upload-authorizations` (MCP) and
+   streams the ZIP directly over HTTPS.
+4. Workstream runs one-session pre-submission intake checks: Workstream's
+   default PRE intake plus the task-locked project PRE image (`min=1, max=1`).
+5. Failure returns actionable intake feedback and creates **no `Submission`**.
+6. Passing bytes are committed atomically to immutable artifact storage
+   (`ArtifactStore`) and finalized into an immutable `Submission`, moving the
+   task to `submitted` and dispatching durable POST evaluation
+   (`evaluation_pending`).
 
 Acceptance:
 

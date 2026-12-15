@@ -69,21 +69,23 @@ Pre-submission and post-submission checking are different stages:
   when human review is required they do not replace that Review.
 
 The v0.1 project setting `human_review_required` defaults to `true` in the
-existing locked ReviewPolicy. After required post-submit checks pass, true
-requires human review; false uses an authorized automated FinalAcceptance and
-submitter ContributionRecord, with no reviewer contribution.
-The separate `requires_second_review` policy field is [fixed to `false`](../.commitrail/changes/enforce-requires-second-review-false.md)
+locked `ReviewPolicy`. After required post-submit checks pass:
+
+- When `human_review_required=true` (default), Workstream admits the submission
+  into the human review queue for leased packet inspection and canonical
+  `accept`, `needs_revision`, or `reject` decisions.
+- When `human_review_required=false`, Workstream invokes the same shared
+  authorized `FinalAcceptance` operation used by human `accept`, committing the
+  submitter `ContributionRecord` and applicable frozen-policy awards atomically
+  with no fabricated `Review` or reviewer contribution.
+
+Both branches are implemented across the backend API, durable Celery workers,
+Go CLI, and MCP server, and proven live on hosted AWS under an
+Operator-authorized `live` `joint_lifecycle_release_control` generation. The
+separate `requires_second_review` policy field is
+[fixed to `false`](../.commitrail/changes/enforce-requires-second-review-false.md)
 at input, immutable lineage, and database boundaries; second-review and
-adjudication behavior remain deferred.
-The automated-acceptance branch is implemented in the selected backend
-composition: supported false-policy guides can activate, and selected completion
-routing uses the shared FinalAcceptance/TASK/CON operation. New false/pass effects
-require an Operator-authorized live REV generation whose immutable transition
-binds the current reviewed manifest. An older live authorization cannot enable
-expanded scope; a typed pre-effect refusal rolls back and uses bounded OUTBOX
-retry. The bounded local public API and Celery service drill starts from public guide
-inputs with recorded inference;
-this is not a deployment claim. Adjudication is excluded.
+adjudication remain deferred.
 
 The stage describes the purpose and lifecycle boundary, not a promise that all
 checks are deterministic. Deterministic compilation and policy routing do not
@@ -135,20 +137,13 @@ same governed lifecycle while retaining their own user experience and operating
 model.
 
 Source-agnostic does not mean every source adapter is already implemented.
-v0.1 remains manual-first. PILOT-02A provides Project Manager declaration, upload,
-inspection and verified download of canonical JSON task-import sources through the
-[public ART contract](spec_artifact_storage_service.md#task-import-source-custody).
-Its public routes are covered by PostgreSQL/MinIO custody, authority, replay and
-recovery tests. PILOT-02B imports one verified JSON source into immutable native
-batch membership and 1..500 DRAFT Tasks atomically, with fresh-authority exact-file
-replay and batch status through the public TASK contract. Its actual 200-row and
-rollback/custody controls pass on PostgreSQL and MinIO. PILOT-02C adds explicit atomic batch screening
-and release and CLI source/import/status commands with local CSV conversion. A client-converted CSV retains
-its received JSON rather than claiming original CSV custody.
-External origin onboarding, external task-routing systems, and execution workspaces remain
-later adapters. Revision and reassignment belong to the governed lifecycle;
-adjudication remains a separately approved future capability rather than a
-claim about current v0.1 behavior.
+v0.1 remains manual-first: Project Managers create individual draft tasks or
+import inline JSON batches (`1..500` tasks, with local CLI CSV-to-JSON
+conversion), edit drafts, and transition tasks or batches directly to `ready`
+via unified `publish`. External origin onboarding, external task-routing
+systems, and execution workspaces remain later adapters. Revision and
+reassignment belong to the governed lifecycle; adjudication remains a
+separately approved future capability rather than current v0.1 behavior.
 
 ## Long-Term Intelligent Orchestration Direction
 
@@ -200,25 +195,29 @@ infrastructure without narrowing the complete v0.1 lifecycle defined above.
 
 ## Current v0.1 State
 
-The [capability ledger](roadmap_status.md) owns delivered, exposed and deployed
-status. The first complete backend journey uses an approved guide and locked
-policies, task creation and claim, ZIP intake, external POST evaluation and a
-governed outcome. Claim starts work immediately. Required PRE failure prevents
-Submission creation. Required POST success under `human_review_required=false`
-reaches shared authorized FinalAcceptance, the submitter ContributionRecord and
-applicable frozen-policy awards atomically. No Review or reviewer contribution
-is fabricated. The default-true branch retains `review_pending`; its live human
-review/revision workflow remains unfinished.
+The [capability ledger](roadmap_status.md) owns delivered, exposed, and deployed
+status. Both locked `ReviewPolicy` branches (`human_review_required=false`
+automatic acceptance and `human_review_required=true` human review, findings,
+revision resubmission, and reviewer `completed_review` contributions) are
+implemented across the backend API, durable Celery workers, Go CLI, and MCP
+server and proven live on hosted AWS. Claim starts work immediately (`ready ->
+in_progress`); voluntary skip returns an unsubmitted task to `ready`; required
+PRE failure prevents `Submission` creation; contributor-correctable POST
+failures route through bounded remediation; and infrastructure failures have
+distinct Operator retry and uncertain-delivery reconciliation paths.
 
-Contributor-correctable POST failures have a bounded checker-remediation path;
-infrastructure failures use distinct recovery. External fulfillment, runtime
-reputation and the live human-review writer are separate remaining work.
+Finance and Paystack fulfillment backend routes (`35` `/api/v1/finance/*` and
+`4` `/api/v1/compensation/awards/*`) are merged and qualified in Paystack `test`
+mode; live-mode payout cutover, Finance CLI/MCP exposure, public release-control
+API (`#580`), CLI binary publication (`#562`), hosted live-AI guide-setup
+qualification, runner scaling, and the React/Vite/TS frontend remain tracked in
+the [capability ledger](roadmap_status.md#remaining-v01-release-gates).
 
-Guide originals and examples belong to the project. Setup assistance is optional:
-it proposes source-cited PRE/POST specifications, while a human selects exact
-project image bindings at approval. Runtime registration is not proof of deployed
-sandbox readiness, and local tests are not hosted journey evidence. Consult the
-ledger's release gates and linked drill records for the actual proof boundary.
+Guide originals and examples belong to the project. Setup assistance is optional
+(`POST /api/v1/projects/{project_id}/guides/{guide_id}/setup` with
+`mode: "assistant" | "manager_authored"`): it proposes source-cited PRE/POST
+specifications, while an authorized human selects exact registered project image
+bindings (`min=1, max=1` per phase) at approval.
 
 ## Authorization Baseline
 
@@ -236,13 +235,21 @@ and compensation specification control contribution recognition, award
 eligibility, and fulfillment boundaries. Older chunk specifications remain
 implementation history until their owning migrations replace the runtime.
 
-## Terminal Client
+## Terminal And MCP Clients
 
-The independent [Go CLI](../cli/README.md) follows the public REST contracts.
-Its user guide owns installation, login, commands, pagination, uploads, outcome
-inspection and contribution exports. [CLI release qualification](engineering/cli-release.md)
-owns the binary release procedure. The CLI does not bypass product authorization
-or turn an earned award into proof of external payment.
+- The independent [Go CLI](../cli/README.md) (`133` commands; see
+  [CLI Command Reference](cli_command_reference.md)) follows the public REST
+  contracts, covering login (`workstream login` / `--device --store file`),
+  project setup, tasks, ZIP submissions, human review, contribution exports,
+  audit reads, operator diagnostics, and `workstream tui`.
+  [CLI release qualification](engineering/cli-release.md) owns binary release
+  publication.
+- The [MCP Server](../mcp_server/README.md) exposes `132` authenticated tools
+  with client-safe flattened input schemas and 500 MiB direct upload
+  authorizations for AI agent clients.
+
+Neither client bypasses Workstream authorization or turns an earned award into
+proof of external payout.
 
 ## Repository-Native Human-Agent SDLC
 
@@ -262,9 +269,12 @@ Intent
 -> Human Merge
 ```
 
-Codex-discoverable skills live in `.agents/skills/`. Codex custom reviewer
-agents live in `.codex/agents/`. The smallest useful durable engineering
-records live in `.commitrail/`; start with its `README.md` and `INDEX.md`.
+Shared repository skills live in `.agents/skills/` (discovered by both Codex
+and Antigravity/Gemini). Codex custom reviewer agents live in `.codex/agents/`;
+Antigravity/Gemini sessions dispatch the same canonical reviewer tracks via
+`.agents/skills/antigravity-reviewer-dispatch/SKILL.md`. The smallest useful
+durable engineering records live in `.commitrail/`; start with its `README.md`
+and `INDEX.md`.
 
 This engineering loop is separate from Workstream product state. It governs how
 the repository is changed; it does not define runtime task or review records.
@@ -322,14 +332,16 @@ registries cannot mutate another dispatcher's claims; a session-bound family-dra
 observer exposes exact-family snapshots inside a caller's root transaction
 without opening or committing a separate transaction.
 Infrastructure/provider/budget failures never spend a contributor attempt.
-Checker remediation creates no Review or reviewer contribution. Live human
-Review decision composition remains #554 work under the same intended policy.
-Timeout and exhaustion create no contribution, award or fulfillment facts.
+Checker remediation creates no Review or reviewer contribution. Human review
+decisions (`accept`, `needs_revision`, `reject`) record an immutable reviewer
+`completed_review` contribution and, on `accept`, invoke the shared
+`FinalAcceptance` operation. Timeout and exhaustion create no contribution,
+award or fulfillment facts.
 
 Lifecycle state is a ledger, not a loose label. Submitted artifacts remain
 immutable and hash-bound to their checks; findings, responses, resolutions,
 Reviews, and contribution facts remain attributable and auditable. Lessons
 become governed guide, policy, template, or checker changes before they affect
-future work. Project activation, task screening, submission quality, review,
+future work. Project activation, task publishing, submission quality, review,
 contribution recognition, and conditional fulfillment remain distinct gates
 even though they form one end-to-end v0.1 lifecycle.

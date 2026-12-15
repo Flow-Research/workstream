@@ -46,6 +46,22 @@ On other hosts, use the required Agent Gates check in GitHub Actions.
 The backend Docker service mounts only `backend/`; it is not a repository-root
 tooling environment. Do not change dependency hashes to force a host install.
 
+### Component Checks
+
+Run the matching local suite for whichever component you change:
+
+- **Backend (`backend/`):** `uv run pytest`, `uv run ruff check`, and
+  `uv run mypy app` (see [Backend Testing Operations](docs/operations_backend_testing.md)).
+- **Go CLI (`cli/`):** `go test ./...` and `go vet ./...` from `cli/` (see
+  [CLI Guide](cli/README.md)).
+- **MCP Server (`mcp_server/`):** `uv run pytest`, `uv run ruff check`, and
+  `uv run mypy src tests` from `mcp_server/` (see [MCP Server Guide](mcp_server/README.md)).
+- **External Checkers (`external_checkers/`):** `cargo test` and
+  `cargo clippy --all-targets` from `external_checkers/` (see
+  [External Checkers Guide](external_checkers/README.md)).
+- **Shared External Services (`packages/external-services/`):**
+  `uv run pytest` from `packages/external-services/`.
+
 For an editorial correction to README or ordinary documentation outside
 process-control paths, record intent and scope in the pull request. A meaningful
 standalone change uses `.commitrail/changes/<lowercase-kebab-slug>.md`, based on
