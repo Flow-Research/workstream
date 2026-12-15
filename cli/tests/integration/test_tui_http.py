@@ -310,7 +310,7 @@ def test_minimum_terminal_navigation_and_light_background(light, rows):
                 b"\x1b[0m",
             }
         else:
-            expected_focus = b"38;2;8;126;140" if light else b"38;2;105;215;227"
+            expected_focus = b"38;2;15;118;110" if light else b"38;2;45;212;191"
             deadline = time.monotonic() + 10
             while expected_focus not in terminal.raw and time.monotonic() < deadline:
                 terminal.pump(0.05)

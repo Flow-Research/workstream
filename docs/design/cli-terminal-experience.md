@@ -1,8 +1,9 @@
 # Workstream contributor terminal workbench
 
-This is the presentation contract for the opt-in `workstream tui` contributor
-workbench after [WS-CLI-001-51](../../.commitrail/initiatives/WS-CLI-001/WS-CLI-001-51.md),
-extending the presentation established by [WS-CLI-001-50](../../.commitrail/initiatives/WS-CLI-001/WS-CLI-001-50.md).
+This is the presentation contract for the opt-in `workstream tui` terminal
+workbench after [WS-CLI-001-52](../../.commitrail/initiatives/WS-CLI-001/WS-CLI-001-52.md),
+extending [WS-CLI-001-51](../../.commitrail/initiatives/WS-CLI-001/WS-CLI-001-51.md)
+and [WS-CLI-001-50](../../.commitrail/initiatives/WS-CLI-001/WS-CLI-001-50.md).
 It describes the intended merged interface, not a new API, deployed service,
 published binary, or completed product journey. The existing read and download
 boundaries are recorded in [WS-CLI-001-48](../../.commitrail/initiatives/WS-CLI-001/WS-CLI-001-48.md)
