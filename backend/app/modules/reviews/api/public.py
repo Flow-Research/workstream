@@ -325,3 +325,65 @@ class AdminReviewQueuePage(BaseModel):
     project_id: UUID
     items: tuple[AdminReviewQueueItem, ...]
     next_cursor: str | None
+
+
+ReviewLifecyclePhase = Literal["disabled", "shadow", "live", "draining"]
+
+
+class ReviewLifecycleStatusResponse(BaseModel):
+    """System-Operator observation of the sole joint review lifecycle controller."""
+
+    model_config = _STRICT
+
+    singleton_id: UUID
+    phase: ReviewLifecyclePhase
+    generation: int = Field(ge=0, le=9_223_372_036_854_775_807)
+    new_effects_enabled: bool
+    fulfillment_source_instance_id: UUID | None
+    allowed_next_phases: tuple[ReviewLifecyclePhase, ...]
+    last_transition_id: UUID | None
+    last_transition_operation_id: UUID | None
+    last_transition_at: AwareDatetime | None
+    created_at: AwareDatetime
+
+
+class ReviewLifecycleTransitionRequest(BaseModel):
+    """Explicit system-Operator transition request for the joint lifecycle controller."""
+
+    model_config = _STRICT
+
+    expected_generation: int = Field(ge=0, lt=9_223_372_036_854_775_807)
+    current_phase: ReviewLifecyclePhase
+    target_phase: ReviewLifecyclePhase
+    reason: str = Field(min_length=1, max_length=512)
+
+    @field_validator("reason")
+    @classmethod
+    def nonblank_reason(cls, value: str) -> str:
+        """Reject whitespace-only lifecycle transition reasons."""
+        return _nonblank_utf8(value, max_bytes=2048, field_name="reason")
+
+    @model_validator(mode="after")
+    def validate_transition_shape(self) -> ReviewLifecycleTransitionRequest:
+        """Require a real phase change and generation-zero disabled invariant."""
+        if self.current_phase == self.target_phase:
+            raise ValueError("lifecycle transition must change phase")
+        if self.expected_generation == 0 and self.current_phase != "disabled":
+            raise ValueError("generation zero must be disabled")
+        return self
+
+
+class ReviewLifecycleTransitionResponse(BaseModel):
+    """Immutable receipt returned when a joint review lifecycle transition commits or replays."""
+
+    model_config = _STRICT
+
+    operation_id: UUID
+    singleton_id: UUID
+    previous_phase: ReviewLifecyclePhase
+    phase: ReviewLifecyclePhase
+    generation: int = Field(gt=0)
+    new_effects_enabled: bool
+    authorization_decision_event_id: UUID
+    created_at: AwareDatetime
+    replayed: bool

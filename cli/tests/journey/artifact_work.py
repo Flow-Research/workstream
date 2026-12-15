@@ -41,7 +41,6 @@ def inspect_submission_custody(client, tokens, project_id, task_id, submission_i
         raise AssertionError("source-first binding invented old verifier lineage")
     read("audit-events", "artifact_binding", binding["id"])
     read("admission-usage", project_id, "--task-id", task_id)
-    read("readiness")
     denied = client.call(
         tokens["bob"],
         "operations",

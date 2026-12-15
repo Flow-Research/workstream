@@ -156,21 +156,6 @@ func addArtifactOperator(operations *cobra.Command, client func() (*api.Client, 
 	usage.Flags().StringVar(&usageTask, "task-id", "", "Optional exact task in the selected project")
 	artifact.AddCommand(usage)
 
-	artifact.AddCommand(&cobra.Command{
-		Use: "readiness", Short: "Inspect provider-neutral artifact readiness status only", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			apiClient, err := client()
-			if err != nil {
-				return err
-			}
-			result, err := apiClient.ArtifactReadiness(cmd.Context())
-			if err != nil {
-				return err
-			}
-			return writeArtifactObservation(stdout, *output, "Artifact readiness", result.Raw)
-		},
-	})
-
 	var retryProject, retryTask, retrySubmission, retryReason, retryKey, retryCAS string
 	retry := &cobra.Command{
 		Use: "retry JOB_ID", Short: "Explicitly request one reasoned verification retry under current Operator authority", Args: cobra.ExactArgs(1),

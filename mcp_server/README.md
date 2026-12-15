@@ -1,6 +1,6 @@
 # Workstream MCP Adapter
 
-An independently installed adapter exposing 132 tools across 16 modules under
+An independently installed adapter exposing 134 tools across 16 modules under
 the caller's authority, with client-safe flattened JSON input schemas (zero
 top-level `oneOf`/`allOf`/`if`/`then`/`else`/`not` combinators) and enriched
 non-echoing validation errors.
@@ -351,3 +351,5 @@ and `/api/v1/tasks/{task_id}/review-chain` endpoints:
 - `workstream_review_decide`
 - `workstream_review_chain`
 - `workstream_review_packet_read` (bounded single-range HTTP `206` reads up to 1 MiB per call, returning base64 bytes and verifying `X-Workstream-Review-Packet-Id`)
+- `workstream_operations_review_lifecycle_get` (system-Operator inspection of `joint_lifecycle_release_control` phase, generation, and allowed transitions)
+- `workstream_operations_review_lifecycle_transition` (system-Operator transition of `joint_lifecycle_release_control` under `review.lifecycle.activation.manage` with `idempotency_key`)

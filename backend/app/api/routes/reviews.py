@@ -14,9 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.reviews import (
     human_review_service,
     open_review_packet_member_stream,
+    read_joint_lifecycle_status,
     review_chain_reader,
     review_decision_service,
     review_packet_stream_errors,
+    transition_joint_lifecycle,
 )
 from app.api.deps.api_controls import (
     enforce_admin_mutation_rate_limit,
@@ -48,6 +50,9 @@ from app.modules.reviews.api.public import (
     ReviewDecisionRequestBody,
     ReviewDomainError,
     ReviewLeaseReceipt,
+    ReviewLifecycleStatusResponse,
+    ReviewLifecycleTransitionRequest,
+    ReviewLifecycleTransitionResponse,
     ReviewReleaseRequest,
 )
 
@@ -796,4 +801,84 @@ async def force_release_review_lease(
             )
     except ReviewDomainError as exc:
         _raise_http(exc)
+    return receipt
+
+
+async def _require_system_operator_grant(
+    session: AsyncSession,
+    *,
+    actor_profile_id: UUID,
+) -> UUID:
+    grant_id = await session.scalar(
+        text(
+            "SELECT id FROM public.admin_role_grants "
+            "WHERE target_actor_profile_id = :aid AND status = 'active' "
+            "AND role = 'operator' AND scope_type = 'system' "
+            "LIMIT 1"
+        ),
+        {"aid": str(actor_profile_id)},
+    )
+    if grant_id is None:
+        raise StructuredHTTPException(
+            status_code=403,
+            detail="forbidden",
+            error_code="forbidden",
+            error_message="Active system-scoped Operator authority is required.",
+        )
+    return UUID(str(grant_id))
+
+
+@router.get(
+    "/operations/review-lifecycle",
+    response_model=ReviewLifecycleStatusResponse,
+    responses=_ERRORS,
+    openapi_extra={"x-workstream-action-id": "review.lifecycle.activation.manage"},
+)
+async def get_review_lifecycle_status(
+    resolved=Depends(_authenticate_human),
+):
+    """Read current joint review lifecycle release-control phase and generation."""
+    actor_id = UUID(str(resolved.profile.id))
+    try:
+        async with get_session_factory()() as session:
+            await _require_system_operator_grant(session, actor_profile_id=actor_id)
+            return await read_joint_lifecycle_status(session)
+    except ReviewDomainError as exc:
+        _raise_http(exc)
+
+
+@router.post(
+    "/operations/review-lifecycle/transition",
+    response_model=ReviewLifecycleTransitionResponse,
+    status_code=201,
+    responses=_ERRORS,
+    openapi_extra={"x-workstream-action-id": "review.lifecycle.activation.manage"},
+)
+async def transition_review_lifecycle(
+    request: Request,
+    response: Response,
+    body: ReviewLifecycleTransitionRequest,
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
+    resolved=Depends(_authenticate_human),
+):
+    """Transition the joint review lifecycle controller under system Operator AUTH."""
+    req_id, _ = (UUID(v) for v in request_ids(request))
+    actor_id = UUID(str(resolved.profile.id))
+    link_id = UUID(str(resolved.identity_link.id))
+    try:
+        async with get_session_factory()() as session, session.begin():
+            receipt, replayed = await transition_joint_lifecycle(
+                session,
+                actor_profile_id=actor_id,
+                identity_link_id=link_id,
+                request_id=req_id,
+                operation_id=idempotency_key,
+                expected_generation=body.expected_generation,
+                current_phase=body.current_phase,
+                target_phase=body.target_phase,
+                reason=body.reason,
+            )
+    except ReviewDomainError as exc:
+        _raise_http(exc)
+    response.status_code = 200 if replayed else 201
     return receipt

@@ -218,3 +218,175 @@ async def test_transition_refreshes_controller_cached_before_another_commit(admi
         assert (stored.phase, stored.generation, stored.transition_id) == ("disabled", 2, history.id)
         assert (history.previous_phase, history.phase) == ("shadow", "disabled")
         assert history.authorization_decision_event_id == str(receipt.authorization_decision_event_id)
+
+
+async def test_public_review_lifecycle_api_denies_unauthenticated_and_non_system_operators(
+    admin_access,
+):
+    from uuid import uuid4
+    from tests.authorization.admin_access.support import create_project
+
+    access = admin_access
+    client = access.signed.client
+    project_manager = await access.signed.actor("project-manager", roles=("viewer",))
+    project_id = await create_project("project-scope-manager")
+    await access.signed.grant(
+        access.admin,
+        project_manager,
+        role="project_manager",
+        project_id=project_id,
+    )
+    revoked_operator = await access.signed.actor("revoked-operator", roles=("viewer",))
+    op_grant_id = await access.signed.grant(access.admin, revoked_operator, role="operator")
+    assert (await access.signed.revoke(access.admin, op_grant_id)).status_code == 200
+
+    body = {
+        "expected_generation": 0,
+        "current_phase": "disabled",
+        "target_phase": "shadow",
+        "reason": "Unauthorized transition attempt",
+    }
+    assert (await client.get("/api/v1/operations/review-lifecycle")).status_code == 401
+    assert (
+        await client.post(
+            "/api/v1/operations/review-lifecycle/transition",
+            headers={"Idempotency-Key": str(uuid4())},
+            json=body,
+        )
+    ).status_code == 401
+
+    for denied_actor in (access.admin, project_manager, revoked_operator):
+        assert (
+            await client.get("/api/v1/operations/review-lifecycle", headers=denied_actor.headers)
+        ).status_code == 403
+        denied_post = await client.post(
+            "/api/v1/operations/review-lifecycle/transition",
+            headers=denied_actor.headers | {"Idempotency-Key": str(uuid4())},
+            json=body,
+        )
+        assert denied_post.status_code == 403
+        assert denied_post.json()["error"]["code"] == "forbidden"
+
+
+async def test_public_review_lifecycle_api_replay_conflict_and_stale_generation(admin_access):
+    from uuid import uuid4
+
+    access = admin_access
+    client = access.signed.client
+    grant_id = await access.signed.grant(access.admin, access.target)
+    op = access.target
+
+    s0 = (await client.get("/api/v1/operations/review-lifecycle", headers=op.headers)).json()
+    assert (s0["phase"], s0["generation"], s0["new_effects_enabled"]) == ("disabled", 0, False)
+    assert s0["allowed_next_phases"] == ["shadow"]
+
+    invalid_edge = await client.post(
+        "/api/v1/operations/review-lifecycle/transition",
+        headers=op.headers | {"Idempotency-Key": str(uuid4())},
+        json={
+            "expected_generation": 0,
+            "current_phase": "disabled",
+            "target_phase": "live",
+            "reason": "Invalid jump straight to live",
+        },
+    )
+    assert invalid_edge.status_code == 409
+    assert invalid_edge.json()["error"]["code"] == "lifecycle_transition_unavailable"
+
+    op_key = str(uuid4())
+    shadow_body = {
+        "expected_generation": 0,
+        "current_phase": "disabled",
+        "target_phase": "shadow",
+        "reason": "Enter shadow mode via public API",
+    }
+    t1 = await client.post(
+        "/api/v1/operations/review-lifecycle/transition",
+        headers=op.headers | {"Idempotency-Key": op_key},
+        json=shadow_body,
+    )
+    assert t1.status_code == 201, t1.text
+    r1 = t1.json()
+    assert (r1["operation_id"], r1["phase"], r1["generation"], r1["replayed"]) == (
+        op_key,
+        "shadow",
+        1,
+        False,
+    )
+
+    t1_replay = await client.post(
+        "/api/v1/operations/review-lifecycle/transition",
+        headers=op.headers | {"Idempotency-Key": op_key},
+        json=shadow_body,
+    )
+    assert t1_replay.status_code == 200, t1_replay.text
+    r1_rep = t1_replay.json()
+    assert r1_rep["replayed"] is True
+    assert r1_rep["authorization_decision_event_id"] == r1["authorization_decision_event_id"]
+
+    t1_conflict = await client.post(
+        "/api/v1/operations/review-lifecycle/transition",
+        headers=op.headers | {"Idempotency-Key": op_key},
+        json=shadow_body | {"reason": "Different reason on same key"},
+    )
+    assert t1_conflict.status_code == 409
+    assert t1_conflict.json()["error"]["code"] == "lifecycle_transition_conflict"
+
+    stale_gen = await client.post(
+        "/api/v1/operations/review-lifecycle/transition",
+        headers=op.headers | {"Idempotency-Key": str(uuid4())},
+        json=shadow_body,
+    )
+    assert stale_gen.status_code == 409
+    assert stale_gen.json()["error"]["code"] == "lifecycle_transition_unavailable"
+
+    async with get_session_factory()() as session:
+        event = await session.get(AuditEvent, r1["authorization_decision_event_id"])
+        assert event is not None
+        assert event.matched_grant_id == grant_id
+        assert event.action_id == "review.lifecycle.activation.manage"
+
+
+async def test_public_review_lifecycle_api_walks_full_phase_graph_with_status(admin_access):
+    from uuid import uuid4
+
+    access = admin_access
+    client = access.signed.client
+    await access.signed.grant(access.admin, access.target)
+    op = access.target
+
+    walk = [
+        (0, "disabled", "shadow", False, ["live", "disabled"]),
+        (1, "shadow", "live", True, ["draining"]),
+        (2, "live", "draining", False, ["disabled"]),
+        (3, "draining", "disabled", False, ["shadow"]),
+    ]
+    for exp_gen, cur_phase, tgt_phase, effects_on, expected_next in walk:
+        key = str(uuid4())
+        resp = await client.post(
+            "/api/v1/operations/review-lifecycle/transition",
+            headers=op.headers | {"Idempotency-Key": key},
+            json={
+                "expected_generation": exp_gen,
+                "current_phase": cur_phase,
+                "target_phase": tgt_phase,
+                "reason": f"Transition {cur_phase} -> {tgt_phase}",
+            },
+        )
+        assert resp.status_code == 201, resp.text
+        body = resp.json()
+        assert (body["phase"], body["generation"], body["new_effects_enabled"]) == (
+            tgt_phase,
+            exp_gen + 1,
+            effects_on,
+        )
+        cur_status = await client.get("/api/v1/operations/review-lifecycle", headers=op.headers)
+        assert cur_status.status_code == 200
+        st = cur_status.json()
+        assert (st["phase"], st["generation"], st["new_effects_enabled"]) == (
+            tgt_phase,
+            exp_gen + 1,
+            effects_on,
+        )
+        assert st["allowed_next_phases"] == expected_next
+        assert st["last_transition_operation_id"] == key

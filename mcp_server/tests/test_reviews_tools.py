@@ -38,6 +38,8 @@ def test_review_tool_definitions_present():
         "workstream_review_decide",
         "workstream_review_chain",
         "workstream_review_packet_read",
+        "workstream_operations_review_lifecycle_get",
+        "workstream_operations_review_lifecycle_transition",
     }
 
 
@@ -142,3 +144,117 @@ async def test_review_packet_read_enforces_206_range_and_1mib_limit():
         },
     )
     assert too_large.is_error
+
+
+@pytest.mark.anyio
+async def test_operations_review_lifecycle_get_and_transition():
+    import json
+
+    transition_calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal transition_calls
+        if request.url.path == "/api/v1/operations/review-lifecycle":
+            assert request.method == "GET"
+            return httpx.Response(
+                200,
+                json={
+                    "singleton_id": PROJECT_ID,
+                    "phase": "disabled",
+                    "generation": 0,
+                    "new_effects_enabled": False,
+                    "fulfillment_source_instance_id": None,
+                    "allowed_next_phases": ["shadow"],
+                    "last_transition_id": None,
+                    "last_transition_operation_id": None,
+                    "last_transition_at": None,
+                    "created_at": "2026-12-15T00:00:00Z",
+                },
+            )
+        if request.url.path == "/api/v1/operations/review-lifecycle/transition":
+            assert request.method == "POST"
+            assert request.headers["Idempotency-Key"] == IDEM_KEY
+            sent = json.loads(request.content.decode("utf-8"))
+            assert sent == {
+                "expected_generation": 0,
+                "current_phase": "disabled",
+                "target_phase": "shadow",
+                "reason": "Enable shadow review lifecycle",
+            }
+            transition_calls += 1
+            if transition_calls == 1:
+                return httpx.Response(
+                    201,
+                    json={
+                        "operation_id": IDEM_KEY,
+                        "singleton_id": PROJECT_ID,
+                        "previous_phase": "disabled",
+                        "phase": "shadow",
+                        "generation": 1,
+                        "new_effects_enabled": False,
+                        "authorization_decision_event_id": PACKET_ID,
+                        "created_at": "2026-12-15T00:00:01Z",
+                        "replayed": False,
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={
+                    "operation_id": IDEM_KEY,
+                    "singleton_id": PROJECT_ID,
+                    "previous_phase": "disabled",
+                    "phase": "shadow",
+                    "generation": 1,
+                    "new_effects_enabled": False,
+                    "authorization_decision_event_id": PACKET_ID,
+                    "created_at": "2026-12-15T00:00:01Z",
+                    "replayed": True,
+                },
+            )
+        return httpx.Response(404, json={"error": {"code": "not_found", "message": "not found"}})
+
+    gw = _gateway_with_transport(handler)
+    status = await reviews.invoke(
+        gw, "workstream_operations_review_lifecycle_get", "Bearer tok", None, {}
+    )
+    assert not status.is_error
+    assert status.structured_content["phase"] == "disabled"
+    assert status.structured_content["allowed_next_phases"] == ["shadow"]
+
+    tr_args = {
+        "idempotency_key": IDEM_KEY,
+        "expected_generation": 0,
+        "current_phase": "disabled",
+        "target_phase": "shadow",
+        "reason": "Enable shadow review lifecycle",
+    }
+    res1 = await reviews.invoke(
+        gw, "workstream_operations_review_lifecycle_transition", "Bearer tok", None, tr_args
+    )
+    assert not res1.is_error
+    assert res1.structured_content["generation"] == 1
+    assert res1.structured_content["replayed"] is False
+
+    res2 = await reviews.invoke(
+        gw, "workstream_operations_review_lifecycle_transition", "Bearer tok", None, tr_args
+    )
+    assert not res2.is_error
+    assert res2.structured_content["replayed"] is True
+
+    same_phase = await reviews.invoke(
+        gw,
+        "workstream_operations_review_lifecycle_transition",
+        "Bearer tok",
+        None,
+        {**tr_args, "target_phase": "disabled"},
+    )
+    assert same_phase.is_error
+
+    blank_reason = await reviews.invoke(
+        gw,
+        "workstream_operations_review_lifecycle_transition",
+        "Bearer tok",
+        None,
+        {**tr_args, "reason": "   "},
+    )
+    assert blank_reason.is_error

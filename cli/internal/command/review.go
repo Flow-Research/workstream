@@ -267,5 +267,59 @@ func addReviewCommands(
 	frCmd.Flags().StringVar(&frReason, "reason", "", "Required operational reason")
 	opReview.AddCommand(frCmd)
 
+	lifecycleCmd := &cobra.Command{
+		Use:   "lifecycle",
+		Short: "Inspect and transition the joint review lifecycle release controller",
+	}
+	lifecycleStatusCmd := &cobra.Command{
+		Use:   "status",
+		Short: "Read current joint review lifecycle phase, generation, and allowed transitions",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			apiClient, err := client()
+			if err != nil {
+				return err
+			}
+			res, err := apiClient.AdminReviewLifecycleStatus(cmd.Context())
+			if err != nil {
+				return err
+			}
+			return writeJSON(stdout, res.Raw)
+		},
+	}
+	lifecycleCmd.AddCommand(lifecycleStatusCmd)
+
+	var lcKey, lcCurrent, lcTarget, lcReason string
+	var lcGen int64
+	lifecycleTransitionCmd := &cobra.Command{
+		Use:   "transition",
+		Short: "Transition the joint review lifecycle controller under system Operator authority",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			for _, name := range []string{"expected-generation", "current-phase", "target-phase", "reason", "idempotency-key"} {
+				if !cmd.Flags().Changed(name) {
+					return commandError{"invalid_arguments", "--" + name + " is required for lifecycle transition"}
+				}
+			}
+			apiClient, err := client()
+			if err != nil {
+				return err
+			}
+			res, err := apiClient.AdminReviewLifecycleTransition(cmd.Context(), lcKey, lcGen, lcCurrent, lcTarget, lcReason)
+			if err != nil {
+				return err
+			}
+			return writeJSON(stdout, res.Raw)
+		},
+	}
+	lifecycleTransitionCmd.Flags().Int64Var(&lcGen, "expected-generation", -1, "Required observed controller generation (>= 0)")
+	lifecycleTransitionCmd.Flags().StringVar(&lcCurrent, "current-phase", "", "Required observed phase: disabled, shadow, live, or draining")
+	lifecycleTransitionCmd.Flags().StringVar(&lcTarget, "target-phase", "", "Required target phase: disabled, shadow, live, or draining")
+	lifecycleTransitionCmd.Flags().StringVar(&lcReason, "reason", "", "Required nonblank operational reason")
+	lifecycleTransitionCmd.Flags().StringVar(&lcKey, "idempotency-key", "", "Required caller-owned UUID for unchanged replay")
+	lifecycleCmd.AddCommand(lifecycleTransitionCmd)
+
+	opReview.AddCommand(lifecycleCmd)
+
 	operations.AddCommand(opReview)
 }

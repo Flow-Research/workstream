@@ -220,6 +220,47 @@ func (c *Client) AdminForceReleaseReview(ctx context.Context, leaseID, idempoten
 	return c.reviewRequest(ctx, http.MethodPost, path, "", encoded, idempotencyKey, http.StatusOK)
 }
 
+func validReviewLifecyclePhase(phase string) bool {
+	switch phase {
+	case "disabled", "shadow", "live", "draining":
+		return true
+	default:
+		return false
+	}
+}
+
+func (c *Client) AdminReviewLifecycleStatus(ctx context.Context) (RawJSONResult, error) {
+	return c.reviewRequest(ctx, http.MethodGet, "/api/v1/operations/review-lifecycle", "", nil, "", http.StatusOK)
+}
+
+func (c *Client) AdminReviewLifecycleTransition(ctx context.Context, idempotencyKey string, expectedGeneration int64, currentPhase, targetPhase, reason string) (RawJSONResult, error) {
+	if !validUUID(idempotencyKey) {
+		return RawJSONResult{}, errors.New("--idempotency-key must be a UUID")
+	}
+	if expectedGeneration < 0 {
+		return RawJSONResult{}, errors.New("--expected-generation must be non-negative")
+	}
+	if !validReviewLifecyclePhase(currentPhase) || !validReviewLifecyclePhase(targetPhase) {
+		return RawJSONResult{}, errors.New("--current-phase and --target-phase must be disabled, shadow, live, or draining")
+	}
+	if currentPhase == targetPhase {
+		return RawJSONResult{}, errors.New("--current-phase and --target-phase must differ")
+	}
+	if strings.TrimSpace(reason) == "" {
+		return RawJSONResult{}, errors.New("--reason is required")
+	}
+	encoded, err := json.Marshal(map[string]any{
+		"expected_generation": expectedGeneration,
+		"current_phase":       currentPhase,
+		"target_phase":        targetPhase,
+		"reason":              reason,
+	})
+	if err != nil {
+		return RawJSONResult{}, err
+	}
+	return c.reviewRequest(ctx, http.MethodPost, "/api/v1/operations/review-lifecycle/transition", "", encoded, idempotencyKey, http.StatusOK, http.StatusCreated)
+}
+
 func (c *Client) downloadReviewPacketMember(ctx context.Context, path, destPath string) (PacketDownloadReceipt, error) {
 	var receipt PacketDownloadReceipt
 	if strings.TrimSpace(destPath) == "" {

@@ -104,8 +104,8 @@ See the [Glossary](docs/glossary.md) for all Workstream terms.
 ## Current v0.1 status
 
 Workstream is developing its unreleased **v0.1**. Core backend, execution, CLI,
-and MCP capabilities are merged on `main` (`179` FastAPI routes, `18` squashed
-Alembic migrations, `133` Go CLI commands, `132` MCP tools).
+and MCP capabilities are merged on `main` (`181` FastAPI routes, `18` squashed
+Alembic migrations, `134` Go CLI commands, `134` MCP tools).
 
 **Built and proven end-to-end on hosted AWS:**
 
@@ -214,7 +214,7 @@ You need Git, Docker Engine, and Docker Compose v2.
 
 ## CLI and MCP clients
 
-- **Go CLI (`cli/`):** `133` commands covering project setup, tasks, ZIP
+- **Go CLI (`cli/`):** `134` commands covering project setup, tasks, ZIP
   submissions, human review, contribution exports, audit reads, operator
   diagnostics, and an opt-in interactive terminal workbench (`workstream tui`).
   Supports `WORKSTREAM_TOKEN`, browser login (`workstream login`), and headless
@@ -227,7 +227,7 @@ You need Git, Docker Engine, and Docker Compose v2.
     and Apple Silicon via GitHub Releases (public distribution requires
     independent release approval; see `#562`).
 - **MCP Server (`mcp_server/`):** Authenticated Model Context Protocol adapter
-  exposing `132` tools across 16 modules with client-safe flattened input
+  exposing `134` tools across 16 modules with client-safe flattened input
   schemas, enriched validation errors, 500 MiB single-use Workstream upload
   authorizations for ZIP submissions, and full human-review tool coverage.
   - See [MCP Server Guide](mcp_server/README.md).
@@ -238,7 +238,7 @@ You need Git, Docker Engine, and Docker Compose v2.
 |---|---|
 | `backend/` | Workstream API (FastAPI, SQLAlchemy 2.x async, Alembic, Pydantic) and Celery workers. |
 | `cli/` | Go command-line client and interactive `workstream tui`. |
-| `mcp_server/` | Authenticated MCP adapter (`132` tools) for AI agent clients. |
+| `mcp_server/` | Authenticated MCP adapter (`134` tools) for AI agent clients. |
 | `external_checkers/` | Rust checker runner service (Smol microVM engine) and checker SDK. |
 | `contracts/` | Shared JSON/API data contracts. |
 | `packages/` | Shared typed `ExternalServiceAdapter` contracts used by backend and MCP. |

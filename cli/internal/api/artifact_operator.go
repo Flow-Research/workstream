@@ -116,15 +116,6 @@ type ArtifactAdmissionUsage struct {
 	UpdatedAt            string   `json:"updated_at"`
 }
 
-type ArtifactReadiness struct {
-	Backend         string          `json:"backend"`
-	ProviderProfile *string         `json:"provider_profile"`
-	Configured      *bool           `json:"configured"`
-	Active          *bool           `json:"active"`
-	Status          string          `json:"status"`
-	Prerequisites   map[string]bool `json:"prerequisites"`
-}
-
 type ArtifactRetryReceipt struct {
 	RecoveryAttemptID       string `json:"recovery_attempt_id"`
 	SourceVerificationJobID string `json:"source_verification_job_id"`
@@ -372,27 +363,6 @@ func (c *Client) ArtifactAdmissionUsage(ctx context.Context, projectID string, t
 		default:
 			return true
 		}
-	})
-}
-
-func (c *Client) ArtifactReadiness(ctx context.Context) (Result[ArtifactReadiness], error) {
-	return artifactObject(c, ctx, artifactOperatorPath+"/readiness", func(raw json.RawMessage, value *ArtifactReadiness) bool {
-		fields, err := contextObject(raw, value, []string{"backend", "configured", "active", "status", "prerequisites"}, nil)
-		if err != nil || !requiredNullable(fields, "provider_profile") || !artifactText(value.Backend) || !artifactText(value.Status) ||
-			value.Configured == nil || value.Active == nil || value.Prerequisites == nil ||
-			(value.ProviderProfile != nil && !artifactText(*value.ProviderProfile)) {
-			return false
-		}
-		var prerequisites map[string]*bool
-		if jsonv2.Unmarshal(fields["prerequisites"], &prerequisites) != nil || prerequisites == nil || len(prerequisites) != len(value.Prerequisites) {
-			return false
-		}
-		for name, present := range prerequisites {
-			if !artifactText(name) || present == nil {
-				return false
-			}
-		}
-		return true
 	})
 }
 

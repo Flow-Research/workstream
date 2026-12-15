@@ -2808,6 +2808,19 @@ class WorkstreamGateway:
                 params["cursor"] = arguments["cursor"]
             if not params:
                 params = None
+        elif name == "operations_review_lifecycle_get":
+            path = "/api/v1/operations/review-lifecycle"
+        elif name == "operations_review_lifecycle_transition":
+            method = "POST"
+            path = "/api/v1/operations/review-lifecycle/transition"
+            idempotency_key = arguments["idempotency_key"]
+            json_body = {
+                "expected_generation": arguments["expected_generation"],
+                "current_phase": arguments["current_phase"],
+                "target_phase": arguments["target_phase"],
+                "reason": arguments["reason"],
+            }
+            expected_statuses = (200, 201)
         else:
             return GatewayResult(failure=SafeFailure("unknown_tool", status=404))
 
