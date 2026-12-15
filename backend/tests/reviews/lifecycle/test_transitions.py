@@ -314,6 +314,92 @@ async def test_public_review_lifecycle_api_denies_suspended_operator_with_audit(
     assert all(e.denial_code == "actor_suspended" for e in events)
 
 
+async def test_public_review_lifecycle_api_denies_service_revoked_link_and_deactivated_with_audit(
+    admin_access,
+):
+    from uuid import uuid4
+    from app.modules.actors.api import ServiceIdentity
+    from tests.authentication.support import issue_asymmetric_token
+    from tests.authorization.admin_access.support import authority_events
+
+    access = admin_access
+    client = access.signed.client
+    svc_sub = f"lifecycle-denied-svc-{uuid4().hex}"
+    svc_resp = await client.post(
+        "/api/v1/service-actors",
+        headers=access.admin.headers | {"Idempotency-Key": str(uuid4())},
+        json={
+            "service_identity": ServiceIdentity.REVIEW_PROJECTION.value,
+            "subject": svc_sub,
+            "reason": "Negative lifecycle service test",
+        },
+    )
+    assert svc_resp.status_code == 201, svc_resp.text
+    svc_headers = {
+        "Authorization": "Bearer "
+        + issue_asymmetric_token(
+            access.signed.private_key,
+            scope="workstream:service",
+            claims={"sub": svc_sub, "subject_kind": "service", "roles": ["operator"]},
+        )
+    }
+
+    unlinked = await access.signed.actor("revoked-link-op", roles=("viewer",))
+    await access.signed.grant(access.admin, unlinked, role="operator")
+    async with get_session_factory()() as session:
+        link_id = await session.scalar(
+            text("SELECT id FROM public.actor_identity_links WHERE actor_profile_id = :aid"),
+            {"aid": str(unlinked.id)},
+        )
+    assert (
+        await client.post(
+            f"/api/v1/actor-identity-links/{link_id}/revoke",
+            headers=access.admin.headers | {"Idempotency-Key": str(uuid4())},
+            json={"reason": "Revoked link lifecycle test"},
+        )
+    ).status_code == 200
+
+    deactivated = await access.signed.actor("deactivated-op", roles=("viewer",))
+    await access.signed.grant(access.admin, deactivated, role="operator")
+    assert (
+        await client.post(
+            f"/api/v1/actors/{deactivated.id}/deactivate",
+            headers=access.admin.headers | {"Idempotency-Key": str(uuid4())},
+            json={"reason": "Deactivated operator lifecycle test"},
+        )
+    ).status_code == 200
+
+    body = {
+        "expected_generation": 0,
+        "current_phase": "disabled",
+        "target_phase": "shadow",
+        "reason": "Denied principal lifecycle attempt",
+    }
+    for headers in (svc_headers, unlinked.headers, deactivated.headers):
+        assert (await client.get("/api/v1/operations/review-lifecycle", headers=headers)).status_code == 403
+        assert (
+            await client.post(
+                "/api/v1/operations/review-lifecycle/transition",
+                headers=headers | {"Idempotency-Key": str(uuid4())},
+                json=body,
+            )
+        ).status_code == 403
+
+    events = await authority_events(
+        action="review.lifecycle.activation.manage",
+        event_type="SensitiveAuthorizationDenied",
+    )
+    assert len(events) == 6
+    assert sorted(e.denial_code for e in events) == [
+        "actor_deactivated",
+        "actor_deactivated",
+        "identity_link_revoked",
+        "identity_link_revoked",
+        "permission_not_granted",
+        "permission_not_granted",
+    ]
+
+
 async def test_public_review_lifecycle_api_allows_status_read_and_concurrent_replay(admin_access):
     from uuid import uuid4
     from tests.authorization.admin_access.support import authority_events

@@ -134,7 +134,7 @@ func parseReviewFailure(status int, raw []byte, mutation bool) error {
 		Code:           fmt.Sprintf("http_%d", status),
 		Message:        fmt.Sprintf("request failed with HTTP %d", status),
 		Status:         status,
-		OutcomeUnknown: mutation && (status < 400 || status >= 500),
+		OutcomeUnknown: mutation,
 	}
 }
 

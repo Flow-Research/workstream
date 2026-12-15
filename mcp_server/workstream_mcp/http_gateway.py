@@ -3031,6 +3031,15 @@ def _is_uuid_str(value: object) -> bool:
     return True
 
 
+def _same_uuid(left: object, right: str | None) -> bool:
+    if not isinstance(left, str) or not isinstance(right, str):
+        return False
+    try:
+        return UUID(left) == UUID(right)
+    except ValueError:
+        return False
+
+
 def _valid_review_lifecycle_payload(
     name: str, payload: dict[str, Any], idempotency_key: str | None
 ) -> bool:
@@ -3050,8 +3059,7 @@ def _valid_review_lifecycle_payload(
     if name == "operations_review_lifecycle_transition":
         gen = payload.get("generation")
         return (
-            idempotency_key is not None
-            and payload.get("operation_id") == idempotency_key
+            _same_uuid(payload.get("operation_id"), idempotency_key)
             and _is_uuid_str(payload.get("singleton_id"))
             and payload.get("previous_phase") in _REVIEW_LIFECYCLE_PHASES
             and payload.get("phase") in _REVIEW_LIFECYCLE_PHASES

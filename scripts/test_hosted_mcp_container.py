@@ -263,8 +263,6 @@ def main() -> None:
                 "workstream_submission_upload_authorize",
             } <= set(names)
             assert names[-30:] == [
-                "workstream_projects_list",
-                "workstream_service_actor_create",
                 "workstream_task_import_batch_create",
                 "workstream_management_tasks_list",
                 "workstream_management_task_create",
@@ -293,6 +291,8 @@ def main() -> None:
                 "workstream_review_decide",
                 "workstream_review_chain",
                 "workstream_review_packet_read",
+                "workstream_operations_review_lifecycle_get",
+                "workstream_operations_review_lifecycle_transition",
             ]
             params = {"name": "workstream_profile_get", "arguments": {}}
             for caller in ("alice", "bob"):

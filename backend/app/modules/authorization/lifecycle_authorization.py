@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from uuid import UUID
 
 from app.modules.authorization.api import AuthorizationDenied as BoundaryDenied
-from app.modules.authorization.catalogue import ACTION_BY_ID, PermissionId
+from app.modules.authorization.catalogue import ACTION_BY_ID, ActionAvailability, PermissionId
 from app.modules.authorization.domain.lifecycle import (
     ACTION,
     ReviewLifecycleActivationContract,
@@ -95,6 +95,8 @@ class LifecycleAuthorizationAdapter:
         lifecycle = AuthorizationService._lifecycle_denial(context)
         if lifecycle is not None:
             return lifecycle, context, False
+        if ACTION_BY_ID[ACTION].availability is not ActionAvailability.ACTIVE:
+            return AuthorizationDenialCode.ACTION_UNAVAILABLE, context, False
         locked = await repository.lock_request_actor(
             context.identity_link_id,
             context.actor_profile_id,
