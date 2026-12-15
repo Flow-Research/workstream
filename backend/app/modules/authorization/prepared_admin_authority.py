@@ -13,8 +13,13 @@ from app.modules.authorization.domain.action_groups import (
     PROJECT_SCOPED_ADMIN_MUTATIONS,
 )
 from app.modules.authorization.runtime import (
-    AuthorizationDenialCode, HumanAuthorizationContext, PreparedAuthorizationUnsupported,
-    PreparedAuthorityScopeKind, ProjectCreateResourceContext,
+    ActorStatus,
+    AuthorizationDenialCode,
+    HumanAuthorizationContext,
+    IdentityLinkStatus,
+    PreparedAuthorizationUnsupported,
+    PreparedAuthorityScopeKind,
+    ProjectCreateResourceContext,
 )
 from app.modules.authorization.schemas import AdminRole
 
@@ -41,6 +46,12 @@ async def lock_admin_mutation_authority(repository, context, scope, action_id, p
                if action_id is ActionId.REVIEW_LIFECYCLE_ACTIVATION_MANAGE else {}),
         )
     context = locked_context(locked, context)
+    if context.identity_link_status is IdentityLinkStatus.REVOKED:
+        raise PreparedAuthorizationUnsupported(AuthorizationDenialCode.IDENTITY_LINK_REVOKED)
+    if context.actor_status is ActorStatus.DEACTIVATED:
+        raise PreparedAuthorizationUnsupported(AuthorizationDenialCode.ACTOR_DEACTIVATED)
+    if context.actor_status is ActorStatus.SUSPENDED:
+        raise PreparedAuthorizationUnsupported(AuthorizationDenialCode.ACTOR_SUSPENDED)
     if action_id is ActionId.PROJECT_ROLE_GRANT_REVOKE and scope.grant_id is None:
         raise PreparedAuthorizationUnsupported(
             AuthorizationDenialCode.RESOURCE_GUARD_DENIED
@@ -88,6 +99,12 @@ async def lock_project_manager_authority(
         context.identity_link_id, context.actor_profile_id
     )
     context = locked_context(locked, context)
+    if context.identity_link_status is IdentityLinkStatus.REVOKED:
+        raise PreparedAuthorizationUnsupported(AuthorizationDenialCode.IDENTITY_LINK_REVOKED)
+    if context.actor_status is ActorStatus.DEACTIVATED:
+        raise PreparedAuthorizationUnsupported(AuthorizationDenialCode.ACTOR_DEACTIVATED)
+    if context.actor_status is ActorStatus.SUSPENDED:
+        raise PreparedAuthorizationUnsupported(AuthorizationDenialCode.ACTOR_SUSPENDED)
     grant = await repository.find_effective_grant(
         context.actor_profile_id,
         permission_id,
@@ -118,6 +135,12 @@ async def lock_project_create_authority(repository, context, scope, locked_conte
         context.identity_link_id, context.actor_profile_id
     )
     context = locked_context(locked, context)
+    if context.identity_link_status is IdentityLinkStatus.REVOKED:
+        raise PreparedAuthorizationUnsupported(AuthorizationDenialCode.IDENTITY_LINK_REVOKED)
+    if context.actor_status is ActorStatus.DEACTIVATED:
+        raise PreparedAuthorizationUnsupported(AuthorizationDenialCode.ACTOR_DEACTIVATED)
+    if context.actor_status is ActorStatus.SUSPENDED:
+        raise PreparedAuthorizationUnsupported(AuthorizationDenialCode.ACTOR_SUSPENDED)
     grant = await repository.find_effective_grant(
         context.actor_profile_id,
         PermissionId.PROJECT_CREATE,

@@ -48,17 +48,17 @@ class _PreparedLifecycle:
 
 
 def _denial_code_for_context(context, exc: Exception) -> AuthorizationDenialCode:
-    """Resolve the canonical AUTH denial code for a prepare-time rejection."""
+    """Resolve the canonical AUTH denial code, preferring the locked authorization outcome."""
+    if isinstance(exc, PreparedAuthorizationUnsupported):
+        return exc.denial_code
+    if isinstance(exc, AuthorizationDenied) and exc.decision.denial_code is not None:
+        return exc.decision.denial_code
     if getattr(context, "identity_link_status", None) is IdentityLinkStatus.REVOKED:
         return AuthorizationDenialCode.IDENTITY_LINK_REVOKED
     if getattr(context, "actor_status", None) is ActorStatus.DEACTIVATED:
         return AuthorizationDenialCode.ACTOR_DEACTIVATED
     if getattr(context, "actor_status", None) is ActorStatus.SUSPENDED:
         return AuthorizationDenialCode.ACTOR_SUSPENDED
-    if isinstance(exc, PreparedAuthorizationUnsupported):
-        return exc.denial_code
-    if isinstance(exc, AuthorizationDenied) and exc.decision.denial_code is not None:
-        return exc.decision.denial_code
     return AuthorizationDenialCode.PERMISSION_NOT_GRANTED
 
 

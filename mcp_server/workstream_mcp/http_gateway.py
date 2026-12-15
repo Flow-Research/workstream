@@ -2852,15 +2852,18 @@ class WorkstreamGateway:
                                 failure=self._api_failure(resp.status_code, body, request_id)
                             )
                         payload = json.loads(body)
-                        if not isinstance(payload, dict):
-                            return GatewayResult(
-                                failure=SafeFailure(
-                                    "invalid_api_response",
-                                    status=502,
-                                    correlation_id=request_id,
+                        if not isinstance(payload, dict) or not _valid_review_lifecycle_payload(
+                            name, payload, idempotency_key
+                        ):
+                            if method != "GET":
+                                return GatewayResult(
+                                    failure=SafeFailure(
+                                        "workstream_execution_uncertain",
+                                        status=502,
+                                        retryable=False,
+                                        correlation_id=request_id,
+                                    )
                                 )
-                            )
-                        if not _valid_review_lifecycle_payload(name, payload, idempotency_key):
                             return GatewayResult(
                                 failure=SafeFailure(
                                     "invalid_api_response",
@@ -2923,6 +2926,15 @@ class WorkstreamGateway:
                 )
             )
         except ValueError:
+            if method != "GET":
+                return GatewayResult(
+                    failure=SafeFailure(
+                        "workstream_execution_uncertain",
+                        status=502,
+                        retryable=False,
+                        correlation_id=request_id,
+                    )
+                )
             return GatewayResult(
                 failure=SafeFailure(
                     "invalid_api_response",
@@ -3040,6 +3052,10 @@ def _same_uuid(left: object, right: str | None) -> bool:
         return False
 
 
+def _is_phase(value: object) -> bool:
+    return isinstance(value, str) and value in _REVIEW_LIFECYCLE_PHASES
+
+
 def _valid_review_lifecycle_payload(
     name: str, payload: dict[str, Any], idempotency_key: str | None
 ) -> bool:
@@ -3048,12 +3064,12 @@ def _valid_review_lifecycle_payload(
         gen = payload.get("generation")
         return (
             _is_uuid_str(payload.get("singleton_id"))
-            and payload.get("phase") in _REVIEW_LIFECYCLE_PHASES
+            and _is_phase(payload.get("phase"))
             and type(gen) is int
             and gen >= 0
             and isinstance(payload.get("new_effects_enabled"), bool)
             and isinstance(allowed, list)
-            and all(item in _REVIEW_LIFECYCLE_PHASES for item in allowed)
+            and all(_is_phase(item) for item in allowed)
             and isinstance(payload.get("created_at"), str)
         )
     if name == "operations_review_lifecycle_transition":
@@ -3061,8 +3077,8 @@ def _valid_review_lifecycle_payload(
         return (
             _same_uuid(payload.get("operation_id"), idempotency_key)
             and _is_uuid_str(payload.get("singleton_id"))
-            and payload.get("previous_phase") in _REVIEW_LIFECYCLE_PHASES
-            and payload.get("phase") in _REVIEW_LIFECYCLE_PHASES
+            and _is_phase(payload.get("previous_phase"))
+            and _is_phase(payload.get("phase"))
             and type(gen) is int
             and gen > 0
             and isinstance(payload.get("new_effects_enabled"), bool)

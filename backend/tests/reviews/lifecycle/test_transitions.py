@@ -461,6 +461,7 @@ async def test_public_review_lifecycle_api_validation_revocation_and_cross_opera
         {"expected_generation": 0, "current_phase": "disabled", "target_phase": "disabled", "reason": "x"},
         {"expected_generation": 0, "current_phase": "shadow", "target_phase": "live", "reason": "x"},
         {"expected_generation": 0, "current_phase": "disabled", "target_phase": "shadow", "reason": "   "},
+        {"expected_generation": 0, "current_phase": "disabled", "target_phase": "shadow", "reason": "stop\x00now"},
         {"expected_generation": 0, "current_phase": "disabled", "target_phase": "shadow", "reason": "a" * 513},
     ):
         resp = await client.post(

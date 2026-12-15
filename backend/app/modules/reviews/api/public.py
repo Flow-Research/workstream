@@ -360,7 +360,9 @@ class ReviewLifecycleTransitionRequest(BaseModel):
     @field_validator("reason")
     @classmethod
     def nonblank_reason(cls, value: str) -> str:
-        """Reject whitespace-only lifecycle transition reasons."""
+        """Reject whitespace-only or NUL-containing lifecycle transition reasons."""
+        if "\x00" in value:
+            raise ValueError("reason must not contain NUL characters")
         return _nonblank_utf8(value, max_bytes=2048, field_name="reason")
 
     @model_validator(mode="after")

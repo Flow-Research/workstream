@@ -812,6 +812,7 @@ async def force_release_review_lease(
     "/operations/review-lifecycle",
     response_model=ReviewLifecycleStatusResponse,
     responses=_ERRORS,
+    dependencies=[Depends(enforce_authorization_read_rate_limit)],
     openapi_extra={"x-workstream-action-id": "review.lifecycle.activation.manage"},
 )
 async def get_review_lifecycle_status(
@@ -837,7 +838,8 @@ async def get_review_lifecycle_status(
     "/operations/review-lifecycle/transition",
     response_model=ReviewLifecycleTransitionResponse,
     status_code=201,
-    responses=_ERRORS,
+    responses={**_ERRORS, 200: {"model": ReviewLifecycleTransitionResponse}},
+    dependencies=[Depends(enforce_admin_mutation_rate_limit)],
     openapi_extra={"x-workstream-action-id": "review.lifecycle.activation.manage"},
 )
 async def transition_review_lifecycle(

@@ -30,6 +30,11 @@ type PacketDownloadReceipt struct {
 	PacketID    string `json:"packet_manifest_id,omitempty"`
 }
 
+const (
+	reviewMutationRecoveryHint    = "review mutation outcome unknown; inspect current review state as observation only, then deliberately replay with unchanged arguments and the same --idempotency-key"
+	lifecycleMutationRecoveryHint = "lifecycle transition outcome unknown; inspect 'workstream operations review lifecycle status' as observation only, then deliberately replay with unchanged arguments and the same --idempotency-key"
+)
+
 func (c *Client) reviewRequest(
 	ctx context.Context,
 	method string,
@@ -37,6 +42,19 @@ func (c *Client) reviewRequest(
 	query string,
 	body []byte,
 	idempotencyKey string,
+	expectedStatuses ...int,
+) (RawJSONResult, error) {
+	return c.reviewRequestWithHint(ctx, method, path, query, body, idempotencyKey, reviewMutationRecoveryHint, expectedStatuses...)
+}
+
+func (c *Client) reviewRequestWithHint(
+	ctx context.Context,
+	method string,
+	path string,
+	query string,
+	body []byte,
+	idempotencyKey string,
+	recoveryHint string,
 	expectedStatuses ...int,
 ) (RawJSONResult, error) {
 	var result RawJSONResult
@@ -66,29 +84,41 @@ func (c *Client) reviewRequest(
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return result, &Failure{
+		failure := &Failure{
 			Code:           "network_error",
 			Message:        "request failed",
 			Retryable:      !mutation,
 			OutcomeUnknown: mutation,
 		}
+		if mutation {
+			failure.RecoveryHint = recoveryHint
+		}
+		return result, failure
 	}
 	defer resp.Body.Close()
 	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxReviewResponseBytes+1))
 	if readErr != nil {
-		return result, &Failure{
+		failure := &Failure{
 			Code:           "network_error",
 			Message:        "failed reading response",
 			Retryable:      !mutation,
 			OutcomeUnknown: mutation,
 		}
+		if mutation {
+			failure.RecoveryHint = recoveryHint
+		}
+		return result, failure
 	}
 	if len(raw) > maxReviewResponseBytes {
-		return result, &Failure{
+		failure := &Failure{
 			Code:           "invalid_api_response",
 			Message:        "response exceeds size limit",
 			OutcomeUnknown: mutation,
 		}
+		if mutation {
+			failure.RecoveryHint = recoveryHint
+		}
+		return result, failure
 	}
 	matched := false
 	for _, s := range expectedStatuses {
@@ -98,19 +128,23 @@ func (c *Client) reviewRequest(
 		}
 	}
 	if !matched {
-		return result, parseReviewFailure(resp.StatusCode, raw, mutation)
+		return result, parseReviewFailure(resp.StatusCode, raw, mutation, recoveryHint)
 	}
 	if !json.Valid(raw) || !c.safeMutationResponse(json.RawMessage(raw)) {
-		return result, &Failure{
+		failure := &Failure{
 			Code:           "invalid_api_response",
 			Message:        "invalid JSON response",
 			OutcomeUnknown: mutation,
 		}
+		if mutation {
+			failure.RecoveryHint = recoveryHint
+		}
+		return result, failure
 	}
 	return RawJSONResult{Raw: json.RawMessage(raw)}, nil
 }
 
-func parseReviewFailure(status int, raw []byte, mutation bool) error {
+func parseReviewFailure(status int, raw []byte, mutation bool, recoveryHint string) error {
 	var envelope struct {
 		Error struct {
 			Code          string `json:"code"`
@@ -121,21 +155,30 @@ func parseReviewFailure(status int, raw []byte, mutation bool) error {
 		Detail any `json:"detail"`
 	}
 	if json.Unmarshal(raw, &envelope) == nil && envelope.Error.Code != "" {
-		return &Failure{
+		unknown := mutation && status >= 500
+		failure := &Failure{
 			Code:           envelope.Error.Code,
 			Message:        envelope.Error.Message,
 			Status:         status,
 			CorrelationID:  envelope.Error.CorrelationID,
 			Retryable:      envelope.Error.Retryable,
-			OutcomeUnknown: mutation && status >= 500,
+			OutcomeUnknown: unknown,
 		}
+		if unknown {
+			failure.RecoveryHint = recoveryHint
+		}
+		return failure
 	}
-	return &Failure{
+	failure := &Failure{
 		Code:           fmt.Sprintf("http_%d", status),
 		Message:        fmt.Sprintf("request failed with HTTP %d", status),
 		Status:         status,
 		OutcomeUnknown: mutation,
 	}
+	if mutation {
+		failure.RecoveryHint = recoveryHint
+	}
+	return failure
 }
 
 func (c *Client) ReviewCurrent(ctx context.Context, projectID string) (RawJSONResult, error) {
@@ -308,7 +351,7 @@ func (c *Client) AdminReviewLifecycleTransition(ctx context.Context, idempotency
 	if err != nil {
 		return RawJSONResult{}, err
 	}
-	res, err := c.reviewRequest(ctx, http.MethodPost, "/api/v1/operations/review-lifecycle/transition", "", encoded, idempotencyKey, http.StatusOK, http.StatusCreated)
+	res, err := c.reviewRequestWithHint(ctx, http.MethodPost, "/api/v1/operations/review-lifecycle/transition", "", encoded, idempotencyKey, lifecycleMutationRecoveryHint, http.StatusOK, http.StatusCreated)
 	if err != nil {
 		return res, err
 	}
@@ -329,6 +372,7 @@ func (c *Client) AdminReviewLifecycleTransition(ctx context.Context, idempotency
 			Code:           "invalid_api_response",
 			Message:        "invalid lifecycle transition response",
 			OutcomeUnknown: true,
+			RecoveryHint:   lifecycleMutationRecoveryHint,
 		}
 	}
 	return res, nil
@@ -351,7 +395,7 @@ func (c *Client) downloadReviewPacketMember(ctx context.Context, path, destPath 
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxReviewResponseBytes))
-		return receipt, parseReviewFailure(resp.StatusCode, raw, false)
+		return receipt, parseReviewFailure(resp.StatusCode, raw, false, "")
 	}
 	out, err := os.Create(destPath)
 	if err != nil {

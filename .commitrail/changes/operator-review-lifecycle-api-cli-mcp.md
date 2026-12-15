@@ -24,7 +24,7 @@ On `main` (`e96388684`):
 
 - Create this standalone Commitrail change record `.commitrail/changes/operator-review-lifecycle-api-cli-mcp.md`.
 - Backend AUTH, REV lifecycle owner, adapters, routes, and tests:
-  - `backend/app/modules/authorization/domain/lifecycle.py`, `backend/app/modules/authorization/domain/action_groups.py`, `backend/app/modules/authorization/domain/audit_targets.py`, `backend/app/modules/authorization/runtime.py`, `backend/app/modules/authorization/kernel.py`, `backend/app/modules/authorization/prepared.py`, `backend/app/modules/authorization/lifecycle_authorization.py` (canonical system-Operator `authorize_status_read` and `record_transition_denial` audit evidence under `review.lifecycle.activation.manage`)
+  - `backend/app/modules/authorization/domain/lifecycle.py`, `backend/app/modules/authorization/domain/action_groups.py`, `backend/app/modules/authorization/domain/audit_targets.py`, `backend/app/modules/authorization/runtime.py`, `backend/app/modules/authorization/kernel.py`, `backend/app/modules/authorization/prepared.py`, `backend/app/modules/authorization/prepared_admin_authority.py`, `backend/app/modules/authorization/lifecycle_authorization.py` (canonical system-Operator `authorize_status_read` and `record_transition_denial` audit evidence under `review.lifecycle.activation.manage`)
   - `backend/app/modules/reviews/api/public.py` (closed strict Pydantic request/response models for review-lifecycle status & transition)
   - `backend/app/modules/reviews/lifecycle/service.py` (REV-owned `allowed_next_phases`, `read_lifecycle_status`, and fenced `JointLifecycleController.transition_public` eliminating pre-fence replay races)
   - `backend/app/adapters/auth/__init__.py` and `backend/app/adapters/reviews/__init__.py` (thin composition helpers preserving the frozen AUTH import boundary)
@@ -34,7 +34,7 @@ On `main` (`e96388684`):
   - `cli/internal/api/reviews.go`, `cli/internal/api/reviews_test.go`, `cli/internal/command/review.go`, `cli/internal/command/review_lifecycle_test.go` (add `workstream operations review lifecycle status` and `transition` with non-GET `GetBody=nil`, `OutcomeUnknown`, `safeMutationResponse`, and response binding)
   - `cli/internal/command/artifact_operator.go`, `cli/internal/api/artifact_operator.go`, `cli/tests/integration/test_artifact_operator_http.py`, `cli/tests/journey/artifact_work.py` (remove retired `operations artifact readiness` subcommand and obsolete test cases)
 - MCP Server, container test, & docs:
-  - `mcp_server/workstream_mcp/tools/reviews.py`, `mcp_server/workstream_mcp/http_gateway.py`, `mcp_server/tests/test_reviews_tools.py`, `mcp_server/README.md`, `scripts/test_hosted_mcp_container.py` (add flat-schema `workstream_operations_review_lifecycle_get` and `workstream_operations_review_lifecycle_transition` with response binding, uncertainty handling, and `REVIEWED_TOOL_COUNT = 134`)
+  - `mcp_server/workstream_mcp/tools/reviews.py`, `mcp_server/workstream_mcp/http_gateway.py`, `mcp_server/tests/test_reviews_tools.py`, `mcp_server/tests/test_task_operation_contract_drift.py`, `mcp_server/README.md`, `scripts/test_hosted_mcp_container.py` (add flat-schema `workstream_operations_review_lifecycle_get` and `workstream_operations_review_lifecycle_transition` with response binding, uncertainty handling, `180` non-health OpenAPI operations, and `REVIEWED_TOOL_COUNT = 134`)
 - Docs & Commitrail navigation:
   - `README.md`, `cli/README.md`, `docs/README.md`, `docs/cli_command_reference.md`, `docs/roadmap_status.md`, `.commitrail/INDEX.md`
 

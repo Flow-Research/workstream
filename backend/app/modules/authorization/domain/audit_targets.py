@@ -15,7 +15,6 @@ from app.modules.authorization.domain.fulfillment_evidence import FulfillmentEvi
 from app.modules.authorization.domain.lifecycle import (
     ReviewLifecycleActivationContract,
     ReviewLifecyclePrepareDenialResourceContext,
-    ReviewLifecycleStatusReadResourceContext,
 )
 from app.modules.authorization.domain.post_submit_routing import PostSubmitRoutingResourceContext
 from app.modules.authorization.domain.post_submit import PostSubmitResourceContext
@@ -145,7 +144,6 @@ def project_authority_audit_target(
     if type(resource) in (
         ReviewLifecycleActivationContract,
         ReviewLifecyclePrepareDenialResourceContext,
-        ReviewLifecycleStatusReadResourceContext,
     ):
         return None, resource.resource_type, str(resource.resource_id), "joint_lifecycle_control", str(resource.resource_id)
     if type(resource) is TaskImportBatchResourceContext:

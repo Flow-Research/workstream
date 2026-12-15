@@ -377,4 +377,25 @@ async def test_operations_review_lifecycle_mutation_timeout_and_response_mismatc
         },
     )
     assert bad.is_error
-    assert bad.structured_content["error"] == "invalid_api_response"
+    assert bad.structured_content["error"] == "workstream_execution_uncertain"
+    assert bad.structured_content["retryable"] is False
+
+    def unhashable_phase_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "singleton_id": PROJECT_ID,
+                "phase": [],
+                "generation": 0,
+                "new_effects_enabled": False,
+                "allowed_next_phases": ["shadow"],
+                "created_at": "2026-12-15T00:00:00Z",
+            },
+        )
+
+    gw_unhashable = _gateway_with_transport(unhashable_phase_handler)
+    bad_get = await reviews.invoke(
+        gw_unhashable, "workstream_operations_review_lifecycle_get", "Bearer tok", None, {}
+    )
+    assert bad_get.is_error
+    assert bad_get.structured_content["error"] == "invalid_api_response"
