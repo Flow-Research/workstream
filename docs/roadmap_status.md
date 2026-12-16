@@ -36,11 +36,11 @@ conformance suite remain future formalization work (see
 
 ## Executive Snapshot
 
-Workstream's core backend, execution, authorization, submission, checking,
-human-review, contribution, and finance foundations are merged on `main`
-(`181` FastAPI routes across `18` squashed v0.1 Alembic migrations, validated
-by `25` Backend CI lanes, accompanied by `164` Go CLI commands and `164`
-client-safe flattened MCP tools across `17` modules).
+Workstream v0.1 is **feature-complete and live in alpha testing on hosted AWS**
+across its core backend, isolated checker runtime, Finance module, Go CLI, and
+MCP Server (`181` FastAPI routes across `18` squashed v0.1 Alembic migrations,
+validated by `25` Backend CI lanes, accompanied by `164` Go CLI commands and
+`164` client-safe flattened MCP tools across `17` modules).
 
 - **Both locked review-policy branches are implemented and proven live on hosted AWS:**
   - **`human_review_required=false`:** Passing required POST checks invokes the
@@ -73,18 +73,19 @@ client-safe flattened MCP tools across `17` modules).
   `4` `/api/v1/compensation/awards/*` fulfillment routes, optional
   `compose.finance.yml` background worker overlay, and all `30` user-facing
   Finance commands/tools (`workstream finance ...` in Go CLI and
-  `workstream_finance_*` in MCP) are implemented and exposed (`9` internal
+  `workstream_finance_*` in MCP) are deployed on hosted AWS (`9` internal
   service/webhook routes remain excluded from user clients). Paystack currently
-  runs in `test` mode; live-mode payout cutover remains an open gate.
+  operates in `test` mode until live-money payout cutover is enabled.
 - **Hosted release discipline:** Deployments roll out digest-pinned (`@sha256:`)
   GHCR release images built from `main` by `.github/workflows/deploy-hosted.yml`
   using `deploy/hosted/rollout.py` and `deploy/hosted/compose.py`.
 - **v0.1 client surfaces:** Version 0.1 ships with **REST API, Go CLI, and MCP
   Server**. A web frontend is explicitly deferred beyond v0.1.
-- **What still separates `main` from broad external v0.1 launch:** Live-mode
-  Paystack payout qualification (Paystack remains in `test` mode for now),
-  published GitHub Releases CLI binaries (`#562`), and sustained cold-capacity
-  runner benchmarks under real customer guides.
+- **Operational launch steps remaining for broad external v0.1 rollout:**
+  No v0.1 product feature gaps remain. Only operational release switches remain:
+  independent approval of the `cli-v0.1.2` GitHub Releases binary publication
+  (`#562`), enabling Paystack `live` mode when real-money payouts are ready, and
+  optional sustained load benchmarking under customer guides.
 
 ## Pre-Submission And Post-Submission Checking
 
@@ -119,10 +120,10 @@ registered PRE and POST images and approves each policy phase.
 | **Automatic Acceptance (`human_review_required=false`)** | **Deployed & Proven** | Passing required POST checks triggers the shared authorized `FinalAcceptance` operation, creating the submitter `ContributionRecord` and applicable `CompensationAward` rows atomically with zero fabricated `Review`. | Proven live on hosted AWS end-to-end with PostgreSQL ground-truth verification and exact replay safety. Public system-Operator `joint_lifecycle_release_control` API, CLI, and MCP (`#580`) deployed and verified live on hosted AWS (`18a4b5272219`). |
 | **Human Review & Revision (`REV`)** | **Deployed & Proven** | `13` review & operator review-lifecycle REST routes (`11` human-review + `2` `#580` release-control), `13` CLI review/review-lifecycle commands, `10` MCP tools, bounded packet inspection, self-review block, `accept` / `needs_revision` / `reject` decisions, blocking findings, inherited-finding validation, `finding_responses` resubmission, reviewer `completed_review` contributions, `reject -> ready` re-claim, and periodic revision-deadline expiry. | Proven live on hosted AWS in the `2026-12-05` two-actor drill (`35813bb549bf`, recorded in [WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md)): `needs_revision` -> v2 resubmit -> inherited-finding `422` guard -> `accept` -> `2` reviews, `1` `FinalAcceptance`, `3` `ContributionRecord`s in PostgreSQL; `#580` Operator lifecycle API/CLI/MCP verified live on hosted AWS (`18a4b5272219`). `reject -> ready` and deadline expiry are verified in local PostgreSQL/API/CLI/MCP tests. |
 | **Contribution Records & Exports (`CON`)** | **Deployed & Proven** | Immutable submitter (`accepted_submission`) and reviewer (`completed_review`) `ContributionRecord` rows, frozen `CompensationAward` generation, bounded cursor-paginated JSON/CSV exports, and Audit Authority task-audit reads. | Proven live on hosted AWS across REST API, CLI, and MCP. |
-| **Finance & Paystack Fulfillment (`FIN`)** | **Implemented (Test Mode / Partial Exposure)** | `35` mounted `/api/v1/finance/*` routes, `4` `/api/v1/compensation/awards/*` routes, optional `compose.finance.yml` background worker, `30` Go CLI commands (`workstream finance ...`), and `30` flattened MCP tools (`workstream_finance_*`). | Backend routes live on hosted AWS in Paystack `test` mode; all `30` user-facing contributor (`/me/*`) and Finance Authority (`/admin/*`) routes exposed in CLI and MCP (9 internal/webhook routes excluded). Live-mode Paystack cutover and hosted live payout proof remain open v0.1 gates. |
+| **Finance & Paystack Fulfillment (`FIN`)** | **Deployed & Proven** (Paystack `test` mode) | `35` mounted `/api/v1/finance/*` routes, `4` `/api/v1/compensation/awards/*` routes, optional `compose.finance.yml` background worker, `30` Go CLI commands (`workstream finance ...`), and `30` flattened MCP tools (`workstream_finance_*`). | Backend routes and all `30` `workstream_finance_*` MCP tools are live on hosted AWS (`e0ee8800c`, `workstream-mcp-1`) with Paystack in `test` mode; read-only `workstream finance me` CLI verified live against AWS (`9` internal/webhook routes excluded). Switching Paystack from `test` to `live` mode is a deployment configuration cutover when ready for real payouts. |
 | **Notifications (Resend Email)** | **Implemented & Exposed** | Optional branded HTML + plaintext Resend emails for project/admin role grants, reviewer grants, and `needs_revision` / rejection feedback (`assignment_id`-only privacy) via `compose.submission-feedback-email.yml`. | Verified in automated tests and hosted configuration; requires production domain/key configuration per deployment. |
-| **Go CLI & Terminal Workbench (`CLI`)** | **Implemented & Exposed** | `164` commands documented in [CLI Command Reference](cli_command_reference.md), including `login --device --store file`, offline session refresh, full contributor/manager/reviewer/operator/finance flows (including `operations review lifecycle status` / `transition` and `workstream finance ...`), and opt-in interactive `workstream tui`. | Verified against live hosted API (`18a4b5272219`). Public GitHub Releases binary publication (`#562`) remains open. |
-| **MCP Server (`MCP`)** | **Deployed & Proven** (`134` core) / **Implemented & Exposed** (`30` Finance) | `164` tools across `17` modules with client-safe flattened `inputSchema` (zero top-level `oneOf`/`allOf`/`if`/`then`/`else`/`not` combinators), enriched non-echoing validation errors, 500 MiB upload authorizations, `10` review/review-lifecycle tools, and `30` Finance tools. | `134` core/review/lifecycle tools deployed and verified live on hosted AWS via `@sha256:` GHCR image (`#580` at `18a4b5272219`); the `30` new `workstream_finance_*` tools are implemented and exposed pending post-merge GHCR rollout. |
+| **Go CLI & Terminal Workbench (`CLI`)** | **Implemented & Exposed** | `164` commands documented in [CLI Command Reference](cli_command_reference.md), including `login --device --store file`, offline session refresh, full contributor/manager/reviewer/operator/finance flows (including `operations review lifecycle status` / `transition` and `workstream finance ...`), and opt-in interactive `workstream tui`. | Verified against live hosted API (`e0ee8800c`, including read-only `workstream finance me` smoke). Public GitHub Releases binary publication (`cli-v0.1.2`, `#562`) awaiting independent approval. |
+| **MCP Server (`MCP`)** | **Deployed & Proven** | `164` tools across `17` modules with client-safe flattened `inputSchema` (zero top-level `oneOf`/`allOf`/`if`/`then`/`else`/`not` combinators), enriched non-echoing validation errors, 500 MiB upload authorizations, `10` review/review-lifecycle tools, and `30` Finance tools. | All `164` tools (`134` core/review/lifecycle + `30` `workstream_finance_*`) deployed and verified live on hosted AWS via `@sha256:` GHCR image (`e0ee8800c`, `workstream-mcp-1`). |
 | **Hosted Deployment & Observability (`OPS`)** | **Deployed & Proven** | Digest-pinned GHCR images (`backend`, `mcp`), unified backend release image, `4` purpose-named Celery workers, `GET /api/v1/health` + `GET /api/v1/ready`, `deploy/hosted/rollout.py` + `compose.py`, Caddy TLS ingress, and `systemd` runner coupling. | Live on hosted AWS. Automated multi-node runner scaling and full disaster-recovery rehearsal remain operational improvements. |
 
 ## Current Product Lifecycle Dependency Map
@@ -163,16 +164,18 @@ flowchart LR
     SubCon -->|"if awardable"| Finance["Finance / Paystack Fulfillment (test mode)"]
 ```
 
-## Remaining v0.1 Release Gates
+## Operational Launch Steps (Post-Alpha Cutover)
 
-Only concrete gaps separating `main` from broad external v0.1 release are listed
-here:
+All v0.1 product surfaces (REST API, durable Celery workers, Smol microVM
+checker runtime, Finance, Go CLI, and MCP Server) are built and live in alpha
+testing on hosted AWS. Only operational cutover steps remain before broad
+external rollout:
 
-| Gate | What Is Needed | Tracking / Reference |
+| Step | What Is Needed | Tracking / Reference |
 |---|---|---|
-| **Finance live-mode Paystack cutover** | Qualify Paystack live-mode payout execution and webhook reconciliation (all `30` user-facing Finance routes are exposed in CLI & MCP; Paystack remains in `test` mode for now). | `docs/operations_payment_reputation.md`, `deploy/hosted/compose.finance.yml` |
-| **CLI release publication** | Complete independent human release approval and public GitHub Releases binary distribution for all 4 platforms (`cli-v0.1.2`). | GitHub `#562`, `docs/engineering/cli-release.md` |
-| **Cold-capacity stress benchmarks** | Complete sustained load / cold-capacity runner benchmarks under real customer guides (3-node KVM runner scaling/failover and live OpenRouter `mode: "assistant"` guide setup are already proven on hosted AWS as of `2026-12-15`). | `docs/operations_checker_models.md`, `deploy/hosted/README.md` |
+| **CLI GitHub Release approval** | Complete independent human release approval on the `cli-release` environment to publish the four-platform `cli-v0.1.2` binaries on GitHub Releases. | GitHub `#562`, `docs/engineering/cli-release.md` |
+| **Paystack `live` mode cutover** | Switch Paystack configuration from `test` mode to `live` mode and verify one live payout + webhook reconciliation when real-money disbursement is enabled. | `docs/operations_payment_reputation.md`, `deploy/hosted/compose.finance.yml` |
+| **Sustained load qualification (optional)** | Run sustained cold-capacity load benchmarks under real customer guides (3-node KVM runner scaling/failover and live OpenRouter `mode: "assistant"` guide setup are already proven on hosted AWS). | `docs/operations_checker_models.md`, `deploy/hosted/README.md` |
 
 ### Explicitly Deferred Beyond v0.1
 
