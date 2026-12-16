@@ -630,22 +630,61 @@ def _expect_status(
     return body
 
 
-def _compose_cmd(env_file: Path, *args: str, profiles: tuple[str, ...] = ()) -> list[str]:
-    cmd = [
-        "docker",
-        "compose",
-        "--env-file",
-        str(env_file),
-        "-f",
-        str(REPO_ROOT / "docker-compose.yml"),
-    ]
+DEMO_OWNERSHIP_MARKER = ".workstream-demo-sandbox"
+DEMO_OWNED_FILES = (
+    DEMO_OWNERSHIP_MARKER,
+    "demo.env",
+    "state.json",
+    "registry-pre.json",
+    "registry-post.json",
+    "checker-service.json",
+)
+DEMO_OWNED_DIRS = ("tokens",)
+
+
+def _compose_env(env_file: Path, env_values: dict[str, str] | None = None) -> dict[str, str]:
+    """Return a controlled Compose environment where saved demo.env overrides ambient shell vars."""
+    values = env_values if env_values is not None else parse_env_file(env_file)
+    controlled = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("COMPOSE_", "WORKSTREAM_")) and k not in {"LOCAL_UID", "LOCAL_GID"}
+    }
+    controlled.update(values)
+    return controlled
+
+
+def _compose_cmd(
+    env_file: Path,
+    *args: str,
+    profiles: tuple[str, ...] = (),
+    project_name: str | None = None,
+) -> list[str]:
+    resolved_project = project_name or parse_env_file(env_file).get("COMPOSE_PROJECT_NAME")
+    cmd = ["docker", "compose"]
+    if resolved_project:
+        cmd.extend(["-p", resolved_project])
+    cmd.extend(
+        [
+            "--env-file",
+            str(env_file),
+            "-f",
+            str(REPO_ROOT / "docker-compose.yml"),
+        ]
+    )
     for profile in profiles:
         cmd.extend(["--profile", profile])
     cmd.extend(args)
     return cmd
 
 
-def _run(cmd: list[str], *, capture: bool = False, check: bool = True) -> subprocess.CompletedProcess[str]:
+def _run(
+    cmd: list[str],
+    *,
+    capture: bool = False,
+    check: bool = True,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
             cmd,
@@ -653,6 +692,7 @@ def _run(cmd: list[str], *, capture: bool = False, check: bool = True) -> subpro
             check=check,
             capture_output=capture,
             text=True,
+            env=env,
         )
     except subprocess.CalledProcessError as exc:
         stderr_hint = (exc.stderr or "").strip()[:300]
@@ -679,7 +719,13 @@ def wait_for_ready(api_url: str, *, timeout_seconds: int = 120) -> dict[str, Any
     raise DemoError(f"Workstream API did not become ready within {timeout_seconds}s ({last_error}).")
 
 
-def _issue_local_token(env_file: Path, subject: str, *, lifetime_seconds: int = 28_800) -> str:
+def _issue_local_token(
+    env_file: Path,
+    subject: str,
+    *,
+    lifetime_seconds: int = 28_800,
+    env: dict[str, str] | None = None,
+) -> str:
     proc = _run(
         _compose_cmd(
             env_file,
@@ -694,6 +740,7 @@ def _issue_local_token(env_file: Path, subject: str, *, lifetime_seconds: int = 
             str(lifetime_seconds),
         ),
         capture=True,
+        env=env,
     )
     token = proc.stdout.strip()
     if not token:
@@ -794,7 +841,10 @@ def cmd_up(args: argparse.Namespace) -> int:
         ),
         existing=existing_env,
     )
+    write_private_text(state_dir / DEMO_OWNERSHIP_MARKER, "workstream-demo-sandbox-v1\n")
     write_private_text(env_file, render_env_file(env_values))
+    compose_env = _compose_env(env_file, env_values)
+    project_name = env_values["COMPOSE_PROJECT_NAME"]
 
     api_url = f"http://127.0.0.1:{env_values['WORKSTREAM_API_HOST_PORT']}"
 
@@ -803,7 +853,7 @@ def cmd_up(args: argparse.Namespace) -> int:
     up_args = ["up", "--wait"]
     if not args.skip_build:
         up_args.insert(1, "--build")
-    _run(_compose_cmd(env_file, *up_args, profiles=up_profiles))
+    _run(_compose_cmd(env_file, *up_args, profiles=up_profiles, project_name=project_name), env=compose_env)
 
     print("[2/5] Waiting for API readiness...")
     wait_for_ready(api_url)
@@ -812,7 +862,7 @@ def cmd_up(args: argparse.Namespace) -> int:
     persona_tokens: dict[str, str] = {}
     persona_ids: dict[str, str] = {}
     for role, subject, _system_role in DEMO_PERSONAS:
-        token = _issue_local_token(env_file, subject)
+        token = _issue_local_token(env_file, subject, env=compose_env)
         me_status, me_body, _ = ApiClient(api_url, token).request("GET", "/api/v1/actors/me")
         me = _expect_status(me_status, me_body, 200, f"whoami for {role}")
         actor_id = me["actor_profile_id"]
@@ -834,9 +884,11 @@ def cmd_up(args: argparse.Namespace) -> int:
             "--actor-profile-id",
             persona_ids["admin"],
             "--execute",
+            project_name=project_name,
         ),
         capture=True,
         check=False,
+        env=compose_env,
     )
     if boot.returncode not in (0, 3):
         raise DemoError(f"Access Administrator bootstrap failed (exit {boot.returncode}): {boot.stdout}")
@@ -870,8 +922,10 @@ def cmd_up(args: argparse.Namespace) -> int:
             "scripts/provision_local_service_actors.py",
             "--admin-subject",
             "demo-access-admin",
+            project_name=project_name,
         ),
         capture=True,
+        env=compose_env,
     )
 
     print("[5/5] Enabling live review lifecycle and registering PRE/POST demo checker specs...")
@@ -883,15 +937,16 @@ def cmd_up(args: argparse.Namespace) -> int:
 
     operator_client = ApiClient(api_url, persona_tokens["operator"])
     lifecycle = _ensure_review_lifecycle_live(operator_client)
-    pre_entry = _register_checker(operator_client, pre_spec, key_salt=env_values["COMPOSE_PROJECT_NAME"])
-    post_entry = _register_checker(operator_client, post_spec, key_salt=env_values["COMPOSE_PROJECT_NAME"])
+    pre_entry = _register_checker(operator_client, pre_spec, key_salt=project_name)
+    post_entry = _register_checker(operator_client, post_spec, key_salt=project_name)
 
     state = {
         "api_url": api_url,
-        "compose_project": env_values["COMPOSE_PROJECT_NAME"],
+        "compose_project": project_name,
         "personas": {role: {"actor_profile_id": persona_ids[role]} for role, _, _ in DEMO_PERSONAS},
         "review_lifecycle_phase": lifecycle["phase"],
         "checker_image_digest": source_digest,
+        "checker_entries_runner_backed": False,
         "pre_checker": pre_entry,
         "post_checker": post_entry,
     }
@@ -1406,7 +1461,7 @@ def run_auto_accept_branch(
     claim2 = _expect_status(st, claim2, (200, 201), "re-claim task")
     assignment_id = claim2["assignment"]["id"]
 
-    # Step 1: PRE rejection (missing summary.json -> HTTP 422, zero Submission created).
+    # Step 1: PRE rejection (missing summary.json -> HTTP 422 pre_submission_checker_failed, zero Submission).
     pre_key = str(uuid4())
     st, pre_err, _ = submitter.request(
         "POST",
@@ -1419,6 +1474,7 @@ def run_auto_accept_branch(
         content_type="application/zip",
     )
     _expect_status(st, pre_err, 422, "PRE missing-file refusal")
+    _verify_pre_missing_checker_failure(pre_err)
 
     # Step 2: Incorrect summary -> HTTP 202 + isolated POST checker routes to needs_revision (v1).
     v1_key = str(uuid4())
@@ -1629,6 +1685,27 @@ def run_human_review_branch(
     }
 
 
+def _verify_pre_missing_checker_failure(body: Any) -> None:
+    """Verify HTTP 422 was an actual PRE checker finding (summary_missing), not a packet error."""
+    if not isinstance(body, dict):
+        raise DemoError(f"Expected JSON error body for PRE checker refusal, got: {body!r}")
+    err = body.get("error")
+    if not isinstance(err, dict) or err.get("code") != "pre_submission_checker_failed":
+        raise DemoError(
+            f"Expected error.code='pre_submission_checker_failed', observed: {err!r}"
+        )
+    results = (err.get("details") or {}).get("results")
+    if not isinstance(results, list) or not any(
+        isinstance(f, dict) and f.get("code") == "summary_missing"
+        for r in results
+        if isinstance(r, dict)
+        for f in (r.get("findings") or [])
+    ):
+        raise DemoError(
+            f"Expected 'summary_missing' finding in PRE checker results, observed: {results!r}"
+        )
+
+
 def _summarize_earnings_response(status: int, body: Any) -> dict[str, Any]:
     """Summarize ContributorEarningsSummaryResponse without assuming an items list."""
     result: dict[str, Any] = {"http_status": status}
@@ -1655,6 +1732,41 @@ def _check_finance_self_service(submitter: ApiClient) -> dict[str, Any]:
     }
 
 
+def _resolve_runner_backed_checkers(args: argparse.Namespace, state: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
+    """Return verified runner-cached PRE/POST entries for local execution modes."""
+    explicit = (
+        args.pre_registry_entry_id,
+        args.pre_registry_entry_digest,
+        args.post_registry_entry_id,
+        args.post_registry_entry_digest,
+    )
+    if any(explicit):
+        if not all(explicit):
+            raise DemoError(
+                "Supply all four of --pre-registry-entry-id, --pre-registry-entry-digest, "
+                "--post-registry-entry-id, and --post-registry-entry-digest together."
+            )
+        return (
+            {
+                "registry_entry_id": args.pre_registry_entry_id,
+                "registry_entry_digest": args.pre_registry_entry_digest,
+            },
+            {
+                "registry_entry_id": args.post_registry_entry_id,
+                "registry_entry_digest": args.post_registry_entry_digest,
+            },
+        )
+    if not state.get("checker_entries_runner_backed"):
+        raise DemoError(
+            "Local `--mode full|auto-accept|human-review` requires runner-cached PRE/POST registry entries. "
+            "The default `up` registers a non-executable source digest for `--mode control-plane`. "
+            "Pass --pre-registry-entry-id/--pre-registry-entry-digest and "
+            "--post-registry-entry-id/--post-registry-entry-digest for cached runner entries, "
+            "or run `hosted-walkthrough --full`."
+        )
+    return state["pre_checker"], state["post_checker"]
+
+
 def cmd_walkthrough(args: argparse.Namespace) -> int:
     """Run the end-to-end walkthrough against the local demo sandbox."""
     state_dir = Path(args.state_dir).resolve()
@@ -1668,6 +1780,7 @@ def cmd_walkthrough(args: argparse.Namespace) -> int:
     except json.JSONDecodeError as exc:
         raise DemoError(f"Corrupted demo state file {state_file}: {exc}") from None
     api_url = args.api_url or state["api_url"]
+    progress_stream = sys.stderr if args.json else sys.stdout
 
     def _persona_client(role: str) -> tuple[ApiClient, str]:
         env = parse_env_file(state_dir / "tokens" / f"{role}.env")
@@ -1685,7 +1798,8 @@ def cmd_walkthrough(args: argparse.Namespace) -> int:
     summary: dict[str, Any] = {"api_url": api_url, "mode": args.mode}
     if args.mode == "control-plane":
         print(
-            "[Control Plane] Running both ReviewPolicy branches (project -> guide -> PRE/POST approval -> activate -> task publish/claim/skip)..."
+            "[Control Plane] Running both ReviewPolicy branches (project -> guide -> PRE/POST approval -> activate -> task publish/claim/skip)...",
+            file=progress_stream,
         )
         summary["control_plane"] = run_control_plane_walkthrough(
             manager=manager,
@@ -1697,18 +1811,25 @@ def cmd_walkthrough(args: argparse.Namespace) -> int:
             post_checker=state["post_checker"],
         )
     else:
+        pre_checker, post_checker = _resolve_runner_backed_checkers(args, state)
         if args.mode in {"full", "auto-accept"}:
-            print("[Branch A] Running human_review_required=false (skip -> PRE reject -> POST fail -> auto-accept)...")
+            print(
+                "[Branch A] Running human_review_required=false (skip -> PRE reject -> POST fail -> auto-accept)...",
+                file=progress_stream,
+            )
             summary["auto_accept"] = run_auto_accept_branch(
                 manager=manager,
                 finance=finance,
                 submitter=submitter,
                 submitter_id=submitter_id,
-                pre_checker=state["pre_checker"],
-                post_checker=state["post_checker"],
+                pre_checker=pre_checker,
+                post_checker=post_checker,
             )
         if args.mode in {"full", "human-review"}:
-            print("[Branch B] Running human_review_required=true (needs_revision -> finding_responses -> accept)...")
+            print(
+                "[Branch B] Running human_review_required=true (needs_revision -> finding_responses -> accept)...",
+                file=progress_stream,
+            )
             summary["human_review"] = run_human_review_branch(
                 manager=manager,
                 finance=finance,
@@ -1716,11 +1837,11 @@ def cmd_walkthrough(args: argparse.Namespace) -> int:
                 reviewer=reviewer,
                 submitter_id=submitter_id,
                 reviewer_id=reviewer_id,
-                pre_checker=state["pre_checker"],
-                post_checker=state["post_checker"],
+                pre_checker=pre_checker,
+                post_checker=post_checker,
             )
 
-    print("[Finance] Checking contributor Finance self-service endpoints...")
+    print("[Finance] Checking contributor Finance self-service endpoints...", file=progress_stream)
     summary["finance"] = _check_finance_self_service(submitter)
 
     if args.json:
@@ -1838,8 +1959,8 @@ def cmd_hosted_walkthrough(args: argparse.Namespace) -> int:
             print(f"  /api/v1/ready:  {report['ready'].get('status')}")
             if not report["authenticated"]:
                 print(
-                    f"  Auth:           unauthenticated (set {args.token_env} or run "
-                    "`workstream login --device` to inspect actor & Finance surfaces)"
+                    f"  Auth:           unauthenticated (export {args.token_env}=<bearer-token> "
+                    "to inspect authenticated actor & Finance surfaces)"
                 )
             else:
                 print(f"  Actor profile:  {report['actor_profile_id']} ({report['actor_kind']})")
@@ -1870,6 +1991,14 @@ def cmd_hosted_walkthrough(args: argparse.Namespace) -> int:
     st, sub_me, _ = submitter.request("GET", "/api/v1/actors/me")
     submitter_id = _expect_status(st, sub_me, 200, "hosted submitter whoami")["actor_profile_id"]
 
+    # Validate reviewer credentials and identity BEFORE creating any hosted demo project.
+    reviewer: ApiClient | None = None
+    reviewer_id: str | None = None
+    if args.mode in {"full", "human-review"}:
+        reviewer = ApiClient(api_url, _need_env(args.reviewer_token_env))
+        st, rev_me, _ = reviewer.request("GET", "/api/v1/actors/me")
+        reviewer_id = _expect_status(st, rev_me, 200, "hosted reviewer whoami")["actor_profile_id"]
+
     pre_checker = {
         "registry_entry_id": args.pre_registry_entry_id,
         "registry_entry_digest": args.pre_registry_entry_digest,
@@ -1889,9 +2018,7 @@ def cmd_hosted_walkthrough(args: argparse.Namespace) -> int:
             post_checker=post_checker,
         )
     if args.mode in {"full", "human-review"}:
-        reviewer = ApiClient(api_url, _need_env(args.reviewer_token_env))
-        st, rev_me, _ = reviewer.request("GET", "/api/v1/actors/me")
-        reviewer_id = _expect_status(st, rev_me, 200, "hosted reviewer whoami")["actor_profile_id"]
+        assert reviewer is not None and reviewer_id is not None
         summary["human_review"] = run_human_review_branch(
             manager=manager,
             finance=finance,
@@ -1930,10 +2057,43 @@ def cmd_status(args: argparse.Namespace) -> int:
         files = sorted(p.name for p in tokens_dir.glob("*.env"))
         print(f"  Tokens:  {', '.join(files) if files else '(none)'}")
     _run(
-        _compose_cmd(env_file, "ps", profiles=("backend", "finance", "submission-intake")),
+        _compose_cmd(
+            env_file,
+            "ps",
+            profiles=("backend", "finance", "submission-intake"),
+            project_name=env.get("COMPOSE_PROJECT_NAME"),
+        ),
         check=False,
+        env=_compose_env(env_file, env),
     )
     return 0
+
+
+def _purge_demo_state_dir(state_dir: Path) -> None:
+    """Safely remove only verified demo-owned artifacts without wiping unrelated directories."""
+    if not state_dir.exists():
+        return
+    if state_dir.is_symlink() or not state_dir.is_dir():
+        raise DemoError(f"Refusing to purge non-directory or symlink path: {state_dir}")
+    marker = state_dir / DEMO_OWNERSHIP_MARKER
+    env_file = state_dir / "demo.env"
+    if not marker.exists() and not env_file.exists():
+        raise DemoError(
+            f"Refusing to purge {state_dir}: directory does not contain {DEMO_OWNERSHIP_MARKER} or demo.env."
+        )
+    for name in DEMO_OWNED_FILES:
+        target = state_dir / name
+        if target.exists() or target.is_symlink():
+            target.unlink()
+    for dirname in DEMO_OWNED_DIRS:
+        sub = state_dir / dirname
+        if sub.exists() and not sub.is_symlink() and sub.is_dir():
+            shutil.rmtree(sub)
+    try:
+        state_dir.rmdir()
+        print(f"Removed {state_dir}.")
+    except OSError:
+        print(f"Cleaned demo-owned files in {state_dir} (kept non-empty directory containing user files).")
 
 
 def cmd_down(args: argparse.Namespace) -> int:
@@ -1941,6 +2101,7 @@ def cmd_down(args: argparse.Namespace) -> int:
     state_dir = Path(args.state_dir).resolve()
     env_file = state_dir / "demo.env"
     if env_file.exists():
+        env = parse_env_file(env_file)
         down_args = ["down"]
         if args.volumes:
             down_args.append("--volumes")
@@ -1949,13 +2110,14 @@ def cmd_down(args: argparse.Namespace) -> int:
                 env_file,
                 *down_args,
                 profiles=("backend", "finance", "submission-intake", "model-proxy"),
-            )
+                project_name=env.get("COMPOSE_PROJECT_NAME"),
+            ),
+            env=_compose_env(env_file, env),
         )
     else:
         print(f"No demo.env found in {state_dir}; nothing to stop.")
-    if args.purge and state_dir.exists():
-        shutil.rmtree(state_dir)
-        print(f"Removed {state_dir}.")
+    if args.purge:
+        _purge_demo_state_dir(state_dir)
     return 0
 
 
@@ -1989,6 +2151,10 @@ def build_parser() -> argparse.ArgumentParser:
         default="control-plane",
         help="control-plane (default local mode without Smol microVM runner), or full/auto-accept/human-review when a runner is attached.",
     )
+    p_walk.add_argument("--pre-registry-entry-id", default=None)
+    p_walk.add_argument("--pre-registry-entry-digest", default=None)
+    p_walk.add_argument("--post-registry-entry-id", default=None)
+    p_walk.add_argument("--post-registry-entry-digest", default=None)
     p_walk.add_argument("--json", action="store_true")
     p_walk.set_defaults(func=cmd_walkthrough)
 
@@ -1997,8 +2163,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Evaluate a hosted HTTPS Workstream deployment (read-only by default, or --full).",
     )
     p_host.add_argument("--api-url", default=DEFAULT_HOSTED_URL)
-    p_host.add_argument("--read-only", action="store_true", help="Run non-destructive health/identity/Finance checks (default).")
-    p_host.add_argument("--full", action="store_true", help="Create an isolated hosted demo project using role token env vars.")
+    host_mode = p_host.add_mutually_exclusive_group()
+    host_mode.add_argument(
+        "--read-only",
+        action="store_true",
+        help="Run non-destructive health/identity/Finance checks (default).",
+    )
+    host_mode.add_argument(
+        "--full",
+        action="store_true",
+        help="Create an isolated hosted demo project using role token env vars.",
+    )
     p_host.add_argument("--mode", choices=("full", "auto-accept", "human-review"), default="full")
     p_host.add_argument("--token-env", default="WORKSTREAM_TOKEN")
     p_host.add_argument("--manager-token-env", default="WORKSTREAM_MANAGER_TOKEN")

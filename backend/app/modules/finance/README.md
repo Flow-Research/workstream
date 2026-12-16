@@ -6,14 +6,17 @@ the required financial behavior and host integrations.
 
 Workstream retains acceptance, contribution records, awards and fulfillment
 receipts. Finance owns payees, destinations, arrangements, conversion, payout
-rules, payout-batch planning/release, Paystack execution, and webhook
-reconciliation across `35` `/api/v1/finance/*` routes (plus `30` CLI commands
-and `30` MCP tools) and `compose.finance.yml` Celery workers. COMP exposes four
-authenticated original-bound evidence APIs: report, exact-event lookup, bounded
-source evidence and linked exception report. Three active request-bound AUTH
-actions protect them. Both financial handoff directions use authenticated HTTP
-after local commit. Sharing host infrastructure grants no cross-owner write
-authority.
+rules, payout-batch planning/release, Paystack transfer APIs, and webhook
+ingress across `35` `/api/v1/finance/*` routes (plus `30` CLI commands and
+`30` MCP tools) and the `compose.finance.yml` Celery worker topology. COMP
+exposes four authenticated original-bound evidence APIs: report, exact-event
+lookup, bounded source evidence and linked exception report. Three active
+request-bound AUTH actions protect them. Both financial handoff directions use
+authenticated HTTP after local commit. Sharing host infrastructure grants no
+cross-owner write authority. Note: durable Finance Celery worker outbox
+delivery handler registration and full worker-backed delivery qualification
+remain unfinished (`backend/app/adapters/outbox/__init__.py` currently mounts
+an empty Finance handler registry).
 
 ## Contract proof
 

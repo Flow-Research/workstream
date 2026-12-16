@@ -556,10 +556,14 @@ version that selects the new published policy is activated.
 ## Compile, approve and activate the guide rules
 
 Upload the project guide document(s) and run guide setup with either
-`mode="manager_authored"` (deterministic YAML/JSON rules, no LLM key needed) or
+`mode="manager_authored"` (deterministic rules document, no LLM key needed) or
 `mode="assistant"` (requires `OPENROUTER_API_KEY` for the default OpenRouter
-provider). Then approve the exact PRE and POST policy proposals—binding your
-registered checker image—and activate the guide version. See:
+provider). Guide pre-submission approval requires **separate** registered PRE
+and POST entries—because `harnessy.work_proof` is POST-only, register a
+matching PRE entry too (for example, `garden.work_proof` registers separate PRE
+and POST entries as described in [Garden task association](#garden-task-association)),
+then approve the exact PRE and POST policy proposals and activate the guide
+version. See:
 
 - [Self-Service Demo & Evaluation Guide](demo-and-evaluation.md) for an
   automated end-to-end walkthrough using `scripts/demo_sandbox.py`

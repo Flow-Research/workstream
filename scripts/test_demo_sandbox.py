@@ -17,8 +17,18 @@ import zipfile
 
 from scripts import demo_sandbox
 
-# Mirror backend/app/interfaces/project_agents.py _UNSAFE_MODEL_TEXT so tests catch unsafe_text.
-_UNSAFE_PATH_TOKEN = re.compile(r"(?:^|\s)(?:/|\\\\|\.\.?/|[a-z]:\\|[\w.-]+/[\w./-]+)", re.IGNORECASE)
+# Mirror backend/app/interfaces/project_agents.py _UNSAFE_MODEL_TEXT so host-side stdlib tests
+# catch path tokens, URLs, emails, credentials, and executable command names across all prose.
+_UNSAFE_MODEL_TEXT = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f]|(?:https?|file|data|ssh)://|"
+    r"(?:^|\s)(?:/|\\\\|\.\.?/|[a-z]:\\|[\w.-]+/[\w./-]+)|"
+    r"\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b|"
+    r"\b(?:bearer\s+\S+|(?:password|secret|credential|api[_ -]?key|token)"
+    r"\b\s*(?:[:=]\s*\S+|\s+(?=\S*(?:\d|[-_=+/]))\S+))|"
+    r"\brequire\s*\(|\b(?:import|pip install|npm install|"
+    r"curl|wget|powershell|bash|sh)\b",
+    re.IGNORECASE,
+)
 
 
 class DemoSandboxSecurityAndBuildersTest(unittest.TestCase):
@@ -145,23 +155,33 @@ class DemoSandboxSecurityAndBuildersTest(unittest.TestCase):
         self.assertEqual(rules["status"], "draft_ready")
         ids = [r["suggestion_id"] for r in rules["requirements"]]
         self.assertEqual(ids, [demo_sandbox.PRE_REQUIREMENT_ID, demo_sandbox.POST_REQUIREMENT_ID])
-        # Verify no prose field contains path-like tokens that trigger backend _UNSAFE_MODEL_TEXT.
+        # Verify every prose field (including nested findings/negative_tests/setup_notes) passes _UNSAFE_MODEL_TEXT.
+        prose_values: list[str] = list(rules.get("setup_notes", []))
+        for finding in rules.get("findings", []):
+            prose_values.append(finding["message"])
         for req in rules["requirements"]:
             spec = req["check_specification"]
-            prose_values = [
-                req["statement"],
-                req["classification_rationale"],
-                spec["evaluation_method"],
-                *spec["check_steps"],
-                *spec["pass_conditions"],
-                *spec["positive_tests"],
-                *spec["implementation_needs"],
-            ]
-            for text_val in prose_values:
-                self.assertIsNone(
-                    _UNSAFE_PATH_TOKEN.search(text_val),
-                    f"Prose value contains unsafe path token: {text_val!r}",
-                )
+            prose_values.extend(
+                [
+                    req["statement"],
+                    req["classification_rationale"],
+                    spec["evaluation_method"],
+                    *(inp["purpose"] for inp in spec["inputs"]),
+                    *spec["check_steps"],
+                    *spec["pass_conditions"],
+                    *(f["condition"] for f in spec["failure_findings"]),
+                    *(f["message"] for f in spec["failure_findings"]),
+                    *spec["positive_tests"],
+                    *(t["scenario"] for t in spec["negative_tests"]),
+                    *spec["implementation_needs"],
+                    *(e["condition"] for e in spec["inability_to_evaluate"]),
+                ]
+            )
+        for text_val in prose_values:
+            self.assertIsNone(
+                _UNSAFE_MODEL_TEXT.search(text_val),
+                f"Prose value fails _UNSAFE_MODEL_TEXT: {text_val!r}",
+            )
 
     def test_canonical_demo_qualification_matches_availability_snapshot_contract(self) -> None:
         qual = demo_sandbox._canonical_demo_qualification()
@@ -181,6 +201,164 @@ class DemoSandboxSecurityAndBuildersTest(unittest.TestCase):
         self.assertIn(b'name="bundle"; filename="submission.zip"', body)
         self.assertIn(b'name="finding_responses"', body)
         self.assertIn(b'"response_text": "Fixed."', body)
+
+    def test_compose_env_and_cmd_isolate_from_ambient_shell_variables(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env_file = Path(tmp) / "demo.env"
+            saved = demo_sandbox.generate_demo_env(
+                project_name="ws-demo-isolated",
+                api_port=18099,
+                postgres_port=15443,
+                redis_port=16389,
+                minio_api_port=19010,
+                minio_console_port=19011,
+            )
+            demo_sandbox.write_private_text(env_file, demo_sandbox.render_env_file(saved))
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "COMPOSE_PROJECT_NAME": "other-checkout",
+                    "WORKSTREAM_API_HOST_PORT": "9999",
+                    "DOCKER_HOST": "unix:///var/run/docker.sock",
+                },
+                clear=False,
+            ):
+                controlled = demo_sandbox._compose_env(env_file)
+                cmd = demo_sandbox._compose_cmd(env_file, "ps")
+            self.assertEqual(controlled["COMPOSE_PROJECT_NAME"], "ws-demo-isolated")
+            self.assertEqual(controlled["WORKSTREAM_API_HOST_PORT"], "18099")
+            self.assertEqual(controlled["DOCKER_HOST"], "unix:///var/run/docker.sock")
+            self.assertIn("-p", cmd)
+            self.assertEqual(cmd[cmd.index("-p") + 1], "ws-demo-isolated")
+
+    def test_purge_refuses_unrelated_directory_and_cleans_owned_files_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            unrelated = Path(tmp) / "unrelated"
+            unrelated.mkdir()
+            (unrelated / "keep.txt").write_text("important", encoding="utf-8")
+            with self.assertRaises(demo_sandbox.DemoError):
+                demo_sandbox._purge_demo_state_dir(unrelated)
+            self.assertTrue((unrelated / "keep.txt").exists())
+
+            # Directory with ownership marker + an extra user file preserves the user file.
+            owned = Path(tmp) / "owned"
+            demo_sandbox.write_private_text(owned / demo_sandbox.DEMO_OWNERSHIP_MARKER, "v1\n")
+            demo_sandbox.write_private_text(owned / "tokens" / "manager.env", "export X=1\n")
+            (owned / "user-notes.txt").write_text("keep me", encoding="utf-8")
+            demo_sandbox._purge_demo_state_dir(owned)
+            self.assertFalse((owned / demo_sandbox.DEMO_OWNERSHIP_MARKER).exists())
+            self.assertFalse((owned / "tokens").exists())
+            self.assertTrue((owned / "user-notes.txt").exists())
+
+            # Pure demo directory is removed cleanly.
+            clean_owned = Path(tmp) / "clean_owned"
+            demo_sandbox.write_private_text(clean_owned / demo_sandbox.DEMO_OWNERSHIP_MARKER, "v1\n")
+            demo_sandbox.write_private_text(clean_owned / "demo.env", "COMPOSE_PROJECT_NAME=x\n")
+            demo_sandbox._purge_demo_state_dir(clean_owned)
+            self.assertFalse(clean_owned.exists())
+
+    def test_hosted_parser_rejects_simultaneous_read_only_and_full(self) -> None:
+        parser = demo_sandbox.build_parser()
+        with mock.patch("sys.stderr", io.StringIO()):
+            with self.assertRaises(SystemExit) as ctx:
+                parser.parse_args(["hosted-walkthrough", "--read-only", "--full"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_verify_pre_missing_checker_failure_rejects_packet_invalid_422(self) -> None:
+        demo_sandbox._verify_pre_missing_checker_failure(
+            {
+                "error": {
+                    "code": "pre_submission_checker_failed",
+                    "details": {"results": [{"findings": [{"code": "summary_missing"}]}]},
+                }
+            }
+        )
+        with self.assertRaises(demo_sandbox.DemoError):
+            demo_sandbox._verify_pre_missing_checker_failure(
+                {"error": {"code": "submission_packet_invalid", "details": {}}}
+            )
+
+    def test_resolve_runner_backed_checkers_refuses_synthetic_control_plane_state(self) -> None:
+        parser = demo_sandbox.build_parser()
+        args = parser.parse_args(["walkthrough", "--mode", "full"])
+        state = {
+            "checker_entries_runner_backed": False,
+            "pre_checker": {"registry_entry_id": "pre-id", "registry_entry_digest": "sha256:" + "a" * 64},
+            "post_checker": {"registry_entry_id": "post-id", "registry_entry_digest": "sha256:" + "b" * 64},
+        }
+        with self.assertRaises(demo_sandbox.DemoError):
+            demo_sandbox._resolve_runner_backed_checkers(args, state)
+
+    def test_walkthrough_json_stdout_is_pure_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / ".demo"
+            demo_sandbox.write_private_text(
+                state_dir / "state.json",
+                json.dumps(
+                    {
+                        "api_url": "http://127.0.0.1:18080",
+                        "pre_checker": {"registry_entry_id": "pre", "registry_entry_digest": "sha256:" + "a" * 64},
+                        "post_checker": {"registry_entry_id": "post", "registry_entry_digest": "sha256:" + "b" * 64},
+                    }
+                ),
+            )
+            for role in ("manager", "finance", "submitter", "reviewer"):
+                demo_sandbox.write_private_text(
+                    state_dir / "tokens" / f"{role}.env",
+                    demo_sandbox.render_persona_token_env("http://127.0.0.1:18080", f"tok-{role}", f"id-{role}", role),
+                )
+            stdout_buf, stderr_buf = io.StringIO(), io.StringIO()
+            with (
+                mock.patch.object(demo_sandbox, "run_control_plane_walkthrough", return_value={"ok": True}),
+                mock.patch.object(
+                    demo_sandbox,
+                    "_check_finance_self_service",
+                    return_value={"earnings": {"http_status": 503}, "bank_accounts": {"http_status": 503, "item_count": None}},
+                ),
+                mock.patch("sys.stdout", stdout_buf),
+                mock.patch("sys.stderr", stderr_buf),
+            ):
+                rc = demo_sandbox.main(["walkthrough", "--state-dir", str(state_dir), "--json"])
+            self.assertEqual(rc, 0)
+            parsed = json.loads(stdout_buf.getvalue())
+            self.assertEqual(parsed["mode"], "control-plane")
+            self.assertIn("[Control Plane]", stderr_buf.getvalue())
+
+    def test_hosted_full_validates_reviewer_before_mutating_auto_accept(self) -> None:
+        args = demo_sandbox.build_parser().parse_args(
+            [
+                "hosted-walkthrough",
+                "--full",
+                "--api-url",
+                "http://127.0.0.1:18080",
+                "--pre-registry-entry-id",
+                "pre-id",
+                "--pre-registry-entry-digest",
+                "sha256:" + "a" * 64,
+                "--post-registry-entry-id",
+                "post-id",
+                "--post-registry-entry-digest",
+                "sha256:" + "b" * 64,
+            ]
+        )
+        env = {
+            "WORKSTREAM_MANAGER_TOKEN": "m",
+            "WORKSTREAM_FINANCE_TOKEN": "f",
+            "WORKSTREAM_SUBMITTER_TOKEN": "s",
+        }
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch.object(
+                demo_sandbox.ApiClient,
+                "request",
+                return_value=(200, {"actor_profile_id": "sub-id"}, {}),
+            ),
+            mock.patch.object(demo_sandbox, "run_auto_accept_branch") as mock_auto,
+        ):
+            with self.assertRaises(demo_sandbox.DemoError) as ctx:
+                demo_sandbox.cmd_hosted_walkthrough(args)
+        self.assertIn("WORKSTREAM_REVIEWER_TOKEN", str(ctx.exception))
+        mock_auto.assert_not_called()
 
 
 class ApiClientSecurityAndContractsTest(unittest.TestCase):

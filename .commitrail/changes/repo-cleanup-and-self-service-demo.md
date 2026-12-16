@@ -26,7 +26,7 @@ Workstream v0.1 is feature-complete across its backend API, isolated checker run
 - Relocate `workstream_finance_exec.md` to `docs/spec_finance_fulfillment.md` and update active references in `backend/app/modules/finance/README.md`, `backend/app/modules/finance/contracts/README.md`, `docs/decision_0016_contribution_compensation_boundary.md`, and `docs/README.md`.
 - Update stale status/placeholder prose in `backend/app/modules/finance/README.md` and `docs/engineering/local-agent-loop.md`.
 - Add `.demo/` to `.gitignore`.
-- Add `scripts/demo_sandbox.py` (stdlib-only local + hosted self-service sandbox and end-to-end walkthrough runner) and `scripts/test_demo_sandbox.py` (unit tests covering secret/permission handling, URL safety, deterministic payload/ZIP builders, and HTTP walkthrough logic).
+- Add `scripts/demo_sandbox.py` (stdlib-only local + hosted self-service sandbox and end-to-end walkthrough runner), `scripts/test_demo_sandbox.py` (stdlib host-side unit tests), and `backend/tests/projects/guide_compilation/test_demo_rules_contract.py` (backend contract test validating generated demo rules/qualification/registry specs against real Pydantic models).
 - Add `docs/engineering/demo-and-evaluation.md` documenting both the local Docker sandbox and hosted HTTPS evaluation workflows, and link it from `README.md` and `docs/README.md`.
 
 ### Not allowed
@@ -84,6 +84,15 @@ Internal `qa`, `security`, and `documentation` reviewers inspected candidate `76
 - **`DOC-002` (High, resolved):** Added `export WORKSTREAM_CREDENTIAL_STORE=file` for headless `--store file`, replaced system-admin `workstream project list` with `workstream me projects`, and replaced the inaccurate `"encrypted"` wording with `"opt-in 0600 session file"`.
 - **`DOC-003` (Medium, resolved):** Replaced the accidental `backend/app/Celery workers/finance.py` artifact on line 151 of `docs/spec_finance_fulfillment.md`.
 - **`DOC-004` (Low, resolved):** Switched to `.demo/tokens/submitter.env` before `workstream tui` in `docs/engineering/demo-and-evaluation.md` and refreshed stale lines 21–22 in `backend/app/modules/finance/contracts/README.md`.
+
+External CodeRabbit review on PR #756 (`f5a7516f6`) identified 12 additional improvements, all batched and resolved in the follow-up commit:
+
+- Isolated Compose subprocesses from ambient `COMPOSE_*` / `WORKSTREAM_*` shell vars and passed explicit `-p <project>` (`scripts/demo_sandbox.py`).
+- Guarded `down --purge` with an ownership marker (`.workstream-demo-sandbox`) and owned-only file deletion so unrelated directories can never be deleted.
+- Made `hosted-walkthrough --read-only` and `--full` mutually exclusive, validated reviewer identity before mutating auto-accept, and fixed the unauthenticated token hint.
+- Separated non-executable control-plane checker entries from runner-backed local `--mode full|auto-accept|human-review` modes, verified `pre_submission_checker_failed` + `summary_missing` on HTTP 422, and routed `walkthrough --json` progress to `stderr`.
+- Added `backend/tests/projects/guide_compilation/test_demo_rules_contract.py` (real backend Pydantic contract test) and mirrored the full `_UNSAFE_MODEL_TEXT` regex across all nested prose fields in `scripts/test_demo_sandbox.py`.
+- Clarified Finance Celery outbox handler delivery status in `backend/app/modules/finance/README.md`, assistant setup boundary in `docs/engineering/demo-and-evaluation.md`, and separate PRE/POST checker registration in `docs/engineering/local-agent-loop.md`.
 
 ## Reconciliation
 

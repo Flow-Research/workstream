@@ -92,11 +92,14 @@ runner or LLM key:
 > Live ZIP submission (`POST /api/v1/tasks/{task_id}/submissions`), PRE intake
 > checking, and isolated POST evaluation require an active mTLS Smol microVM
 > runner (`WORKSTREAM_EXTERNAL_RUNNER_ENDPOINTS` + mTLS certs +
-> `WORKSTREAM_SUBMISSION_EXECUTION_PROFILE` + `submission-finalizer`). To
-> exercise full ZIP submission, PRE rejection, POST revision, human review, and
-> `ContributionRecord` creation end-to-end, run
-> `hosted-walkthrough --full` in **Path 2** against a hosted deployment (or pass
-> `--mode full` against a stack explicitly connected to a Smol runner).
+> `WORKSTREAM_SUBMISSION_EXECUTION_PROFILE` + `submission-finalizer`) and
+> runner-cached PRE/POST registry entries. To exercise full ZIP submission, PRE
+> rejection, POST revision, human review, and `ContributionRecord` creation
+> end-to-end, run `hosted-walkthrough --full` in **Path 2** against a hosted
+> deployment (or pass `--mode full` together with explicit
+> `--pre-registry-entry-id`/`--pre-registry-entry-digest` and
+> `--post-registry-entry-id`/`--post-registry-entry-digest` for cached runner
+> entries against a runner-connected local stack).
 
 You can request machine-readable JSON output at any time:
 
@@ -250,7 +253,9 @@ submission upload authorizations.
 - **Expired local demo tokens (8-hour lifetime):** Re-run
   `python3 scripts/demo_sandbox.py up --skip-build` to refresh `.demo/tokens/*.env`
   idempotently without losing existing sandbox data.
-- **Want to test AI-assisted guide setup (`mode="assistant"`)?** Supply
-  `OPENROUTER_API_KEY` in `.demo/demo.env` (or root `.env` per
-  [Local Environment](local-pilot.md)) and run guide setup without
-  `mode="manager_authored"`.
+- **Want to test AI-assisted guide setup (`mode="assistant"`)?** This local
+  sandbox runs deterministic `mode="manager_authored"` only and does not start
+  the `model-proxy` profile or pass provider credentials to Celery workers. To
+  exercise provider-backed `mode="assistant"` setup, follow
+  [Local Environment](local-pilot.md) with a root `.env` containing
+  `OPENROUTER_API_KEY`.
