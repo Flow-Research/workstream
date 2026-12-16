@@ -1,6 +1,6 @@
 # Workstream MCP Adapter
 
-An independently installed adapter exposing 134 tools across 16 modules under
+An independently installed adapter exposing 164 tools across 17 modules under
 the caller's authority, with client-safe flattened JSON input schemas (zero
 top-level `oneOf`/`allOf`/`if`/`then`/`else`/`not` combinators) and enriched
 non-echoing validation errors.
@@ -77,6 +77,12 @@ non-echoing validation errors.
   lease release, decline preferences, bounded review context, `206` ranged
   packet reads, decisions, task review chains, and system-Operator
   `joint_lifecycle_release_control` inspection and transitions.
+- Thirty Finance tools cover contributor NGN bank-account and earnings
+  self-service (`/api/v1/finance/me/*`) plus Finance Authority source/binding,
+  execution cadence, payout-batch preview/release, payee/destination/arrangement,
+  rule, obligation planning/authorization, and transient transfer OTP submission
+  operations (`/api/v1/finance/admin/*`); internal service/webhook callbacks
+  remain excluded.
 - Twenty-two project, task-management (including draft edit with `If-Match`/ETag
   and single/batch publish), inline JSON task-batch import, audit, service-actor
   and model operations complete the current public product catalogue. Task-import

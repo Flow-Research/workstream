@@ -34,6 +34,8 @@ from workstream_mcp.schemas import (
 from workstream_mcp.tools.checker_artifacts import TOOL_NAMES as CHECKER_ARTIFACT_TOOL_NAMES
 from workstream_mcp.tools.context import TOOL_NAME as CONTEXT_TOOL_NAME
 from workstream_mcp.tools.context import definition as context_definition
+from workstream_mcp.tools.finance import FINANCE_INPUT_SCHEMAS
+from workstream_mcp.tools.finance import TOOL_NAMES as FINANCE_TOOL_NAMES
 from workstream_mcp.tools.profile import (
     PROFILE_GET_TOOL_NAME,
     PROFILE_UPDATE_TOOL_NAME,
@@ -153,6 +155,7 @@ def test_mcp_tool_listing_exposes_exactly_the_chunk_catalogue(
         *TASK_EXECUTION_TOOL_NAMES,
         *TASK_OPERATION_TOOL_NAMES,
         *REVIEW_TOOL_NAMES,
+        *FINANCE_TOOL_NAMES,
     ]
     assert [item["inputSchema"] for item in listed] == [
         advertised_input_schema(schema)
@@ -175,9 +178,15 @@ def test_mcp_tool_listing_exposes_exactly_the_chunk_catalogue(
             *(TASK_EXECUTION_INPUT_SCHEMAS[name] for name in TASK_EXECUTION_CONTRACT_NAMES),
             *(task_operation_input_schema(name) for name in TASK_OPERATION_CONTRACT_NAMES),
             *REVIEW_INPUT_SCHEMAS.values(),
+            *FINANCE_INPUT_SCHEMAS.values(),
         ]
     ]
-    task_op_start = len(listed) - len(REVIEW_TOOL_NAMES) - len(TASK_OPERATION_CONTRACT_NAMES)
+    task_op_start = (
+        len(listed)
+        - len(FINANCE_TOOL_NAMES)
+        - len(REVIEW_TOOL_NAMES)
+        - len(TASK_OPERATION_CONTRACT_NAMES)
+    )
     assert [
         item["outputSchema"]
         for item in listed[task_op_start : task_op_start + len(TASK_OPERATION_CONTRACT_NAMES)]

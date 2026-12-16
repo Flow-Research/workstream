@@ -214,6 +214,93 @@ _PUBLIC_ERROR_CODES = frozenset(
         "task_validation_failed",
         "unsupported_subject_kind",
         "validation_error",
+        # Finance domain error codes
+        "active_arrangement_conflict",
+        "active_binding_required",
+        "active_destination_required",
+        "active_rule_conflict",
+        "agreement_attestation_mismatch",
+        "attempt_not_awaiting_otp",
+        "attempt_not_cancelable",
+        "attempt_not_dispatchable",
+        "attempt_not_found",
+        "authorization_conflict",
+        "authorization_not_required",
+        "bank_account_already_exists",
+        "bank_account_already_revoked",
+        "bank_account_in_use_by_another_contributor",
+        "bank_account_limit_reached",
+        "bank_account_name_mismatch",
+        "bank_account_not_found",
+        "bank_account_verification_failed",
+        "bank_directory_unavailable",
+        "bank_transfer_requires_destination_and_agreement",
+        "batch_size_exceeds_limit",
+        "batch_total_exceeds_ceiling",
+        "binding_envelope_mismatch",
+        "binding_not_registered",
+        "canonical_binding_not_found",
+        "configuration_missing",
+        "contributor_full_name_required",
+        "currentness_port_required",
+        "destination_crypto_failed",
+        "destination_digest_mismatch",
+        "destination_ineligible",
+        "destination_not_found",
+        "destination_not_verified",
+        "encryption_failed",
+        "encryption_key_required",
+        "finance_execution_disabled",
+        "idempotency_key_conflict",
+        "initial_binding_requires_disabled",
+        "initial_source_requires_disabled",
+        "invalid_account_number",
+        "invalid_arrangement_mode",
+        "invalid_bank_code",
+        "invalid_conversion_rate",
+        "invalid_instrument_type",
+        "invalid_money_rule",
+        "invalid_recipient_code",
+        "invalid_replacement_reason",
+        "invalid_unit_code",
+        "invalid_verification_reference",
+        "mode_instrument_mismatch",
+        "no_current_plan",
+        "no_fulfillment_mode_enabled",
+        "obligation_already_fulfilled",
+        "obligation_already_terminal",
+        "obligation_digest_conflict",
+        "obligation_identity_mismatch",
+        "obligation_not_found",
+        "payee_not_found",
+        "payee_or_arrangement_ineligible",
+        "payee_or_destination_ineligible",
+        "payee_profile_exists",
+        "payee_suspended",
+        "payout_provider_unavailable",
+        "permission_denied",
+        "plan_conflict",
+        "plan_not_points_credit",
+        "plan_superseded",
+        "points_credit_forbids_destination",
+        "points_credit_intent_unavailable",
+        "prior_fulfillment_unresolved",
+        "project_binding_required",
+        "project_execution_disabled",
+        "project_execution_not_found",
+        "project_execution_not_registered",
+        "published_conversion_rate_required",
+        "published_rule_required",
+        "reporter_actor_mismatch",
+        "revision_conflict",
+        "rule_not_draft",
+        "rule_not_found",
+        "source_evidence_conflict",
+        "source_not_found",
+        "stale_intent_generation",
+        "transfer_code_missing",
+        "unresolved_or_terminal_attempt_blocks_replacement",
+        "unsupported_currency",
     }
 )
 _SAFE_ERROR_DETAIL_KEYS = frozenset(
@@ -2926,6 +3013,499 @@ class WorkstreamGateway:
                 )
             )
         except ValueError:
+            if method != "GET":
+                return GatewayResult(
+                    failure=SafeFailure(
+                        "workstream_execution_uncertain",
+                        status=502,
+                        retryable=False,
+                        correlation_id=request_id,
+                    )
+                )
+            return GatewayResult(
+                failure=SafeFailure(
+                    "invalid_api_response",
+                    status=502,
+                    correlation_id=request_id,
+                )
+            )
+
+    async def finance_operation(
+        self,
+        name: str,
+        bearer: str,
+        arguments: dict[str, Any],
+        correlation_id: str | None = None,
+    ) -> GatewayResult:
+        """Forward one bounded public Finance JSON operation to its exact REST route."""
+        method = "GET"
+        path = ""
+        params: dict[str, str] | None = None
+        json_body: dict[str, Any] | None = None
+        expected_statuses: tuple[int, ...] = (200,)
+        wrap_list = False
+
+        def _seg(key: str) -> str:
+            return quote(arguments[key], safe="")
+
+        def _payee_base() -> str:
+            return (
+                f"/api/v1/finance/admin/source-instances/{_seg('source_instance_id')}"
+                f"/projects/{_seg('project_id')}/payees"
+            )
+
+        if name == "finance_me_earnings_get":
+            path = "/api/v1/finance/me/earnings"
+        elif name == "finance_me_banks_list":
+            path = "/api/v1/finance/me/banks"
+        elif name == "finance_me_bank_accounts_list":
+            path = "/api/v1/finance/me/bank-accounts"
+        elif name == "finance_me_bank_accounts_add":
+            method = "POST"
+            path = "/api/v1/finance/me/bank-accounts"
+            json_body = {
+                "bank_code": arguments["bank_code"],
+                "account_number": arguments["account_number"],
+                "set_as_default": arguments.get("set_as_default", True),
+            }
+            expected_statuses = (201,)
+        elif name == "finance_me_bank_accounts_set_default":
+            method = "POST"
+            path = f"/api/v1/finance/me/bank-accounts/{_seg('bank_account_id')}/default"
+        elif name == "finance_me_bank_accounts_revoke":
+            method = "DELETE"
+            path = f"/api/v1/finance/me/bank-accounts/{_seg('bank_account_id')}"
+        elif name == "finance_source_instance_get":
+            path = f"/api/v1/finance/admin/source-instances/{_seg('source_instance_id')}"
+        elif name == "finance_source_instance_configure":
+            method = "PUT"
+            path = f"/api/v1/finance/admin/source-instances/{_seg('source_instance_id')}"
+            json_body = {
+                "enabled": arguments["enabled"],
+                "expected_revision": arguments.get("expected_revision"),
+            }
+            expected_statuses = (200, 201)
+        elif name == "finance_source_bindings_list":
+            path = f"/api/v1/finance/admin/source-instances/{_seg('source_instance_id')}/bindings"
+            params = {"project_id": arguments["project_id"]}
+        elif name == "finance_source_binding_configure":
+            method = "PUT"
+            path = (
+                f"/api/v1/finance/admin/source-instances/{_seg('source_instance_id')}"
+                f"/bindings/{_seg('binding_id')}"
+            )
+            json_body = {
+                "unit_code": arguments["unit_code"],
+                "enabled": arguments["enabled"],
+                "expected_revision": arguments.get("expected_revision"),
+            }
+            expected_statuses = (200, 201)
+        elif name == "finance_project_execution_set":
+            method = "POST"
+            path = f"/api/v1/finance/admin/projects/{_seg('project_id')}/execution"
+            json_body = {
+                "source_instance_id": arguments["source_instance_id"],
+                "enabled": arguments["enabled"],
+                "expected_revision": arguments["expected_revision"],
+            }
+            for opt in (
+                "payout_cadence",
+                "payout_cutoff_weekday",
+                "payout_cutoff_hour_utc",
+                "payout_cutoff_minute_utc",
+            ):
+                if opt in arguments:
+                    json_body[opt] = arguments[opt]
+        elif name == "finance_payout_batch_preview":
+            path = f"/api/v1/finance/admin/projects/{_seg('project_id')}/payout-batches/preview"
+            if "cutoff_at" in arguments:
+                params = {"cutoff_at": arguments["cutoff_at"]}
+        elif name == "finance_payout_batch_release":
+            method = "POST"
+            path = f"/api/v1/finance/admin/projects/{_seg('project_id')}/payout-batches/release"
+            json_body = {
+                k: arguments[k]
+                for k in (
+                    "cutoff_at",
+                    "max_total_kobo",
+                    "verification_reference",
+                    "prior_payment_checked",
+                    "prior_payment_result",
+                )
+                if k in arguments
+            }
+            expected_statuses = (202,)
+        elif name == "finance_payee_create":
+            method = "POST"
+            path = _payee_base()
+            json_body = {
+                "contributor_id": arguments["contributor_id"],
+                "verification_reference": arguments["verification_reference"],
+            }
+            expected_statuses = (201,)
+        elif name == "finance_payee_get":
+            path = f"{_payee_base()}/{_seg('payee_id')}"
+        elif name == "finance_payee_suspension_set":
+            method = "POST"
+            path = f"{_payee_base()}/{_seg('payee_id')}/suspension"
+            json_body = {
+                "suspended": arguments["suspended"],
+                "reason": arguments["reason"],
+            }
+        elif name == "finance_destination_create":
+            method = "POST"
+            path = f"{_payee_base()}/{_seg('payee_id')}/destinations"
+            json_body = {
+                "recipient_code": arguments["recipient_code"],
+                "currency": arguments.get("currency", "NGN"),
+                "verification_reference": arguments["verification_reference"],
+            }
+            expected_statuses = (201,)
+        elif name == "finance_destination_activate":
+            method = "POST"
+            path = (
+                f"{_payee_base()}/{_seg('payee_id')}"
+                f"/destinations/{_seg('destination_id')}/activation"
+            )
+            json_body = {
+                "expected_destination_digest": arguments["expected_destination_digest"],
+            }
+        elif name == "finance_destination_revoke":
+            method = "POST"
+            path = (
+                f"{_payee_base()}/{_seg('payee_id')}"
+                f"/destinations/{_seg('destination_id')}/revocation"
+            )
+            json_body = {"reason": arguments["reason"]}
+        elif name == "finance_arrangement_create":
+            method = "POST"
+            path = f"{_payee_base()}/{_seg('payee_id')}/arrangements"
+            json_body = {
+                "instrument_type": arguments["instrument_type"],
+                "unit_code": arguments["unit_code"],
+                "mode": arguments["mode"],
+                "destination_id": arguments.get("destination_id"),
+                "agreement_reference": arguments.get("agreement_reference"),
+                "agreement_sha256": arguments.get("agreement_sha256"),
+                "expected_active_arrangement_id": arguments.get("expected_active_arrangement_id"),
+            }
+            expected_statuses = (201,)
+        elif name == "finance_rule_draft_create":
+            method = "POST"
+            path = "/api/v1/finance/admin/rules/drafts"
+            json_body = {
+                "source_instance_id": arguments["source_instance_id"],
+                "project_id": arguments["project_id"],
+                "instrument_type": arguments["instrument_type"],
+                "unit_code": arguments["unit_code"],
+                "points_credit_enabled": arguments["points_credit_enabled"],
+                "ngn_per_point": arguments.get("ngn_per_point"),
+            }
+            expected_statuses = (201,)
+        elif name == "finance_rule_get":
+            path = f"/api/v1/finance/admin/rules/{_seg('rule_id')}"
+        elif name == "finance_rule_draft_update":
+            method = "PUT"
+            path = f"/api/v1/finance/admin/rules/{_seg('rule_id')}"
+            json_body = {
+                "expected_revision": arguments["expected_revision"],
+                "points_credit_enabled": arguments["points_credit_enabled"],
+                "ngn_per_point": arguments.get("ngn_per_point"),
+            }
+        elif name == "finance_rule_publish":
+            method = "POST"
+            path = f"/api/v1/finance/admin/rules/{_seg('rule_id')}/publication"
+            json_body = {
+                "expected_revision": arguments["expected_revision"],
+                "expected_active_rule_id": arguments.get("expected_active_rule_id"),
+            }
+        elif name == "finance_obligations_list":
+            path = "/api/v1/finance/admin/obligations"
+            params = {"project_id": arguments["project_id"]}
+            if "status" in arguments:
+                params["status"] = arguments["status"]
+            if "limit" in arguments:
+                params["limit"] = str(arguments["limit"])
+            wrap_list = True
+        elif name == "finance_obligation_get":
+            path = f"/api/v1/finance/admin/obligations/{_seg('obligation_id')}"
+        elif name == "finance_obligation_plan":
+            method = "POST"
+            path = f"/api/v1/finance/admin/obligations/{_seg('obligation_id')}/planning"
+            json_body = {}
+        elif name == "finance_obligation_plan_replace":
+            method = "POST"
+            path = f"/api/v1/finance/admin/obligations/{_seg('obligation_id')}/plan-replacements"
+            json_body = {
+                "expected_plan_hash": arguments["expected_plan_hash"],
+                "reason": arguments["reason"],
+            }
+        elif name == "finance_obligation_authorize":
+            method = "POST"
+            path = (
+                f"/api/v1/finance/admin/obligations/{_seg('obligation_id')}"
+                "/fulfillment-authorizations"
+            )
+            json_body = {
+                "expected_plan_hash": arguments["expected_plan_hash"],
+                "expected_source_award_digest": arguments["expected_source_award_digest"],
+                "agreement_reference": arguments.get("agreement_reference"),
+                "agreement_sha256": arguments.get("agreement_sha256"),
+                "prior_payment_checked": arguments["prior_payment_checked"],
+                "prior_payment_result": arguments["prior_payment_result"],
+                "verification_reference": arguments["verification_reference"],
+                "expected_previous_attempt_id": arguments.get("expected_previous_attempt_id"),
+            }
+            expected_statuses = (202,)
+        elif name == "finance_transfer_otp_submit":
+            method = "POST"
+            path = f"/api/v1/finance/admin/transfer-attempts/{_seg('attempt_id')}/otp"
+            json_body = {
+                "expected_attempt_revision": arguments["expected_attempt_revision"],
+                "otp": arguments["otp"].strip(),
+            }
+        else:
+            return GatewayResult(failure=SafeFailure("unknown_tool", status=404))
+
+        request_id = correlation_id or str(uuid4())
+        headers = {
+            "Authorization": bearer,
+            "Accept": "application/json",
+            "Accept-Encoding": "identity",
+            "X-Request-ID": request_id,
+        }
+        if json_body is not None:
+            headers["Content-Type"] = "application/json"
+
+        raw_bearer = bearer[7:].strip() if bearer.lower().startswith("bearer ") else bearer.strip()
+        otp_secret = str(arguments["otp"]).strip() if "otp" in arguments else ""
+        sensitive_values = [
+            s
+            for s in (
+                raw_bearer,
+                str(arguments["account_number"]).strip() if "account_number" in arguments else "",
+                str(arguments["recipient_code"]).strip() if "recipient_code" in arguments else "",
+            )
+            if len(s) >= 4
+        ]
+        if otp_secret:
+            sensitive_values.append(otp_secret)
+        response_secrets = [s for s in (raw_bearer,) if len(s) >= 4]
+        if otp_secret:
+            response_secrets.append(otp_secret)
+
+        def _text_contains_secret(text: str | None, secrets: list[str]) -> bool:
+            if not text or not secrets:
+                return False
+            lower = text.lower()
+            stripped = text.strip()
+            for secret in secrets:
+                if len(secret) >= 4:
+                    if secret.lower() in lower:
+                        return True
+                else:
+                    s_low = secret.lower()
+                    if stripped.lower() == s_low or s_low in re.split(r"[^a-z0-9]+", lower):
+                        return True
+            return False
+
+        def _json_contains_secret(obj: Any, secrets: list[str]) -> bool:
+            if not secrets or obj is None:
+                return False
+            if isinstance(obj, str):
+                return _text_contains_secret(obj, secrets)
+            if isinstance(obj, bool):
+                return False
+            if isinstance(obj, (int, float)):
+                return _text_contains_secret(str(obj), secrets)
+            if isinstance(obj, dict):
+                return any(
+                    _text_contains_secret(str(k), secrets) or _json_contains_secret(v, secrets)
+                    for k, v in obj.items()
+                )
+            if isinstance(obj, list):
+                return any(_json_contains_secret(item, secrets) for item in obj)
+            return _text_contains_secret(str(obj), secrets)
+
+        def _scrub_details(details: dict[str, Any] | None) -> dict[str, Any] | None:
+            if not details or not sensitive_values:
+                return details
+            cleaned = {
+                k: v
+                for k, v in details.items()
+                if not _text_contains_secret(str(k), sensitive_values)
+                and not _json_contains_secret(v, sensitive_values)
+            }
+            return cleaned or None
+
+        def _scrub_failure(failure: SafeFailure) -> SafeFailure:
+            message = (
+                None
+                if _text_contains_secret(failure.message, sensitive_values)
+                else failure.message
+            )
+            violations = failure.violations
+            if violations is not None:
+                violations = [
+                    v for v in violations if not _json_contains_secret(v, sensitive_values)
+                ]
+            return SafeFailure(
+                failure.error,
+                status=failure.status,
+                code=failure.code,
+                message=message,
+                retryable=failure.retryable,
+                correlation_id=failure.correlation_id,
+                violations=violations,
+                violations_truncated=failure.violations_truncated,
+                details=_scrub_details(failure.details),
+            )
+
+        try:
+            async with asyncio.timeout(self._settings.total_timeout_seconds):
+                async with self._slots:
+                    async with self._client.stream(
+                        method, path, headers=headers, params=params, json=json_body
+                    ) as resp:
+                        body = await self._bounded_body(resp)
+                        resp_correlation_id = self._correlation_id(resp, request_id)
+                        if resp.status_code not in expected_statuses:
+                            failure = _scrub_failure(
+                                self._api_failure(resp.status_code, body, resp_correlation_id)
+                            )
+                            if method != "GET" and (
+                                resp.status_code < 400 or resp.status_code >= 500
+                            ):
+                                return GatewayResult(
+                                    failure=SafeFailure(
+                                        "workstream_execution_uncertain",
+                                        status=resp.status_code,
+                                        code=failure.code,
+                                        retryable=False,
+                                        correlation_id=resp_correlation_id,
+                                    )
+                                )
+                            return GatewayResult(failure=failure)
+                        media_type = (
+                            resp.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                        )
+                        if media_type != "application/json":
+                            if method != "GET":
+                                return GatewayResult(
+                                    failure=SafeFailure(
+                                        "workstream_execution_uncertain",
+                                        status=502,
+                                        retryable=False,
+                                        correlation_id=resp_correlation_id,
+                                    )
+                                )
+                            return GatewayResult(
+                                failure=SafeFailure(
+                                    "invalid_api_response",
+                                    status=502,
+                                    correlation_id=resp_correlation_id,
+                                )
+                            )
+                        payload = json.loads(body.decode("utf-8"))
+                        if _json_contains_secret(payload, response_secrets):
+                            if method != "GET":
+                                return GatewayResult(
+                                    failure=SafeFailure(
+                                        "workstream_execution_uncertain",
+                                        status=502,
+                                        retryable=False,
+                                        correlation_id=resp_correlation_id,
+                                    )
+                                )
+                            return GatewayResult(
+                                failure=SafeFailure(
+                                    "invalid_api_response",
+                                    status=502,
+                                    correlation_id=resp_correlation_id,
+                                )
+                            )
+                        if wrap_list:
+                            if not isinstance(payload, list):
+                                return GatewayResult(
+                                    failure=SafeFailure(
+                                        "invalid_api_response",
+                                        status=502,
+                                        correlation_id=resp_correlation_id,
+                                    )
+                                )
+                            return GatewayResult(data={"items": payload})
+                        if not isinstance(payload, dict):
+                            if method != "GET":
+                                return GatewayResult(
+                                    failure=SafeFailure(
+                                        "workstream_execution_uncertain",
+                                        status=502,
+                                        retryable=False,
+                                        correlation_id=resp_correlation_id,
+                                    )
+                                )
+                            return GatewayResult(
+                                failure=SafeFailure(
+                                    "invalid_api_response",
+                                    status=502,
+                                    correlation_id=resp_correlation_id,
+                                )
+                            )
+                        return GatewayResult(data=payload)
+        except TimeoutError:
+            if method != "GET":
+                return GatewayResult(
+                    failure=SafeFailure(
+                        "workstream_execution_uncertain",
+                        status=504,
+                        retryable=False,
+                        correlation_id=request_id,
+                    )
+                )
+            return GatewayResult(
+                failure=SafeFailure(
+                    "workstream_timeout",
+                    status=504,
+                    retryable=True,
+                    correlation_id=request_id,
+                )
+            )
+        except ResponseTooLarge:
+            if method != "GET":
+                return GatewayResult(
+                    failure=SafeFailure(
+                        "workstream_execution_uncertain",
+                        status=502,
+                        retryable=False,
+                        correlation_id=request_id,
+                    )
+                )
+            return GatewayResult(
+                failure=SafeFailure(
+                    "workstream_response_too_large",
+                    status=502,
+                    correlation_id=request_id,
+                )
+            )
+        except httpx.HTTPError:
+            if method != "GET":
+                return GatewayResult(
+                    failure=SafeFailure(
+                        "workstream_execution_uncertain",
+                        status=503,
+                        retryable=False,
+                        correlation_id=request_id,
+                    )
+                )
+            return GatewayResult(
+                failure=SafeFailure(
+                    "workstream_unavailable",
+                    status=503,
+                    retryable=True,
+                    correlation_id=request_id,
+                )
+            )
+        except (ValueError, RecursionError):
             if method != "GET":
                 return GatewayResult(
                     failure=SafeFailure(

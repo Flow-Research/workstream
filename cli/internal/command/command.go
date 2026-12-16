@@ -188,6 +188,7 @@ func Run(args []string, stdout, stderr io.Writer, getenv environment, version st
 	addContributorTasks(root, client, &output, stdout)
 	addContributorReads(root, client, &output, stdout)
 	addReviewCommands(root, operations, client, &output, stdout)
+	addFinanceCommands(root, client, &output, stdout)
 	addTUI(root, client, &output, stdout, getenv)
 
 	err := root.ExecuteContext(context.Background())

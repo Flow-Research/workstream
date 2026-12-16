@@ -1,6 +1,6 @@
 # Workstream CLI
 
-An independent Go client (`134` commands) for Workstream's public REST API, for
+An independent Go client (`164` commands) for Workstream's public REST API, for
 humans and agents using the terminal. For the complete command-by-command flag
 and `--input` JSON payload reference, see
 [CLI Command Reference](../docs/cli_command_reference.md). It provides human
@@ -12,9 +12,11 @@ voluntary skip, locked guide documents and governing context/intake
 requirements, explicit draft task edit and single/batch publish, human review
 leasing/inspection/decisions (`workstream review ...`), contribution policy
 management, single-request ZIP submission and operation progress, checker
-findings, system-Operator checker registration, terminal recovery and
-uncertain-delivery reconciliation, and contribution-evidence exports and exact
-Audit Authority task reads:
+findings, system-Operator checker registration, terminal recovery,
+uncertain-delivery reconciliation, review-lifecycle release controls,
+contributor payout/bank-account self-service and Finance Authority
+administration (`workstream finance ...`), and contribution-evidence exports and
+exact Audit Authority task reads:
 
 ## Sign in
 
@@ -254,6 +256,7 @@ the [terminal presentation contract](../docs/design/cli-terminal-experience.md).
 | `workstream operations artifact admission-usage PROJECT_ID` | `GET /api/v1/operator/artifacts/admission-usage` |
 | `workstream operations artifact retry JOB_ID` (explicit scope, reason, key and CAS) | `POST /api/v1/operator/artifacts/verification-jobs/JOB_ID/retry` |
 | `workstream review ...` (`9` commands) and `workstream operations review ...` (`4` commands) | Live human review queue, leasing, packet reads, decisions, chain, Operator force-release, and `joint_lifecycle_release_control` status/transition (see [CLI Command Reference](../docs/cli_command_reference.md)) |
+| `workstream finance ...` (`30` commands) | Contributor NGN earnings & bank-account self-service (`/api/v1/finance/me/*`) and Finance Authority source/binding, execution cadence, payout-batch preview/release, payee/destination/arrangement, rule, obligation, and transient OTP operations (`/api/v1/finance/admin/*`; see [CLI Command Reference](../docs/cli_command_reference.md)) |
 
 Workstream verifies the caller's Flow bearer and owns identity resolution,
 authorization and lifecycle decisions. Reading a profile can admit a first-time
