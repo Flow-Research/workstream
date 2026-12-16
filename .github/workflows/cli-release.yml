@@ -297,6 +297,7 @@ jobs:
         with:
           artifact-ids: ${{ needs.assemble.outputs.artifact_id }}
           path: ${{ runner.temp }}/release-verified
+          merge-multiple: true
       - name: Revalidate trusted source, tag and exact assets
         shell: bash
         env:
