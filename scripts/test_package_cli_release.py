@@ -100,6 +100,20 @@ class ReleaseBundleTest(unittest.TestCase):
             with self.subTest(tag=tag), self.assertRaises(ValueError):
                 validate(tag, COMMIT, "linux-amd64")
 
+    def test_publish_download_artifact_merges_files_into_flat_verified_dir(self) -> None:
+        workflow = (
+            Path(__file__).resolve().parents[1]
+            / ".github"
+            / "workflows"
+            / "cli-release.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "artifact-ids: ${{ needs.assemble.outputs.artifact_id }}\n"
+            "          path: ${{ runner.temp }}/release-verified\n"
+            "          merge-multiple: true",
+            workflow,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
