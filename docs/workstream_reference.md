@@ -216,14 +216,17 @@ PRE failure prevents `Submission` creation; contributor-correctable POST
 failures route through bounded remediation; and infrastructure failures have
 distinct Operator retry and uncertain-delivery reconciliation paths.
 
-Finance and Paystack fulfillment backend routes (`35` `/api/v1/finance/*` and
-`4` `/api/v1/compensation/awards/*`) are merged and qualified in Paystack `test`
-mode; live-mode payout cutover, Finance CLI/MCP exposure, public release-control
-API (`#580`), CLI binary publication (`#562`), hosted live-AI guide-setup
-qualification, and multi-node runner scaling remain tracked in the
-[capability ledger](roadmap_status.md#remaining-v01-release-gates). Version 0.1
-ships with REST API, Go CLI, and MCP Server; a web frontend is deferred beyond
-v0.1.
+Finance and Paystack fulfillment (`35` `/api/v1/finance/*` routes, `4`
+`/api/v1/compensation/awards/*` routes, `30` Go CLI commands under
+`workstream finance ...`, and `30` flattened `workstream_finance_*` MCP tools)
+are deployed on hosted AWS in Paystack `test` mode alongside live-AI guide
+setup (`mode: "assistant"`), multi-node SmolVM runner placement/failover, and
+public Operator review-lifecycle controls (`#580`). Remaining operational
+cutover steps (`cli-v0.1.2` GitHub Release approval `#562`, Paystack `live`
+mode switch, and optional sustained load benchmarks) are tracked in the
+[capability ledger](roadmap_status.md#operational-launch-steps-post-alpha-cutover).
+Version 0.1 ships with REST API, Go CLI, and MCP Server; a web frontend is
+deferred beyond v0.1.
 
 Guide originals and examples belong to the project. Setup assistance is optional
 (`POST /api/v1/projects/{project_id}/guides/{guide_id}/setup` with

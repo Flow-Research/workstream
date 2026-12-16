@@ -10,12 +10,14 @@ while `human_review_required=true` records human reviews, reviewer
 (`2026-12-05` hosted two-actor drill at commit `35813bb549bf` recorded in
 [WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md)).
 
-The Finance and Paystack fulfillment backend (`35` `/api/v1/finance/*` routes,
-`4` `/api/v1/compensation/awards/*` routes, and the optional
-`compose.finance.yml` background worker) is merged on `main` and qualified in
-Paystack `test` mode. Live-mode Paystack payout cutover and Finance CLI/MCP
-exposure remain open v0.1 release gates; runtime reputation projection remains
-deferred. See the [capability ledger](roadmap_status.md) and
+Finance and Paystack fulfillment (`35` `/api/v1/finance/*` routes, `4`
+`/api/v1/compensation/awards/*` routes, the optional `compose.finance.yml`
+background worker, `30` Go CLI commands under `workstream finance ...`, and
+`30` flattened `workstream_finance_*` MCP tools) are deployed on hosted AWS in
+Paystack `test` mode. Switching Paystack from `test` to `live` mode remains an
+operational cutover step when real-money disbursement is enabled; runtime
+reputation projection remains deferred beyond v0.1. See the
+[capability ledger](roadmap_status.md) and
 [contribution contract](spec_contribution_compensation.md).
 
 ## Compensation Principle

@@ -32,8 +32,10 @@ Each piece of work flows through one governed lifecycle:
 1. **A project sets its rules.** A project manager uploads a project guide and
    runs guide setup (`assistant` or `manager_authored`). Authorized humans
    select registered pre-submission and post-submission checker images and
-   approve each policy phase. Approved policies are locked so later edits never
-   alter work already in progress.
+   approve each policy phase. Approved policies are locked so later publication
+   does not alter work already in progress (revision preparation after
+   `needs_revision` may rebase a continuing task and assignment to the current
+   policy context).
 2. **A contributor claims a task.** An authorized Submitter claims a `ready`
    task, moving it directly to `in_progress` under the project's locked rules
    (or voluntarily skips it back to `ready` before submission).
@@ -112,7 +114,7 @@ detailed capability ledger, hosted deployment status, and post-v0.1 roadmap.
 | Review | An authorized human decision: `accept`, `needs_revision`, or `reject`. |
 | `FinalAcceptance` | The single authorized acceptance record (from human `accept` or `human_review_required=false` policy) that atomically writes the submitter `ContributionRecord` and frozen `CompensationAward` rows. |
 | `ContributionRecord` | A permanent record of accepted work or a valid human review. Cannot be forged or edited directly. |
-| `CompensationAward` & Finance | Conditional award rows frozen at `FinalAcceptance`, fulfilled downstream through Finance obligations, payout rules, and Paystack transfers without altering Workstream lifecycle truth. |
+| `CompensationAward` & Finance | Conditional award rows—frozen for submitters at `FinalAcceptance` and for reviewers on eligible recorded human reviews (including paid `needs_revision` or `reject` reviews without `FinalAcceptance`)—fulfilled downstream through Finance obligations, payout rules, and Paystack transfers without altering Workstream lifecycle truth. |
 
 See the [Glossary](docs/glossary.md) for all Workstream terms.
 
