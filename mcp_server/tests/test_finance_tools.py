@@ -549,5 +549,190 @@ async def test_finance_otp_and_nuban_privacy_and_mutation_uncertainty() -> None:
         assert uncertain.structured_content["error"] == "workstream_execution_uncertain"
         assert uncertain.structured_content["retryable"] is False
         assert "SECRET_OTP_999" not in json.dumps(uncertain.structured_content)
+
+        # Trailing newline UUID rejected locally by strict UUID pattern
+        bad_uuid = await finance.invoke(
+            gw,
+            "workstream_finance_obligation_get",
+            "Bearer tok",
+            None,
+            {"obligation_id": "019b9ba2-4100-7000-8000-00000000030\n"},
+        )
+        assert bad_uuid.is_error
     finally:
         await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_finance_mutation_uncertainty_error_codes_and_secret_scrubbing() -> None:
+    response_to_return: httpx.Response = httpx.Response(200, json={"ok": True})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return response_to_return
+
+    gw, client = _gateway_with_handler(handler)
+    try:
+        # 1. 502/503/504/302/unexpected-200 on Finance mutations -> workstream_execution_uncertain
+        for bad_status in (502, 503, 504, 302, 200):
+            response_to_return = httpx.Response(
+                bad_status,
+                json={
+                    "error": {
+                        "code": "payout_provider_unavailable",
+                        "message": "Upstream error",
+                        "retryable": True,
+                    }
+                },
+            )
+            res = await finance.invoke(
+                gw,
+                "workstream_finance_payout_batch_release",
+                "Bearer SUPER_SECRET_BEARER_12345",
+                None,
+                {"project_id": PROJECT_ID},
+            )
+            assert res.is_error
+            assert res.structured_content is not None
+            assert res.structured_content["error"] == "workstream_execution_uncertain"
+            assert res.structured_content["retryable"] is False
+
+        # 2. 503 on GET keeps retryable=True
+        response_to_return = httpx.Response(
+            503,
+            json={"error": {"code": "service_unavailable", "message": "Down", "retryable": True}},
+        )
+        get_503 = await finance.invoke(
+            gw,
+            "workstream_finance_me_earnings_get",
+            "Bearer SUPER_SECRET_BEARER_12345",
+            None,
+            {},
+        )
+        assert get_503.is_error
+        assert get_503.structured_content is not None
+        assert get_503.structured_content["retryable"] is True
+
+        # 3. Finance domain error codes preserved (409 revision_conflict, 404 obligation_not_found)
+        for status_code, err_code in (
+            (409, "revision_conflict"),
+            (422, "bank_account_name_mismatch"),
+            (404, "obligation_not_found"),
+        ):
+            response_to_return = httpx.Response(
+                status_code,
+                json={"error": {"code": err_code, "message": "Domain error", "retryable": False}},
+            )
+            err_res = await finance.invoke(
+                gw,
+                "workstream_finance_obligation_get",
+                "Bearer SUPER_SECRET_BEARER_12345",
+                None,
+                {"obligation_id": OBLIG_ID},
+            )
+            assert err_res.is_error
+            assert err_res.structured_content is not None
+            assert err_res.structured_content["code"] == err_code
+
+        # 4. 422 reflecting raw bearer token and OTP scrubs message without leaking secrets
+        response_to_return = httpx.Response(
+            422,
+            json={
+                "error": {
+                    "code": "attempt_not_awaiting_otp",
+                    "message": "Bad SUPER_SECRET_BEARER_12345 and SECRET_OTP_778899",
+                    "retryable": False,
+                }
+            },
+        )
+        scrubbed = await finance.invoke(
+            gw,
+            "workstream_finance_transfer_otp_submit",
+            "Bearer SUPER_SECRET_BEARER_12345",
+            None,
+            {"attempt_id": ATTEMPT_ID, "expected_attempt_revision": 1, "otp": "SECRET_OTP_778899"},
+        )
+        assert scrubbed.is_error
+        assert scrubbed.structured_content is not None
+        assert scrubbed.structured_content["code"] == "attempt_not_awaiting_otp"
+        dumped = json.dumps(scrubbed.structured_content)
+        assert "SUPER_SECRET_BEARER_12345" not in dumped
+        assert "SECRET_OTP_778899" not in dumped
+
+        # 5. PUT 200 update paths with non-null expected_revision
+        response_to_return = httpx.Response(200, json={"source_instance_id": SOURCE_ID})
+        upd_src = await finance.invoke(
+            gw,
+            "workstream_finance_source_instance_configure",
+            "Bearer tok",
+            None,
+            {"source_instance_id": SOURCE_ID, "enabled": False, "expected_revision": 2},
+        )
+        assert not upd_src.is_error
+
+        response_to_return = httpx.Response(200, json={"canonical_binding_id": BINDING_ID})
+        upd_bind = await finance.invoke(
+            gw,
+            "workstream_finance_source_binding_configure",
+            "Bearer tok",
+            None,
+            {
+                "source_instance_id": SOURCE_ID,
+                "binding_id": BINDING_ID,
+                "unit_code": "NGN",
+                "enabled": False,
+                "expected_revision": 2,
+            },
+        )
+        assert not upd_bind.is_error
+
+        # 6. Non-list obligations_list payload & non-JSON Content-Type rejected
+        response_to_return = httpx.Response(200, json={"not": "a list"})
+        bad_list = await finance.invoke(
+            gw,
+            "workstream_finance_obligations_list",
+            "Bearer tok",
+            None,
+            {"project_id": PROJECT_ID},
+        )
+        assert bad_list.is_error
+        assert bad_list.structured_content is not None
+        assert bad_list.structured_content["error"] == "invalid_api_response"
+
+        response_to_return = httpx.Response(200, text="<html>oops</html>")
+        bad_ct = await finance.invoke(
+            gw,
+            "workstream_finance_me_earnings_get",
+            "Bearer tok",
+            None,
+            {},
+        )
+        assert bad_ct.is_error
+        assert bad_ct.structured_content is not None
+        assert bad_ct.structured_content["error"] == "invalid_api_response"
+    finally:
+        await client.aclose()
+
+
+def test_finance_tool_end_to_end_server_jsonrpc_dispatch(adapter: Any) -> None:
+    client, received, upstream = adapter
+    upstream["status"] = 200
+    upstream["json"] = {"currency": "NGN", "accrued_pending_kobo": 150000}
+    resp = client.post(
+        "/mcp",
+        headers={
+            "accept": "application/json, text/event-stream",
+            "authorization": "Bearer fixture-token",
+        },
+        json={
+            "jsonrpc": "2.0",
+            "id": 99,
+            "method": "tools/call",
+            "params": {"name": "workstream_finance_me_earnings_get", "arguments": {}},
+        },
+    )
+    assert resp.status_code == 200
+    result = resp.json()["result"]
+    assert result["isError"] is False
+    assert result["structuredContent"]["accrued_pending_kobo"] == 150000
+    assert received[-1].method == "GET"
+    assert received[-1].url.path == "/api/v1/finance/me/earnings"

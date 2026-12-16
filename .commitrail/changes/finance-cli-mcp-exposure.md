@@ -37,7 +37,7 @@ On `main` (`18a4b5272219`):
   - `mcp_server/tests/test_schemas.py`
   - `scripts/test_hosted_mcp_container.py`
 - Docs:
-  - `docs/cli_command_reference.md`, `cli/README.md`, `mcp_server/README.md`, `docs/roadmap_status.md`, `README.md`
+  - `docs/cli_command_reference.md`, `cli/README.md`, `mcp_server/README.md`, `docs/roadmap_status.md`, `docs/README.md`, `README.md`
 
 ### Not allowed
 

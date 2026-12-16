@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -14,9 +15,23 @@ import (
 )
 
 const (
-	maxFinanceResponseBytes    = 1024 * 1024
+	maxFinanceResponseBytes     = 1024 * 1024
 	financeMutationRecoveryHint = "finance mutation outcome unknown; inspect current finance state as observation only before retrying"
 )
+
+func containsSensitiveValue(haystack string, secrets []string) bool {
+	if haystack == "" || len(secrets) == 0 {
+		return false
+	}
+	lower := strings.ToLower(haystack)
+	for _, secret := range secrets {
+		s := strings.TrimSpace(secret)
+		if len(s) >= 4 && strings.Contains(lower, strings.ToLower(s)) {
+			return true
+		}
+	}
+	return false
+}
 
 func (c *Client) financeRequest(
 	ctx context.Context,
@@ -24,6 +39,7 @@ func (c *Client) financeRequest(
 	path string,
 	query string,
 	body []byte,
+	sensitive []string,
 	expectedStatuses ...int,
 ) (RawJSONResult, error) {
 	var result RawJSONResult
@@ -37,14 +53,18 @@ func (c *Client) financeRequest(
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target, reader)
 	if err != nil {
-		return result, &Failure{Code: "request_build_error", Message: err.Error()}
+		return result, &Failure{Code: "invalid_request", Message: "invalid request"}
 	}
 	mutation := method != http.MethodGet
 	if mutation {
 		req.GetBody = nil
+		if req.Body == nil || req.Body == http.NoBody {
+			req.Body = io.NopCloser(bytes.NewReader(nil))
+		}
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept-Encoding", "identity")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -94,9 +114,12 @@ func (c *Client) financeRequest(
 		}
 	}
 	if !matched {
-		return result, parseFinanceFailure(resp.StatusCode, raw, mutation)
+		return result, c.parseFinanceFailure(method, resp, raw, sensitive)
 	}
-	if !json.Valid(raw) || !c.safeMutationResponse(json.RawMessage(raw)) {
+	mediaType, _, mediaErr := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if mediaErr != nil || !strings.EqualFold(mediaType, "application/json") ||
+		!json.Valid(raw) || !c.safeMutationResponse(json.RawMessage(raw)) ||
+		containsSensitiveValue(string(raw), sensitive) {
 		failure := &Failure{
 			Code:           "invalid_api_response",
 			Message:        "invalid JSON response",
@@ -110,45 +133,42 @@ func (c *Client) financeRequest(
 	return RawJSONResult{Raw: json.RawMessage(raw)}, nil
 }
 
-func parseFinanceFailure(status int, raw []byte, mutation bool) error {
-	var envelope struct {
-		Error struct {
-			Code                string          `json:"code"`
-			Message             string          `json:"message"`
-			CorrelationID       string          `json:"correlation_id"`
-			Retryable           bool            `json:"retryable"`
-			Violations          []Violation     `json:"violations"`
-			ViolationsTruncated bool            `json:"violations_truncated"`
-			Details             json.RawMessage `json:"details"`
-		} `json:"error"`
-	}
-	if json.Unmarshal(raw, &envelope) == nil && envelope.Error.Code != "" {
-		unknown := mutation && status >= 500
-		failure := &Failure{
-			Code:                envelope.Error.Code,
-			Message:             envelope.Error.Message,
-			Status:              status,
-			CorrelationID:       envelope.Error.CorrelationID,
-			Retryable:           envelope.Error.Retryable,
-			Violations:          envelope.Error.Violations,
-			ViolationsTruncated: envelope.Error.ViolationsTruncated,
-			Details:             envelope.Error.Details,
-			OutcomeUnknown:      unknown,
+func (c *Client) parseFinanceFailure(method string, resp *http.Response, raw []byte, sensitive []string) error {
+	mutation := method != http.MethodGet
+	baseErr := c.responseFailure(method, resp, raw)
+	failure, ok := baseErr.(*Failure)
+	if !ok {
+		failure = &Failure{
+			Code:   fmt.Sprintf("http_%d", resp.StatusCode),
+			Status: resp.StatusCode,
 		}
-		if unknown {
-			failure.RecoveryHint = financeMutationRecoveryHint
-		}
-		return failure
 	}
-	failure := &Failure{
-		Code:           fmt.Sprintf("http_%d", status),
-		Message:        fmt.Sprintf("request failed with HTTP %d", status),
-		Status:         status,
-		OutcomeUnknown: mutation,
-	}
-	if mutation {
+	// responseFailure treats POST/PUT/PATCH as mutations; include DELETE as well and
+	// require a canonical ApiError envelope on 4xx mutations to prove rollback.
+	canonical := canonicalMutationError(raw, resp.Header.Get("Content-Type"))
+	failure.OutcomeUnknown = mutation && (resp.StatusCode < 400 || resp.StatusCode >= 500 || !canonical)
+	if failure.OutcomeUnknown {
+		failure.Retryable = false
 		failure.RecoveryHint = financeMutationRecoveryHint
+		if resp.StatusCode < 400 || resp.StatusCode >= 500 {
+			failure.Message = ""
+			failure.Violations = nil
+			failure.ViolationsTruncated = false
+		}
 	}
+	if containsSensitiveValue(failure.Message, sensitive) {
+		failure.Message = ""
+	}
+	if len(failure.Violations) > 0 {
+		filtered := failure.Violations[:0]
+		for _, v := range failure.Violations {
+			if !containsSensitiveValue(v.Message, sensitive) && !containsSensitiveValue(v.Code, sensitive) {
+				filtered = append(filtered, v)
+			}
+		}
+		failure.Violations = filtered
+	}
+	failure.Details = nil
 	return failure
 }
 
@@ -163,15 +183,15 @@ func marshalFinanceBody(payload any) ([]byte, error) {
 // --- Contributor Self-Service (/api/v1/finance/me/*) ---
 
 func (c *Client) FinanceMeEarnings(ctx context.Context) (RawJSONResult, error) {
-	return c.financeRequest(ctx, http.MethodGet, "/api/v1/finance/me/earnings", "", nil, http.StatusOK)
+	return c.financeRequest(ctx, http.MethodGet, "/api/v1/finance/me/earnings", "", nil, nil, http.StatusOK)
 }
 
 func (c *Client) FinanceMeBanks(ctx context.Context) (RawJSONResult, error) {
-	return c.financeRequest(ctx, http.MethodGet, "/api/v1/finance/me/banks", "", nil, http.StatusOK)
+	return c.financeRequest(ctx, http.MethodGet, "/api/v1/finance/me/banks", "", nil, nil, http.StatusOK)
 }
 
 func (c *Client) FinanceMeBankAccountsList(ctx context.Context) (RawJSONResult, error) {
-	return c.financeRequest(ctx, http.MethodGet, "/api/v1/finance/me/bank-accounts", "", nil, http.StatusOK)
+	return c.financeRequest(ctx, http.MethodGet, "/api/v1/finance/me/bank-accounts", "", nil, nil, http.StatusOK)
 }
 
 func (c *Client) FinanceMeBankAccountsAdd(ctx context.Context, bankCode, accountNumber string, setAsDefault bool) (RawJSONResult, error) {
@@ -191,21 +211,23 @@ func (c *Client) FinanceMeBankAccountsAdd(ctx context.Context, bankCode, account
 	if err != nil {
 		return RawJSONResult{}, err
 	}
-	return c.financeRequest(ctx, http.MethodPost, "/api/v1/finance/me/bank-accounts", "", encoded, http.StatusCreated)
+	return c.financeRequest(ctx, http.MethodPost, "/api/v1/finance/me/bank-accounts", "", encoded, []string{accountNumber}, http.StatusCreated)
 }
 
 func (c *Client) FinanceMeBankAccountsSetDefault(ctx context.Context, bankAccountID string) (RawJSONResult, error) {
 	if !validUUID(bankAccountID) {
 		return RawJSONResult{}, errors.New("BANK_ACCOUNT_ID must be a UUID")
 	}
-	return c.financeRequest(ctx, http.MethodPost, "/api/v1/finance/me/bank-accounts/"+bankAccountID+"/default", "", nil, http.StatusOK)
+	path := "/api/v1/finance/me/bank-accounts/" + url.PathEscape(bankAccountID) + "/default"
+	return c.financeRequest(ctx, http.MethodPost, path, "", nil, nil, http.StatusOK)
 }
 
 func (c *Client) FinanceMeBankAccountsRevoke(ctx context.Context, bankAccountID string) (RawJSONResult, error) {
 	if !validUUID(bankAccountID) {
 		return RawJSONResult{}, errors.New("BANK_ACCOUNT_ID must be a UUID")
 	}
-	return c.financeRequest(ctx, http.MethodDelete, "/api/v1/finance/me/bank-accounts/"+bankAccountID, "", nil, http.StatusOK)
+	path := "/api/v1/finance/me/bank-accounts/" + url.PathEscape(bankAccountID)
+	return c.financeRequest(ctx, http.MethodDelete, path, "", nil, nil, http.StatusOK)
 }
 
 // --- Finance Authority: Sources & Bindings ---
@@ -214,7 +236,8 @@ func (c *Client) FinanceSourceGet(ctx context.Context, sourceInstanceID string) 
 	if !validUUID(sourceInstanceID) {
 		return RawJSONResult{}, errors.New("SOURCE_INSTANCE_ID must be a UUID")
 	}
-	return c.financeRequest(ctx, http.MethodGet, "/api/v1/finance/admin/source-instances/"+sourceInstanceID, "", nil, http.StatusOK)
+	path := "/api/v1/finance/admin/source-instances/" + url.PathEscape(sourceInstanceID)
+	return c.financeRequest(ctx, http.MethodGet, path, "", nil, nil, http.StatusOK)
 }
 
 func (c *Client) FinanceSourceConfigure(ctx context.Context, sourceInstanceID string, enabled bool, expectedRevision *int64) (RawJSONResult, error) {
@@ -228,7 +251,8 @@ func (c *Client) FinanceSourceConfigure(ctx context.Context, sourceInstanceID st
 	if err != nil {
 		return RawJSONResult{}, err
 	}
-	return c.financeRequest(ctx, http.MethodPut, "/api/v1/finance/admin/source-instances/"+sourceInstanceID, "", encoded, http.StatusOK, http.StatusCreated)
+	path := "/api/v1/finance/admin/source-instances/" + url.PathEscape(sourceInstanceID)
+	return c.financeRequest(ctx, http.MethodPut, path, "", encoded, nil, http.StatusOK, http.StatusCreated)
 }
 
 func (c *Client) FinanceBindingsList(ctx context.Context, sourceInstanceID, projectID string) (RawJSONResult, error) {
@@ -236,7 +260,8 @@ func (c *Client) FinanceBindingsList(ctx context.Context, sourceInstanceID, proj
 		return RawJSONResult{}, errors.New("SOURCE_INSTANCE_ID and --project-id must be UUIDs")
 	}
 	q := url.Values{"project_id": {projectID}}
-	return c.financeRequest(ctx, http.MethodGet, "/api/v1/finance/admin/source-instances/"+sourceInstanceID+"/bindings", q.Encode(), nil, http.StatusOK)
+	path := "/api/v1/finance/admin/source-instances/" + url.PathEscape(sourceInstanceID) + "/bindings"
+	return c.financeRequest(ctx, http.MethodGet, path, q.Encode(), nil, nil, http.StatusOK)
 }
 
 func (c *Client) FinanceBindingConfigure(ctx context.Context, sourceInstanceID, bindingID, unitCode string, enabled bool, expectedRevision *int64) (RawJSONResult, error) {
@@ -255,18 +280,19 @@ func (c *Client) FinanceBindingConfigure(ctx context.Context, sourceInstanceID, 
 	if err != nil {
 		return RawJSONResult{}, err
 	}
-	return c.financeRequest(ctx, http.MethodPut, "/api/v1/finance/admin/source-instances/"+sourceInstanceID+"/bindings/"+bindingID, "", encoded, http.StatusOK, http.StatusCreated)
+	path := "/api/v1/finance/admin/source-instances/" + url.PathEscape(sourceInstanceID) + "/bindings/" + url.PathEscape(bindingID)
+	return c.financeRequest(ctx, http.MethodPut, path, "", encoded, nil, http.StatusOK, http.StatusCreated)
 }
 
 // --- Finance Authority: Project Execution & Payout Batches ---
 
 type FinanceProjectExecutionInput struct {
-	SourceInstanceID     string
-	Enabled              bool
-	ExpectedRevision     int64
-	PayoutCadence        *string
-	PayoutCutoffWeekday  *int
-	PayoutCutoffHourUTC  *int
+	SourceInstanceID      string
+	Enabled               bool
+	ExpectedRevision      int64
+	PayoutCadence         *string
+	PayoutCutoffWeekday   *int
+	PayoutCutoffHourUTC   *int
 	PayoutCutoffMinuteUTC *int
 }
 
@@ -310,7 +336,8 @@ func (c *Client) FinanceProjectExecutionSet(ctx context.Context, projectID strin
 	if err != nil {
 		return RawJSONResult{}, err
 	}
-	return c.financeRequest(ctx, http.MethodPost, "/api/v1/finance/admin/projects/"+projectID+"/execution", "", encoded, http.StatusOK)
+	path := "/api/v1/finance/admin/projects/" + url.PathEscape(projectID) + "/execution"
+	return c.financeRequest(ctx, http.MethodPost, path, "", encoded, nil, http.StatusOK)
 }
 
 func (c *Client) FinancePayoutBatchPreview(ctx context.Context, projectID, cutoffAt string) (RawJSONResult, error) {
@@ -321,7 +348,8 @@ func (c *Client) FinancePayoutBatchPreview(ctx context.Context, projectID, cutof
 	if strings.TrimSpace(cutoffAt) != "" {
 		q.Set("cutoff_at", strings.TrimSpace(cutoffAt))
 	}
-	return c.financeRequest(ctx, http.MethodGet, "/api/v1/finance/admin/projects/"+projectID+"/payout-batches/preview", q.Encode(), nil, http.StatusOK)
+	path := "/api/v1/finance/admin/projects/" + url.PathEscape(projectID) + "/payout-batches/preview"
+	return c.financeRequest(ctx, http.MethodGet, path, q.Encode(), nil, nil, http.StatusOK)
 }
 
 type FinancePayoutBatchReleaseInput struct {
@@ -366,10 +394,19 @@ func (c *Client) FinancePayoutBatchRelease(ctx context.Context, projectID string
 	if err != nil {
 		return RawJSONResult{}, err
 	}
-	return c.financeRequest(ctx, http.MethodPost, "/api/v1/finance/admin/projects/"+projectID+"/payout-batches/release", "", encoded, http.StatusAccepted)
+	path := "/api/v1/finance/admin/projects/" + url.PathEscape(projectID) + "/payout-batches/release"
+	return c.financeRequest(ctx, http.MethodPost, path, "", encoded, nil, http.StatusAccepted)
 }
 
 // --- Finance Authority: Payees, Destinations & Arrangements ---
+
+func financePayeeBasePath(sourceInstanceID, projectID string) string {
+	return fmt.Sprintf(
+		"/api/v1/finance/admin/source-instances/%s/projects/%s/payees",
+		url.PathEscape(sourceInstanceID),
+		url.PathEscape(projectID),
+	)
+}
 
 func (c *Client) FinancePayeeCreate(ctx context.Context, sourceInstanceID, projectID, contributorID, verificationReference string) (RawJSONResult, error) {
 	if !validUUID(sourceInstanceID) || !validUUID(projectID) || !validUUID(contributorID) {
@@ -386,16 +423,15 @@ func (c *Client) FinancePayeeCreate(ctx context.Context, sourceInstanceID, proje
 	if err != nil {
 		return RawJSONResult{}, err
 	}
-	path := fmt.Sprintf("/api/v1/finance/admin/source-instances/%s/projects/%s/payees", sourceInstanceID, projectID)
-	return c.financeRequest(ctx, http.MethodPost, path, "", encoded, http.StatusCreated)
+	return c.financeRequest(ctx, http.MethodPost, financePayeeBasePath(sourceInstanceID, projectID), "", encoded, nil, http.StatusCreated)
 }
 
 func (c *Client) FinancePayeeGet(ctx context.Context, sourceInstanceID, projectID, payeeID string) (RawJSONResult, error) {
 	if !validUUID(sourceInstanceID) || !validUUID(projectID) || !validUUID(payeeID) {
 		return RawJSONResult{}, errors.New("SOURCE_INSTANCE_ID, PROJECT_ID, and PAYEE_ID must be UUIDs")
 	}
-	path := fmt.Sprintf("/api/v1/finance/admin/source-instances/%s/projects/%s/payees/%s", sourceInstanceID, projectID, payeeID)
-	return c.financeRequest(ctx, http.MethodGet, path, "", nil, http.StatusOK)
+	path := financePayeeBasePath(sourceInstanceID, projectID) + "/" + url.PathEscape(payeeID)
+	return c.financeRequest(ctx, http.MethodGet, path, "", nil, nil, http.StatusOK)
 }
 
 func (c *Client) FinancePayeeSuspend(ctx context.Context, sourceInstanceID, projectID, payeeID string, suspended bool, reason string) (RawJSONResult, error) {
@@ -413,8 +449,8 @@ func (c *Client) FinancePayeeSuspend(ctx context.Context, sourceInstanceID, proj
 	if err != nil {
 		return RawJSONResult{}, err
 	}
-	path := fmt.Sprintf("/api/v1/finance/admin/source-instances/%s/projects/%s/payees/%s/suspension", sourceInstanceID, projectID, payeeID)
-	return c.financeRequest(ctx, http.MethodPost, path, "", encoded, http.StatusOK)
+	path := financePayeeBasePath(sourceInstanceID, projectID) + "/" + url.PathEscape(payeeID) + "/suspension"
+	return c.financeRequest(ctx, http.MethodPost, path, "", encoded, nil, http.StatusOK)
 }
 
 func (c *Client) FinanceDestinationCreate(ctx context.Context, sourceInstanceID, projectID, payeeID, recipientCode, currency, verificationReference string) (RawJSONResult, error) {
@@ -443,8 +479,8 @@ func (c *Client) FinanceDestinationCreate(ctx context.Context, sourceInstanceID,
 	if err != nil {
 		return RawJSONResult{}, err
 	}
-	path := fmt.Sprintf("/api/v1/finance/admin/source-instances/%s/projects/%s/payees/%s/destinations", sourceInstanceID, projectID, payeeID)
-	return c.financeRequest(ctx, http.MethodPost, path, "", encoded, http.StatusCreated)
+	path := financePayeeBasePath(sourceInstanceID, projectID) + "/" + url.PathEscape(payeeID) + "/destinations"
+	return c.financeRequest(ctx, http.MethodPost, path, "", encoded, []string{recipientCode}, http.StatusCreated)
 }
 
 func (c *Client) FinanceDestinationActivate(ctx context.Context, sourceInstanceID, projectID, payeeID, destinationID, expectedDigest string) (RawJSONResult, error) {
@@ -461,8 +497,8 @@ func (c *Client) FinanceDestinationActivate(ctx context.Context, sourceInstanceI
 	if err != nil {
 		return RawJSONResult{}, err
 	}
-	path := fmt.Sprintf("/api/v1/finance/admin/source-instances/%s/projects/%s/payees/%s/destinations/%s/activation", sourceInstanceID, projectID, payeeID, destinationID)
-	return c.financeRequest(ctx, http.MethodPost, path, "", encoded, http.StatusOK)
+	path := financePayeeBasePath(sourceInstanceID, projectID) + "/" + url.PathEscape(payeeID) + "/destinations/" + url.PathEscape(destinationID) + "/activation"
+	return c.financeRequest(ctx, http.MethodPost, path, "", encoded, nil, http.StatusOK)
 }
 
 func (c *Client) FinanceDestinationRevoke(ctx context.Context, sourceInstanceID, projectID, payeeID, destinationID, reason string) (RawJSONResult, error) {
@@ -479,8 +515,8 @@ func (c *Client) FinanceDestinationRevoke(ctx context.Context, sourceInstanceID,
 	if err != nil {
 		return RawJSONResult{}, err
 	}
-	path := fmt.Sprintf("/api/v1/finance/admin/source-instances/%s/projects/%s/payees/%s/destinations/%s/revocation", sourceInstanceID, projectID, payeeID, destinationID)
-	return c.financeRequest(ctx, http.MethodPost, path, "", encoded, http.StatusOK)
+	path := financePayeeBasePath(sourceInstanceID, projectID) + "/" + url.PathEscape(payeeID) + "/destinations/" + url.PathEscape(destinationID) + "/revocation"
+	return c.financeRequest(ctx, http.MethodPost, path, "", encoded, nil, http.StatusOK)
 }
 
 type FinanceArrangementCreateInput struct {
@@ -525,8 +561,8 @@ func (c *Client) FinanceArrangementCreate(ctx context.Context, sourceInstanceID,
 	if err != nil {
 		return RawJSONResult{}, err
 	}
-	path := fmt.Sprintf("/api/v1/finance/admin/source-instances/%s/projects/%s/payees/%s/arrangements", sourceInstanceID, projectID, payeeID)
-	return c.financeRequest(ctx, http.MethodPost, path, "", encoded, http.StatusCreated)
+	path := financePayeeBasePath(sourceInstanceID, projectID) + "/" + url.PathEscape(payeeID) + "/arrangements"
+	return c.financeRequest(ctx, http.MethodPost, path, "", encoded, nil, http.StatusCreated)
 }
 
 // --- Finance Authority: Rules ---
@@ -553,14 +589,15 @@ func (c *Client) FinanceRuleDraftCreate(ctx context.Context, sourceInstanceID, p
 	if err != nil {
 		return RawJSONResult{}, err
 	}
-	return c.financeRequest(ctx, http.MethodPost, "/api/v1/finance/admin/rules/drafts", "", encoded, http.StatusCreated)
+	return c.financeRequest(ctx, http.MethodPost, "/api/v1/finance/admin/rules/drafts", "", encoded, nil, http.StatusCreated)
 }
 
 func (c *Client) FinanceRuleGet(ctx context.Context, ruleID string) (RawJSONResult, error) {
 	if !validUUID(ruleID) {
 		return RawJSONResult{}, errors.New("RULE_ID must be a UUID")
 	}
-	return c.financeRequest(ctx, http.MethodGet, "/api/v1/finance/admin/rules/"+ruleID, "", nil, http.StatusOK)
+	path := "/api/v1/finance/admin/rules/" + url.PathEscape(ruleID)
+	return c.financeRequest(ctx, http.MethodGet, path, "", nil, nil, http.StatusOK)
 }
 
 func (c *Client) FinanceRuleDraftUpdate(ctx context.Context, ruleID string, expectedRevision int64, pointsCreditEnabled bool, ngnPerPoint *string) (RawJSONResult, error) {
@@ -578,7 +615,8 @@ func (c *Client) FinanceRuleDraftUpdate(ctx context.Context, ruleID string, expe
 	if err != nil {
 		return RawJSONResult{}, err
 	}
-	return c.financeRequest(ctx, http.MethodPut, "/api/v1/finance/admin/rules/"+ruleID, "", encoded, http.StatusOK)
+	path := "/api/v1/finance/admin/rules/" + url.PathEscape(ruleID)
+	return c.financeRequest(ctx, http.MethodPut, path, "", encoded, nil, http.StatusOK)
 }
 
 func (c *Client) FinanceRulePublish(ctx context.Context, ruleID string, expectedRevision int64, expectedActiveRuleID *string) (RawJSONResult, error) {
@@ -598,7 +636,8 @@ func (c *Client) FinanceRulePublish(ctx context.Context, ruleID string, expected
 	if err != nil {
 		return RawJSONResult{}, err
 	}
-	return c.financeRequest(ctx, http.MethodPost, "/api/v1/finance/admin/rules/"+ruleID+"/publication", "", encoded, http.StatusOK)
+	path := "/api/v1/finance/admin/rules/" + url.PathEscape(ruleID) + "/publication"
+	return c.financeRequest(ctx, http.MethodPost, path, "", encoded, nil, http.StatusOK)
 }
 
 // --- Finance Authority: Obligations & Transfer OTP ---
@@ -617,21 +656,23 @@ func (c *Client) FinanceObligationsList(ctx context.Context, projectID, status s
 	if strings.TrimSpace(status) != "" {
 		q.Set("status", strings.TrimSpace(status))
 	}
-	return c.financeRequest(ctx, http.MethodGet, "/api/v1/finance/admin/obligations", q.Encode(), nil, http.StatusOK)
+	return c.financeRequest(ctx, http.MethodGet, "/api/v1/finance/admin/obligations", q.Encode(), nil, nil, http.StatusOK)
 }
 
 func (c *Client) FinanceObligationGet(ctx context.Context, obligationID string) (RawJSONResult, error) {
 	if !validUUID(obligationID) {
 		return RawJSONResult{}, errors.New("OBLIGATION_ID must be a UUID")
 	}
-	return c.financeRequest(ctx, http.MethodGet, "/api/v1/finance/admin/obligations/"+obligationID, "", nil, http.StatusOK)
+	path := "/api/v1/finance/admin/obligations/" + url.PathEscape(obligationID)
+	return c.financeRequest(ctx, http.MethodGet, path, "", nil, nil, http.StatusOK)
 }
 
 func (c *Client) FinanceObligationPlan(ctx context.Context, obligationID string) (RawJSONResult, error) {
 	if !validUUID(obligationID) {
 		return RawJSONResult{}, errors.New("OBLIGATION_ID must be a UUID")
 	}
-	return c.financeRequest(ctx, http.MethodPost, "/api/v1/finance/admin/obligations/"+obligationID+"/planning", "", []byte("{}"), http.StatusOK)
+	path := "/api/v1/finance/admin/obligations/" + url.PathEscape(obligationID) + "/planning"
+	return c.financeRequest(ctx, http.MethodPost, path, "", []byte("{}"), nil, http.StatusOK)
 }
 
 func (c *Client) FinanceObligationReplacePlan(ctx context.Context, obligationID, expectedPlanHash, reason string) (RawJSONResult, error) {
@@ -654,7 +695,8 @@ func (c *Client) FinanceObligationReplacePlan(ctx context.Context, obligationID,
 	if err != nil {
 		return RawJSONResult{}, err
 	}
-	return c.financeRequest(ctx, http.MethodPost, "/api/v1/finance/admin/obligations/"+obligationID+"/plan-replacements", "", encoded, http.StatusOK)
+	path := "/api/v1/finance/admin/obligations/" + url.PathEscape(obligationID) + "/plan-replacements"
+	return c.financeRequest(ctx, http.MethodPost, path, "", encoded, nil, http.StatusOK)
 }
 
 type FinanceObligationAuthorizeInput struct {
@@ -697,7 +739,8 @@ func (c *Client) FinanceObligationAuthorize(ctx context.Context, obligationID st
 	if err != nil {
 		return RawJSONResult{}, err
 	}
-	return c.financeRequest(ctx, http.MethodPost, "/api/v1/finance/admin/obligations/"+obligationID+"/fulfillment-authorizations", "", encoded, http.StatusAccepted)
+	path := "/api/v1/finance/admin/obligations/" + url.PathEscape(obligationID) + "/fulfillment-authorizations"
+	return c.financeRequest(ctx, http.MethodPost, path, "", encoded, nil, http.StatusAccepted)
 }
 
 func (c *Client) FinanceTransferSubmitOTP(ctx context.Context, attemptID string, expectedAttemptRevision int64, otp string) (RawJSONResult, error) {
@@ -718,5 +761,6 @@ func (c *Client) FinanceTransferSubmitOTP(ctx context.Context, attemptID string,
 	if err != nil {
 		return RawJSONResult{}, err
 	}
-	return c.financeRequest(ctx, http.MethodPost, "/api/v1/finance/admin/transfer-attempts/"+attemptID+"/otp", "", encoded, http.StatusOK)
+	path := "/api/v1/finance/admin/transfer-attempts/" + url.PathEscape(attemptID) + "/otp"
+	return c.financeRequest(ctx, http.MethodPost, path, "", encoded, []string{otp}, http.StatusOK)
 }

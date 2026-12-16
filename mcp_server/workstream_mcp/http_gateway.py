@@ -214,6 +214,93 @@ _PUBLIC_ERROR_CODES = frozenset(
         "task_validation_failed",
         "unsupported_subject_kind",
         "validation_error",
+        # Finance domain error codes
+        "active_arrangement_conflict",
+        "active_binding_required",
+        "active_destination_required",
+        "active_rule_conflict",
+        "agreement_attestation_mismatch",
+        "attempt_not_awaiting_otp",
+        "attempt_not_cancelable",
+        "attempt_not_dispatchable",
+        "attempt_not_found",
+        "authorization_conflict",
+        "authorization_not_required",
+        "bank_account_already_exists",
+        "bank_account_already_revoked",
+        "bank_account_in_use_by_another_contributor",
+        "bank_account_limit_reached",
+        "bank_account_name_mismatch",
+        "bank_account_not_found",
+        "bank_account_verification_failed",
+        "bank_directory_unavailable",
+        "bank_transfer_requires_destination_and_agreement",
+        "batch_size_exceeds_limit",
+        "batch_total_exceeds_ceiling",
+        "binding_envelope_mismatch",
+        "binding_not_registered",
+        "canonical_binding_not_found",
+        "configuration_missing",
+        "contributor_full_name_required",
+        "currentness_port_required",
+        "destination_crypto_failed",
+        "destination_digest_mismatch",
+        "destination_ineligible",
+        "destination_not_found",
+        "destination_not_verified",
+        "encryption_failed",
+        "encryption_key_required",
+        "finance_execution_disabled",
+        "idempotency_key_conflict",
+        "initial_binding_requires_disabled",
+        "initial_source_requires_disabled",
+        "invalid_account_number",
+        "invalid_arrangement_mode",
+        "invalid_bank_code",
+        "invalid_conversion_rate",
+        "invalid_instrument_type",
+        "invalid_money_rule",
+        "invalid_recipient_code",
+        "invalid_replacement_reason",
+        "invalid_unit_code",
+        "invalid_verification_reference",
+        "mode_instrument_mismatch",
+        "no_current_plan",
+        "no_fulfillment_mode_enabled",
+        "obligation_already_fulfilled",
+        "obligation_already_terminal",
+        "obligation_digest_conflict",
+        "obligation_identity_mismatch",
+        "obligation_not_found",
+        "payee_not_found",
+        "payee_or_arrangement_ineligible",
+        "payee_or_destination_ineligible",
+        "payee_profile_exists",
+        "payee_suspended",
+        "payout_provider_unavailable",
+        "permission_denied",
+        "plan_conflict",
+        "plan_not_points_credit",
+        "plan_superseded",
+        "points_credit_forbids_destination",
+        "points_credit_intent_unavailable",
+        "prior_fulfillment_unresolved",
+        "project_binding_required",
+        "project_execution_disabled",
+        "project_execution_not_found",
+        "project_execution_not_registered",
+        "published_conversion_rate_required",
+        "published_rule_required",
+        "reporter_actor_mismatch",
+        "revision_conflict",
+        "rule_not_draft",
+        "rule_not_found",
+        "source_evidence_conflict",
+        "source_not_found",
+        "stale_intent_generation",
+        "transfer_code_missing",
+        "unresolved_or_terminal_attempt_blocks_replacement",
+        "unsupported_currency",
     }
 )
 _SAFE_ERROR_DETAIL_KEYS = frozenset(
@@ -3189,6 +3276,56 @@ class WorkstreamGateway:
         }
         if json_body is not None:
             headers["Content-Type"] = "application/json"
+
+        raw_bearer = bearer[7:].strip() if bearer.lower().startswith("bearer ") else bearer.strip()
+        sensitive_values = [
+            s
+            for s in (
+                raw_bearer,
+                str(arguments["otp"]).strip() if "otp" in arguments else "",
+                str(arguments["account_number"]).strip() if "account_number" in arguments else "",
+                str(arguments["recipient_code"]).strip() if "recipient_code" in arguments else "",
+            )
+            if len(s) >= 4
+        ]
+        response_secrets = [
+            s
+            for s in (
+                raw_bearer,
+                str(arguments["otp"]).strip() if "otp" in arguments else "",
+            )
+            if len(s) >= 4
+        ]
+
+        def _contains_secret(text: str | None, secrets: list[str]) -> bool:
+            if not text or not secrets:
+                return False
+            lower = text.lower()
+            return any(secret.lower() in lower for secret in secrets)
+
+        def _scrub_failure(failure: SafeFailure) -> SafeFailure:
+            message = (
+                None if _contains_secret(failure.message, sensitive_values) else failure.message
+            )
+            violations = failure.violations
+            if violations is not None:
+                violations = [
+                    v
+                    for v in violations
+                    if not _contains_secret(json.dumps(v, separators=(",", ":")), sensitive_values)
+                ]
+            return SafeFailure(
+                failure.error,
+                status=failure.status,
+                code=failure.code,
+                message=message,
+                retryable=failure.retryable,
+                correlation_id=failure.correlation_id,
+                violations=violations,
+                violations_truncated=failure.violations_truncated,
+                details=failure.details,
+            )
+
         try:
             async with asyncio.timeout(self._settings.total_timeout_seconds):
                 async with self._slots:
@@ -3196,18 +3333,70 @@ class WorkstreamGateway:
                         method, path, headers=headers, params=params, json=json_body
                     ) as resp:
                         body = await self._bounded_body(resp)
+                        resp_correlation_id = self._correlation_id(resp, request_id)
                         if resp.status_code not in expected_statuses:
-                            return GatewayResult(
-                                failure=self._api_failure(resp.status_code, body, request_id)
+                            failure = _scrub_failure(
+                                self._api_failure(resp.status_code, body, resp_correlation_id)
                             )
-                        payload = json.loads(body)
+                            if method != "GET" and (
+                                resp.status_code < 400 or resp.status_code >= 500
+                            ):
+                                return GatewayResult(
+                                    failure=SafeFailure(
+                                        "workstream_execution_uncertain",
+                                        status=resp.status_code,
+                                        code=failure.code,
+                                        retryable=False,
+                                        correlation_id=resp_correlation_id,
+                                    )
+                                )
+                            return GatewayResult(failure=failure)
+                        media_type = (
+                            resp.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                        )
+                        if media_type != "application/json":
+                            if method != "GET":
+                                return GatewayResult(
+                                    failure=SafeFailure(
+                                        "workstream_execution_uncertain",
+                                        status=502,
+                                        retryable=False,
+                                        correlation_id=resp_correlation_id,
+                                    )
+                                )
+                            return GatewayResult(
+                                failure=SafeFailure(
+                                    "invalid_api_response",
+                                    status=502,
+                                    correlation_id=resp_correlation_id,
+                                )
+                            )
+                        body_text = body.decode("utf-8")
+                        if _contains_secret(body_text, response_secrets):
+                            if method != "GET":
+                                return GatewayResult(
+                                    failure=SafeFailure(
+                                        "workstream_execution_uncertain",
+                                        status=502,
+                                        retryable=False,
+                                        correlation_id=resp_correlation_id,
+                                    )
+                                )
+                            return GatewayResult(
+                                failure=SafeFailure(
+                                    "invalid_api_response",
+                                    status=502,
+                                    correlation_id=resp_correlation_id,
+                                )
+                            )
+                        payload = json.loads(body_text)
                         if wrap_list:
                             if not isinstance(payload, list):
                                 return GatewayResult(
                                     failure=SafeFailure(
                                         "invalid_api_response",
                                         status=502,
-                                        correlation_id=request_id,
+                                        correlation_id=resp_correlation_id,
                                     )
                                 )
                             return GatewayResult(data={"items": payload})
@@ -3218,14 +3407,14 @@ class WorkstreamGateway:
                                         "workstream_execution_uncertain",
                                         status=502,
                                         retryable=False,
-                                        correlation_id=request_id,
+                                        correlation_id=resp_correlation_id,
                                     )
                                 )
                             return GatewayResult(
                                 failure=SafeFailure(
                                     "invalid_api_response",
                                     status=502,
-                                    correlation_id=request_id,
+                                    correlation_id=resp_correlation_id,
                                 )
                             )
                         return GatewayResult(data=payload)
@@ -3282,7 +3471,7 @@ class WorkstreamGateway:
                     correlation_id=request_id,
                 )
             )
-        except ValueError:
+        except (ValueError, RecursionError):
             if method != "GET":
                 return GatewayResult(
                     failure=SafeFailure(

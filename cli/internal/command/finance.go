@@ -52,7 +52,7 @@ func addFinanceMeCommands(finance *cobra.Command, client func() (*api.Client, er
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	})
 
@@ -69,7 +69,7 @@ func addFinanceMeCommands(finance *cobra.Command, client func() (*api.Client, er
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	})
 
@@ -91,7 +91,7 @@ func addFinanceMeCommands(finance *cobra.Command, client func() (*api.Client, er
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	})
 
@@ -113,7 +113,7 @@ func addFinanceMeCommands(finance *cobra.Command, client func() (*api.Client, er
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	}
 	addCmd.Flags().StringVar(&bankCode, "bank-code", "", "Required Paystack bank code (from finance me banks)")
@@ -134,7 +134,7 @@ func addFinanceMeCommands(finance *cobra.Command, client func() (*api.Client, er
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	})
 
@@ -151,7 +151,7 @@ func addFinanceMeCommands(finance *cobra.Command, client func() (*api.Client, er
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	})
 
@@ -178,7 +178,7 @@ func addFinanceSourceAndBindingCommands(finance *cobra.Command, client func() (*
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	})
 
@@ -204,7 +204,7 @@ func addFinanceSourceAndBindingCommands(finance *cobra.Command, client func() (*
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	}
 	srcCfg.Flags().BoolVar(&srcEnabled, "enabled", false, "Required: enable or disable the Finance source instance")
@@ -234,7 +234,7 @@ func addFinanceSourceAndBindingCommands(finance *cobra.Command, client func() (*
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	}
 	bindingsList.Flags().StringVar(&listProjectID, "project-id", "", "Required project UUID")
@@ -263,7 +263,7 @@ func addFinanceSourceAndBindingCommands(finance *cobra.Command, client func() (*
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	}
 	bindingsCfg.Flags().StringVar(&bindUnit, "unit-code", "", "Required compensation unit code (1-64 chars)")
@@ -316,7 +316,7 @@ func addFinanceExecutionAndBatchCommands(finance *cobra.Command, client func() (
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	}
 	exSet.Flags().StringVar(&exSourceID, "source-instance-id", "", "Required source instance UUID")
@@ -348,7 +348,7 @@ func addFinanceExecutionAndBatchCommands(finance *cobra.Command, client func() (
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	}
 	previewCmd.Flags().StringVar(&prevCutoff, "cutoff-at", "", "Optional ISO-8601 UTC cutoff timestamp")
@@ -386,7 +386,7 @@ func addFinanceExecutionAndBatchCommands(finance *cobra.Command, client func() (
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	}
 	releaseCmd.Flags().StringVar(&relCutoff, "cutoff-at", "", "Optional ISO-8601 UTC cutoff timestamp")
@@ -421,7 +421,7 @@ func addFinancePayeeAndDestinationCommands(finance *cobra.Command, client func()
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	}
 	pCreate.Flags().StringVar(&pContribID, "contributor-id", "", "Required contributor actor UUID")
@@ -441,7 +441,7 @@ func addFinancePayeeAndDestinationCommands(finance *cobra.Command, client func()
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	})
 
@@ -463,7 +463,7 @@ func addFinancePayeeAndDestinationCommands(finance *cobra.Command, client func()
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	}
 	pSuspend.Flags().BoolVar(&pSuspended, "suspended", false, "Required: true to suspend, false to unsuspend")
@@ -493,7 +493,7 @@ func addFinancePayeeAndDestinationCommands(finance *cobra.Command, client func()
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	}
 	dCreate.Flags().StringVar(&dRecipient, "recipient-code", "", "Required Paystack recipient code (4-128 chars)")
@@ -518,7 +518,7 @@ func addFinancePayeeAndDestinationCommands(finance *cobra.Command, client func()
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	}
 	dActivate.Flags().StringVar(&dDigest, "expected-destination-digest", "", "Required 71-char destination digest (sha256:...)")
@@ -541,7 +541,7 @@ func addFinancePayeeAndDestinationCommands(finance *cobra.Command, client func()
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	}
 	dRevoke.Flags().StringVar(&dRevokeReason, "reason", "", "Required revocation reason (1-200 chars)")
@@ -587,7 +587,7 @@ func addFinancePayeeAndDestinationCommands(finance *cobra.Command, client func()
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	}
 	aCreate.Flags().StringVar(&aInstr, "instrument-type", "", "Required: money or project_points")
@@ -629,7 +629,7 @@ func addFinanceRuleCommands(finance *cobra.Command, client func() (*api.Client, 
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	}
 	rCreate.Flags().StringVar(&rcSrcID, "source-instance-id", "", "Required source instance UUID")
@@ -653,7 +653,7 @@ func addFinanceRuleCommands(finance *cobra.Command, client func() (*api.Client, 
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	})
 
@@ -680,7 +680,7 @@ func addFinanceRuleCommands(finance *cobra.Command, client func() (*api.Client, 
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	}
 	rUpdate.Flags().Int64Var(&ruRev, "expected-revision", 0, "Required optimistic draft revision (>= 1)")
@@ -710,7 +710,7 @@ func addFinanceRuleCommands(finance *cobra.Command, client func() (*api.Client, 
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	}
 	rPublish.Flags().Int64Var(&rpRev, "expected-revision", 0, "Required optimistic draft revision (>= 1)")
@@ -743,7 +743,7 @@ func addFinanceObligationAndTransferCommands(finance *cobra.Command, client func
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	}
 	obList.Flags().StringVar(&obProjID, "project-id", "", "Required project UUID")
@@ -764,7 +764,7 @@ func addFinanceObligationAndTransferCommands(finance *cobra.Command, client func
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	})
 
@@ -781,7 +781,7 @@ func addFinanceObligationAndTransferCommands(finance *cobra.Command, client func
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	})
 
@@ -802,7 +802,7 @@ func addFinanceObligationAndTransferCommands(finance *cobra.Command, client func
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	}
 	obReplace.Flags().StringVar(&rpHash, "expected-plan-hash", "", "Required 71-char current plan hash (sha256:...)")
@@ -843,7 +843,7 @@ func addFinanceObligationAndTransferCommands(finance *cobra.Command, client func
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	}
 	obAuthorize.Flags().StringVar(&oaPlanHash, "expected-plan-hash", "", "Required 71-char plan hash (sha256:...)")
@@ -880,7 +880,7 @@ func addFinanceObligationAndTransferCommands(finance *cobra.Command, client func
 			if err != nil {
 				return err
 			}
-			return writeJSON(stdout, res.Raw)
+			return writeSafeJSON(stdout, res.Raw)
 		},
 	}
 	otpCmd.Flags().Int64Var(&otpRev, "expected-attempt-revision", 0, "Required optimistic transfer attempt revision (>= 1)")

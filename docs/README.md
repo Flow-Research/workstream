@@ -57,9 +57,9 @@ This index lists the main Workstream documents. Start with the
 
 ## CLI, MCP & Deployment
 
-- [CLI Command Reference](cli_command_reference.md) (`134` commands)
+- [CLI Command Reference](cli_command_reference.md) (`164` commands)
 - [CLI Guide](../cli/README.md) and [CLI Terminal Experience Design](design/cli-terminal-experience.md)
-- [MCP Server Guide](../mcp_server/README.md) (`134` flattened tools)
+- [MCP Server Guide](../mcp_server/README.md) (`164` flattened tools)
 - [External Checkers & Smol Runner](../external_checkers/README.md)
 - [Hosted Deployment Runbook](../deploy/hosted/README.md)
 - [Hosted Operations Runbook](../deploy/hosted/OPERATIONS_RUNBOOK.md)

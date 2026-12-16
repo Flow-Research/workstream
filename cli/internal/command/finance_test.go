@@ -2,6 +2,8 @@ package command
 
 import (
 	"bytes"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -131,5 +133,106 @@ func TestFinanceCommandsRejectMissingRequiredFlags(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "--expected-attempt-revision is required") {
 		t.Fatalf("unexpected stderr: %s", stderr.String())
+	}
+}
+
+func TestFinanceCommandsFlagSerializationAndSafeOutput(t *testing.T) {
+	var lastBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		lastBody = nil
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw, &lastBody)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/v1/finance/me/bank-accounts" {
+			w.WriteHeader(http.StatusCreated)
+			// Return BiDi RLO mark U+202E to confirm writeSafeJSON escapes it.
+			_, _ = w.Write([]byte("{\"account_name\":\"Ada \u202eLovelace\"}"))
+			return
+		}
+		if r.URL.Path == "/api/v1/finance/admin/projects/"+cmdFinProjectID+"/payout-batches/release" {
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	env := func(key string) string {
+		switch key {
+		case "WORKSTREAM_API_URL":
+			return srv.URL
+		case "WORKSTREAM_TOKEN":
+			return "test-token"
+		default:
+			return ""
+		}
+	}
+
+	// 1. Zero-valued int flags on execution set must be serialized when explicitly passed.
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{
+		"finance", "execution", "set", cmdFinProjectID,
+		"--source-instance-id", cmdFinSourceID,
+		"--enabled=true", "--expected-revision", "1",
+		"--payout-cadence", "weekly",
+		"--payout-cutoff-weekday", "0",
+		"--payout-cutoff-hour-utc", "0",
+		"--payout-cutoff-minute-utc", "0",
+	}, &stdout, &stderr, env, "test")
+	if code != 0 {
+		t.Fatalf("execution set failed: %d %s", code, stderr.String())
+	}
+	for _, k := range []string{"payout_cutoff_weekday", "payout_cutoff_hour_utc", "payout_cutoff_minute_utc"} {
+		val, ok := lastBody[k]
+		if !ok || val != float64(0) {
+			t.Fatalf("expected %s=0 in body, got %#v", k, lastBody)
+		}
+	}
+
+	// 2. Explicit --set-as-default=false + BiDi U+202E escaped on stdout.
+	stdout.Reset()
+	stderr.Reset()
+	code = Run([]string{
+		"finance", "me", "bank-accounts", "add",
+		"--bank-code", "058", "--account-number", "0123456789", "--set-as-default=false",
+	}, &stdout, &stderr, env, "test")
+	if code != 0 {
+		t.Fatalf("bank-accounts add failed: %d %s", code, stderr.String())
+	}
+	if lastBody["set_as_default"] != false {
+		t.Fatalf("expected set_as_default=false, got %#v", lastBody)
+	}
+	if strings.Contains(stdout.String(), "\u202e") || !strings.Contains(stdout.String(), `\u202e`) {
+		t.Fatalf("expected BiDi RLO escaped in stdout, got %q", stdout.String())
+	}
+
+	// 3. Explicit --prior-payment-checked=false on payout-batches release.
+	stdout.Reset()
+	stderr.Reset()
+	code = Run([]string{
+		"finance", "payout-batches", "release", cmdFinProjectID, "--prior-payment-checked=false",
+	}, &stdout, &stderr, env, "test")
+	if code != 0 {
+		t.Fatalf("payout-batches release failed: %d %s", code, stderr.String())
+	}
+	if lastBody["prior_payment_checked"] != false {
+		t.Fatalf("expected prior_payment_checked=false, got %#v", lastBody)
+	}
+
+	// 4. Omitted --expected-revision on source configure emits explicit JSON null.
+	stdout.Reset()
+	stderr.Reset()
+	code = Run([]string{
+		"finance", "source", "configure", cmdFinSourceID, "--enabled=true",
+	}, &stdout, &stderr, env, "test")
+	if code != 0 {
+		t.Fatalf("source configure failed: %d %s", code, stderr.String())
+	}
+	if val, ok := lastBody["expected_revision"]; !ok || val != nil {
+		t.Fatalf("expected explicit expected_revision=null, got %#v", lastBody)
 	}
 }

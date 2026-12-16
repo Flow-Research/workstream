@@ -256,6 +256,7 @@ the [terminal presentation contract](../docs/design/cli-terminal-experience.md).
 | `workstream operations artifact admission-usage PROJECT_ID` | `GET /api/v1/operator/artifacts/admission-usage` |
 | `workstream operations artifact retry JOB_ID` (explicit scope, reason, key and CAS) | `POST /api/v1/operator/artifacts/verification-jobs/JOB_ID/retry` |
 | `workstream review ...` (`9` commands) and `workstream operations review ...` (`4` commands) | Live human review queue, leasing, packet reads, decisions, chain, Operator force-release, and `joint_lifecycle_release_control` status/transition (see [CLI Command Reference](../docs/cli_command_reference.md)) |
+| `workstream finance ...` (`30` commands) | Contributor NGN earnings & bank-account self-service (`/api/v1/finance/me/*`) and Finance Authority source/binding, execution cadence, payout-batch preview/release, payee/destination/arrangement, rule, obligation, and transient OTP operations (`/api/v1/finance/admin/*`; see [CLI Command Reference](../docs/cli_command_reference.md)) |
 
 Workstream verifies the caller's Flow bearer and owns identity resolution,
 authorization and lifecycle decisions. Reading a profile can admit a first-time

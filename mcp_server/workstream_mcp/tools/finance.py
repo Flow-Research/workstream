@@ -22,6 +22,7 @@ from workstream_mcp.http_gateway import WorkstreamGateway
 _UUID_SCHEMA: dict[str, Any] = {
     "type": "string",
     "format": "uuid",
+    "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
     "minLength": 36,
     "maxLength": 36,
 }

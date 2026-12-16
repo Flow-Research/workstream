@@ -336,10 +336,18 @@ func TestFinanceClientAll30Endpoints(t *testing.T) {
 }
 
 func TestFinanceClientValidationAndMutationUncertainty(t *testing.T) {
+	status := http.StatusServiceUnavailable
+	contentType := "application/json"
+	respBody := `{"error":{"code":"provider_ambiguous","message":"Rejected test-token and SUPER_SECRET_OTP_9911","retryable":true,"correlation_id":"019b9ba2-4100-7000-8000-000000000999","details":{"secret":"test-token"},"violations":[],"violations_truncated":false}}`
+
+	var lastReqHasNonNilBody bool
+	var lastReqGetBodyNil bool
+	var lastAcceptEncoding string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusServiceUnavailable)
-		_, _ = w.Write([]byte(`{"error":{"code":"provider_ambiguous","message":"Provider ambiguous","retryable":true,"correlation_id":"019b9ba2-4100-7000-8000-000000000999"}}`))
+		lastAcceptEncoding = r.Header.Get("Accept-Encoding")
+		w.Header().Set("Content-Type", contentType)
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(respBody))
 	}))
 	defer srv.Close()
 
@@ -347,6 +355,13 @@ func TestFinanceClientValidationAndMutationUncertainty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Wrap transport to inspect outgoing req.Body & req.GetBody on bodyless mutations.
+	baseTransport := c.http.Transport
+	c.http.Transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		lastReqHasNonNilBody = req.Body != nil && req.Body != http.NoBody
+		lastReqGetBodyNil = req.GetBody == nil
+		return baseTransport.RoundTrip(req)
+	})
 	ctx := context.Background()
 
 	// Bad UUIDs / NUBAN / digest fail locally without HTTP call
@@ -360,19 +375,78 @@ func TestFinanceClientValidationAndMutationUncertainty(t *testing.T) {
 		t.Fatalf("expected error for short digest")
 	}
 
-	// 503 on OTP mutation marks OutcomeUnknown and never echoes the OTP secret
+	// 1. 503 on OTP mutation: OutcomeUnknown=true, Retryable=false, zero OTP/token/Details leakage
 	_, err = c.FinanceTransferSubmitOTP(ctx, finAttemptID, 1, "SUPER_SECRET_OTP_9911")
-	if err == nil {
-		t.Fatalf("expected failure")
-	}
 	fail, ok := err.(*Failure)
 	if !ok {
-		t.Fatalf("expected *Failure, got %T", err)
+		t.Fatalf("expected *Failure, got %T (%v)", err, err)
 	}
-	if !fail.OutcomeUnknown {
-		t.Fatalf("expected OutcomeUnknown=true on 503 mutation")
+	if !fail.OutcomeUnknown || fail.Retryable {
+		t.Fatalf("expected OutcomeUnknown=true & Retryable=false on 503 mutation, got %+v", fail)
 	}
-	if strings.Contains(fail.Message, "SUPER_SECRET_OTP_9911") || strings.Contains(fail.RecoveryHint, "SUPER_SECRET_OTP_9911") {
-		t.Fatalf("OTP secret leaked into failure: %+v", fail)
+	if lastAcceptEncoding != "identity" {
+		t.Fatalf("expected Accept-Encoding: identity, got %q", lastAcceptEncoding)
 	}
+	if strings.Contains(fail.Message, "SUPER_SECRET_OTP_9911") ||
+		strings.Contains(fail.Message, "test-token") ||
+		len(fail.Details) != 0 {
+		t.Fatalf("secret or raw details leaked into failure: %+v", fail)
+	}
+
+	// 2. Canonical 422 on OTP reflecting bearer token and OTP scrubs message, keeps OutcomeUnknown=false
+	status = http.StatusUnprocessableEntity
+	_, err = c.FinanceTransferSubmitOTP(ctx, finAttemptID, 1, "SUPER_SECRET_OTP_9911")
+	fail = err.(*Failure)
+	if fail.OutcomeUnknown {
+		t.Fatalf("expected canonical 422 OutcomeUnknown=false, got %+v", fail)
+	}
+	if strings.Contains(fail.Message, "SUPER_SECRET_OTP_9911") || strings.Contains(fail.Message, "test-token") {
+		t.Fatalf("secret leaked in 422 message: %+v", fail)
+	}
+
+	// 3. Non-canonical proxy 403 & 302 redirect on mutations mark OutcomeUnknown=true, Retryable=false
+	status = http.StatusForbidden
+	respBody = `{"error":{"code":"waf_blocked"}}`
+	_, err = c.FinanceMeBankAccountsSetDefault(ctx, finBankAccID)
+	fail = err.(*Failure)
+	if !fail.OutcomeUnknown || fail.Retryable {
+		t.Fatalf("expected OutcomeUnknown=true & Retryable=false on non-canonical 403 mutation, got %+v", fail)
+	}
+	if !lastReqHasNonNilBody || !lastReqGetBodyNil {
+		t.Fatalf("expected non-nil Body and nil GetBody on bodyless POST mutation (HTTP/2 non-replay guard)")
+	}
+
+	status = http.StatusFound
+	respBody = `{"redirect":true}`
+	_, err = c.FinanceMeBankAccountsRevoke(ctx, finBankAccID)
+	fail = err.(*Failure)
+	if !fail.OutcomeUnknown || fail.Retryable || fail.Code != "redirect_refused" {
+		t.Fatalf("expected redirect_refused + OutcomeUnknown=true on 302 DELETE mutation, got %+v", fail)
+	}
+	if !lastReqHasNonNilBody || !lastReqGetBodyNil {
+		t.Fatalf("expected non-nil Body and nil GetBody on bodyless DELETE mutation (HTTP/2 non-replay guard)")
+	}
+
+	// 4. PUT 200 update path with non-null expected_revision works on source & binding configure
+	status = http.StatusOK
+	respBody = `{"ok":true}`
+	rev := int64(3)
+	if _, err := c.FinanceSourceConfigure(ctx, finSourceID, false, &rev); err != nil {
+		t.Fatalf("source configure 200 update failed: %v", err)
+	}
+	if _, err := c.FinanceBindingConfigure(ctx, finSourceID, finBindingID, "NGN", false, &rev); err != nil {
+		t.Fatalf("binding configure 200 update failed: %v", err)
+	}
+
+	// 5. Non-JSON Content-Type on 200 fails closed
+	contentType = "text/html"
+	if _, err := c.FinanceMeEarnings(ctx); err == nil {
+		t.Fatalf("expected invalid_api_response on text/html")
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
 }
