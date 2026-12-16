@@ -491,6 +491,7 @@ PROJECT_MODULES = (
     "tests/projects/guide_compilation/test_authorized_request_service.py",
     "tests/projects/guide_compilation/test_explicit_request.py",
     "tests/projects/guide_compilation/test_contracts.py",
+    "tests/projects/guide_compilation/test_demo_rules_contract.py",
     "tests/projects/guide_compilation/test_context_builder.py",
     "tests/projects/guide_compilation/test_document_access_postgresql.py",
     "tests/projects/guide_compilation/test_neutral_document_tools.py",

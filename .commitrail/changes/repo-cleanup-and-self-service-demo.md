@@ -26,7 +26,7 @@ Workstream v0.1 is feature-complete across its backend API, isolated checker run
 - Relocate `workstream_finance_exec.md` to `docs/spec_finance_fulfillment.md` and update active references in `backend/app/modules/finance/README.md`, `backend/app/modules/finance/contracts/README.md`, `docs/decision_0016_contribution_compensation_boundary.md`, and `docs/README.md`.
 - Update stale status/placeholder prose in `backend/app/modules/finance/README.md` and `docs/engineering/local-agent-loop.md`.
 - Add `.demo/` to `.gitignore`.
-- Add `scripts/demo_sandbox.py` (stdlib-only local + hosted self-service sandbox and end-to-end walkthrough runner), `scripts/test_demo_sandbox.py` (stdlib host-side unit tests), and `backend/tests/projects/guide_compilation/test_demo_rules_contract.py` (backend contract test validating generated demo rules/qualification/registry specs against real Pydantic models).
+- Add `scripts/demo_sandbox.py` (stdlib-only local + hosted self-service sandbox and end-to-end walkthrough runner), `scripts/test_demo_sandbox.py` (stdlib host-side unit tests), and `backend/tests/projects/guide_compilation/test_demo_rules_contract.py` (registered in `backend/scripts/test_lane_catalogue.py`, validating generated demo rules/qualification/registry specs against real Pydantic models).
 - Add `docs/engineering/demo-and-evaluation.md` documenting both the local Docker sandbox and hosted HTTPS evaluation workflows, and link it from `README.md` and `docs/README.md`.
 
 ### Not allowed
