@@ -42,7 +42,7 @@ During the live `cli-v0.1.2` publish run (`49720215470`, job `153170721670`), `a
 
 ## Review findings
 
-Pending internal `ci_integrity` review on clean candidate commit.
+Internal `ci_integrity` review found no blocking issues; artifact ID binding, checksum/tag verification, and `cli-release` environment controls remain unchanged. One low-risk follow-up note (`CI-CLI-REL-001`): the regression test checks the exact `download-artifact` YAML block rather than structural YAML parsing.
 
 ## Reconciliation
 
