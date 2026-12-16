@@ -137,7 +137,9 @@ func TestFinanceClientAll30Endpoints(t *testing.T) {
 		},
 		{
 			name: "binding_configure_null_rev", status: 201,
-			call:       func() (RawJSONResult, error) { return c.FinanceBindingConfigure(ctx, finSourceID, finBindingID, "NGN", true, nil) },
+			call: func() (RawJSONResult, error) {
+				return c.FinanceBindingConfigure(ctx, finSourceID, finBindingID, "NGN", true, nil)
+			},
 			wantMethod: "PUT", wantPath: "/api/v1/finance/admin/source-instances/" + finSourceID + "/bindings/" + finBindingID,
 			checkBody: func(t *testing.T, raw string) {
 				if !strings.Contains(raw, `"expected_revision":null`) || !strings.Contains(raw, `"unit_code":"NGN"`) {
@@ -162,7 +164,9 @@ func TestFinanceClientAll30Endpoints(t *testing.T) {
 		},
 		{
 			name: "payout_batch_preview", status: 200,
-			call:       func() (RawJSONResult, error) { return c.FinancePayoutBatchPreview(ctx, finProjectID, "2026-12-18T18:00:00Z") },
+			call: func() (RawJSONResult, error) {
+				return c.FinancePayoutBatchPreview(ctx, finProjectID, "2026-12-18T18:00:00Z")
+			},
 			wantMethod: "GET", wantPath: "/api/v1/finance/admin/projects/" + finProjectID + "/payout-batches/preview",
 			wantQuery: "cutoff_at=2026-12-18T18%3A00%3A00Z",
 		},
@@ -179,7 +183,9 @@ func TestFinanceClientAll30Endpoints(t *testing.T) {
 		},
 		{
 			name: "payee_create", status: 201,
-			call:       func() (RawJSONResult, error) { return c.FinancePayeeCreate(ctx, finSourceID, finProjectID, finContribID, "kyc-001") },
+			call: func() (RawJSONResult, error) {
+				return c.FinancePayeeCreate(ctx, finSourceID, finProjectID, finContribID, "kyc-001")
+			},
 			wantMethod: "POST", wantPath: "/api/v1/finance/admin/source-instances/" + finSourceID + "/projects/" + finProjectID + "/payees",
 		},
 		{
@@ -189,22 +195,30 @@ func TestFinanceClientAll30Endpoints(t *testing.T) {
 		},
 		{
 			name: "payee_suspend", status: 200,
-			call:       func() (RawJSONResult, error) { return c.FinancePayeeSuspend(ctx, finSourceID, finProjectID, finPayeeID, true, "compliance hold") },
+			call: func() (RawJSONResult, error) {
+				return c.FinancePayeeSuspend(ctx, finSourceID, finProjectID, finPayeeID, true, "compliance hold")
+			},
 			wantMethod: "POST", wantPath: "/api/v1/finance/admin/source-instances/" + finSourceID + "/projects/" + finProjectID + "/payees/" + finPayeeID + "/suspension",
 		},
 		{
 			name: "destination_create", status: 201,
-			call:       func() (RawJSONResult, error) { return c.FinanceDestinationCreate(ctx, finSourceID, finProjectID, finPayeeID, "RCP_123456", "NGN", "ver-1") },
+			call: func() (RawJSONResult, error) {
+				return c.FinanceDestinationCreate(ctx, finSourceID, finProjectID, finPayeeID, "RCP_123456", "NGN", "ver-1")
+			},
 			wantMethod: "POST", wantPath: "/api/v1/finance/admin/source-instances/" + finSourceID + "/projects/" + finProjectID + "/payees/" + finPayeeID + "/destinations",
 		},
 		{
 			name: "destination_activate", status: 200,
-			call:       func() (RawJSONResult, error) { return c.FinanceDestinationActivate(ctx, finSourceID, finProjectID, finPayeeID, finDestID, finDigest71) },
+			call: func() (RawJSONResult, error) {
+				return c.FinanceDestinationActivate(ctx, finSourceID, finProjectID, finPayeeID, finDestID, finDigest71)
+			},
 			wantMethod: "POST", wantPath: "/api/v1/finance/admin/source-instances/" + finSourceID + "/projects/" + finProjectID + "/payees/" + finPayeeID + "/destinations/" + finDestID + "/activation",
 		},
 		{
 			name: "destination_revoke", status: 200,
-			call:       func() (RawJSONResult, error) { return c.FinanceDestinationRevoke(ctx, finSourceID, finProjectID, finPayeeID, finDestID, "rotated") },
+			call: func() (RawJSONResult, error) {
+				return c.FinanceDestinationRevoke(ctx, finSourceID, finProjectID, finPayeeID, finDestID, "rotated")
+			},
 			wantMethod: "POST", wantPath: "/api/v1/finance/admin/source-instances/" + finSourceID + "/projects/" + finProjectID + "/payees/" + finPayeeID + "/destinations/" + finDestID + "/revocation",
 		},
 		{
@@ -225,7 +239,9 @@ func TestFinanceClientAll30Endpoints(t *testing.T) {
 		},
 		{
 			name: "rule_draft_create", status: 201,
-			call:       func() (RawJSONResult, error) { return c.FinanceRuleDraftCreate(ctx, finSourceID, finProjectID, "money", "NGN", false, nil) },
+			call: func() (RawJSONResult, error) {
+				return c.FinanceRuleDraftCreate(ctx, finSourceID, finProjectID, "money", "NGN", false, nil)
+			},
 			wantMethod: "POST", wantPath: "/api/v1/finance/admin/rules/drafts",
 			checkBody: func(t *testing.T, raw string) {
 				if !strings.Contains(raw, `"ngn_per_point":null`) {
@@ -240,7 +256,9 @@ func TestFinanceClientAll30Endpoints(t *testing.T) {
 		},
 		{
 			name: "rule_draft_update", status: 200,
-			call:       func() (RawJSONResult, error) { return c.FinanceRuleDraftUpdate(ctx, finRuleID, 1, true, strPtr("100.00")) },
+			call: func() (RawJSONResult, error) {
+				return c.FinanceRuleDraftUpdate(ctx, finRuleID, 1, true, strPtr("100.00"))
+			},
 			wantMethod: "PUT", wantPath: "/api/v1/finance/admin/rules/" + finRuleID,
 		},
 		{
@@ -276,7 +294,9 @@ func TestFinanceClientAll30Endpoints(t *testing.T) {
 		},
 		{
 			name: "obligation_replace_plan", status: 200,
-			call:       func() (RawJSONResult, error) { return c.FinanceObligationReplacePlan(ctx, finObligID, finDigest71, "destination_change") },
+			call: func() (RawJSONResult, error) {
+				return c.FinanceObligationReplacePlan(ctx, finObligID, finDigest71, "destination_change")
+			},
 			wantMethod: "POST", wantPath: "/api/v1/finance/admin/obligations/" + finObligID + "/plan-replacements",
 		},
 		{

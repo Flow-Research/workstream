@@ -26,15 +26,15 @@ const (
 
 func TestFinanceCommandsAll30Dispatch(t *testing.T) {
 	statusByKey := map[string]int{
-		"POST /api/v1/finance/me/bank-accounts":                                                                                201,
-		"PUT /api/v1/finance/admin/source-instances/" + cmdFinSourceID:                                                         201,
-		"PUT /api/v1/finance/admin/source-instances/" + cmdFinSourceID + "/bindings/" + cmdFinBindingID:                        201,
-		"POST /api/v1/finance/admin/projects/" + cmdFinProjectID + "/payout-batches/release":                                   202,
-		"POST /api/v1/finance/admin/source-instances/" + cmdFinSourceID + "/projects/" + cmdFinProjectID + "/payees":           201,
+		"POST /api/v1/finance/me/bank-accounts":                                                                                                         201,
+		"PUT /api/v1/finance/admin/source-instances/" + cmdFinSourceID:                                                                                  201,
+		"PUT /api/v1/finance/admin/source-instances/" + cmdFinSourceID + "/bindings/" + cmdFinBindingID:                                                 201,
+		"POST /api/v1/finance/admin/projects/" + cmdFinProjectID + "/payout-batches/release":                                                            202,
+		"POST /api/v1/finance/admin/source-instances/" + cmdFinSourceID + "/projects/" + cmdFinProjectID + "/payees":                                    201,
 		"POST /api/v1/finance/admin/source-instances/" + cmdFinSourceID + "/projects/" + cmdFinProjectID + "/payees/" + cmdFinPayeeID + "/destinations": 201,
 		"POST /api/v1/finance/admin/source-instances/" + cmdFinSourceID + "/projects/" + cmdFinProjectID + "/payees/" + cmdFinPayeeID + "/arrangements": 201,
-		"POST /api/v1/finance/admin/rules/drafts":                                                                              201,
-		"POST /api/v1/finance/admin/obligations/" + cmdFinObligID + "/fulfillment-authorizations":                              202,
+		"POST /api/v1/finance/admin/rules/drafts":                                                                                                       201,
+		"POST /api/v1/finance/admin/obligations/" + cmdFinObligID + "/fulfillment-authorizations":                                                       202,
 	}
 
 	var hitKeys []string
