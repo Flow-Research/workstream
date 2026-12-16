@@ -105,7 +105,7 @@ See the [Glossary](docs/glossary.md) for all Workstream terms.
 
 Workstream is developing its unreleased **v0.1**. Core backend, execution, CLI,
 and MCP capabilities are merged on `main` (`181` FastAPI routes, `18` squashed
-Alembic migrations, `134` Go CLI commands, `134` MCP tools).
+Alembic migrations, `164` Go CLI commands, `164` MCP tools).
 
 **Built and proven end-to-end on hosted AWS:**
 
@@ -146,23 +146,25 @@ Alembic migrations, `134` Go CLI commands, `134` MCP tools).
 - Digest-pinned (`@sha256:`) GHCR hosted release deployment for `backend` and
   `mcp` services.
 
-**Merged in backend (test mode / partial client exposure):**
+**Merged in backend, CLI, and MCP (Paystack test mode):**
 
 - Finance & Paystack fulfillment (`35` `/api/v1/finance/*` routes, `4`
-  `/api/v1/compensation/awards/*` routes, and `compose.finance.yml` background
-  worker overlay) — currently qualified in Paystack `test` mode; live-mode payout
-  cutover and Finance CLI/MCP commands remain open.
+  `/api/v1/compensation/awards/*` routes, `compose.finance.yml` background
+  worker overlay, plus all `30` user-facing Finance CLI commands under
+  `workstream finance ...` and `30` flattened `workstream_finance_*` MCP tools)
+  — currently qualified in Paystack `test` mode; live-mode payout cutover
+  remains open.
 - Optional Resend email notifications for role grants and revision/rejection
   feedback.
 
 **Remaining before broad v0.1 release (v0.1 ships with REST API, Go CLI, and
 MCP Server; web frontend is deferred beyond v0.1):**
 
-- Live-mode Paystack payout qualification and Finance CLI/MCP exposure.
-- Hosted GHCR rollout of the merged `#580` public Operator
-  `joint_lifecycle_release_control` API, CLI, and MCP tools.
+- Live-mode Paystack payout qualification (Paystack stays in `test` mode until
+  live payout cutover is approved).
 - Independent human approval and public GitHub Releases binary publication for
   the Go CLI (`#562`).
+- Sustained cold-capacity / load benchmarks under real customer guides.
 
 See [v0.1 Roadmap And Capability Status](docs/roadmap_status.md) for the
 complete capability scoreboard and release gates.

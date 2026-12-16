@@ -1,0 +1,378 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+const (
+	finSourceID  = "019b9ba2-4100-7000-8000-000000000101"
+	finProjectID = "019b9ba2-4100-7000-8000-000000000102"
+	finBindingID = "019b9ba2-4100-7000-8000-000000000103"
+	finPayeeID   = "019b9ba2-4100-7000-8000-000000000104"
+	finContribID = "019b9ba2-4100-7000-8000-000000000105"
+	finDestID    = "019b9ba2-4100-7000-8000-000000000106"
+	finRuleID    = "019b9ba2-4100-7000-8000-000000000107"
+	finObligID   = "019b9ba2-4100-7000-8000-000000000108"
+	finAttemptID = "019b9ba2-4100-7000-8000-000000000109"
+	finBankAccID = "019b9ba2-4100-7000-8000-000000000110"
+	finDigest71  = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+)
+
+func TestFinanceClientAll30Endpoints(t *testing.T) {
+	type captured struct {
+		method string
+		path   string
+		query  string
+		body   string
+	}
+	var got captured
+	statusToReturn := http.StatusOK
+	bodyToReturn := `{"ok":true}`
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		got = captured{
+			method: r.Method,
+			path:   r.URL.Path,
+			query:  r.URL.RawQuery,
+			body:   strings.TrimSpace(string(raw)),
+		}
+		if r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Errorf("missing bearer header")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(statusToReturn)
+		_, _ = w.Write([]byte(bodyToReturn))
+	}))
+	defer srv.Close()
+
+	c, err := New(srv.URL, "test-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	strPtr := func(s string) *string { return &s }
+	intPtr := func(i int) *int { return &i }
+	int64Ptr := func(i int64) *int64 { return &i }
+	boolPtr := func(b bool) *bool { return &b }
+
+	cases := []struct {
+		name       string
+		status     int
+		respBody   string
+		call       func() (RawJSONResult, error)
+		wantMethod string
+		wantPath   string
+		wantQuery  string
+		checkBody  func(t *testing.T, raw string)
+	}{
+		// 6 /me/* routes
+		{
+			name: "me_earnings", status: 200,
+			call:       func() (RawJSONResult, error) { return c.FinanceMeEarnings(ctx) },
+			wantMethod: "GET", wantPath: "/api/v1/finance/me/earnings",
+		},
+		{
+			name: "me_banks", status: 200,
+			call:       func() (RawJSONResult, error) { return c.FinanceMeBanks(ctx) },
+			wantMethod: "GET", wantPath: "/api/v1/finance/me/banks",
+		},
+		{
+			name: "me_bank_accounts_list", status: 200,
+			call:       func() (RawJSONResult, error) { return c.FinanceMeBankAccountsList(ctx) },
+			wantMethod: "GET", wantPath: "/api/v1/finance/me/bank-accounts",
+		},
+		{
+			name: "me_bank_accounts_add", status: 201,
+			call:       func() (RawJSONResult, error) { return c.FinanceMeBankAccountsAdd(ctx, "058", "0123456789", true) },
+			wantMethod: "POST", wantPath: "/api/v1/finance/me/bank-accounts",
+			checkBody: func(t *testing.T, raw string) {
+				var m map[string]any
+				if err := json.Unmarshal([]byte(raw), &m); err != nil {
+					t.Fatal(err)
+				}
+				if m["bank_code"] != "058" || m["account_number"] != "0123456789" || m["set_as_default"] != true {
+					t.Fatalf("unexpected body: %s", raw)
+				}
+			},
+		},
+		{
+			name: "me_bank_accounts_set_default", status: 200,
+			call:       func() (RawJSONResult, error) { return c.FinanceMeBankAccountsSetDefault(ctx, finBankAccID) },
+			wantMethod: "POST", wantPath: "/api/v1/finance/me/bank-accounts/" + finBankAccID + "/default",
+		},
+		{
+			name: "me_bank_accounts_revoke", status: 200,
+			call:       func() (RawJSONResult, error) { return c.FinanceMeBankAccountsRevoke(ctx, finBankAccID) },
+			wantMethod: "DELETE", wantPath: "/api/v1/finance/me/bank-accounts/" + finBankAccID,
+		},
+		// 24 /admin/* routes
+		{
+			name: "source_get", status: 200,
+			call:       func() (RawJSONResult, error) { return c.FinanceSourceGet(ctx, finSourceID) },
+			wantMethod: "GET", wantPath: "/api/v1/finance/admin/source-instances/" + finSourceID,
+		},
+		{
+			name: "source_configure_null_rev", status: 201,
+			call:       func() (RawJSONResult, error) { return c.FinanceSourceConfigure(ctx, finSourceID, true, nil) },
+			wantMethod: "PUT", wantPath: "/api/v1/finance/admin/source-instances/" + finSourceID,
+			checkBody: func(t *testing.T, raw string) {
+				if !strings.Contains(raw, `"expected_revision":null`) {
+					t.Fatalf("expected explicit null expected_revision, got %s", raw)
+				}
+			},
+		},
+		{
+			name: "bindings_list", status: 200,
+			call:       func() (RawJSONResult, error) { return c.FinanceBindingsList(ctx, finSourceID, finProjectID) },
+			wantMethod: "GET", wantPath: "/api/v1/finance/admin/source-instances/" + finSourceID + "/bindings",
+			wantQuery: "project_id=" + finProjectID,
+		},
+		{
+			name: "binding_configure_null_rev", status: 201,
+			call:       func() (RawJSONResult, error) { return c.FinanceBindingConfigure(ctx, finSourceID, finBindingID, "NGN", true, nil) },
+			wantMethod: "PUT", wantPath: "/api/v1/finance/admin/source-instances/" + finSourceID + "/bindings/" + finBindingID,
+			checkBody: func(t *testing.T, raw string) {
+				if !strings.Contains(raw, `"expected_revision":null`) || !strings.Contains(raw, `"unit_code":"NGN"`) {
+					t.Fatalf("unexpected body: %s", raw)
+				}
+			},
+		},
+		{
+			name: "project_execution_set", status: 200,
+			call: func() (RawJSONResult, error) {
+				return c.FinanceProjectExecutionSet(ctx, finProjectID, FinanceProjectExecutionInput{
+					SourceInstanceID:      finSourceID,
+					Enabled:               true,
+					ExpectedRevision:      1,
+					PayoutCadence:         strPtr("weekly"),
+					PayoutCutoffWeekday:   intPtr(4),
+					PayoutCutoffHourUTC:   intPtr(18),
+					PayoutCutoffMinuteUTC: intPtr(0),
+				})
+			},
+			wantMethod: "POST", wantPath: "/api/v1/finance/admin/projects/" + finProjectID + "/execution",
+		},
+		{
+			name: "payout_batch_preview", status: 200,
+			call:       func() (RawJSONResult, error) { return c.FinancePayoutBatchPreview(ctx, finProjectID, "2026-12-18T18:00:00Z") },
+			wantMethod: "GET", wantPath: "/api/v1/finance/admin/projects/" + finProjectID + "/payout-batches/preview",
+			wantQuery: "cutoff_at=2026-12-18T18%3A00%3A00Z",
+		},
+		{
+			name: "payout_batch_release", status: 202,
+			call: func() (RawJSONResult, error) {
+				return c.FinancePayoutBatchRelease(ctx, finProjectID, FinancePayoutBatchReleaseInput{
+					MaxTotalKobo:        int64Ptr(500000),
+					PriorPaymentChecked: boolPtr(true),
+					PriorPaymentResult:  strPtr("not_fulfilled"),
+				})
+			},
+			wantMethod: "POST", wantPath: "/api/v1/finance/admin/projects/" + finProjectID + "/payout-batches/release",
+		},
+		{
+			name: "payee_create", status: 201,
+			call:       func() (RawJSONResult, error) { return c.FinancePayeeCreate(ctx, finSourceID, finProjectID, finContribID, "kyc-001") },
+			wantMethod: "POST", wantPath: "/api/v1/finance/admin/source-instances/" + finSourceID + "/projects/" + finProjectID + "/payees",
+		},
+		{
+			name: "payee_get", status: 200,
+			call:       func() (RawJSONResult, error) { return c.FinancePayeeGet(ctx, finSourceID, finProjectID, finPayeeID) },
+			wantMethod: "GET", wantPath: "/api/v1/finance/admin/source-instances/" + finSourceID + "/projects/" + finProjectID + "/payees/" + finPayeeID,
+		},
+		{
+			name: "payee_suspend", status: 200,
+			call:       func() (RawJSONResult, error) { return c.FinancePayeeSuspend(ctx, finSourceID, finProjectID, finPayeeID, true, "compliance hold") },
+			wantMethod: "POST", wantPath: "/api/v1/finance/admin/source-instances/" + finSourceID + "/projects/" + finProjectID + "/payees/" + finPayeeID + "/suspension",
+		},
+		{
+			name: "destination_create", status: 201,
+			call:       func() (RawJSONResult, error) { return c.FinanceDestinationCreate(ctx, finSourceID, finProjectID, finPayeeID, "RCP_123456", "NGN", "ver-1") },
+			wantMethod: "POST", wantPath: "/api/v1/finance/admin/source-instances/" + finSourceID + "/projects/" + finProjectID + "/payees/" + finPayeeID + "/destinations",
+		},
+		{
+			name: "destination_activate", status: 200,
+			call:       func() (RawJSONResult, error) { return c.FinanceDestinationActivate(ctx, finSourceID, finProjectID, finPayeeID, finDestID, finDigest71) },
+			wantMethod: "POST", wantPath: "/api/v1/finance/admin/source-instances/" + finSourceID + "/projects/" + finProjectID + "/payees/" + finPayeeID + "/destinations/" + finDestID + "/activation",
+		},
+		{
+			name: "destination_revoke", status: 200,
+			call:       func() (RawJSONResult, error) { return c.FinanceDestinationRevoke(ctx, finSourceID, finProjectID, finPayeeID, finDestID, "rotated") },
+			wantMethod: "POST", wantPath: "/api/v1/finance/admin/source-instances/" + finSourceID + "/projects/" + finProjectID + "/payees/" + finPayeeID + "/destinations/" + finDestID + "/revocation",
+		},
+		{
+			name: "arrangement_create_nulls", status: 201,
+			call: func() (RawJSONResult, error) {
+				return c.FinanceArrangementCreate(ctx, finSourceID, finProjectID, finPayeeID, FinanceArrangementCreateInput{
+					InstrumentType: "money", UnitCode: "NGN", Mode: "money_ngn",
+				})
+			},
+			wantMethod: "POST", wantPath: "/api/v1/finance/admin/source-instances/" + finSourceID + "/projects/" + finProjectID + "/payees/" + finPayeeID + "/arrangements",
+			checkBody: func(t *testing.T, raw string) {
+				for _, k := range []string{`"destination_id":null`, `"agreement_reference":null`, `"agreement_sha256":null`, `"expected_active_arrangement_id":null`} {
+					if !strings.Contains(raw, k) {
+						t.Fatalf("expected %s in %s", k, raw)
+					}
+				}
+			},
+		},
+		{
+			name: "rule_draft_create", status: 201,
+			call:       func() (RawJSONResult, error) { return c.FinanceRuleDraftCreate(ctx, finSourceID, finProjectID, "money", "NGN", false, nil) },
+			wantMethod: "POST", wantPath: "/api/v1/finance/admin/rules/drafts",
+			checkBody: func(t *testing.T, raw string) {
+				if !strings.Contains(raw, `"ngn_per_point":null`) {
+					t.Fatalf("expected explicit null ngn_per_point, got %s", raw)
+				}
+			},
+		},
+		{
+			name: "rule_get", status: 200,
+			call:       func() (RawJSONResult, error) { return c.FinanceRuleGet(ctx, finRuleID) },
+			wantMethod: "GET", wantPath: "/api/v1/finance/admin/rules/" + finRuleID,
+		},
+		{
+			name: "rule_draft_update", status: 200,
+			call:       func() (RawJSONResult, error) { return c.FinanceRuleDraftUpdate(ctx, finRuleID, 1, true, strPtr("100.00")) },
+			wantMethod: "PUT", wantPath: "/api/v1/finance/admin/rules/" + finRuleID,
+		},
+		{
+			name: "rule_publish", status: 200,
+			call:       func() (RawJSONResult, error) { return c.FinanceRulePublish(ctx, finRuleID, 2, nil) },
+			wantMethod: "POST", wantPath: "/api/v1/finance/admin/rules/" + finRuleID + "/publication",
+			checkBody: func(t *testing.T, raw string) {
+				if !strings.Contains(raw, `"expected_active_rule_id":null`) {
+					t.Fatalf("expected explicit null expected_active_rule_id, got %s", raw)
+				}
+			},
+		},
+		{
+			name: "obligations_list", status: 200, respBody: `[{"obligation_id":"` + finObligID + `"}]`,
+			call:       func() (RawJSONResult, error) { return c.FinanceObligationsList(ctx, finProjectID, "planned", 25) },
+			wantMethod: "GET", wantPath: "/api/v1/finance/admin/obligations",
+			wantQuery: "limit=25&project_id=" + finProjectID + "&status=planned",
+		},
+		{
+			name: "obligation_get", status: 200,
+			call:       func() (RawJSONResult, error) { return c.FinanceObligationGet(ctx, finObligID) },
+			wantMethod: "GET", wantPath: "/api/v1/finance/admin/obligations/" + finObligID,
+		},
+		{
+			name: "obligation_plan", status: 200,
+			call:       func() (RawJSONResult, error) { return c.FinanceObligationPlan(ctx, finObligID) },
+			wantMethod: "POST", wantPath: "/api/v1/finance/admin/obligations/" + finObligID + "/planning",
+			checkBody: func(t *testing.T, raw string) {
+				if raw != "{}" {
+					t.Fatalf("expected {}, got %q", raw)
+				}
+			},
+		},
+		{
+			name: "obligation_replace_plan", status: 200,
+			call:       func() (RawJSONResult, error) { return c.FinanceObligationReplacePlan(ctx, finObligID, finDigest71, "destination_change") },
+			wantMethod: "POST", wantPath: "/api/v1/finance/admin/obligations/" + finObligID + "/plan-replacements",
+		},
+		{
+			name: "obligation_authorize", status: 202,
+			call: func() (RawJSONResult, error) {
+				return c.FinanceObligationAuthorize(ctx, finObligID, FinanceObligationAuthorizeInput{
+					ExpectedPlanHash:          finDigest71,
+					ExpectedSourceAwardDigest: finDigest71,
+					PriorPaymentChecked:       true,
+					PriorPaymentResult:        "not_fulfilled",
+					VerificationReference:     "verify-001",
+				})
+			},
+			wantMethod: "POST", wantPath: "/api/v1/finance/admin/obligations/" + finObligID + "/fulfillment-authorizations",
+			checkBody: func(t *testing.T, raw string) {
+				for _, k := range []string{`"agreement_reference":null`, `"agreement_sha256":null`, `"expected_previous_attempt_id":null`} {
+					if !strings.Contains(raw, k) {
+						t.Fatalf("expected %s in %s", k, raw)
+					}
+				}
+			},
+		},
+		{
+			name: "transfer_submit_otp", status: 200,
+			call:       func() (RawJSONResult, error) { return c.FinanceTransferSubmitOTP(ctx, finAttemptID, 1, "987654") },
+			wantMethod: "POST", wantPath: "/api/v1/finance/admin/transfer-attempts/" + finAttemptID + "/otp",
+		},
+	}
+
+	if len(cases) != 30 {
+		t.Fatalf("expected 30 endpoint cases, got %d", len(cases))
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			statusToReturn = tc.status
+			if tc.respBody != "" {
+				bodyToReturn = tc.respBody
+			} else {
+				bodyToReturn = `{"ok":true}`
+			}
+			res, err := tc.call()
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(res.Raw) == 0 {
+				t.Fatalf("expected raw json response")
+			}
+			if got.method != tc.wantMethod || got.path != tc.wantPath || got.query != tc.wantQuery {
+				t.Fatalf("got %s %s?%s, want %s %s?%s", got.method, got.path, got.query, tc.wantMethod, tc.wantPath, tc.wantQuery)
+			}
+			if tc.checkBody != nil {
+				tc.checkBody(t, got.body)
+			}
+		})
+	}
+}
+
+func TestFinanceClientValidationAndMutationUncertainty(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"error":{"code":"provider_ambiguous","message":"Provider ambiguous","retryable":true,"correlation_id":"019b9ba2-4100-7000-8000-000000000999"}}`))
+	}))
+	defer srv.Close()
+
+	c, err := New(srv.URL, "test-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	// Bad UUIDs / NUBAN / digest fail locally without HTTP call
+	if _, err := c.FinanceMeBankAccountsAdd(ctx, "058", "123", true); err == nil {
+		t.Fatalf("expected error for short NUBAN")
+	}
+	if _, err := c.FinanceSourceGet(ctx, "not-a-uuid"); err == nil {
+		t.Fatalf("expected error for invalid UUID")
+	}
+	if _, err := c.FinanceObligationReplacePlan(ctx, finObligID, "short", "destination_change"); err == nil {
+		t.Fatalf("expected error for short digest")
+	}
+
+	// 503 on OTP mutation marks OutcomeUnknown and never echoes the OTP secret
+	_, err = c.FinanceTransferSubmitOTP(ctx, finAttemptID, 1, "SUPER_SECRET_OTP_9911")
+	if err == nil {
+		t.Fatalf("expected failure")
+	}
+	fail, ok := err.(*Failure)
+	if !ok {
+		t.Fatalf("expected *Failure, got %T", err)
+	}
+	if !fail.OutcomeUnknown {
+		t.Fatalf("expected OutcomeUnknown=true on 503 mutation")
+	}
+	if strings.Contains(fail.Message, "SUPER_SECRET_OTP_9911") || strings.Contains(fail.RecoveryHint, "SUPER_SECRET_OTP_9911") {
+		t.Fatalf("OTP secret leaked into failure: %+v", fail)
+	}
+}

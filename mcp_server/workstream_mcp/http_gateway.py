@@ -2943,6 +2943,363 @@ class WorkstreamGateway:
                 )
             )
 
+    async def finance_operation(
+        self,
+        name: str,
+        bearer: str,
+        arguments: dict[str, Any],
+        correlation_id: str | None = None,
+    ) -> GatewayResult:
+        """Forward one bounded public Finance JSON operation to its exact REST route."""
+        method = "GET"
+        path = ""
+        params: dict[str, str] | None = None
+        json_body: dict[str, Any] | None = None
+        expected_statuses: tuple[int, ...] = (200,)
+        wrap_list = False
+
+        def _seg(key: str) -> str:
+            return quote(arguments[key], safe="")
+
+        def _payee_base() -> str:
+            return (
+                f"/api/v1/finance/admin/source-instances/{_seg('source_instance_id')}"
+                f"/projects/{_seg('project_id')}/payees"
+            )
+
+        if name == "finance_me_earnings_get":
+            path = "/api/v1/finance/me/earnings"
+        elif name == "finance_me_banks_list":
+            path = "/api/v1/finance/me/banks"
+        elif name == "finance_me_bank_accounts_list":
+            path = "/api/v1/finance/me/bank-accounts"
+        elif name == "finance_me_bank_accounts_add":
+            method = "POST"
+            path = "/api/v1/finance/me/bank-accounts"
+            json_body = {
+                "bank_code": arguments["bank_code"],
+                "account_number": arguments["account_number"],
+                "set_as_default": arguments.get("set_as_default", True),
+            }
+            expected_statuses = (201,)
+        elif name == "finance_me_bank_accounts_set_default":
+            method = "POST"
+            path = f"/api/v1/finance/me/bank-accounts/{_seg('bank_account_id')}/default"
+        elif name == "finance_me_bank_accounts_revoke":
+            method = "DELETE"
+            path = f"/api/v1/finance/me/bank-accounts/{_seg('bank_account_id')}"
+        elif name == "finance_source_instance_get":
+            path = f"/api/v1/finance/admin/source-instances/{_seg('source_instance_id')}"
+        elif name == "finance_source_instance_configure":
+            method = "PUT"
+            path = f"/api/v1/finance/admin/source-instances/{_seg('source_instance_id')}"
+            json_body = {
+                "enabled": arguments["enabled"],
+                "expected_revision": arguments.get("expected_revision"),
+            }
+            expected_statuses = (200, 201)
+        elif name == "finance_source_bindings_list":
+            path = f"/api/v1/finance/admin/source-instances/{_seg('source_instance_id')}/bindings"
+            params = {"project_id": arguments["project_id"]}
+        elif name == "finance_source_binding_configure":
+            method = "PUT"
+            path = (
+                f"/api/v1/finance/admin/source-instances/{_seg('source_instance_id')}"
+                f"/bindings/{_seg('binding_id')}"
+            )
+            json_body = {
+                "unit_code": arguments["unit_code"],
+                "enabled": arguments["enabled"],
+                "expected_revision": arguments.get("expected_revision"),
+            }
+            expected_statuses = (200, 201)
+        elif name == "finance_project_execution_set":
+            method = "POST"
+            path = f"/api/v1/finance/admin/projects/{_seg('project_id')}/execution"
+            json_body = {
+                "source_instance_id": arguments["source_instance_id"],
+                "enabled": arguments["enabled"],
+                "expected_revision": arguments["expected_revision"],
+            }
+            for opt in (
+                "payout_cadence",
+                "payout_cutoff_weekday",
+                "payout_cutoff_hour_utc",
+                "payout_cutoff_minute_utc",
+            ):
+                if opt in arguments:
+                    json_body[opt] = arguments[opt]
+        elif name == "finance_payout_batch_preview":
+            path = f"/api/v1/finance/admin/projects/{_seg('project_id')}/payout-batches/preview"
+            if "cutoff_at" in arguments:
+                params = {"cutoff_at": arguments["cutoff_at"]}
+        elif name == "finance_payout_batch_release":
+            method = "POST"
+            path = f"/api/v1/finance/admin/projects/{_seg('project_id')}/payout-batches/release"
+            json_body = {
+                k: arguments[k]
+                for k in (
+                    "cutoff_at",
+                    "max_total_kobo",
+                    "verification_reference",
+                    "prior_payment_checked",
+                    "prior_payment_result",
+                )
+                if k in arguments
+            }
+            expected_statuses = (202,)
+        elif name == "finance_payee_create":
+            method = "POST"
+            path = _payee_base()
+            json_body = {
+                "contributor_id": arguments["contributor_id"],
+                "verification_reference": arguments["verification_reference"],
+            }
+            expected_statuses = (201,)
+        elif name == "finance_payee_get":
+            path = f"{_payee_base()}/{_seg('payee_id')}"
+        elif name == "finance_payee_suspension_set":
+            method = "POST"
+            path = f"{_payee_base()}/{_seg('payee_id')}/suspension"
+            json_body = {
+                "suspended": arguments["suspended"],
+                "reason": arguments["reason"],
+            }
+        elif name == "finance_destination_create":
+            method = "POST"
+            path = f"{_payee_base()}/{_seg('payee_id')}/destinations"
+            json_body = {
+                "recipient_code": arguments["recipient_code"],
+                "currency": arguments.get("currency", "NGN"),
+                "verification_reference": arguments["verification_reference"],
+            }
+            expected_statuses = (201,)
+        elif name == "finance_destination_activate":
+            method = "POST"
+            path = (
+                f"{_payee_base()}/{_seg('payee_id')}"
+                f"/destinations/{_seg('destination_id')}/activation"
+            )
+            json_body = {
+                "expected_destination_digest": arguments["expected_destination_digest"],
+            }
+        elif name == "finance_destination_revoke":
+            method = "POST"
+            path = (
+                f"{_payee_base()}/{_seg('payee_id')}"
+                f"/destinations/{_seg('destination_id')}/revocation"
+            )
+            json_body = {"reason": arguments["reason"]}
+        elif name == "finance_arrangement_create":
+            method = "POST"
+            path = f"{_payee_base()}/{_seg('payee_id')}/arrangements"
+            json_body = {
+                "instrument_type": arguments["instrument_type"],
+                "unit_code": arguments["unit_code"],
+                "mode": arguments["mode"],
+                "destination_id": arguments.get("destination_id"),
+                "agreement_reference": arguments.get("agreement_reference"),
+                "agreement_sha256": arguments.get("agreement_sha256"),
+                "expected_active_arrangement_id": arguments.get("expected_active_arrangement_id"),
+            }
+            expected_statuses = (201,)
+        elif name == "finance_rule_draft_create":
+            method = "POST"
+            path = "/api/v1/finance/admin/rules/drafts"
+            json_body = {
+                "source_instance_id": arguments["source_instance_id"],
+                "project_id": arguments["project_id"],
+                "instrument_type": arguments["instrument_type"],
+                "unit_code": arguments["unit_code"],
+                "points_credit_enabled": arguments["points_credit_enabled"],
+                "ngn_per_point": arguments.get("ngn_per_point"),
+            }
+            expected_statuses = (201,)
+        elif name == "finance_rule_get":
+            path = f"/api/v1/finance/admin/rules/{_seg('rule_id')}"
+        elif name == "finance_rule_draft_update":
+            method = "PUT"
+            path = f"/api/v1/finance/admin/rules/{_seg('rule_id')}"
+            json_body = {
+                "expected_revision": arguments["expected_revision"],
+                "points_credit_enabled": arguments["points_credit_enabled"],
+                "ngn_per_point": arguments.get("ngn_per_point"),
+            }
+        elif name == "finance_rule_publish":
+            method = "POST"
+            path = f"/api/v1/finance/admin/rules/{_seg('rule_id')}/publication"
+            json_body = {
+                "expected_revision": arguments["expected_revision"],
+                "expected_active_rule_id": arguments.get("expected_active_rule_id"),
+            }
+        elif name == "finance_obligations_list":
+            path = "/api/v1/finance/admin/obligations"
+            params = {"project_id": arguments["project_id"]}
+            if "status" in arguments:
+                params["status"] = arguments["status"]
+            if "limit" in arguments:
+                params["limit"] = str(arguments["limit"])
+            wrap_list = True
+        elif name == "finance_obligation_get":
+            path = f"/api/v1/finance/admin/obligations/{_seg('obligation_id')}"
+        elif name == "finance_obligation_plan":
+            method = "POST"
+            path = f"/api/v1/finance/admin/obligations/{_seg('obligation_id')}/planning"
+            json_body = {}
+        elif name == "finance_obligation_plan_replace":
+            method = "POST"
+            path = f"/api/v1/finance/admin/obligations/{_seg('obligation_id')}/plan-replacements"
+            json_body = {
+                "expected_plan_hash": arguments["expected_plan_hash"],
+                "reason": arguments["reason"],
+            }
+        elif name == "finance_obligation_authorize":
+            method = "POST"
+            path = (
+                f"/api/v1/finance/admin/obligations/{_seg('obligation_id')}"
+                "/fulfillment-authorizations"
+            )
+            json_body = {
+                "expected_plan_hash": arguments["expected_plan_hash"],
+                "expected_source_award_digest": arguments["expected_source_award_digest"],
+                "agreement_reference": arguments.get("agreement_reference"),
+                "agreement_sha256": arguments.get("agreement_sha256"),
+                "prior_payment_checked": arguments["prior_payment_checked"],
+                "prior_payment_result": arguments["prior_payment_result"],
+                "verification_reference": arguments["verification_reference"],
+                "expected_previous_attempt_id": arguments.get("expected_previous_attempt_id"),
+            }
+            expected_statuses = (202,)
+        elif name == "finance_transfer_otp_submit":
+            method = "POST"
+            path = f"/api/v1/finance/admin/transfer-attempts/{_seg('attempt_id')}/otp"
+            json_body = {
+                "expected_attempt_revision": arguments["expected_attempt_revision"],
+                "otp": arguments["otp"].strip(),
+            }
+        else:
+            return GatewayResult(failure=SafeFailure("unknown_tool", status=404))
+
+        request_id = correlation_id or str(uuid4())
+        headers = {
+            "Authorization": bearer,
+            "Accept": "application/json",
+            "Accept-Encoding": "identity",
+            "X-Request-ID": request_id,
+        }
+        if json_body is not None:
+            headers["Content-Type"] = "application/json"
+        try:
+            async with asyncio.timeout(self._settings.total_timeout_seconds):
+                async with self._slots:
+                    async with self._client.stream(
+                        method, path, headers=headers, params=params, json=json_body
+                    ) as resp:
+                        body = await self._bounded_body(resp)
+                        if resp.status_code not in expected_statuses:
+                            return GatewayResult(
+                                failure=self._api_failure(resp.status_code, body, request_id)
+                            )
+                        payload = json.loads(body)
+                        if wrap_list:
+                            if not isinstance(payload, list):
+                                return GatewayResult(
+                                    failure=SafeFailure(
+                                        "invalid_api_response",
+                                        status=502,
+                                        correlation_id=request_id,
+                                    )
+                                )
+                            return GatewayResult(data={"items": payload})
+                        if not isinstance(payload, dict):
+                            if method != "GET":
+                                return GatewayResult(
+                                    failure=SafeFailure(
+                                        "workstream_execution_uncertain",
+                                        status=502,
+                                        retryable=False,
+                                        correlation_id=request_id,
+                                    )
+                                )
+                            return GatewayResult(
+                                failure=SafeFailure(
+                                    "invalid_api_response",
+                                    status=502,
+                                    correlation_id=request_id,
+                                )
+                            )
+                        return GatewayResult(data=payload)
+        except TimeoutError:
+            if method != "GET":
+                return GatewayResult(
+                    failure=SafeFailure(
+                        "workstream_execution_uncertain",
+                        status=504,
+                        retryable=False,
+                        correlation_id=request_id,
+                    )
+                )
+            return GatewayResult(
+                failure=SafeFailure(
+                    "workstream_timeout",
+                    status=504,
+                    retryable=True,
+                    correlation_id=request_id,
+                )
+            )
+        except ResponseTooLarge:
+            if method != "GET":
+                return GatewayResult(
+                    failure=SafeFailure(
+                        "workstream_execution_uncertain",
+                        status=502,
+                        retryable=False,
+                        correlation_id=request_id,
+                    )
+                )
+            return GatewayResult(
+                failure=SafeFailure(
+                    "workstream_response_too_large",
+                    status=502,
+                    correlation_id=request_id,
+                )
+            )
+        except httpx.HTTPError:
+            if method != "GET":
+                return GatewayResult(
+                    failure=SafeFailure(
+                        "workstream_execution_uncertain",
+                        status=503,
+                        retryable=False,
+                        correlation_id=request_id,
+                    )
+                )
+            return GatewayResult(
+                failure=SafeFailure(
+                    "workstream_unavailable",
+                    status=503,
+                    retryable=True,
+                    correlation_id=request_id,
+                )
+            )
+        except ValueError:
+            if method != "GET":
+                return GatewayResult(
+                    failure=SafeFailure(
+                        "workstream_execution_uncertain",
+                        status=502,
+                        retryable=False,
+                        correlation_id=request_id,
+                    )
+                )
+            return GatewayResult(
+                failure=SafeFailure(
+                    "invalid_api_response",
+                    status=502,
+                    correlation_id=request_id,
+                )
+            )
+
     async def review_packet_read(
         self,
         bearer: str,

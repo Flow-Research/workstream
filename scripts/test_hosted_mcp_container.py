@@ -20,7 +20,7 @@ import uuid
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REVIEWED_TOOL_COUNT = 134
+REVIEWED_TOOL_COUNT = 164
 API_FIXTURE = r'''
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -261,38 +261,40 @@ def main() -> None:
                 "workstream_task_assignment_get",
                 "workstream_submission_operation_get",
                 "workstream_submission_upload_authorize",
-            } <= set(names)
-            assert names[-30:] == [
-                "workstream_task_import_batch_create",
-                "workstream_management_tasks_list",
-                "workstream_management_task_create",
-                "workstream_operational_tasks_list",
-                "workstream_task_import_batch_publish",
-                "workstream_task_import_batch_get",
-                "workstream_management_task_get",
-                "workstream_management_task_edit_draft",
-                "workstream_management_task_publish",
-                "workstream_management_task_locked_context_get",
-                "workstream_operational_task_locked_context_get",
-                "workstream_audit_task_locked_context_get",
-                "workstream_task_revision_context_repair",
-                "workstream_audit_task_evidence_get",
-                "workstream_project_model_profile_provision",
-                "workstream_project_model_budget_configure",
-                "workstream_project_model_usage_effect_get",
-                "workstream_project_model_recovery_child_create",
-                "workstream_task_import_source_content_get",
-                "workstream_task_import_source_get",
-                "workstream_review_current",
-                "workstream_review_claim",
-                "workstream_review_context",
-                "workstream_review_release",
-                "workstream_review_decline_preference",
-                "workstream_review_decide",
-                "workstream_review_chain",
-                "workstream_review_packet_read",
                 "workstream_operations_review_lifecycle_get",
                 "workstream_operations_review_lifecycle_transition",
+            } <= set(names)
+            assert names[-30:] == [
+                "workstream_finance_me_earnings_get",
+                "workstream_finance_me_banks_list",
+                "workstream_finance_me_bank_accounts_list",
+                "workstream_finance_me_bank_accounts_add",
+                "workstream_finance_me_bank_accounts_set_default",
+                "workstream_finance_me_bank_accounts_revoke",
+                "workstream_finance_source_instance_get",
+                "workstream_finance_source_instance_configure",
+                "workstream_finance_source_bindings_list",
+                "workstream_finance_source_binding_configure",
+                "workstream_finance_project_execution_set",
+                "workstream_finance_payout_batch_preview",
+                "workstream_finance_payout_batch_release",
+                "workstream_finance_payee_create",
+                "workstream_finance_payee_get",
+                "workstream_finance_payee_suspension_set",
+                "workstream_finance_destination_create",
+                "workstream_finance_destination_activate",
+                "workstream_finance_destination_revoke",
+                "workstream_finance_arrangement_create",
+                "workstream_finance_rule_draft_create",
+                "workstream_finance_rule_get",
+                "workstream_finance_rule_draft_update",
+                "workstream_finance_rule_publish",
+                "workstream_finance_obligations_list",
+                "workstream_finance_obligation_get",
+                "workstream_finance_obligation_plan",
+                "workstream_finance_obligation_plan_replace",
+                "workstream_finance_obligation_authorize",
+                "workstream_finance_transfer_otp_submit",
             ]
             params = {"name": "workstream_profile_get", "arguments": {}}
             for caller in ("alice", "bob"):

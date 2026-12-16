@@ -39,8 +39,8 @@ conformance suite remain future formalization work (see
 Workstream's core backend, execution, authorization, submission, checking,
 human-review, contribution, and finance foundations are merged on `main`
 (`181` FastAPI routes across `18` squashed v0.1 Alembic migrations, validated
-by `25` Backend CI lanes, accompanied by `134` Go CLI commands and `134`
-client-safe flattened MCP tools).
+by `25` Backend CI lanes, accompanied by `164` Go CLI commands and `164`
+client-safe flattened MCP tools across `17` modules).
 
 - **Both locked review-policy branches are implemented and proven live on hosted AWS:**
   - **`human_review_required=false`:** Passing required POST checks invokes the
@@ -69,21 +69,22 @@ client-safe flattened MCP tools).
   PRE and POST images, with runner image discovery, fail-closed cache and
   `requirement_id` validation, and Operator recovery for terminal failures and
   uncertain deliveries.
-- **Finance & Paystack fulfillment backend:** `35` mounted `/api/v1/finance/*`
-  routes, `4` `/api/v1/compensation/awards/*` fulfillment routes, and an
-  optional `compose.finance.yml` background worker overlay are merged on `main`.
-  Paystack currently runs in `test` mode; live-mode payout cutover and Finance
-  CLI/MCP commands remain open gates.
+- **Finance & Paystack fulfillment:** `35` mounted `/api/v1/finance/*` routes,
+  `4` `/api/v1/compensation/awards/*` fulfillment routes, optional
+  `compose.finance.yml` background worker overlay, and all `30` user-facing
+  Finance commands/tools (`workstream finance ...` in Go CLI and
+  `workstream_finance_*` in MCP) are implemented and exposed (`9` internal
+  service/webhook routes remain excluded from user clients). Paystack currently
+  runs in `test` mode; live-mode payout cutover remains an open gate.
 - **Hosted release discipline:** Deployments roll out digest-pinned (`@sha256:`)
   GHCR release images built from `main` by `.github/workflows/deploy-hosted.yml`
   using `deploy/hosted/rollout.py` and `deploy/hosted/compose.py`.
 - **v0.1 client surfaces:** Version 0.1 ships with **REST API, Go CLI, and MCP
   Server**. A web frontend is explicitly deferred beyond v0.1.
 - **What still separates `main` from broad external v0.1 launch:** Live-mode
-  Paystack payout qualification and Finance CLI/MCP exposure (Paystack remains
-  in `test` mode for now), GHCR rollout of the newly implemented public
-  lifecycle release-control API/CLI/MCP (`#580`), and published GitHub Releases
-  CLI binaries (`#562`).
+  Paystack payout qualification (Paystack remains in `test` mode for now),
+  published GitHub Releases CLI binaries (`#562`), and sustained cold-capacity
+  runner benchmarks under real customer guides.
 
 ## Pre-Submission And Post-Submission Checking
 
@@ -115,13 +116,13 @@ registered PRE and POST images and approves each policy phase.
 | **Artifact Storage & Custody (`ART`)** | **Deployed & Proven** | Provider-neutral `ArtifactStore` (AWS S3 hosted, MinIO local/CI), bounded ephemeral `ArtifactScratchManager`, immutable SHA-256 receipts, `8` Operator artifact diagnostic/retry routes, and age-eligible S3 source cleanup Celery worker. | Proven on hosted AWS S3 (versioned custody, accepted-version retention, rejected-version cleanup, lost-ack recovery). Retired `operations artifact readiness` CLI subcommand removed. |
 | **Single-Request Submission & PRE (`SUBMIT`)** | **Deployed & Proven** | Raw-ZIP `POST /api/v1/tasks/{task_id}/submissions` (API/CLI) and 500 MiB single-use Workstream upload authorizations (`POST .../submission-upload-authorizations` issuing an upload token for `POST .../submissions`, with Workstream owning storage), one-session default + project PRE, atomic intake acceptance (`202`), and durable T5 finalization. | Proven live on hosted AWS with PRE rejection, same-assignment correction, and exact replay. Cold capacity/latency stress qualification remains pending. |
 | **External Checker Runtime (`EXEC`)** | **Deployed & Proven** | Rust `external_checkers/` service with self-hosted Smol microVM engine, pinned rootfs/OCI image cache, runner image discovery endpoint, multi-node mTLS placement for `1..8` nodes (`WORKSTREAM_EXTERNAL_RUNNER_ENDPOINTS`), trusted OpenRouter model proxy, and Operator retry / uncertain-delivery reconciliation APIs. | Proven live on hosted AWS on `2026-12-15` with a **3-node KVM `m7i.large` SmolVM runner pool** (`healthy_runners: 3`, 4 cached images, balanced rendezvous placement across all 3 nodes) and live 1-node outage failover (`healthy_runners: 3 -> 2 -> 3` with automatic rerouting from `runner-3` to `runner-2`), plus prior 12s outage Celery retry recovery, concurrency lock (`409`), backpressure (`503`), and live OpenRouter POST proxy run. |
-| **Automatic Acceptance (`human_review_required=false`)** | **Deployed & Proven** | Passing required POST checks triggers the shared authorized `FinalAcceptance` operation, creating the submitter `ContributionRecord` and applicable `CompensationAward` rows atomically with zero fabricated `Review`. | Proven live on hosted AWS end-to-end with PostgreSQL ground-truth verification and exact replay safety. Public system-Operator `joint_lifecycle_release_control` API, CLI, and MCP (`#580`) are implemented on `main` (hosted GHCR rollout pending). |
-| **Human Review & Revision (`REV`)** | **Deployed & Proven** | `13` review & operator review-lifecycle REST routes (`11` human-review + `2` `#580` release-control), `13` CLI review/review-lifecycle commands, `10` MCP tools, bounded packet inspection, self-review block, `accept` / `needs_revision` / `reject` decisions, blocking findings, inherited-finding validation, `finding_responses` resubmission, reviewer `completed_review` contributions, `reject -> ready` re-claim, and periodic revision-deadline expiry. | Proven live on hosted AWS in the `2026-12-05` two-actor drill (`35813bb549bf`, recorded in [WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md)): `needs_revision` -> v2 resubmit -> inherited-finding `422` guard -> `accept` -> `2` reviews, `1` `FinalAcceptance`, `3` `ContributionRecord`s in PostgreSQL. `reject -> ready` and deadline expiry are verified in local PostgreSQL/API/CLI/MCP tests; `#580` GHCR rollout pending. |
+| **Automatic Acceptance (`human_review_required=false`)** | **Deployed & Proven** | Passing required POST checks triggers the shared authorized `FinalAcceptance` operation, creating the submitter `ContributionRecord` and applicable `CompensationAward` rows atomically with zero fabricated `Review`. | Proven live on hosted AWS end-to-end with PostgreSQL ground-truth verification and exact replay safety. Public system-Operator `joint_lifecycle_release_control` API, CLI, and MCP (`#580`) deployed and verified live on hosted AWS (`18a4b5272219`). |
+| **Human Review & Revision (`REV`)** | **Deployed & Proven** | `13` review & operator review-lifecycle REST routes (`11` human-review + `2` `#580` release-control), `13` CLI review/review-lifecycle commands, `10` MCP tools, bounded packet inspection, self-review block, `accept` / `needs_revision` / `reject` decisions, blocking findings, inherited-finding validation, `finding_responses` resubmission, reviewer `completed_review` contributions, `reject -> ready` re-claim, and periodic revision-deadline expiry. | Proven live on hosted AWS in the `2026-12-05` two-actor drill (`35813bb549bf`, recorded in [WS-REV-001/OVERVIEW.md](../.commitrail/initiatives/WS-REV-001/OVERVIEW.md)): `needs_revision` -> v2 resubmit -> inherited-finding `422` guard -> `accept` -> `2` reviews, `1` `FinalAcceptance`, `3` `ContributionRecord`s in PostgreSQL; `#580` Operator lifecycle API/CLI/MCP verified live on hosted AWS (`18a4b5272219`). `reject -> ready` and deadline expiry are verified in local PostgreSQL/API/CLI/MCP tests. |
 | **Contribution Records & Exports (`CON`)** | **Deployed & Proven** | Immutable submitter (`accepted_submission`) and reviewer (`completed_review`) `ContributionRecord` rows, frozen `CompensationAward` generation, bounded cursor-paginated JSON/CSV exports, and Audit Authority task-audit reads. | Proven live on hosted AWS across REST API, CLI, and MCP. |
-| **Finance & Paystack Fulfillment (`FIN`)** | **Implemented (Test Mode / Partial Exposure)** | `35` mounted `/api/v1/finance/*` routes (beneficiaries, payout batches, approval/execution, ledger/reconciliation, Paystack webhook), `4` `/api/v1/compensation/awards/*` routes, and optional `compose.finance.yml` background worker. | Merged and tested against Paystack `test` mode. Live-mode Paystack cutover, hosted live payout proof, and Finance CLI/MCP commands remain open v0.1 gates. |
+| **Finance & Paystack Fulfillment (`FIN`)** | **Implemented (Test Mode / Partial Exposure)** | `35` mounted `/api/v1/finance/*` routes, `4` `/api/v1/compensation/awards/*` routes, optional `compose.finance.yml` background worker, `30` Go CLI commands (`workstream finance ...`), and `30` flattened MCP tools (`workstream_finance_*`). | Backend routes live on hosted AWS in Paystack `test` mode; all `30` user-facing contributor (`/me/*`) and Finance Authority (`/admin/*`) routes exposed in CLI and MCP (9 internal/webhook routes excluded). Live-mode Paystack cutover and hosted live payout proof remain open v0.1 gates. |
 | **Notifications (Resend Email)** | **Implemented & Exposed** | Optional branded HTML + plaintext Resend emails for project/admin role grants, reviewer grants, and `needs_revision` / rejection feedback (`assignment_id`-only privacy) via `compose.submission-feedback-email.yml`. | Verified in automated tests and hosted configuration; requires production domain/key configuration per deployment. |
-| **Go CLI & Terminal Workbench (`CLI`)** | **Implemented & Exposed** | `134` commands documented in [CLI Command Reference](cli_command_reference.md), including `login --device --store file`, offline session refresh, full contributor/manager/reviewer/operator flows (including `operations review lifecycle status` and `transition`), and opt-in interactive `workstream tui`. | Verified against live hosted API. Public GitHub Releases binary publication (`#562`) and Finance CLI commands remain open. |
-| **MCP Server (`MCP`)** | **Deployed & Proven** | `134` tools across 16 modules with client-safe flattened `inputSchema` (zero top-level `oneOf`/`allOf`/`if`/`then`/`else`/`not` combinators), enriched non-echoing validation errors, 500 MiB upload authorizations, and `10` review/review-lifecycle tools. | Deployed on hosted AWS via `@sha256:` GHCR image and verified live inside the container (GHCR rollout pending for the 2 new `#580` lifecycle tools). Finance MCP tools remain open. |
+| **Go CLI & Terminal Workbench (`CLI`)** | **Implemented & Exposed** | `164` commands documented in [CLI Command Reference](cli_command_reference.md), including `login --device --store file`, offline session refresh, full contributor/manager/reviewer/operator/finance flows (including `operations review lifecycle status|transition` and `workstream finance ...`), and opt-in interactive `workstream tui`. | Verified against live hosted API (`18a4b5272219`). Public GitHub Releases binary publication (`#562`) remains open. |
+| **MCP Server (`MCP`)** | **Deployed & Proven** | `164` tools across `17` modules with client-safe flattened `inputSchema` (zero top-level `oneOf`/`allOf`/`if`/`then`/`else`/`not` combinators), enriched non-echoing validation errors, 500 MiB upload authorizations, `10` review/review-lifecycle tools, and `30` Finance tools. | Deployed on hosted AWS via `@sha256:` GHCR image (`#580` verified live at `18a4b5272219`; GHCR rollout of the `30` new `workstream_finance_*` tools follows merge). |
 | **Hosted Deployment & Observability (`OPS`)** | **Deployed & Proven** | Digest-pinned GHCR images (`backend`, `mcp`), unified backend release image, `4` purpose-named Celery workers, `GET /api/v1/health` + `GET /api/v1/ready`, `deploy/hosted/rollout.py` + `compose.py`, Caddy TLS ingress, and `systemd` runner coupling. | Live on hosted AWS. Automated multi-node runner scaling and full disaster-recovery rehearsal remain operational improvements. |
 
 ## Current Product Lifecycle Dependency Map
@@ -169,9 +170,8 @@ here:
 
 | Gate | What Is Needed | Tracking / Reference |
 |---|---|---|
-| **Finance live-mode & client exposure** | Qualify Paystack live-mode payout execution, webhook reconciliation, and Finance CLI/MCP surfaces alongside the existing 35 backend routes (Paystack remains in `test` mode for now). | `docs/operations_payment_reputation.md`, `deploy/hosted/compose.finance.yml` |
-| **Hosted rollout of `#580` lifecycle API/CLI/MCP** | Deploy CI-built `@sha256:` GHCR backend + MCP images containing `GET /api/v1/operations/review-lifecycle` and `POST /api/v1/operations/review-lifecycle/transition` (`#580`) and verify live. | GitHub `#580`, `deploy/hosted/README.md` |
-| **CLI release publication** | Complete independent human release approval and public GitHub Releases binary distribution for all 4 platforms (`cli-v0.1.0`). | GitHub `#562`, `docs/engineering/cli-release.md` |
+| **Finance live-mode Paystack cutover** | Qualify Paystack live-mode payout execution and webhook reconciliation (all `30` user-facing Finance routes are exposed in CLI & MCP; Paystack remains in `test` mode for now). | `docs/operations_payment_reputation.md`, `deploy/hosted/compose.finance.yml` |
+| **CLI release publication** | Complete independent human release approval and public GitHub Releases binary distribution for all 4 platforms (`cli-v0.1.2`). | GitHub `#562`, `docs/engineering/cli-release.md` |
 | **Cold-capacity stress benchmarks** | Complete sustained load / cold-capacity runner benchmarks under real customer guides (3-node KVM runner scaling/failover and live OpenRouter `mode: "assistant"` guide setup are already proven on hosted AWS as of `2026-12-15`). | `docs/operations_checker_models.md`, `deploy/hosted/README.md` |
 
 ### Explicitly Deferred Beyond v0.1
@@ -198,8 +198,8 @@ outside this ledger so this document stays concise and accurate:
   - [Authorization Service Specification](spec_authorization_service.md)
   - [Contribution & Compensation Specification](spec_contribution_compensation.md)
 - **Operational guides & references:**
-  - [CLI Command Reference](cli_command_reference.md) (`134` commands) & [CLI Guide](../cli/README.md)
-  - [MCP Server Guide](../mcp_server/README.md) (`134` flattened tools)
+  - [CLI Command Reference](cli_command_reference.md) (`164` commands) & [CLI Guide](../cli/README.md)
+  - [MCP Server Guide](../mcp_server/README.md) (`164` flattened tools)
   - [Hosted Deployment Runbook](../deploy/hosted/README.md) & [Operations Runbook](../deploy/hosted/OPERATIONS_RUNBOOK.md)
   - [External Checkers Guide](../external_checkers/README.md) & [Checker Setup Guide](operations_checker_setup_guide.md)
 - **Historical archives:** [Historical Planning Index](historical_planning.md) and `.commitrail/initiatives/`
