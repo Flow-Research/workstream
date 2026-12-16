@@ -228,4 +228,7 @@ demos/week1_api_demo_ui/dist/
 # Local checker image qualification/publication receipts
 .checker-images/
 
+# Self-service local demo sandbox generated environment and tokens
+.demo/
+
 /mcp-experiment-evidence.local.json

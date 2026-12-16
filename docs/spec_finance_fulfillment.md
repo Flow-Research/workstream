@@ -83,7 +83,7 @@ These close details that were not separately selected in the product conversatio
 | ID | Default adopted by this specification | Basis |
 | --- | --- | --- |
 | I01 | Reviewer compensation remains a separate fixed quantity in the same instrument/unit, or explicitly unpaid. It does not inherit the task's size amount. | Preserve the existing distinct completed_review rule. |
-| I02 | Use the existing backend’s pinned Python/FastAPI/Pydantic/SQLAlchemy/HTTPX stack and dependency lock. Reuse its DB/session, Alembic, API controls, typed AUTH/ACTORS/AUDIT/OUTBOX ports and Celery/Redis. Add an explicit Finance worker profile and queue. | Reuses the existing modular-monolith platform while retaining Finance ownership and effect isolation. |
+| I02 | Use the existing backend’s pinned Python/FastAPI/Pydantic/SQLAlchemy/HTTPX stack and dependency lock. Reuse its DB/session, Alembic, API controls, typed AUTH/ACTORS/AUDIT/OUTBOX ports and Celery/Redis. Add an explicit Finance Celery worker profile and queue. | Reuses the existing modular-monolith platform while retaining Finance ownership and effect isolation. |
 | I03 | The first bank-transfer adapter supports Paystack NGN transfers. Other money units may remain valid Workstream award facts, but this Finance adapter cannot execute them. Unsupported currency is a visible block, never implicit FX. | Earlier payment example selected Paystack; first bank-transfer qualification uses NGN. |
 | I04 | Points arrangements support points_credit or points_to_ngn. The real arrangement and rate must be explicitly configured in Finance; neither is inferred from an award or quote. | Covers the two fulfillment meanings discussed without putting conversion in Workstream. |
 | I05 | One eligible finance_authority explicitly authorizes each initial or replacement bank-transfer attempt. The service verifies source evidence and plan eligibility within that operation, then durably stages execution. Points credit follows its configured arrangement. | The user's later clarification supersedes the earlier separate-person default taken from Julian's roadmap. Additional approval policies belong within Finance and are deferred. |
@@ -148,8 +148,8 @@ Use these explicit paths and responsibilities. Cohesive internal subdivision is 
 | `backend/app/adapters/finance/__init__.py` | Same-owner composition root constructing Finance public capabilities and receiving other owners’ public ports |
 | `backend/app/adapters/finance/paystack.py`, `workstream.py` | Concrete bounded HTTP transport implementing Finance public protocols; no financial policy or private SQL |
 | `backend/app/api/routes/finance.py`, `deps/finance.py` | Delivery and dependency wiring through public module APIs; mounted in the existing FastAPI app |
-| `backend/app/workers/finance.py`, `finance_topology.py` | Thin Finance task entries and actual worker-profile validation, consuming public Finance/OUTBOX capabilities |
-| `backend/tests/finance/` | Finance unit, PostgreSQL, API, worker and failure-boundary tests in the existing backend test system |
+| Finance Celery modules (`finance.py`, `finance_topology.py` in the backend Celery package) | Thin Finance task entries and actual Celery worker-profile validation, consuming public Finance/OUTBOX capabilities |
+| `backend/tests/finance/` | Finance unit, PostgreSQL, API, Celery worker and failure-boundary tests in the existing backend test system |
 
 Register Finance in `.ci/module-boundaries/registry.v1.json`. Model discovery adds declarations through `backend/app/db/models.py` only; discovery does not grant runtime access. Use the existing SQLAlchemy Base, engine/session factory, `backend/pyproject.toml` and `backend/uv.lock`. Use new revisions in the single existing `backend/alembic/versions/` chain and the current supported-head preflight. Do not create another application, dependency lock, Dockerfile, migration environment, database, Redis instance or scheduler for Finance.
 
@@ -490,7 +490,7 @@ Use the existing controller transition edges. On live → draining, persist the 
 - A retry stays on its existing root and original award. Cutoff denial occurs before external I/O.
 - The draining-to-disabled observation is taken under the REV fence. It requires every captured initial handoff to be durably acknowledged or reconciled to the exact stored Finance obligation, with no Workstream pending/claimed/in-flight/retryable/unknown handoff or local reconciliation job. Exhausted unresolved handoffs still count.
 - This is a Workstream custody gate. It does not inspect Finance’s private provider attempts or Finance-owned events in shared OUTBOX, and does not assert that Finance has settled every obligation. Finance may continue already admitted obligations after Workstream disables.
-- Transition to disabled is refused while those Workstream custody counts remain nonzero. A process restart is not proof that the gate passed; retained work resumes when its workers return.
+- Transition to disabled is refused while those Workstream custody counts remain nonzero. A process restart is not proof that the gate passed; retained work resumes when its Celery workers return.
 
 **Late factual evidence is a specific exception to execution admission:** a first verified fulfilled/failed report, an exact report replay or a post-fulfillment exception for an already admitted root may be recorded under a freshly acquired current fence in any phase. It must match the root's original Finance obligation, source, award and binding. It may reference an older admission generation because delivery can be delayed and a provider can report a reversal after a previous drain/restart. This path can only append verified receipt/exception evidence or return exact replay; it cannot create a root, dispatch a payout or reopen fulfillment execution. Update the normative lifecycle specification and phase/action tests to state this distinction explicitly.
 
@@ -554,11 +554,11 @@ Provision fixed service profiles and exact issuer/subject links through the exis
 | --- | --- | --- |
 | `workstream.compensation.fulfillment_executor` | New | `compensation.fulfillment.dispatch`, `compensation.fulfillment.reconcile.execute`; receiving Finance actions `finance.obligation.admit`, `finance.obligation.read`, `finance.capability.read`, `finance.equivalent.read` |
 | `workstream.compensation.adapter` | Existing target-only identity; no active service actions | `compensation.fulfillment.source.read`, `compensation.fulfillment.report`, `compensation.fulfillment.exception.report` |
-| `workstream.finance.fulfillment_executor` | New trusted internal worker identity | `finance.obligation.plan.execute`, `finance.destination.verify`, `finance.points.credit.execute`, `finance.transfer.dispatch`, `finance.transfer.observe`, `finance.transfer.reconcile.execute`, `finance.callback.dispatch`; internal API-only `finance.provider_event.admit` for the verified Paystack ingress command |
+| `workstream.finance.fulfillment_executor` | New trusted internal Celery worker identity | `finance.obligation.plan.execute`, `finance.destination.verify`, `finance.points.credit.execute`, `finance.transfer.dispatch`, `finance.transfer.observe`, `finance.transfer.reconcile.execute`, `finance.callback.dispatch`; internal API-only `finance.provider_event.admit` for the verified Paystack ingress command |
 
-The compensation executor obtains its own bearer token for the actual HTTP request to `/api/v1/finance/workstream/*`. Finance callback/source-evidence HTTP clients obtain the separate compensation-adapter bearer token for `/api/v1/compensation/*`. The internal Finance executor is resolved by the existing fixed-service AUTH composition; it has no public admin route and needs no issuer client. Its provider-ingress action is available only to the narrow trusted Finance API webhook command described in §13.3; all scheduled financial effects remain on the Finance worker. An HTTP token for either directional client does not authorize internal Finance execution actions.
+The compensation executor obtains its own bearer token for the actual HTTP request to `/api/v1/finance/workstream/*`. Finance callback/source-evidence HTTP clients obtain the separate compensation-adapter bearer token for `/api/v1/compensation/*`. The internal Finance executor is resolved by the existing fixed-service AUTH composition; it has no public admin route and needs no issuer client. Its provider-ingress action is available only to the narrow trusted Finance API webhook command described in §13.3; all scheduled financial effects remain on the Finance Celery runtime. Neither directional HTTP client token authorizes internal Finance execution actions.
 
-The generic outbox dispatcher retains only its existing dispatch action. An allowlisted handler must acquire the named domain identity and fresh prepared action for its exact phase; an outbox row, queue name or durable payload never confers payment authority. Worker payloads carry identifiers, expected versions/digests and provenance, not AUTH handles, role claims or serialized database objects.
+The generic outbox dispatcher retains only its existing dispatch action. An allowlisted handler must acquire the named domain identity and fresh prepared action for its exact phase; an outbox row, queue name or durable payload never confers payment authority. Celery worker payloads carry identifiers, expected versions/digests and provenance, not AUTH handles, role claims or serialized database objects.
 
 Resource facts bind the source, project, binding, route, award/root or obligation, exact plan/authorization/attempt when applicable, immutable request digest, operation id and current execution fence. Callback actions also bind the original adapter actor and exact event. Reconciliation uses explicit internal provenance and its own executor authority, rather than forging a callback principal. Paystack webhooks use their provider signature/inbox boundary; they do not create an ACTORS human, bypass provider verification or authorize a transfer.
 
@@ -589,7 +589,7 @@ Create exactly two OAuth clients:
 | `workstream-finance-delivery` | `workstream.compensation.fulfillment_executor` | Existing Workstream audience; `workstream:service` |
 | `finance-workstream-reporter` | `workstream.compensation.adapter` | Existing Workstream audience; `workstream:service` |
 
-Clients obtain tokens at the configured pinned HTTPS endpoint, cache them in memory only until 30 seconds before expiry, and retry one authentication failure after refresh. Keep credential custody separate by client even in the shared deployment. Do not use human/issuer-admin credentials for workers. For emergency recovery, revoke issuer client issuance and the exact ACTORS identity link, replace its secret through explicit `rotate --reactivate`, and keep that ACTORS link revoked until every previously issued token is expired: at least 300 seconds plus the configured Workstream verifier skew after issuer-client revocation, measured with synced clocks. Then an authorized access administrator uses the existing `/api/v1/actor-identity-links/{identity_link_id}/reactivate` operation. Do not reactivate the link earlier: current ACTORS has no per-link token-issued-before cutoff. Preserve the revoked-at timestamp in issuer maintenance audit even after reactivation. Tests/runbooks prove old tokens are unusable during the interval and expired afterwards, while new tokens use the original binding. Do not deactivate the fixed service profile or create a replacement subject as a recovery shortcut; current ACTORS uniqueness and terminal deactivation do not support rebinding that identity. This adds no new AUTH revocation framework.
+Clients obtain tokens at the configured pinned HTTPS endpoint, cache them in memory only until 30 seconds before expiry, and retry one authentication failure after refresh. Keep credential custody separate by client even in the shared deployment. Do not use human/issuer-admin credentials for Celery workers. For emergency recovery, revoke issuer client issuance and the exact ACTORS identity link, replace its secret through explicit `rotate --reactivate`, and keep that ACTORS link revoked until every previously issued token is expired: at least 300 seconds plus the configured Workstream verifier skew after issuer-client revocation, measured with synced clocks. Then an authorized access administrator uses the existing `/api/v1/actor-identity-links/{identity_link_id}/reactivate` operation. Do not reactivate the link earlier: current ACTORS has no per-link token-issued-before cutoff. Preserve the revoked-at timestamp in issuer maintenance audit even after reactivation. Tests/runbooks prove old tokens are unusable during the interval and expired afterwards, while new tokens use the original binding. Do not deactivate the fixed service profile or create a replacement subject as a recovery shortcut; current ACTORS uniqueness and terminal deactivation do not support rebinding that identity. This adds no new AUTH revocation framework.
 
 This extension supplies only machine tokens needed by these HTTP contracts.
 
@@ -610,7 +610,7 @@ That new compensation public port is read/currentness custody only. It owns cano
 
 The admission route takes its principal from the verified request, not from the envelope: AUTH revalidates the exact `workstream.compensation.fulfillment_executor` ACTORS profile/link, the singleton source's registered sender and exact canonical source/binding facts. Under the same transaction, Finance validates the existing local source/binding registration and commits the immutable obligation plus planning intent. Its source/binding/project enabled flags are execution switches, not admission permission: a valid registered earned obligation is retained while those Finance switches are false. A first PUT is still denied for a suspended canonical Workstream binding, an unregistered or crossed binding, a revoked sender/link or an ineligible root. Identical replay can only return the stored original obligation; it cannot admit an unseen one under the suspended-binding replay exception. Workstream's outbound dispatch still follows §7's phase/cutoff limits even when the receiver can confirm an existing record.
 
-Extend the existing owner lock order consistently: nonlocking token/locator reads; the existing REV owner's current root-bound fence when the operation requires Workstream source custody; AUTH's existing action-specific authority/control and exact actor/link/grant locks; compensation-owned binding/root/receipt currentness using that held fence without reacquiring REV; then Finance source/binding/project execution, obligation/plan/attempt and pinned payee configuration. Fixed-service actions do not acquire a new global AUTH-control lock merely to follow this order. REV-first matches existing lifecycle transitions and FinalAcceptance: taking an adapter profile before REV permits a cycle with a transition holding REV while waiting for AUTH control and a revocation holding AUTH control while waiting for that adapter profile. AUTH owns multi-principal lock ordering for the worker plus original authorizer; Finance must not acquire private grant/actor locks itself. Configuration, suspension, revocation and effect commands use the same relevant owner locks. A copied HTTP response, previous decision, saved grant snapshot or unconsumed/expired prepared handle cannot stand in for these current checks.
+Extend the existing owner lock order consistently: nonlocking token/locator reads; the existing REV owner's current root-bound fence when the operation requires Workstream source custody; AUTH's existing action-specific authority/control and exact actor/link/grant locks; compensation-owned binding/root/receipt currentness using that held fence without reacquiring REV; then Finance source/binding/project execution, obligation/plan/attempt and pinned payee configuration. Fixed-service actions do not acquire a new global AUTH-control lock merely to follow this order. REV-first matches existing lifecycle transitions and FinalAcceptance: taking an adapter profile before REV permits a cycle with a transition holding REV while waiting for AUTH control and a revocation holding AUTH control while waiting for that adapter profile. AUTH owns multi-principal lock ordering for the Celery worker plus original authorizer; Finance must not acquire private grant/actor locks itself. Configuration, suspension, revocation and effect commands use the same relevant owner locks. A copied HTTP response, previous decision, saved grant snapshot or unconsumed/expired prepared handle cannot stand in for these current checks.
 
 Record the authorizer's ACTORS profile/link and exact AUTH grant ID in the immutable authorization. Before first dispatch, the fixed Finance executor must acquire fresh service authority, call the source-currentness port again, and verify that this recorded human, link and grant remain active and cover that same project, and that the exact source/binding/project execution and plan inputs remain eligible. New automatic points credit omits the human-authorization requirement but uses the same current service/source/binding/execution and owner lock custody. Grant revocation cannot be bypassed by a newly issued grant or by replaying an old authorization: create a fresh authorization through the already specified replacement/cancellation rules. The service checks current authority without impersonating the human or creating a second approval.
 
@@ -620,9 +620,9 @@ For external I/O, commit the exact fenced intent/dispatch marker and end the tra
 
 Disabled Finance execution or revoked human authority blocks a never-dispatched financial effect. Workstream lifecycle disablement has different custody and does not pause Finance's admitted obligations. Neither erases an admitted obligation or already sent attempt. Recovery may observe that same possibly sent provider reference and append factual outcomes under current service authority; it cannot initiate a new transfer. Late evidence and callback delivery retain §7 and §14's rules. Revoked service identity/link access fails immediately on fresh AUTH checks and requires explicit repair preserving the same logical binding.
 
-The OTP route is a narrow transient Finance API invocation. It checks the original human, recorded current grant and exact attempt, then commits one one-time finalize intent under fresh AUTH/currentness custody and ends the transaction. It calls Paystack outside the transaction with the OTP held only in request memory, and persists the normalized outcome in a new authorized transaction. Never put the OTP, an encrypted OTP, or an OTP-derived digest in PostgreSQL, outbox events, Celery/Redis, request-operation payloads, audit or logs. Ambiguous result/crash recovery reconciles the same attempt; replay returns the stored operation state without resending the secret. The Finance API has the narrowly required provider credential for this path. General workers and Beat receive no provider secrets; asynchronous provider work belongs to the dedicated Finance worker profile.
+The OTP route is a narrow transient Finance API invocation. It checks the original human, recorded current grant and exact attempt, then commits one one-time finalize intent under fresh AUTH/currentness custody and ends the transaction. It calls Paystack outside the transaction with the OTP held only in request memory, and persists the normalized outcome in a new authorized transaction. Never put the OTP, an encrypted OTP, or an OTP-derived digest in PostgreSQL, outbox events, Celery/Redis, request-operation payloads, audit or logs. Ambiguous result/crash recovery reconciles the same attempt; replay returns the stored operation state without resending the secret. The Finance API has the narrowly required provider credential for this path. General Celery workers and Beat receive no provider secrets; asynchronous provider work belongs to the dedicated Finance Celery worker profile.
 
-Use mounted secret files for issuer clients, Paystack credentials and encryption keys; expose provider secrets only to Finance adapters/workers. Shared deployment/database ownership does not relax module APIs or data disclosure. Encrypt destination data and retain only masked/opaque fields in ordinary logs/audits. Workstream contribution/compensation projections contain only the normalized contract fields. HTTP targets are fixed deployment configuration, never request-provided URLs; disable redirects and proxy-environment inheritance and retain bounded pools/timeouts/bodies.
+Use mounted secret files for issuer clients, Paystack credentials and encryption keys; expose provider secrets only to Finance adapters/Celery workers. Shared deployment/database ownership does not relax module APIs or data disclosure. Encrypt destination data and retain only masked/opaque fields in ordinary logs/audits. Workstream contribution/compensation projections contain only the normalized contract fields. HTTP targets are fixed deployment configuration, never request-provided URLs; disable redirects and proxy-environment inheritance and retain bounded pools/timeouts/bodies.
 
 ## 9. Workstream to Finance API
 
@@ -952,7 +952,7 @@ Enforce exactly one possible local source row with a unique singleton marker con
 
 In each local transaction, persist Finance’s exact domain fact and append its next effect through the existing `OutboxAppendPort` bound to the same session. Append flushes without committing or publishing. Shared payloads contain only opaque selectors, expected plan/intent generation and permitted canonical digests. Payee data, recipient codes, agreement contents, payout amounts, provider credentials/responses and raw webhook bodies stay in private Finance records. Shared audit and broker payloads obey the same disclosure boundary.
 
-Do not add `job_intents`, a Finance `callback_outbox` table, another worker lease implementation or another scheduler. Finance-specific transfer, credit, verification and outcome records are domain evidence; OUTBOX alone owns generic delivery custody. A callback worker loads the exact Finance event through its public owner port after commit and sends its persisted body by HTTP.
+Do not add `job_intents`, a Finance `callback_outbox` table, another Celery worker lease implementation or another scheduler. Finance-specific transfer, credit, verification and outcome records are domain evidence; OUTBOX alone owns generic delivery custody. A callback Celery worker loads the exact Finance event through its public owner port after commit and sends its persisted body by HTTP.
 
 Each transfer attempt has at most one immutable `dispatch_started` marker before any provider initiation. `canceled_before_dispatch` requires that marker and all provider observations to be absent, under the same obligation/attempt locks and database guards. Cancellation increments Finance’s intent generation; it does not edit shared OUTBOX rows privately. A delayed handler observes canceled/stale generation and acknowledges a proven no-effect result through OUTBOX. The authorization, provider reference and cancellation remain history. Cancellation is excluded from unresolved-attempt uniqueness and emits no failed-payment callback. An existing dispatch marker forbids this cancellation even after a crash before the actual provider request.
 
@@ -992,7 +992,7 @@ verification_reference is an opaque non-secret ASCII token, maximum 128 characte
 
 Every route requires the exact source/project finance_authority grant and a registered binding for that source/project. Creation atomically gets or creates the global (source_instance_id, contributor_id) identity and creates only the caller's project profile. Enforce UNIQUE(source_instance_id, project_id, payee_id). An already existing project profile returns a conflict unless this is exact operation replay; do not silently overwrite its verification or suspension. Every destination and arrangement belongs to that project profile. A project's manager cannot read another project's profile, suspend its contributor, change its destination or activate one of its versions. Use row locks and composite foreign keys to enforce the source/project/payee/profile ownership chain. Global identity existence must not disclose another project's participation.
 
-Destination registration first stores a pending version and an asynchronous provider-verification intent. The worker fetches the recipient through Paystack using that Finance account and checks active status, currency and recipient identity. It retains only required provider code, currency, integration identity and masked descriptor; sensitive provider content is neither returned to Workstream nor included in general logs. Activation fails until verification succeeds and its digest matches.
+Destination registration first stores a pending version and an asynchronous provider-verification intent. The Celery worker fetches the recipient through Paystack using that Finance account and checks active status, currency and recipient identity. It retains only required provider code, currency, integration identity and masked descriptor; sensitive provider content is neither returned to Workstream nor included in general logs. Activation fails until verification succeeds and its digest matches.
 
 Use the Paystack dashboard or its documented recipient API during account setup to create the recipient from bank details. The Finance module’s qualified execution input is the resulting recipient code [P04]. Test setup must provision a test recipient rather than invent an unverified provider code for sandbox qualification.
 
@@ -1149,13 +1149,13 @@ Example: 3 FLOW at NGN 1.005 per FLOW gives exact NGN 3.015, rounded once to NGN
 
 ### 12.3 Points credit
 
-For a points_credit obligation, an active arrangement authorizes the worker to atomically:
+For a points_credit obligation, an active arrangement authorizes the Celery worker to atomically:
 
 - Insert its unique immutable point_credit entry.
 - Mark the obligation fulfilled.
 - Create one immutable Finance fulfillment event and append its callback selector/digest through shared `OutboxAppendPort` in that same local transaction.
 
-No per-obligation human authorization or Paystack call is involved for points_credit. The worker checks that the source/project execution configuration and exact payee profile/arrangement remain eligible. The credit entry records external fulfillment of this award; it does not create another Workstream earning, a transferable wallet balance or a redemption right.
+No per-obligation human authorization or Paystack call is involved for points_credit. The Celery worker checks that the source/project execution configuration and exact payee profile/arrangement remain eligible. The credit entry records external fulfillment of this award; it does not create another Workstream earning, a transferable wallet balance or a redemption right.
 
 
 ### 12.4 Finance authorization
@@ -1176,7 +1176,7 @@ The service records the manager's agreement and prior-fulfillment attestations; 
 
 ### 12.5 Transfer execution guards
 
-Before first provider I/O, the dedicated Finance worker acquires fresh fixed-service prepared AUTH, canonical source/binding/root currentness and then exact Finance obligation/attempt locks in §8.5’s order, and rechecks that:
+Before first provider I/O, the dedicated Finance Celery worker acquires fresh fixed-service prepared AUTH, canonical source/binding/root currentness and then exact Finance obligation/attempt locks in §8.5’s order, and rechecks that:
 
 - Its immutable authorization belongs to this obligation and exact current plan.
 - The original authorizer’s recorded ACTORS profile, identity link and exact AUTH `finance_authority` grant remain current and cover this project; a replacement grant does not revive a previously revoked authorization.
@@ -1184,9 +1184,9 @@ Before first provider I/O, the dedicated Finance worker acquires fresh fixed-ser
 - There is no successful fulfillment or reversal; this is the only unresolved transfer attempt, with no conflicting intent.
 - The persisted recipient, amount, provider mode and reference are exactly those authorized.
 
-Before first provider initiation I/O, the worker appends dispatch_started and records its current fencing/custody state under the same obligation/attempt locks used by plan replacement. It must reject a canceled_before_dispatch attempt or stale fence. Commit that marker before calling Paystack outside the transaction with the persisted request/reference. Once the marker exists, treat the attempt as possibly sent even if the worker crashes before the HTTP call; reconcile the same reference.
+Before first provider initiation I/O, the Celery worker appends dispatch_started and records its current fencing/custody state under the same obligation/attempt locks used by plan replacement. It must reject a canceled_before_dispatch attempt or stale fence. Commit that marker before calling Paystack outside the transaction with the persisted request/reference. Once the marker exists, treat the attempt as possibly sent even if the Celery worker crashes before the HTTP call; reconcile the same reference.
 
-The worker does not prompt for another Finance person. A temporary Finance pause or binding suspension blocks a never-dispatched intent without deleting it; clearing that temporary block may resume the same intent only if its recorded human, link and exact original grant are still active. A revoked recorded grant/link cannot be revived by a replacement grant/link. Recovery then requires the permitted cancellation/plan replacement and fresh authorization; preserve the original authorization as history. Alternatively, an eligible manager may explicitly replace the plan and atomically cancel a provably never-dispatched intent under section 12.6. Revocation alone does not cancel or reassign an existing attempt, and an attempt's original authorizer is never rewritten.
+The Celery worker does not prompt for another Finance person. A temporary Finance pause or binding suspension blocks a never-dispatched intent without deleting it; clearing that temporary block may resume the same intent only if its recorded human, link and exact original grant are still active. A revoked recorded grant/link cannot be revived by a replacement grant/link. Recovery then requires the permitted cancellation/plan replacement and fresh authorization; preserve the original authorization as history. Alternatively, an eligible manager may explicitly replace the plan and atomically cancel a provably never-dispatched intent under section 12.6. Revocation alone does not cancel or reassign an existing attempt, and an attempt's original authorizer is never rewritten.
 
 Revocation or pause cannot cancel a request already sent. Once initiation may have occurred, recovery reconciles the same attempt/reference and appends factual outcomes even if the authorizer is no longer eligible. It must not create another transfer to work around the block. OTP finalization remains restricted to the original currently eligible authorizer as specified in section 13.6.
 
@@ -1194,7 +1194,7 @@ Revocation or pause cannot cancel a request already sent. Once initiation may ha
 
 An explicit plan replacement requires the current finance_authority grant for the exact source/project, expected_plan_hash, and eligible current source/binding/project configuration. It is allowed only before fulfillment has occurred and when every existing transfer attempt is either conclusively failed with provider verification of nonfulfillment, already canceled_before_dispatch, or eligible for the never-dispatched cancellation below. Unknown, pending, OTP, successful or reversed attempts block replacement. No prior point credit may exist.
 
-If the latest attempt is queued or blocked before dispatch, the human replacement operation acquires current REV root-bound custody, then action-specific AUTH and compensation currentness custody using that same held fence, then the exact Finance obligation/attempt locks. It verifies that no dispatch_started marker or provider observation exists, appends the immutable canceled_before_dispatch observation, increments the Finance intent generation, and creates the new plan in the same transaction. It does not require or manufacture a worker claim and does not mutate shared OUTBOX rows; a stale delivery observes the changed domain generation and acknowledges no effect through its normal owner. Cancellation and plan creation must both commit or neither. A worker racing this operation must either commit dispatch_started first, making cancellation fail, or observe the cancellation/stale fence and perform no provider I/O. A lease timeout or absence of an HTTP response alone is never proof of no dispatch.
+If the latest attempt is queued or blocked before dispatch, the human replacement operation acquires current REV root-bound custody, then action-specific AUTH and compensation currentness custody using that same held fence, then the exact Finance obligation/attempt locks. It verifies that no dispatch_started marker or provider observation exists, appends the immutable canceled_before_dispatch observation, increments the Finance intent generation, and creates the new plan in the same transaction. It does not require or manufacture a Celery worker claim and does not mutate shared OUTBOX rows; a stale delivery observes the changed domain generation and acknowledges no effect through its normal owner. Cancellation and plan creation must both commit or neither. A Celery worker racing this operation must either commit dispatch_started first, making cancellation fail, or observe the cancellation/stale fence and perform no provider I/O. A lease timeout or absence of an HTTP response alone is never proof of no dispatch.
 
 Use reason=authority_change when a new eligible Finance manager must take over a never-dispatched authorization. The existing attempt and its authorizer remain historical; the replacement plan needs its own fresh authorization. This is an explicit recovery operation, not automatic reassignment or a second-human approval. Cancellation emits no failed-payment callback because no provider execution occurred.
 
@@ -1202,7 +1202,7 @@ It selects current valid Finance rule/arrangement/destination, creates a new imm
 
 A conclusive failed attempt may be retried under the same current plan only through a fresh fulfillment-authorizations operation. A never-dispatched cancellation made during plan replacement permits fresh authorization only on the replacement plan. Repeat the exact source, agreement and prior-fulfillment checks and bind expected_previous_attempt_id to the latest failed or canceled_before_dispatch attempt. The same eligible Finance manager may authorize the retry; a different person is not required. An earlier authorization cannot be reused to create a new attempt, and a new idempotency key alone cannot bypass an unresolved attempt.
 
-A new provider reference is allowed only for such a newly authorized attempt after conclusive provider failure or fenced proof that the predecessor was canceled before any dispatch. Timeout, missing callback, worker crash, provider pending, temporary 404 or ambiguous response never satisfies that condition.
+A new provider reference is allowed only for such a newly authorized attempt after conclusive provider failure or fenced proof that the predecessor was canceled before any dispatch. Timeout, missing callback, Celery worker crash, provider pending, temporary 404 or ambiguous response never satisfies that condition.
 
 A successful or reversed attempt permanently blocks new automatic attempts for that obligation under this version-1 contract. No plan replacement can bypass that block.
 
@@ -1214,7 +1214,7 @@ A successful or reversed attempt permanently blocks new automatic attempts for t
 | Valid plan, bank transfer | All configuration valid | awaiting_authorization |
 | Valid plan, new points_credit | Active arrangement | ready |
 | Valid Finance authorization, bank transfer | One eligible manager, exact current plan/source, explicit not_fulfilled attestation and no unresolved attempt | ready with authorization, attempt/reference and execution intent committed together |
-| Worker begins exact external attempt | Current authorization and all execution guards | processing |
+| Celery worker begins exact external attempt | Current authorization and all execution guards | processing |
 | External outcome is ambiguous | Request may have reached provider | outcome_unknown |
 | Provider conclusively failed | Exact latest attempt verified failed | failed; normalized failed report may be emitted |
 | Never-dispatched intent canceled during plan replacement | No dispatch marker/provider observation under the same lock/fence | Preserve canceled attempt history; new plan awaits authorization; no failed-payment callback |
@@ -1285,7 +1285,7 @@ Unrelated authenticated event types return 200 without financial effects. Malfor
 
 ### 13.4 Verification and ordering
 
-An actionable webhook wakes reconciliation; it does not bypass exact source checks. The worker verifies the transfer by its persisted reference through the authenticated provider API.
+An actionable webhook wakes reconciliation; it does not bypass exact source checks. The Celery worker verifies the transfer by its persisted reference through the authenticated provider API.
 
 A conclusive observation must match:
 
@@ -1303,7 +1303,7 @@ Persist only normalized provider facts in Finance. None of the raw webhook, prov
 
 ### 13.5 Unknown outcomes and retry
 
-On a timeout, disconnect, 5xx, duplicate-reference response or worker crash after possible initiation:
+On a timeout, disconnect, 5xx, duplicate-reference response or Celery worker crash after possible initiation:
 
 1. Keep the same attempt and provider reference.
 2. Mark outcome_unknown.
@@ -1422,9 +1422,9 @@ The same stored event may be retried after token/signature rotation. Current aut
 | Workstream callback arrives before outbound ack | Exact root exists; receipt is accepted |
 | Finance has no payee/rate | Durable awaiting_configuration; no lost obligation or guessed terms |
 | Authorization plan/source/authority changes or is stale | Reject authorization before intent commit, or block an already committed unsent intent; never initiate from stale authority |
-| Two workers claim same attempt | DB uniqueness/fencing and same provider reference prevent another logical payment |
+| Two Celery workers claim same attempt | DB uniqueness/fencing and same provider reference prevent another logical payment |
 | Provider call times out | outcome_unknown; no replacement reference |
-| Provider success but local worker crashes | Verify same reference; record one success and callback |
+| Provider success but local Celery worker crashes | Verify same reference; record one success and callback |
 | Workstream callback commit succeeds but response is lost | Exact replay returns original receipt |
 | Same event ID carries changed facts | Conflict and attention; no overwrite |
 | Wrong unit/quantity/binding/source/service | Reject before receipt persistence |
@@ -1621,16 +1621,16 @@ Use the existing settings owner, environment validation, backend dependency lock
 
 | Setting | Meaning and consumer |
 | --- | --- |
-| `WORKSTREAM_WORKER_PROFILE` | `general` or `finance`; default general; actual worker queue/pool validation below is still mandatory |
+| `WORKSTREAM_WORKER_PROFILE` | `general` or `finance`; default general; actual Celery worker queue/pool validation below is still mandatory |
 | `WORKSTREAM_SOURCE_INSTANCE_ID` | Stable deployment UUID; shared by compensation and the one local Finance registration; retained across upgrades |
 | `WORKSTREAM_FINANCE_API_ORIGIN` | Exact HTTPS origin for `/api/v1/finance/*`; same application origin initially, explicit endpoint for future controlled move |
 | `WORKSTREAM_FINANCE_WORKSTREAM_ORIGIN` | Exact HTTPS origin for compensation source-evidence/callback paths; initially the same application origin |
 | `WORKSTREAM_FINANCE_ROUTE_KEYS_FILE` | Non-secret JSON array of unique permitted local Finance route-key strings, using §9.1 syntax; these select this one Finance integration, never arbitrary per-request origins |
 | `WORKSTREAM_FINANCE_TOKEN_ENDPOINT` | Pinned HTTPS issuer `/oauth/token`; existing issuer/audience trust configuration remains authoritative |
-| `WORKSTREAM_FINANCE_SENDER_CLIENT_ID`, `WORKSTREAM_FINANCE_SENDER_CLIENT_SECRET_FILE` | Compensation-executor HTTP client; API quote proxy and general compensation-delivery worker only |
-| `WORKSTREAM_FINANCE_REPORTER_CLIENT_ID`, `WORKSTREAM_FINANCE_REPORTER_CLIENT_SECRET_FILE` | Compensation-adapter HTTP client; API source-evidence authorization path and Finance callback worker only |
-| `WORKSTREAM_FINANCE_ENCRYPTION_KEY_FILE` | Finance destination encryption/decryption key; Finance API and Finance worker only, retained for recoverable backups |
-| `WORKSTREAM_FINANCE_PAYSTACK_SECRET_KEY_FILE` | Qualified test/live provider secret; Finance worker and the narrow shared API webhook/OTP capability only |
+| `WORKSTREAM_FINANCE_SENDER_CLIENT_ID`, `WORKSTREAM_FINANCE_SENDER_CLIENT_SECRET_FILE` | Compensation-executor HTTP client; API quote proxy and general compensation-delivery Celery worker only |
+| `WORKSTREAM_FINANCE_REPORTER_CLIENT_ID`, `WORKSTREAM_FINANCE_REPORTER_CLIENT_SECRET_FILE` | Compensation-adapter HTTP client; API source-evidence authorization path and Finance callback Celery worker only |
+| `WORKSTREAM_FINANCE_ENCRYPTION_KEY_FILE` | Finance destination encryption/decryption key; Finance API and Finance Celery worker only, retained for recoverable backups |
+| `WORKSTREAM_FINANCE_PAYSTACK_SECRET_KEY_FILE` | Qualified test/live provider secret; Finance Celery worker and the narrow shared API webhook/OTP capability only |
 | `WORKSTREAM_FINANCE_PAYSTACK_WEBHOOK_AUTH_MODE` | `timestamped` or explicitly selected `legacy_hmac`; no request-driven fallback |
 | `WORKSTREAM_FINANCE_PAYSTACK_SIGNING_KEYS_FILE` | Current/overlap signing-secret array for timestamped mode; Finance API verification only |
 | `WORKSTREAM_FINANCE_PAYSTACK_EXPECTED_DOMAIN` | `test` or `live`, consistent with environment/provider account |
@@ -1641,13 +1641,13 @@ Origins contain scheme/host/optional port and no credentials, query, fragment or
 
 Finance uses the existing pagination signer through a domain-separated `finance-admin-v1` cursor capability. Bind actor/source/project/filters/order and retain existing secret custody; do not add another signing subsystem or standalone Finance signing key. Existing shared DB/Redis settings remain unchanged.
 
-General workers and Beat never receive provider/decryption/reporter credentials. Finance workers never receive sender or artifact/checker/model credentials. The API needs the sender for quote reads, reporter for source evidence, encryption for Finance data, and narrow provider credentials for signature verification/OTP. Credentials are injected only into the named Finance adapters; their availability does not permit unrelated API operations to call Paystack. Release configuration must not use a shared environment/secret anchor that propagates Finance secrets to every process.
+General Celery workers and Beat never receive provider/decryption/reporter credentials. Finance Celery workers never receive sender or artifact/checker/model credentials. The API needs the sender for quote reads, reporter for source evidence, encryption for Finance data, and narrow provider credentials for signature verification/OTP. Credentials are injected only into the named Finance adapters; their availability does not permit unrelated API operations to call Paystack. Release configuration must not use a shared environment/secret anchor that propagates Finance secrets to every process.
 
-The API’s narrow OTP operation verifies current original human authority and effect eligibility, commits a one-time finalization intent, ends the transaction, sends the OTP from request memory, and stores only normalized outcome in a fresh authorized transaction. OTP or an OTP-derived digest never enters a DB ledger, outbox, Redis, audit or logs. All transfer initiation, recipient verification, credits and asynchronous provider recovery run on the dedicated Finance worker.
+The API’s narrow OTP operation verifies current original human authority and effect eligibility, commits a one-time finalization intent, ends the transaction, sends the OTP from request memory, and stores only normalized outcome in a fresh authorized transaction. OTP or an OTP-derived digest never enters a DB ledger, outbox, Redis, audit or logs. All transfer initiation, recipient verification, credits and asynchronous provider recovery run on the dedicated Finance Celery worker.
 
-### 18.2 One runtime with dedicated Finance workers
+### 18.2 One runtime with dedicated Finance Celery workers
 
-Run one existing API, the existing general worker and Beat, and a new `finance-worker` process using the **same backend image digest**, PostgreSQL database, Redis transport and Celery application. No Finance API service, Finance scheduler, DB container, Redis container or separate build context is introduced. Add the shared runtime schema-readiness guard specified below; current migration-time preflight alone does not cover running API/workers. No process initializes/migrates schema implicitly.
+Run one existing API, the existing general Celery worker and Beat, and a new Finance Celery worker process using the **same backend image digest**, PostgreSQL database, Redis transport and Celery application. No Finance API service, Finance scheduler, DB container, Redis container or separate build context is introduced. Add the shared runtime schema-readiness guard specified below; current migration-time preflight alone does not cover running API/Celery workers. No process initializes/migrates schema implicitly.
 
 | Task | Queue | Allowed profile and ownership |
 | --- | --- | --- |
@@ -1678,16 +1678,16 @@ No wildcard registration or dynamic plugin scan is permitted. General and Financ
 
 Retain `production_outbox_delivery` for general callers and add a separate explicit typed Finance delivery factory in `app/adapters/outbox/__init__.py`. Only that Finance factory lazily imports the Finance adapter root and constructs its handlers. The general registry/scan never imports or constructs Finance handlers or loads provider/reporter/decryption settings. This is one delivery engine with two explicit compositions, not a dynamic plugin registry. The API composes its narrow source/OTP/webhook capabilities separately through authorized route dependencies.
 
-Required commands use the existing `app.workers.celery_app`:
+Required commands use the existing Celery application:
 
 ~~~sh
 WORKSTREAM_WORKER_PROFILE=general python -m celery -A app.workers.celery_app worker --pool=prefork -Q celery,workstream.outbox
 WORKSTREAM_WORKER_PROFILE=finance python -m celery -A app.workers.celery_app worker --pool=prefork -Q workstream.finance
 ~~~
 
-Validate actual `consume_from` at worker startup: general equals `{celery,workstream.outbox}` and Finance equals `{workstream.finance}`. Omitted queues that select everything, mixed/mismatched queues, eager/direct execution and a non-prefork Finance effect worker fail closed before effects. Task guards validate the inherited prefork parent/profile and hard limit. Routing configuration alone is insufficient.
+Validate actual `consume_from` at Celery worker startup: general equals `{celery,workstream.outbox}` and Finance equals `{workstream.finance}`. Omitted queues that select everything, mixed/mismatched queues, eager/direct execution and a non-prefork Finance effect Celery worker fail closed before effects. Task guards validate the inherited prefork parent/profile and hard limit. Routing configuration alone is insufficient.
 
-For the new handlers use a 300-second lease and 240-second handler budget. Finance delivery has a 360-second hard task limit and 420-second shutdown grace; handler < lease < hard limit < grace. Keep existing late acknowledgement, worker-loss rejection, JSON-only messages, ignored results and broker visibility/no-prefetch behavior. Existing general selected-checker limits remain unchanged. The obligation/report/exception HTTP handlers use §3.5’s maximum 32 attempts or 24 elapsed hours; other new handlers retain the existing bounded five-attempt delivery default. Pending provider verification schedules a new exact same-reference domain observation using `not_before_at`; it is not a second payout or a reset of exhausted delivery counts.
+For the new handlers use a 300-second lease and 240-second handler budget. Finance delivery has a 360-second hard task limit and 420-second shutdown grace; handler < lease < hard limit < grace. Keep existing late acknowledgement, Celery worker-loss rejection, JSON-only messages, ignored results and broker visibility/no-prefetch behavior. Existing general selected-checker limits remain unchanged. The obligation/report/exception HTTP handlers use §3.5’s maximum 32 attempts or 24 elapsed hours; other new handlers retain the existing bounded five-attempt delivery default. Pending provider verification schedules a new exact same-reference domain observation using `not_before_at`; it is not a second payout or a reset of exhausted delivery counts.
 
 **Required shared OUTBOX changes, based on current code [R31–R33]:**
 
@@ -1700,24 +1700,24 @@ Use existing short claim/invoke/finalize transactions. Finance handlers acquire 
 
 Make Celery child startup/shutdown profile-aware. General retains existing artifact/guide initialization and validation. Finance lazy-loads only its owner clients plus shared DB/observability; it skips artifact initialization, AWS proof, scratch/parser/checker/model sockets, guide markers and unrelated secrets. Existing Beat remains the current general orchestration process with its current artifact validation; adding Finance schedules does not create another Beat.
 
-Extend `docker/backend/release-entrypoint.sh` with the exact `finance-worker` role and profile/command checks. Extend local/hosted Compose, `deploy/hosted/preflight.py`, `deploy/hosted/compose.py`, `scripts/verify_hosted_release_images.py` and their fixed service/image/secret/mount/start-stop inventories. Current validators whitelist service roles, so adding a container alone is incomplete [R34]. Clear ambient provider values in disallowed roles; retain existing non-root/filesystem/runtime safeguards.
+Extend `docker/backend/release-entrypoint.sh` with the exact Finance Celery worker role and profile/command checks. Extend local/hosted Compose, `deploy/hosted/preflight.py`, `deploy/hosted/compose.py`, `scripts/verify_hosted_release_images.py` and their fixed service/image/secret/mount/start-stop inventories. Current validators whitelist service roles, so adding a container alone is incomplete [R34]. Clear ambient provider values in disallowed roles; retain existing non-root/filesystem/runtime safeguards.
 
 Add one host helper at `backend/app/db/schema.py` that derives the sole expected head from the shipped existing Alembic chain and reads `public.alembic_version`. It fails closed on absent, multiple or mismatched revisions. Reuse it in `main.py::_application_lifespan`, validated Celery `worker_init` before any child effects, and `beat_init` before publication. Do not introduce a second Finance schema constant. The existing `python -m alembic upgrade head` migration command runs outside the runtime guard, retaining its own starting-state preflight.
 
 Keep `/health` and `/api/v1/health` as lightweight liveness. Add `/ready` and `/api/v1/ready` through the same existing health router registration. They are public bounded readiness reads: return 200 with exactly `{"status":"ready"}` when the shared DB/schema and role-required configuration/keys qualify; otherwise return the existing structured 503 envelope with code `service_unavailable` and no sensitive reason. Set a 3-second total probe bound and make no provider call. Classify these routes alongside health in the existing `core/api_controls.py` OpenAPI/auth annotations, and point local/hosted service readiness probes and their validators at `/api/v1/ready`. Do not change health into a financial integration check or introduce new middleware.
 
-Worker readiness also verifies broker access. General workers and Beat never require provider/decryption/reporter settings. When compensation fulfillment is activated, general delivery validates its own source/origin/sender credentials; Beat needs none of those sender secrets. API and Finance workers validate only their declared consumers in §18.1. Provider outage is degraded integration health, not disappearance of admitted obligations. No health output contains private financial payloads.
+Celery worker readiness also verifies broker access. General Celery workers and Beat never require provider/decryption/reporter settings. When compensation fulfillment is activated, general delivery validates its own source/origin/sender credentials; Beat needs none of those sender secrets. API and Finance Celery workers validate only their declared consumers in §18.1. Provider outage is degraded integration health, not disappearance of admitted obligations. No health output contains private financial payloads.
 
 ### 18.3 Ordered setup
 
 1. Refresh the main/non-draft PR baseline and complete the bounded owner changes, shared forward migrations and retained-data preflight.
 2. Upgrade the existing issuer’s retained state for two machine clients while preserving human accounts, subjects and signer. Provision the two exact ACTORS links and internal Finance executor through existing authorized owner operations.
 3. Give the actual Finance human the existing system or matching-project `finance_authority` grant through existing AUTH administration. No new Finance account/bootstrap is needed.
-4. Configure fixed origins/source UUID/route keys, scoped credentials, same-image worker profiles and shared infrastructure. Run the one existing migration job and validate exact queue/registry partition before enabling financial effects.
+4. Configure fixed origins/source UUID/route keys, scoped credentials, same-image Celery worker profiles and shared infrastructure. Run the one existing migration job and validate exact queue/registry partition before enabling financial effects.
 5. Provision Workstream units/bindings through §16.4; the binding identifies the existing compensation-adapter reporter. Create the singleton Finance source and execution bindings disabled through §11.2. A system Finance authority configures the singleton once.
 6. Register payees and verified provider destinations; publish Finance rules and arrangements. Enable the source/binding only after identity/configuration validation; keep each project execution flag false during qualification.
 7. Configure current contribution quantities, publish policy and activate the appropriate guide. Qualify contract/digest parity without live effects.
-8. Run real-HTTP/shared-PostgreSQL worker drills with deterministic provider/issuer fixtures, followed by Paystack sandbox qualification. Prove unknown outcomes, callback response loss, current-authority races and both worker profiles.
+8. Run real-HTTP/shared-PostgreSQL Celery worker drills with deterministic provider/issuer fixtures, followed by Paystack sandbox qualification. Prove unknown outcomes, callback response loss, current-authority races and both Celery worker profiles.
 9. Activate the reviewed Workstream fulfillment manifest through existing Operator authority.
 10. Enable the selected Finance project after its actual payment setup is complete. Each bank-transfer attempt still requires one eligible Finance human’s explicit authorization.
 11. Conduct a separately authorized live-payment qualification with the named project/task/contributor/amount and retain bounded evidence. This specification does not itself authorize spending money.
@@ -1732,9 +1732,9 @@ Finance may execute a previously admitted obligation after Workstream disables i
 
 ### 18.5 Operations and observability
 
-Expose bounded counts/ages for undelivered Workstream handoffs, missing Finance configuration/authorization, provider pending/unknown/OTP/failed states, undelivered reports/dependent exceptions, invalid signatures/digest conflicts, revoked grants/bindings/destinations, unresolved execution and cross-registry rejection. Track worker profile/queue readiness and exhausted/expired custody by exact event family. IDs and closed reasons are sufficient; no bank data, OTP, credentials, agreement contents or raw provider responses enter logs or general audit.
+Expose bounded counts/ages for undelivered Workstream handoffs, missing Finance configuration/authorization, provider pending/unknown/OTP/failed states, undelivered reports/dependent exceptions, invalid signatures/digest conflicts, revoked grants/bindings/destinations, unresolved execution and cross-registry rejection. Track Celery worker profile/queue readiness and exhausted/expired custody by exact event family. IDs and closed reasons are sufficient; no bank data, OTP, credentials, agreement contents or raw provider responses enter logs or general audit.
 
-Provide runbooks for missing payee, provider balance, unknown transfer, OTP, revoked destination/authority, lost callback, expired service credentials, signer rotation, conflicting report, reversal, worker/profile failure, Finance integration outage, Workstream outage, coordinated backup/restore and future extraction. All recovery uses defined owner operations with original award/reference identities; no direct SQL payment correction or generic requeue.
+Provide runbooks for missing payee, provider balance, unknown transfer, OTP, revoked destination/authority, lost callback, expired service credentials, signer rotation, conflicting report, reversal, Celery worker/profile failure, Finance integration outage, Workstream outage, coordinated backup/restore and future extraction. All recovery uses defined owner operations with original award/reference identities; no direct SQL payment correction or generic requeue.
 
 Back up the shared database as one consistent unit, retaining ACTORS/AUTH, Finance, compensation, AUDIT and OUTBOX, plus issuer state and keys under current operations. Restoring a snapshot that forgets possible provider initiation requires provider reconciliation before new effects. A partial Finance restore over newer shared custody is not the default recovery path.
 
@@ -1757,7 +1757,7 @@ A future move pauses Finance initiation, reconciles or retains possibly sent att
 
 ### 19.1 Preparation
 
-At implementation start, fetch main and inspect open **non-draft** PRs again. Record the exact head and overlap. Reconcile any later changes to identity, AUTH, contribution/revision, outbox or worker ownership with their merged behavior before coding. Draft PRs do not supply requirements or implemented capability.
+At implementation start, fetch main and inspect open **non-draft** PRs again. Record the exact head and overlap. Reconcile any later changes to identity, AUTH, contribution/revision, outbox or Celery worker ownership with their merged behavior before coding. Draft PRs do not supply requirements or implemented capability.
 
 Follow current AGENTS.md and CONTRIBUTING.md: bounded changes, declared allowed paths, owner inspection, meaningful tests, required review tracks and human merge. This is the initiative-level product/contract specification; it does not replace repository gates. Do not ask product questions already closed here. Report a concrete source/contract conflict with its impact and proposed amendment rather than silently choosing different behavior.
 
@@ -1768,9 +1768,9 @@ Follow current AGENTS.md and CONTRIBUTING.md: bounded changes, declared allowed 
 | 1 | Contract fixtures, source/digest schemas and retained-data preflight | Executable positive/negative contracts; no live financial effects |
 | 2 | current policy graph, PM/FM authoring authority, units/bindings, task-size/context/revision propagation | Public sized-task flow with existing higher/lower revision semantics and immutable history |
 | 3 | Atomic selected award/root/outbox, callback/exception owner and exact AUTH | Workstream acceptance/handoff and late-evidence recovery tests; activation closed |
-| 4 | Finance module, shared migration/model registration, existing AUTH/ACTORS actions, minimal machine issuer support, worker profiles and OUTBOX partition fixes | Real authenticated Finance API; shared DB; disjoint custody and artifact-independent Finance worker proven before provider/credit handlers activate |
+| 4 | Finance module, shared migration/model registration, existing AUTH/ACTORS actions, minimal machine issuer support, Celery worker profiles and OUTBOX partition fixes | Real authenticated Finance API; shared DB; disjoint custody and artifact-independent Finance Celery worker proven before provider/credit handlers activate |
 | 5 | Finance configuration/plans, credit, one-human transfer authorization, Paystack adapter and currentness | Durable obligation-to-exact-outcome path with source/grant/dispatch races and no duplicate effect |
-| 6 | Bidirectional HTTP, quotes/status, client/export parity, pause/drain and recovery | Real API/worker end-to-end evidence with no direct ORM/function delivery shortcut |
+| 6 | Bidirectional HTTP, quotes/status, client/export parity, pause/drain and recovery | Real API/Celery worker end-to-end evidence with no direct ORM/function delivery shortcut |
 | 7 | Hosted wiring, cutover/migration rehearsal, sandbox proof, ownership/extraction inventory and documentation | Deployment-ready implementation with explicitly separate live-payment evidence |
 
 Chunks may be divided into cohesive PRs after the shared contract is fixed. Runtime partition must precede enabling financial handlers. Preserve existing rules for bounded change authorization; one merge does not automatically authorize unrelated follow-on work.
@@ -1784,17 +1784,17 @@ Chunks may be divided into cohesive PRs after the shared contract is fixed. Runt
 | Task selection/import/revision | TASK schemas/models/commands/service/repository/submission/replay/import/revision owners; ART submission admission; existing CLI JSON/CSV import paths |
 | Acceptance and awards | `reviews/acceptance/participant.py`, contribution records, `compensation/api/awards.py` and award participants; extend the same root transaction |
 | Fulfillment and currentness | Narrow compensation fulfillment owner/public APIs; `adapters/compensation/__init__.py`; actual HTTP adapter, root/report/reconciliation and read-only currentness capabilities |
-| Finance | §2.2 module, adapters, API delivery, worker entries, contracts and `backend/tests/finance/`; no extra application package |
+| Finance | §2.2 module, adapters, API delivery, Celery worker entries, contracts and `backend/tests/finance/`; no extra application package |
 | AUTH/ACTORS | Existing catalogue, policy/prepared/resource/action owners, `actors/api/service_identities.py`, enum/DB checks and adapter roots; exact new actions and service identities |
 | Lifecycle | Existing REV lifecycle controller/fence and participant observations; family-scoped compensation custody while retaining existing participant behavior |
 | Shared OUTBOX | Public append/fence/delivery/observation ports, `delivery.py`, `delivery_repository.py`, registry and adapter composition; expired-recovery partition and family drain fixes |
 | Shared metadata/migrations | `backend/app/db/models.py`, new `backend/alembic/versions/` revisions after current head and existing schema preflight; historical `0015`, `0019`, `0043` remain untouched |
 | Module boundary enforcement | `.ci/module-boundaries/registry.v1.json` and architecture docs; register Finance with no new private debt |
 | API/platform helpers | Existing `api/router.py`, application composition, settings, `core/api_controls.py`, public AUDIT/cursor/identifier/hash capability wiring |
-| Workers | Existing Celery app/general outbox topology plus Finance tasks/profile; explicit queue membership and startup/shutdown scoped to each worker profile |
+| Celery workers | Existing Celery app/general outbox topology plus Finance tasks/profile; explicit queue membership and startup/shutdown scoped to each Celery worker profile |
 | Identity issuer | `experiments/demo_identity/src/main.rs`, retained-state migration/tests/README and hosted issuer wiring; no changed human audience/login |
 | Clients/import/export | Existing REST/OpenAPI, CLI command/API, MCP schemas/tools/contracts and versioned exports; Finance operations through supported human API |
-| Release/deployment | Local/hosted Compose, backend release entrypoint, hosted preflight/compose validators, release-image verification and tests/docs; same image and DB/Redis with `finance-worker` role |
+| Release/deployment | Local/hosted Compose, backend release entrypoint, hosted preflight/compose validators, release-image verification and tests/docs; same image and DB/Redis with the Finance Celery worker role |
 | Engineering evidence | Current initiative/change records, required reviews, completion evidence and accurate capability ledger |
 
 If paths moved on newer main, use the current owner. Do not recreate an older path, duplicate a platform engine, widen a private-import ledger or invent a second financial completion path. All new public capability types live under their owner’s API; existing external-adapter convention is reused without adding new legacy-interface debt.
@@ -1827,7 +1827,7 @@ Use outcomes and failure boundaries. Avoid tests that only assert a field exists
 | T18 | Source/award PUT duplicates | One Finance obligation; changed body conflicts |
 | T19 | Admission response loss | Same GET/PUT recovers exact obligation; no second payout |
 | T20 | Finance configuration missing | Durable block; later planning resumes same obligation |
-| T21 | Points credit duplicate worker | One credit, fulfilled event and callback |
+| T21 | Points credit duplicate Celery worker | One credit, fulfilled event and callback |
 | T22 | Conversion exactness | Once-per-obligation rounding; original points untouched; precision/overflow blocks |
 | T23 | Single-manager Finance authorization | One eligible manager can configure and authorize the plan; no second-human prerequisite; unauthorized/wrong-project callers fail; exact source/plan/attestations checked; concurrent duplicate authorization creates one intent; committed replay after fulfillment/plan replacement returns original response under current scope without new-source/effect gates or revived execution |
 | T24 | Plan replacement | Only permitted no-effect state; cancellation races dispatch under the same lock/fence; dispatch marker blocks cancellation even after a crash; canceled intent cannot execute/accept OTP; fresh plan and authorization required; stale credit intent cannot credit a replaced plan |
@@ -1858,11 +1858,11 @@ Use outcomes and failure boundaries. Avoid tests that only assert a field exists
 | T49 | Real HTTP with no open sending transaction | Instrument both adapters and DB transaction state; admission/source reads/callbacks traverse the live authenticated router; no in-process fallback or callback inside Finance commit; dropped response recovers exact original IDs |
 | T50 | Source/grant race after HTTP | Valid earlier evidence followed by independent-session binding suspension, source receipt change, actor/link/grant revocation or plan replacement cannot authorize a stale effect; a Workstream phase-only change preserves existing-obligation eligibility |
 | T51 | Recorded grant revoked and reissued | Different valid new grant cannot revive an old queued authorization; new execution requires explicit replacement/fresh authorization; same possibly sent provider reference remains observable |
-| T52 | Actual worker topology | Real Redis/prefork workers reject mixed/default-all/wrong-profile/non-prefork/eager/direct execution; general lacks Finance tasks/provider secrets; Finance starts without artifact/guide/AWS/model dependencies |
+| T52 | Actual Celery worker topology | Real Redis/prefork Celery workers reject mixed/default-all/wrong-profile/non-prefork/eager/direct execution; general lacks Finance tasks/provider secrets; Finance starts without artifact/guide/AWS/model dependencies |
 | T53 | Expired claim crosses registry | Create/invoke/expire a Finance event in real PostgreSQL; general scan, direct deliver, recover and finalize leave it and its attempt unchanged; Finance recovers with its exact policy |
 | T54 | Mixed-family lifecycle drain | Same-project TASK/ART/CHECKER participants retain existing blockers; compensation handoff/unsupported-version/missing-custody blocks its gate; Finance execution/callback family does not; late callback succeeds after disable |
 | T55 | Shared transaction and delivery custody | Finance intent/event + shared OUTBOX/AUDIT commit or roll back together; publish loss is repaired; no duplicate Finance lease/audit engine or direct private platform table mutation |
-| T56 | Shared schema upgrade and restore | One current Alembic chain registers Finance and passes retained-data rehearsal; missing/multiple/mismatched runtime revision blocks API/workers/Beat effects; no second DSN/schema runner; coordinated backup keeps source/attempt/event/authority references intact |
+| T56 | Shared schema upgrade and restore | One current Alembic chain registers Finance and passes retained-data rehearsal; missing/multiple/mismatched runtime revision blocks API/Celery workers/Beat effects; no second DSN/schema runner; coordinated backup keeps source/attempt/event/authority references intact |
 | T57 | Paused Finance admission | Registered valid earned obligation persists while Finance execution flags are false; no credit/provider initiation until enabled and otherwise eligible; no automatic source/binding registration |
 | T58 | OTP API secret confinement | Original eligible human only under exact finance.transfer.otp.submit; pause/revocation blocks finalize; no OTP or derived digest in DB/outbox/audit/queue/logs; ambiguous finalize observes the same reference without replaying stored OTP |
 | T59 | Financial data in shared infrastructure | Broker, shared OUTBOX and general AUDIT/logs contain only allowed selectors/digests/reasons, no provider recipient/amount/agreement/credential/raw payload; contributor reads stay normalized |
@@ -1881,7 +1881,7 @@ Run the following through actual APIs, an isolated real PostgreSQL database shar
 7. Provider failure, unknown outcome, OTP, duplicate events and reversal after a recorded success.
 8. Fresh installation and baseline-upgrade rehearsal, current graph constraints and atomic incompatible-data refusal.
 9. Verify that startup, schema migration and unsupported inputs create no financial effects.
-10. Shared-module/DB migration and hosted configuration preflight; exact worker-profile isolation; no private owner bypass; complete extraction manifest.
+10. Shared-module/DB migration and hosted configuration preflight; exact Celery worker-profile isolation; no private owner bypass; complete extraction manifest.
 11. Wrong principal, revoked grant/service link, binding suspension and phase-change races between source HTTP and final local commit.
 12. Foreign expired OUTBOX claims, same-project mixed event families and actual general/Finance startup; no wrong-registry mutation or accidental Finance drain dependency.
 
@@ -1893,7 +1893,7 @@ For each successful drill, retain bounded non-secret selectors and assertions li
 
 Project/policy/size → immutable Submission → FinalAcceptance → ContributionRecord → award → Workstream root/outbox → Finance obligation/plan → single-manager authorization for bank transfer, or configured automatic points credit → exact transfer/credit outcome → normalized report → Workstream receipt/projection.
 
-Retain exact tested commit and image digests, schema revisions, API/worker configuration class and failed/retry scenarios. Do not put credentials, bank details, raw provider responses or signed agreement contents in repository evidence.
+Retain exact tested commit and image digests, schema revisions, API/Celery worker configuration class and failed/retry scenarios. Do not put credentials, bank details, raw provider responses or signed agreement contents in repository evidence.
 
 ### 20.4 Completion gates
 
@@ -1902,7 +1902,7 @@ The work is complete only when:
 - New-write and retained-history contracts are implemented and migration rehearsal passes.
 - All affected DB, AUTH, transaction and revision guards are tested meaningfully.
 - Identity/service-client issuance and both HTTP directions work without human-token forwarding.
-- Dedicated Finance uses the shared app/database/migration/runtime, passes owner-boundary and worker-profile proofs, and records every controlled-extraction dependency.
+- Dedicated Finance uses the shared app/database/migration/runtime, passes owner-boundary and Celery worker-profile proofs, and records every controlled-extraction dependency.
 - Exact registry membership gates expired recovery/finalization, and lifecycle observations preserve all existing participants without absorbing Finance effects.
 - Actual bidirectional authenticated HTTP and source reads occur after transaction closure; final currentness and effect fences reject stale authority.
 - All three fulfillment modes and the failed/unknown/reversal paths are demonstrated.
@@ -2063,7 +2063,7 @@ All links below are pinned to the audited main commit. Requirements introduced b
 | R30 | [Shared database metadata registration](https://github.com/Flow-Research/workstream/blob/94334ccf4085c26c7bfaa054465fc05cfbdad1fc/backend/app/db/models.py) |
 | R31 | [OUTBOX candidate and drain queries](https://github.com/Flow-Research/workstream/blob/94334ccf4085c26c7bfaa054465fc05cfbdad1fc/backend/app/modules/outbox/delivery_repository.py) |
 | R32 | [OUTBOX public append/fence/delivery values](https://github.com/Flow-Research/workstream/blob/94334ccf4085c26c7bfaa054465fc05cfbdad1fc/backend/app/modules/outbox/api.py) |
-| R33 | [Current Celery startup, queues and Beat](https://github.com/Flow-Research/workstream/blob/94334ccf4085c26c7bfaa054465fc05cfbdad1fc/backend/app/workers/celery_app.py) |
+| R33 | Current Celery startup, queues and Beat (backend Celery application module) |
 | R34 | [Hosted runtime service and secret custody](https://github.com/Flow-Research/workstream/blob/94334ccf4085c26c7bfaa054465fc05cfbdad1fc/docker/backend/release-entrypoint.sh) |
 | R35 | [External service adapter convention](https://github.com/Flow-Research/workstream/blob/94334ccf4085c26c7bfaa054465fc05cfbdad1fc/docs/decision_0014_external_service_adapter_convention.md) |
 | R36 | [Existing canonical API error envelope](https://github.com/Flow-Research/workstream/blob/94334ccf4085c26c7bfaa054465fc05cfbdad1fc/backend/app/core/api_controls.py) |
@@ -2097,8 +2097,8 @@ Update affected current normative documents and client examples in the same boun
 - Identity README/deployment docs: unchanged human audience/login plus the two machine clients and credential provisioning, without claiming a complete new OAuth platform.
 - CLI/MCP/OpenAPI/import/export docs and examples.
 - Capability ledger and active initiative records: actual delivered/exposed/qualified status and remaining human-review scope.
-- Finance README/runbooks: module/data ownership, shared host integrations, exact worker profiles and event registries, source/grant currentness, payment uncertainty, recipient prerequisites, rotation, controlled extraction and evidence limits.
-- Architecture/module registry and hosted runtime docs: one DB/migration/image, two worker profiles, explicit secret mounts, actual HTTP transaction boundaries, partitioned OUTBOX recovery and family-scoped drain.
+- Finance README/runbooks: module/data ownership, shared host integrations, exact Celery worker profiles and event registries, source/grant currentness, payment uncertainty, recipient prerequisites, rotation, controlled extraction and evidence limits.
+- Architecture/module registry and hosted runtime docs: one DB/migration/image, two Celery worker profiles, explicit secret mounts, actual HTTP transaction boundaries, partitioned OUTBOX recovery and family-scoped drain.
 
 Preserve historical drill reports and business evidence. Correct stale current statements that award creation is unavailable while keeping fulfillment availability truthful until this implementation passes its gates.
 

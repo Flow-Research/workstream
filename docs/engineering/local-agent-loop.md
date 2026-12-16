@@ -7,15 +7,16 @@ checker service, a networkless proof checker image and the operator steps that
 register the checker, provision service identities, configure a
 no-human-review project and activate the acceptance lifecycle.
 
-The contributor flow cannot run until guide rules select the checker. Guide
-compilation, which selects the registered checker into the locked
-pre-submission and post-submission policies, is a separate decision and is a
-placeholder step below.
+Guide compilation supports both AI-assisted inference (`mode="assistant"`) and
+deterministic manager-authored rules (`mode="manager_authored"`, zero model
+credentials required). For a turnkey one-command local sandbox and hosted
+evaluation walkthrough covering guide activation, PRE/POST checks, both
+`ReviewPolicy` branches, `ContributionRecord` exports, and Finance, see the
+[Self-Service Demo & Evaluation Guide](demo-and-evaluation.md).
 
-It uses only existing public APIs and owner operations. It declares a draft
-guide only to hold the review and revision policies. It does not compile,
-approve or activate a guide, bypass the checker or write lifecycle facts
-directly.
+This runbook uses only existing public APIs and owner operations. It walks
+through manually wiring the local Compose overlay, registry, service identities,
+proof checker, and review lifecycle for custom agent-loop experiments.
 
 ## What the overlay adds
 
@@ -552,16 +553,22 @@ Create, update and publish it with the Finance commands above. Guide activation
 locks the selected policy version, so new tasks award points only after a guide
 version that selects the new published policy is activated.
 
-## Placeholder: compile, approve and activate the guide rules
+## Compile, approve and activate the guide rules
 
-> **Not covered here.** Selecting `harnessy.work_proof` into the locked
-> post-submission policy is guide compilation, followed by the manager's
-> separate PRE and POST approvals and guide activation. How rule
-> setup works for this stack is being decided separately. Until it is, no task
-> can be created for the project, and the contributor flow below cannot run.
-> Provider-backed compilation needs `OPENROUTER_API_KEY` (for the default OpenRouter provider); see the
-> [local pilot guide upload](local-pilot.md#declare-and-upload-a-real-guide-document)
-> and the [CLI approval steps](../../cli/README.md#approve-an-exact-pre-submission-proposal).
+Upload the project guide document(s) and run guide setup with either
+`mode="manager_authored"` (deterministic rules document, no LLM key needed) or
+`mode="assistant"` (requires `OPENROUTER_API_KEY` for the default OpenRouter
+provider). Guide pre-submission approval requires **separate** registered PRE
+and POST entries—because `harnessy.work_proof` is POST-only, register a
+matching PRE entry too (for example, `garden.work_proof` registers separate PRE
+and POST entries as described in [Garden task association](#garden-task-association)),
+then approve the exact PRE and POST policy proposals and activate the guide
+version. See:
+
+- [Self-Service Demo & Evaluation Guide](demo-and-evaluation.md) for an
+  automated end-to-end walkthrough using `scripts/demo_sandbox.py`
+- [Local pilot guide upload](local-pilot.md#declare-and-upload-a-real-guide-document)
+- [CLI approval steps](../../cli/README.md#approve-an-exact-pre-submission-proposal)
 
 ## Move the acceptance lifecycle from shadow to live
 

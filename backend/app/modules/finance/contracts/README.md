@@ -2,7 +2,7 @@
 
 `obligation.schema.json`, `fulfillment-report.schema.json`, and
 `fulfillment-exception.schema.json` are the portable closed shapes specified in
-the [implementation contract](../../../../../workstream_finance_exec.md).
+the [implementation contract](../../../../../docs/spec_finance_fulfillment.md).
 Both COMPENSATION and FINANCE public `fulfillment_contracts.decode_obligation`
 entry points validate raw bytes, canonical values, source shape and digests.
 Their report and exception entry points additionally compare exact supplied
@@ -18,6 +18,6 @@ Run from `backend/`:
 ```
 
 Wire validation establishes neither source authority nor a stored obligation.
-These contracts currently activate no routes, workers or payment effects.
-Policy and quote contracts remain to be implemented. A valid wire report does
-not establish provider finality or authorize a financial effect.
+Runtime Finance routes, Celery workers, and Paystack fulfillment live in the
+parent [Finance module](../README.md); a valid wire report does not establish
+provider finality or authorize a financial effect on its own.
