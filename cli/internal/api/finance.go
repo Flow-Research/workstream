@@ -12,25 +12,105 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
 )
 
 const (
-	maxFinanceResponseBytes     = 1024 * 1024
-	financeMutationRecoveryHint = "finance mutation outcome unknown; inspect current finance state as observation only before retrying"
+	maxFinanceResponseBytes        = 1024 * 1024
+	maxFinancePreviewResponseBytes = 8 * 1024 * 1024
+	providerBackedFinanceTimeout   = 35 * time.Second
+	financeMutationRecoveryHint    = "finance mutation outcome unknown; inspect current finance state as observation only before retrying"
 )
 
-func containsSensitiveValue(haystack string, secrets []string) bool {
+type financeRequestOptions struct {
+	sensitive   []string
+	maxBytes    int64
+	timeout     time.Duration
+	expectArray bool
+}
+
+func containsSensitiveText(haystack string, secrets []string) bool {
 	if haystack == "" || len(secrets) == 0 {
 		return false
 	}
-	lower := strings.ToLower(haystack)
-	for _, secret := range secrets {
-		s := strings.TrimSpace(secret)
-		if len(s) >= 4 && strings.Contains(lower, strings.ToLower(s)) {
+	trimmedHaystack := strings.TrimSpace(haystack)
+	lowerHaystack := strings.ToLower(haystack)
+	for _, raw := range secrets {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			continue
+		}
+		if len(s) >= 4 {
+			if strings.Contains(lowerHaystack, strings.ToLower(s)) {
+				return true
+			}
+			continue
+		}
+		// Short 1-3 char secrets (e.g. short OTP): match whole token/word so legitimate UUIDs
+		// or timestamps containing coincidental digits are not falsely flagged.
+		if strings.EqualFold(trimmedHaystack, s) {
 			return true
+		}
+		for _, tok := range strings.FieldsFunc(lowerHaystack, func(r rune) bool {
+			return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'))
+		}) {
+			if tok == strings.ToLower(s) {
+				return true
+			}
 		}
 	}
 	return false
+}
+
+func decodedJSONContainsSensitive(raw []byte, secrets []string) bool {
+	if len(secrets) == 0 {
+		return false
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	for {
+		tok, err := decoder.Token()
+		if err == io.EOF {
+			return false
+		}
+		if err != nil {
+			return true
+		}
+		switch v := tok.(type) {
+		case string:
+			if containsSensitiveText(v, secrets) {
+				return true
+			}
+		case json.Number:
+			if containsSensitiveText(v.String(), secrets) {
+				return true
+			}
+		}
+	}
+}
+
+func isValidTopLevelJSONKind(raw []byte, expectArray bool) bool {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return false
+	}
+	if expectArray {
+		return trimmed[0] == '['
+	}
+	return trimmed[0] == '{'
+}
+
+func isTenASCIIDigits(value string) bool {
+	if len(value) != 10 {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		if value[i] < '0' || value[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *Client) financeRequest(
@@ -40,6 +120,20 @@ func (c *Client) financeRequest(
 	query string,
 	body []byte,
 	sensitive []string,
+	expectedStatuses ...int,
+) (RawJSONResult, error) {
+	return c.financeRequestWithOptions(ctx, method, path, query, body, financeRequestOptions{
+		sensitive: sensitive,
+	}, expectedStatuses...)
+}
+
+func (c *Client) financeRequestWithOptions(
+	ctx context.Context,
+	method string,
+	path string,
+	query string,
+	body []byte,
+	opts financeRequestOptions,
 	expectedStatuses ...int,
 ) (RawJSONResult, error) {
 	var result RawJSONResult
@@ -68,7 +162,13 @@ func (c *Client) financeRequest(
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.http.Do(req)
+	httpClient := c.http
+	if opts.timeout > 0 {
+		cloned := *c.http
+		cloned.Timeout = opts.timeout
+		httpClient = &cloned
+	}
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		failure := &Failure{
 			Code:           "network_error",
@@ -82,7 +182,11 @@ func (c *Client) financeRequest(
 		return result, failure
 	}
 	defer resp.Body.Close()
-	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxFinanceResponseBytes+1))
+	limit := opts.maxBytes
+	if limit <= 0 {
+		limit = maxFinanceResponseBytes
+	}
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if readErr != nil {
 		failure := &Failure{
 			Code:           "network_error",
@@ -95,7 +199,7 @@ func (c *Client) financeRequest(
 		}
 		return result, failure
 	}
-	if len(raw) > maxFinanceResponseBytes {
+	if int64(len(raw)) > limit {
 		failure := &Failure{
 			Code:           "invalid_api_response",
 			Message:        "response exceeds size limit",
@@ -114,12 +218,13 @@ func (c *Client) financeRequest(
 		}
 	}
 	if !matched {
-		return result, c.parseFinanceFailure(method, resp, raw, sensitive)
+		return result, c.parseFinanceFailure(method, resp, raw, opts.sensitive)
 	}
 	mediaType, _, mediaErr := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if mediaErr != nil || !strings.EqualFold(mediaType, "application/json") ||
-		!json.Valid(raw) || !c.safeMutationResponse(json.RawMessage(raw)) ||
-		containsSensitiveValue(string(raw), sensitive) {
+		!json.Valid(raw) || !isValidTopLevelJSONKind(raw, opts.expectArray) ||
+		!c.safeMutationResponse(json.RawMessage(raw)) ||
+		decodedJSONContainsSensitive(raw, opts.sensitive) {
 		failure := &Failure{
 			Code:           "invalid_api_response",
 			Message:        "invalid JSON response",
@@ -131,6 +236,15 @@ func (c *Client) financeRequest(
 		return result, failure
 	}
 	return RawJSONResult{Raw: json.RawMessage(raw)}, nil
+}
+
+func violationPathContainsSensitive(path []any, secrets []string) bool {
+	for _, elem := range path {
+		if containsSensitiveText(fmt.Sprint(elem), secrets) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Client) parseFinanceFailure(method string, resp *http.Response, raw []byte, sensitive []string) error {
@@ -156,13 +270,21 @@ func (c *Client) parseFinanceFailure(method string, resp *http.Response, raw []b
 			failure.ViolationsTruncated = false
 		}
 	}
-	if containsSensitiveValue(failure.Message, sensitive) {
+	if containsSensitiveText(failure.Code, sensitive) {
+		failure.Code = "api_error"
+	}
+	if containsSensitiveText(failure.CorrelationID, sensitive) {
+		failure.CorrelationID = ""
+	}
+	if containsSensitiveText(failure.Message, sensitive) {
 		failure.Message = ""
 	}
 	if len(failure.Violations) > 0 {
 		filtered := failure.Violations[:0]
 		for _, v := range failure.Violations {
-			if !containsSensitiveValue(v.Message, sensitive) && !containsSensitiveValue(v.Code, sensitive) {
+			if !containsSensitiveText(v.Message, sensitive) &&
+				!containsSensitiveText(v.Code, sensitive) &&
+				!violationPathContainsSensitive(v.Path, sensitive) {
 				filtered = append(filtered, v)
 			}
 		}
@@ -200,8 +322,8 @@ func (c *Client) FinanceMeBankAccountsAdd(ctx context.Context, bankCode, account
 	if len(bankCode) < 2 || len(bankCode) > 20 {
 		return RawJSONResult{}, errors.New("--bank-code must be 2-20 characters")
 	}
-	if len(accountNumber) != 10 {
-		return RawJSONResult{}, errors.New("--account-number must be an exact 10-digit NUBAN")
+	if !isTenASCIIDigits(accountNumber) {
+		return RawJSONResult{}, errors.New("--account-number must be an exact 10-digit ASCII NUBAN")
 	}
 	encoded, err := marshalFinanceBody(map[string]any{
 		"bank_code":      bankCode,
@@ -211,7 +333,10 @@ func (c *Client) FinanceMeBankAccountsAdd(ctx context.Context, bankCode, account
 	if err != nil {
 		return RawJSONResult{}, err
 	}
-	return c.financeRequest(ctx, http.MethodPost, "/api/v1/finance/me/bank-accounts", "", encoded, []string{accountNumber}, http.StatusCreated)
+	return c.financeRequestWithOptions(ctx, http.MethodPost, "/api/v1/finance/me/bank-accounts", "", encoded, financeRequestOptions{
+		sensitive: []string{accountNumber},
+		timeout:   providerBackedFinanceTimeout,
+	}, http.StatusCreated)
 }
 
 func (c *Client) FinanceMeBankAccountsSetDefault(ctx context.Context, bankAccountID string) (RawJSONResult, error) {
@@ -269,7 +394,7 @@ func (c *Client) FinanceBindingConfigure(ctx context.Context, sourceInstanceID, 
 		return RawJSONResult{}, errors.New("SOURCE_INSTANCE_ID and BINDING_ID must be UUIDs")
 	}
 	unitCode = strings.TrimSpace(unitCode)
-	if unitCode == "" || len(unitCode) > 64 {
+	if unitCode == "" || utf8.RuneCountInString(unitCode) > 64 {
 		return RawJSONResult{}, errors.New("--unit-code must be 1-64 characters")
 	}
 	encoded, err := marshalFinanceBody(map[string]any{
@@ -349,7 +474,9 @@ func (c *Client) FinancePayoutBatchPreview(ctx context.Context, projectID, cutof
 		q.Set("cutoff_at", strings.TrimSpace(cutoffAt))
 	}
 	path := "/api/v1/finance/admin/projects/" + url.PathEscape(projectID) + "/payout-batches/preview"
-	return c.financeRequest(ctx, http.MethodGet, path, q.Encode(), nil, nil, http.StatusOK)
+	return c.financeRequestWithOptions(ctx, http.MethodGet, path, q.Encode(), nil, financeRequestOptions{
+		maxBytes: maxFinancePreviewResponseBytes,
+	}, http.StatusOK)
 }
 
 type FinancePayoutBatchReleaseInput struct {
@@ -375,10 +502,11 @@ func (c *Client) FinancePayoutBatchRelease(ctx context.Context, projectID string
 		payload["max_total_kobo"] = *in.MaxTotalKobo
 	}
 	if in.VerificationReference != nil {
-		if len(*in.VerificationReference) > 200 {
-			return RawJSONResult{}, errors.New("--verification-reference must be <= 200 characters")
+		ref := strings.TrimSpace(*in.VerificationReference)
+		if ref == "" || len(ref) > 128 {
+			return RawJSONResult{}, errors.New("--verification-reference must be 1-128 ASCII characters")
 		}
-		payload["verification_reference"] = *in.VerificationReference
+		payload["verification_reference"] = ref
 	}
 	if in.PriorPaymentChecked != nil {
 		payload["prior_payment_checked"] = *in.PriorPaymentChecked
@@ -537,7 +665,7 @@ func (c *Client) FinanceArrangementCreate(ctx context.Context, sourceInstanceID,
 		return RawJSONResult{}, errors.New("--instrument-type must be money or project_points")
 	}
 	unitCode := strings.TrimSpace(in.UnitCode)
-	if unitCode == "" || len(unitCode) > 64 {
+	if unitCode == "" || utf8.RuneCountInString(unitCode) > 64 {
 		return RawJSONResult{}, errors.New("--unit-code must be 1-64 characters")
 	}
 	if in.Mode != "money_ngn" && in.Mode != "points_credit" && in.Mode != "points_to_ngn" {
@@ -575,7 +703,7 @@ func (c *Client) FinanceRuleDraftCreate(ctx context.Context, sourceInstanceID, p
 		return RawJSONResult{}, errors.New("--instrument-type must be money or project_points")
 	}
 	unitCode = strings.TrimSpace(unitCode)
-	if unitCode == "" || len(unitCode) > 64 {
+	if unitCode == "" || utf8.RuneCountInString(unitCode) > 64 {
 		return RawJSONResult{}, errors.New("--unit-code must be 1-64 characters")
 	}
 	encoded, err := marshalFinanceBody(map[string]any{
@@ -656,7 +784,9 @@ func (c *Client) FinanceObligationsList(ctx context.Context, projectID, status s
 	if strings.TrimSpace(status) != "" {
 		q.Set("status", strings.TrimSpace(status))
 	}
-	return c.financeRequest(ctx, http.MethodGet, "/api/v1/finance/admin/obligations", q.Encode(), nil, nil, http.StatusOK)
+	return c.financeRequestWithOptions(ctx, http.MethodGet, "/api/v1/finance/admin/obligations", q.Encode(), nil, financeRequestOptions{
+		expectArray: true,
+	}, http.StatusOK)
 }
 
 func (c *Client) FinanceObligationGet(ctx context.Context, obligationID string) (RawJSONResult, error) {
@@ -762,5 +892,8 @@ func (c *Client) FinanceTransferSubmitOTP(ctx context.Context, attemptID string,
 		return RawJSONResult{}, err
 	}
 	path := "/api/v1/finance/admin/transfer-attempts/" + url.PathEscape(attemptID) + "/otp"
-	return c.financeRequest(ctx, http.MethodPost, path, "", encoded, []string{otp}, http.StatusOK)
+	return c.financeRequestWithOptions(ctx, http.MethodPost, path, "", encoded, financeRequestOptions{
+		sensitive: []string{otp},
+		timeout:   providerBackedFinanceTimeout,
+	}, http.StatusOK)
 }

@@ -463,6 +463,50 @@ func TestFinanceClientValidationAndMutationUncertainty(t *testing.T) {
 	if _, err := c.FinanceMeEarnings(ctx); err == nil {
 		t.Fatalf("expected invalid_api_response on text/html")
 	}
+
+	// 6. Non-ASCII-digit 10-char NUBAN and >128-char batch verification_reference rejected locally
+	if _, err := c.FinanceMeBankAccountsAdd(ctx, "058", "012345678A", true); err == nil {
+		t.Fatalf("expected error for non-digit NUBAN")
+	}
+	tooLongRef := strings.Repeat("a", 129)
+	if _, err := c.FinancePayoutBatchRelease(ctx, finProjectID, FinancePayoutBatchReleaseInput{
+		VerificationReference: &tooLongRef,
+	}); err == nil {
+		t.Fatalf("expected error for >128-char verification_reference")
+	}
+
+	// 7. 40 two-byte UTF-8 rune unit code (80 bytes, 40 runes <= 64) accepted
+	contentType = "application/json"
+	status = http.StatusOK
+	respBody = `{"ok":true}`
+	if _, err := c.FinanceBindingConfigure(ctx, finSourceID, finBindingID, strings.Repeat("é", 40), true, &rev); err != nil {
+		t.Fatalf("expected 40-rune unit_code to succeed, got %v", err)
+	}
+
+	// 8. 200 JSON null on object endpoint rejected with OutcomeUnknown=true on mutation
+	respBody = `null`
+	_, err = c.FinanceTransferSubmitOTP(ctx, finAttemptID, 1, "654321")
+	fail = err.(*Failure)
+	if !fail.OutcomeUnknown || fail.Code != "invalid_api_response" {
+		t.Fatalf("expected invalid_api_response + OutcomeUnknown on null OTP body, got %+v", fail)
+	}
+
+	// 9. JSON-escaped OTP in decoded success payload rejected with OutcomeUnknown=true
+	respBody = `{"echo":"\u0036\u0035\u0034\u0033\u0032\u0031"}`
+	_, err = c.FinanceTransferSubmitOTP(ctx, finAttemptID, 1, "654321")
+	fail = err.(*Failure)
+	if !fail.OutcomeUnknown || fail.Code != "invalid_api_response" {
+		t.Fatalf("expected decoded escaped OTP rejection, got %+v", fail)
+	}
+
+	// 10. Short 3-char OTP scrubbed from error message and violation path
+	status = http.StatusUnprocessableEntity
+	respBody = `{"error":{"code":"invalid_otp","message":"Invalid OTP 123","retryable":false,"correlation_id":"019b9ba2-4100-7000-8000-000000000999","violations":[{"path":["body","123"],"code":"bad","message":"rejected"}],"violations_truncated":false}}`
+	_, err = c.FinanceTransferSubmitOTP(ctx, finAttemptID, 1, "123")
+	fail = err.(*Failure)
+	if strings.Contains(fail.Message, "123") || len(fail.Violations) != 0 {
+		t.Fatalf("short OTP leaked into failure: %+v", fail)
+	}
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

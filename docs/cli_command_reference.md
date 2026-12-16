@@ -449,6 +449,8 @@ workstream contributions \
 
 ## `workstream finance`
 
+> **Output format note:** All `workstream finance ...` commands print validated JSON on success regardless of `-o, --output` (matching `workstream review` and `workstream operations review lifecycle`). Errors still honor `-o text|json`.
+
 ### `workstream finance me earnings`
 
 Show your accrued pending, in-flight, and paid NGN earnings
@@ -503,7 +505,7 @@ workstream finance me bank-accounts add \
 | Field | Kind | Requirement | Description |
 | --- | --- | --- | --- |
 | `--bank-code` | `string` | **Required** | Paystack bank code (from `workstream finance me banks`, 2–20 chars) |
-| `--account-number` | `string` | **Required** | Exact 10-digit NUBAN account number |
+| `--account-number` | `string` | **Required** | Exact 10-digit ASCII NUBAN account number *(avoid shell history/process-argument exposure on shared hosts)* |
 | `--set-as-default` | `bool` | Optional | Set this account as your default payout account (default `true`) |
 | `-o, --output` | `string` | Optional | Output format: `text` or `json` (default `text`) |
 
@@ -677,7 +679,7 @@ workstream finance payout-batches release \
 | `<PROJECT_ID>` | positional | **Required** | Project UUID |
 | `--cutoff-at` | `string` | Optional | ISO-8601 UTC cutoff timestamp |
 | `--max-total-kobo` | `int64` | Optional | Maximum batch total in kobo (`>= 1`) |
-| `--verification-reference` | `string` | Optional | Verification reference (<= 200 chars) |
+| `--verification-reference` | `string` | Optional* | Verification reference (`1`–`128` ASCII chars; **required** whenever the batch contains eligible obligations) |
 | `--prior-payment-checked` | `bool` | Optional | Confirm prior payment check completed (default `true`) |
 | `--prior-payment-result` | `string` | Optional | Prior payment check outcome (default `not_fulfilled`) |
 | `-o, --output` | `string` | Optional | Output format: `text` or `json` (default `text`) |
@@ -1030,22 +1032,23 @@ workstream finance obligations authorize \
 
 ### `workstream finance transfers submit-otp`
 
-Submit transient Paystack transfer OTP (original authorizer only)
+Submit transient Paystack transfer OTP (original authorizer only). Prefer `--otp-stdin` over literal `--otp` so the OTP is not saved in interactive shell history or process arguments.
 
 ```bash
-workstream finance transfers submit-otp \
+printf '%s\n' '<TRANSIENT_OTP>' | workstream finance transfers submit-otp \
   <ATTEMPT_ID> \
   --expected-attempt-revision <REVISION_INT> \
-  --otp <TRANSIENT_OTP> \
+  --otp-stdin \
   -o <text|json>
 ```
 
 | Field | Kind | Requirement | Description |
 | --- | --- | --- | --- |
 | `<ATTEMPT_ID>` | positional | **Required** | Transfer attempt UUID |
-| `--expected-attempt-revision` | `int64` | **Required** | Optimistic attempt revision (`>= 1`) |
-| `--otp` | `string` | **Required** | Transient OTP code (never persisted) |
-| `-o, --output` | `string` | Optional | Output format: `text` or `json` (default `text`) |
+| `--expected-attempt-revision` | `int64` | **Required** | Attempt revision (`>= 1`; server checks only that it is positive and does not compare against the stored attempt) |
+| `--otp-stdin` | `bool` | **One of `--otp-stdin` / `--otp`** | Read transient OTP code from stdin (**recommended** to avoid shell history and process-argument exposure) |
+| `--otp` | `string` | **One of `--otp-stdin` / `--otp`** | Transient OTP code (never persisted by Workstream; literal CLI arguments can still appear in shell history/process listings) |
+| `-o, --output` | `string` | Optional | Output format: `text` or `json` (finance commands emit JSON on success) |
 
 ## `workstream login`
 

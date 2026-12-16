@@ -3278,41 +3278,76 @@ class WorkstreamGateway:
             headers["Content-Type"] = "application/json"
 
         raw_bearer = bearer[7:].strip() if bearer.lower().startswith("bearer ") else bearer.strip()
+        otp_secret = str(arguments["otp"]).strip() if "otp" in arguments else ""
         sensitive_values = [
             s
             for s in (
                 raw_bearer,
-                str(arguments["otp"]).strip() if "otp" in arguments else "",
                 str(arguments["account_number"]).strip() if "account_number" in arguments else "",
                 str(arguments["recipient_code"]).strip() if "recipient_code" in arguments else "",
             )
             if len(s) >= 4
         ]
-        response_secrets = [
-            s
-            for s in (
-                raw_bearer,
-                str(arguments["otp"]).strip() if "otp" in arguments else "",
-            )
-            if len(s) >= 4
-        ]
+        if otp_secret:
+            sensitive_values.append(otp_secret)
+        response_secrets = [s for s in (raw_bearer,) if len(s) >= 4]
+        if otp_secret:
+            response_secrets.append(otp_secret)
 
-        def _contains_secret(text: str | None, secrets: list[str]) -> bool:
+        def _text_contains_secret(text: str | None, secrets: list[str]) -> bool:
             if not text or not secrets:
                 return False
             lower = text.lower()
-            return any(secret.lower() in lower for secret in secrets)
+            stripped = text.strip()
+            for secret in secrets:
+                if len(secret) >= 4:
+                    if secret.lower() in lower:
+                        return True
+                else:
+                    s_low = secret.lower()
+                    if stripped.lower() == s_low or s_low in re.split(r"[^a-z0-9]+", lower):
+                        return True
+            return False
+
+        def _json_contains_secret(obj: Any, secrets: list[str]) -> bool:
+            if not secrets or obj is None:
+                return False
+            if isinstance(obj, str):
+                return _text_contains_secret(obj, secrets)
+            if isinstance(obj, bool):
+                return False
+            if isinstance(obj, (int, float)):
+                return _text_contains_secret(str(obj), secrets)
+            if isinstance(obj, dict):
+                return any(
+                    _text_contains_secret(str(k), secrets) or _json_contains_secret(v, secrets)
+                    for k, v in obj.items()
+                )
+            if isinstance(obj, list):
+                return any(_json_contains_secret(item, secrets) for item in obj)
+            return _text_contains_secret(str(obj), secrets)
+
+        def _scrub_details(details: dict[str, Any] | None) -> dict[str, Any] | None:
+            if not details or not sensitive_values:
+                return details
+            cleaned = {
+                k: v
+                for k, v in details.items()
+                if not _text_contains_secret(str(k), sensitive_values)
+                and not _json_contains_secret(v, sensitive_values)
+            }
+            return cleaned or None
 
         def _scrub_failure(failure: SafeFailure) -> SafeFailure:
             message = (
-                None if _contains_secret(failure.message, sensitive_values) else failure.message
+                None
+                if _text_contains_secret(failure.message, sensitive_values)
+                else failure.message
             )
             violations = failure.violations
             if violations is not None:
                 violations = [
-                    v
-                    for v in violations
-                    if not _contains_secret(json.dumps(v, separators=(",", ":")), sensitive_values)
+                    v for v in violations if not _json_contains_secret(v, sensitive_values)
                 ]
             return SafeFailure(
                 failure.error,
@@ -3323,7 +3358,7 @@ class WorkstreamGateway:
                 correlation_id=failure.correlation_id,
                 violations=violations,
                 violations_truncated=failure.violations_truncated,
-                details=failure.details,
+                details=_scrub_details(failure.details),
             )
 
         try:
@@ -3371,8 +3406,8 @@ class WorkstreamGateway:
                                     correlation_id=resp_correlation_id,
                                 )
                             )
-                        body_text = body.decode("utf-8")
-                        if _contains_secret(body_text, response_secrets):
+                        payload = json.loads(body.decode("utf-8"))
+                        if _json_contains_secret(payload, response_secrets):
                             if method != "GET":
                                 return GatewayResult(
                                     failure=SafeFailure(
@@ -3389,7 +3424,6 @@ class WorkstreamGateway:
                                     correlation_id=resp_correlation_id,
                                 )
                             )
-                        payload = json.loads(body_text)
                         if wrap_list:
                             if not isinstance(payload, list):
                                 return GatewayResult(

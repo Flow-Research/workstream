@@ -2,6 +2,7 @@ package command
 
 import (
 	"io"
+	"strings"
 
 	"github.com/Flow-Research/workstream/cli/internal/api"
 	"github.com/spf13/cobra"
@@ -11,7 +12,7 @@ func addFinanceCommands(root *cobra.Command, client func() (*api.Client, error),
 	_ = output
 	finance := &cobra.Command{
 		Use:   "finance",
-		Short: "Contributor payout settings and Finance Authority administration",
+		Short: "Contributor payout settings and Finance Authority administration (JSON output)",
 	}
 
 	addFinanceMeCommands(finance, client, stdout)
@@ -391,7 +392,7 @@ func addFinanceExecutionAndBatchCommands(finance *cobra.Command, client func() (
 	}
 	releaseCmd.Flags().StringVar(&relCutoff, "cutoff-at", "", "Optional ISO-8601 UTC cutoff timestamp")
 	releaseCmd.Flags().Int64Var(&relMaxKobo, "max-total-kobo", 0, "Optional maximum batch total in kobo (>= 1)")
-	releaseCmd.Flags().StringVar(&relVerRef, "verification-reference", "", "Optional verification reference (<= 200 chars)")
+	releaseCmd.Flags().StringVar(&relVerRef, "verification-reference", "", "Verification reference (1-128 ASCII chars; required whenever the batch has eligible obligations)")
 	releaseCmd.Flags().BoolVar(&relPriorChecked, "prior-payment-checked", true, "Confirm prior payment check completed")
 	releaseCmd.Flags().StringVar(&relPriorRes, "prior-payment-result", "not_fulfilled", "Prior payment check outcome (1-64 chars)")
 	batches.AddCommand(releaseCmd)
@@ -864,27 +865,44 @@ func addFinanceObligationAndTransferCommands(finance *cobra.Command, client func
 
 	var otpRev int64
 	var otpValue string
+	var otpStdin bool
 	otpCmd := &cobra.Command{
 		Use:   "submit-otp ATTEMPT_ID",
 		Short: "Submit transient Paystack transfer OTP (original authorizer only)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := requireFlags(cmd, "expected-attempt-revision", "otp"); err != nil {
+			if err := requireFlags(cmd, "expected-attempt-revision"); err != nil {
 				return err
+			}
+			hasFlag := cmd.Flags().Changed("otp")
+			if hasFlag == otpStdin {
+				return commandError{"invalid_arguments", "provide exactly one of --otp-stdin (recommended) or --otp"}
+			}
+			code := otpValue
+			if otpStdin {
+				raw, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), 128))
+				if err != nil {
+					return commandError{"file_io_error", "failed reading OTP from stdin"}
+				}
+				code = strings.TrimSpace(string(raw))
+				if code == "" {
+					return commandError{"invalid_arguments", "OTP read from stdin must be nonblank"}
+				}
 			}
 			apiClient, err := client()
 			if err != nil {
 				return err
 			}
-			res, err := apiClient.FinanceTransferSubmitOTP(cmd.Context(), args[0], otpRev, otpValue)
+			res, err := apiClient.FinanceTransferSubmitOTP(cmd.Context(), args[0], otpRev, code)
 			if err != nil {
 				return err
 			}
 			return writeSafeJSON(stdout, res.Raw)
 		},
 	}
-	otpCmd.Flags().Int64Var(&otpRev, "expected-attempt-revision", 0, "Required optimistic transfer attempt revision (>= 1)")
-	otpCmd.Flags().StringVar(&otpValue, "otp", "", "Required transient OTP code (never persisted)")
+	otpCmd.Flags().Int64Var(&otpRev, "expected-attempt-revision", 0, "Attempt revision (>= 1). The server checks only that the value is positive and does not compare it with the stored attempt.")
+	otpCmd.Flags().StringVar(&otpValue, "otp", "", "Transient OTP code (never persisted by Workstream; prefer --otp-stdin to avoid shell history)")
+	otpCmd.Flags().BoolVar(&otpStdin, "otp-stdin", false, "Read transient OTP code from stdin (recommended to keep OTP out of shell history and process argv)")
 	transfers.AddCommand(otpCmd)
 	finance.AddCommand(transfers)
 }

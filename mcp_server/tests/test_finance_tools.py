@@ -709,6 +709,55 @@ async def test_finance_mutation_uncertainty_error_codes_and_secret_scrubbing() -
         assert bad_ct.is_error
         assert bad_ct.structured_content is not None
         assert bad_ct.structured_content["error"] == "invalid_api_response"
+
+        # 7. Short 3-char OTP scrubbed from 422 message & details while keeping safe detail
+        response_to_return = httpx.Response(
+            422,
+            json={
+                "error": {
+                    "code": "attempt_not_awaiting_otp",
+                    "message": "Invalid OTP 123",
+                    "retryable": False,
+                    "details": {
+                        "next_action": "Retry with OTP 123 or SUPER_SECRET_BEARER_12345",
+                        "status": "otp_required",
+                    },
+                }
+            },
+        )
+        short_otp_err = await finance.invoke(
+            gw,
+            "workstream_finance_transfer_otp_submit",
+            "Bearer SUPER_SECRET_BEARER_12345",
+            None,
+            {"attempt_id": ATTEMPT_ID, "expected_attempt_revision": 1, "otp": "123"},
+        )
+        assert short_otp_err.is_error
+        assert short_otp_err.structured_content is not None
+        dumped_short = json.dumps(short_otp_err.structured_content)
+        assert "123" not in dumped_short
+        assert "SUPER_SECRET_BEARER_12345" not in dumped_short
+        assert short_otp_err.structured_content.get("details") == {"status": "otp_required"}
+
+        # 8. JSON-escaped OTP in decoded 200 payload rejected as workstream_execution_uncertain
+        response_to_return = httpx.Response(
+            200,
+            headers={"content-type": "application/json"},
+            content=b'{"attempt_id":"'
+            + ATTEMPT_ID.encode()
+            + b'","echo":"\\u0036\\u0035\\u0034\\u0033\\u0032\\u0031"}',
+        )
+        escaped_otp = await finance.invoke(
+            gw,
+            "workstream_finance_transfer_otp_submit",
+            "Bearer tok",
+            None,
+            {"attempt_id": ATTEMPT_ID, "expected_attempt_revision": 1, "otp": "654321"},
+        )
+        assert escaped_otp.is_error
+        assert escaped_otp.structured_content is not None
+        assert escaped_otp.structured_content["error"] == "workstream_execution_uncertain"
+        assert "654321" not in json.dumps(escaped_otp.structured_content)
     finally:
         await client.aclose()
 

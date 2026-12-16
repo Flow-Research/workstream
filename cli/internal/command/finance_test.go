@@ -235,4 +235,15 @@ func TestFinanceCommandsFlagSerializationAndSafeOutput(t *testing.T) {
 	if val, ok := lastBody["expected_revision"]; !ok || val != nil {
 		t.Fatalf("expected explicit expected_revision=null, got %#v", lastBody)
 	}
+
+	// 5. Passing both --otp and --otp-stdin is rejected.
+	stdout.Reset()
+	stderr.Reset()
+	code = Run([]string{
+		"finance", "transfers", "submit-otp", cmdFinAttemptID,
+		"--expected-attempt-revision", "1", "--otp", "123456", "--otp-stdin",
+	}, &stdout, &stderr, env, "test")
+	if code != 2 {
+		t.Fatalf("expected exit 2 when both --otp and --otp-stdin provided, got %d", code)
+	}
 }

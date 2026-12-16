@@ -175,7 +175,15 @@ FINANCE_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
             "project_id": _UUID_SCHEMA,
             "cutoff_at": {"type": "string", "format": "date-time", "minLength": 1, "maxLength": 64},
             "max_total_kobo": {"type": "integer", "minimum": 1, "maximum": _INT64_MAX},
-            "verification_reference": {"type": "string", "minLength": 1, "maxLength": 200},
+            "verification_reference": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": (
+                    "Verification reference (1-128 ASCII chars; required whenever the batch "
+                    "contains eligible obligations)."
+                ),
+            },
             "prior_payment_checked": {"type": "boolean"},
             "prior_payment_result": {"type": "string", "minLength": 1, "maxLength": 64},
         },
