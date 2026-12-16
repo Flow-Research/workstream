@@ -15,7 +15,12 @@ from app.modules.authorization.domain.submission_intake import (
     parse_intake_binding,
 )
 from app.modules.authorization.catalogue import GUIDE_PROPOSAL_ACTION_IDS, POST_POLICY_ACTION_IDS
-from app.modules.authorization.domain.lifecycle import parse_lifecycle_prepare, lifecycle_matches
+from app.modules.authorization.domain.lifecycle import (
+    ReviewLifecyclePrepareDenialResourceContext,
+    lifecycle_denial_matches,
+    lifecycle_matches,
+    parse_lifecycle_prepare,
+)
 from app.modules.authorization.domain.fulfillment_evidence import (
     FULFILLMENT_EVIDENCE_ACTIONS, FulfillmentEvidenceResourceContext,
     fulfillment_evidence_action_matches,
@@ -735,6 +740,10 @@ class PreparedAuthorizationService:
             )
         ):
             raise PreparedAuthorizationHandleInvalid("invalid prepared authorization handle")
+        if type(final_resource_context) is ReviewLifecyclePrepareDenialResourceContext and not (
+            lifecycle_denial_matches(binding.lifecycle_command, final_resource_context)
+        ):
+            raise PreparedAuthorizationHandleInvalid("invalid prepared authorization handle")
         await self._authorization._complete_prepared_denial(
             self._consumer_token,
             action_id,
@@ -926,6 +935,9 @@ def _admin_prepared_scope(action_id, resource):
     if (
         action_id is ActionId.OPERATIONS_CHECKER_RETRY
         and type(resource) is CheckerRetryPrepareDenialResourceContext
+    ) or (
+        action_id is ActionId.REVIEW_LIFECYCLE_ACTIVATION_MANAGE
+        and type(resource) is ReviewLifecyclePrepareDenialResourceContext
     ):
         return PreparedAuthorityScope(kind=PreparedAuthorityScopeKind.SYSTEM)
     if action_id not in _ADMIN_MUTATIONS or not AuthorizationService._admin_resource_matches(

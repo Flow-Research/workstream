@@ -1,4 +1,4 @@
-"""Built-binary wire, response and one-shot boundaries for nine ART routes."""
+"""Built-binary wire, response and one-shot boundaries for eight ART routes."""
 
 import json
 
@@ -106,14 +106,6 @@ USAGE_ROW = {
     "cas_version": 1,
     "updated_at": STAMP,
 }
-READINESS = {
-    "backend": "local",
-    "provider_profile": None,
-    "configured": True,
-    "active": False,
-    "status": "not_active",
-    "prerequisites": {"namespace": True},
-}
 RETRY = {
     "recovery_attempt_id": RECOVERY,
     "source_verification_job_id": JOB,
@@ -146,7 +138,7 @@ def retry_args(*extra):
     )
 
 
-def test_exact_eight_read_routes_and_safe_text(cli):
+def test_exact_seven_read_routes_and_safe_text(cli):
     cases = (
         (
             ("bindings", "task", TASK),
@@ -183,7 +175,6 @@ def test_exact_eight_read_routes_and_safe_text(cli):
             {"items": [USAGE_ROW], "next_cursor": None},
             f"/api/v1/operator/artifacts/admission-usage?limit=50&project_id={PROJECT}&task_id={TASK}",
         ),
-        (("readiness",), READINESS, "/api/v1/operator/artifacts/readiness"),
     )
     with http_fixture() as (origin, response, requests):
         for index, (args, body, path) in enumerate(cases, start=1):
@@ -282,7 +273,6 @@ def test_all_read_successes_reject_selected_resource_substitution(cli):
             ("admission-usage", PROJECT),
             {"items": [USAGE_ROW | {"scope_id": ACTOR}], "next_cursor": None},
         ),
-        (("readiness",), READINESS | {"provider_object_ref": "s3://private"}),
     )
     with http_fixture() as (origin, response, requests):
         for args, body in cases:
@@ -317,11 +307,7 @@ def test_pages_and_objects_reject_truncation_null_numeric_and_reflection(cli):
             assert_failure(
                 invoke(cli, origin, "verification-job", JOB), "invalid_api_response"
             )
-        response["body"] = json.dumps(
-            READINESS | {"prerequisites": {"namespace": None}}
-        ).encode()
-        assert_failure(invoke(cli, origin, "readiness"), "invalid_api_response")
-        assert len(requests) == len(bad_pages) + len(bad_jobs) + 1
+        assert len(requests) == len(bad_pages) + len(bad_jobs)
 
 
 def test_invalid_inputs_never_send_or_infer_authority(cli):

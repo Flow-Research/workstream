@@ -343,7 +343,17 @@ def _check_openapi_batches_and_models(ns: dict) -> None:
         operation = schema["paths"][path][method.lower()]
         assert operation["x-workstream-action-id"] == action
         assert operation["security"]
-    assert len(route_inventory) == 179
+    review_lifecycle_routes = {
+        "GET /api/v1/operations/review-lifecycle",
+        "POST /api/v1/operations/review-lifecycle/transition",
+    }
+    for route in review_lifecycle_routes:
+        assert route in protected_inventory
+        method, path = route.split(" ", 1)
+        operation = schema["paths"][path][method.lower()]
+        assert operation["x-workstream-action-id"] == "review.lifecycle.activation.manage"
+        assert operation["security"]
+    assert len(route_inventory) == 181
     contributor_journey_routes = {
         "GET /api/v1/actors/me/assignments/{assignment_id}",
         "GET /api/v1/projects/{project_id}/contributor-guide",
@@ -366,14 +376,15 @@ def _check_openapi_batches_and_models(ns: dict) -> None:
     excluded = (
         proposal_routes | post_policy_routes | queue_routes | new_manager_reads | guide_read
         | set(contribution_reads) | set(public_entry_actions) | set(registry_actions)
-        | set(recovery_actions) | set(model_actions) | contributor_journey_routes
+        | set(recovery_actions) | set(model_actions) | review_lifecycle_routes
+        | contributor_journey_routes
     )
     retained_routes = sorted(set(route_inventory) - excluded)
     retained_protected = sorted(set(protected_inventory) - excluded)
     assert sha256("\n".join(retained_routes).encode()).hexdigest() == (
         "accb5b5b91805552861c5316ab9be81515cef8c892a9e8a5a49d5f223bd69b6a"
     )
-    assert len(protected_inventory) == 176
+    assert len(protected_inventory) == 178
     ns.update(batch_actions=batch_actions, model_actions=model_actions, revision_repair=revision_repair, retained_protected=retained_protected)
 
 
@@ -572,6 +583,8 @@ def _expected_actions_part2(_ns: dict) -> dict:
         "GET /api/v1/tasks/{task_id}/review-chain": "review.chain.read",
         "GET /api/v1/admin/projects/{project_id}/reviews/queue": "review.queue.inspect",
         "POST /api/v1/admin/reviews/leases/{lease_id}/force-release": "review.lease.force_release",
+        "GET /api/v1/operations/review-lifecycle": "review.lifecycle.activation.manage",
+        "POST /api/v1/operations/review-lifecycle/transition": "review.lifecycle.activation.manage",
         "GET /api/v1/compensation/awards/{award_id}/finance-evidence": "compensation.fulfillment.source.read",
         "GET /api/v1/compensation/awards/{award_id}/fulfillment-reports/{external_event_id}": "compensation.fulfillment.source.read",
         "POST /api/v1/compensation/awards/{award_id}/fulfillment-exceptions": "compensation.fulfillment.exception.report",

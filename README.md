@@ -104,26 +104,29 @@ See the [Glossary](docs/glossary.md) for all Workstream terms.
 ## Current v0.1 status
 
 Workstream is developing its unreleased **v0.1**. Core backend, execution, CLI,
-and MCP capabilities are merged on `main` (`179` FastAPI routes, `18` squashed
-Alembic migrations, `133` Go CLI commands, `132` MCP tools).
+and MCP capabilities are merged on `main` (`181` FastAPI routes, `18` squashed
+Alembic migrations, `134` Go CLI commands, `134` MCP tools).
 
 **Built and proven end-to-end on hosted AWS:**
 
 - External Flow Identity OIDC verification, actor profiles, independent
   `submitter`/`reviewer` project grants, and scoped system roles.
 - Project creation, guide upload authorizations, consolidated `/setup`
-  (`manager_authored`; hosted live-AI `assistant` setup remains a release gate),
-  separate human PRE/POST image selection (`min=1, max=1`), policy locking, and
-  runner-cache/`requirement_id` validation.
+  (`manager_authored` AND live-AI `assistant` — proven `2026-12-15` on hosted
+  AWS with 4 metered OpenRouter `openai/gpt-5.6-luna` calls via
+  `workstream-model-proxy-1`), separate human PRE/POST image selection
+  (`min=1, max=1`), policy locking, and runner-cache/`requirement_id`
+  validation.
 - Single and JSON bulk task creation, unified `publish`, immediate `claim`
   (`ready -> in_progress`), voluntary `skip`, and `assignment_id`-scoped status
   reads.
 - Single-request raw-ZIP submission (API/CLI) and 500 MiB single-use Workstream
   upload authorizations (`POST /api/v1/tasks/{task_id}/submission-upload-authorizations`
   returning an upload token for `POST /api/v1/tasks/{task_id}/submissions`, with
-  Workstream owning storage), Smol microVM PRE/POST execution, OpenRouter model
-  proxy POST evaluation, and Operator failure retry / uncertain-delivery
-  reconciliation.
+  Workstream owning storage), 3-node KVM Smol microVM PRE/POST runner pool
+  (balanced rendezvous placement + live 1-node outage failover proven
+  `2026-12-15` on hosted AWS), OpenRouter model proxy POST evaluation, and
+  Operator failure retry / uncertain-delivery reconciliation.
 - **Both `ReviewPolicy` branches live and proven on hosted AWS:**
   `human_review_required=false` automatic acceptance AND
   `human_review_required=true` full human review (queue leasing, packet
@@ -156,11 +159,10 @@ Alembic migrations, `133` Go CLI commands, `132` MCP tools).
 MCP Server; web frontend is deferred beyond v0.1):**
 
 - Live-mode Paystack payout qualification and Finance CLI/MCP exposure.
-- Public Operator API for `joint_lifecycle_release_control` (`#580`).
+- Hosted GHCR rollout of the merged `#580` public Operator
+  `joint_lifecycle_release_control` API, CLI, and MCP tools.
 - Independent human approval and public GitHub Releases binary publication for
   the Go CLI (`#562`).
-- Hosted qualification of live-AI `mode: "assistant"` guide setup and
-  multi-node runner scaling.
 
 See [v0.1 Roadmap And Capability Status](docs/roadmap_status.md) for the
 complete capability scoreboard and release gates.
@@ -214,7 +216,7 @@ You need Git, Docker Engine, and Docker Compose v2.
 
 ## CLI and MCP clients
 
-- **Go CLI (`cli/`):** `133` commands covering project setup, tasks, ZIP
+- **Go CLI (`cli/`):** `134` commands covering project setup, tasks, ZIP
   submissions, human review, contribution exports, audit reads, operator
   diagnostics, and an opt-in interactive terminal workbench (`workstream tui`).
   Supports `WORKSTREAM_TOKEN`, browser login (`workstream login`), and headless
@@ -227,7 +229,7 @@ You need Git, Docker Engine, and Docker Compose v2.
     and Apple Silicon via GitHub Releases (public distribution requires
     independent release approval; see `#562`).
 - **MCP Server (`mcp_server/`):** Authenticated Model Context Protocol adapter
-  exposing `132` tools across 16 modules with client-safe flattened input
+  exposing `134` tools across 16 modules with client-safe flattened input
   schemas, enriched validation errors, 500 MiB single-use Workstream upload
   authorizations for ZIP submissions, and full human-review tool coverage.
   - See [MCP Server Guide](mcp_server/README.md).
@@ -238,7 +240,7 @@ You need Git, Docker Engine, and Docker Compose v2.
 |---|---|
 | `backend/` | Workstream API (FastAPI, SQLAlchemy 2.x async, Alembic, Pydantic) and Celery workers. |
 | `cli/` | Go command-line client and interactive `workstream tui`. |
-| `mcp_server/` | Authenticated MCP adapter (`132` tools) for AI agent clients. |
+| `mcp_server/` | Authenticated MCP adapter (`134` tools) for AI agent clients. |
 | `external_checkers/` | Rust checker runner service (Smol microVM engine) and checker SDK. |
 | `contracts/` | Shared JSON/API data contracts. |
 | `packages/` | Shared typed `ExternalServiceAdapter` contracts used by backend and MCP. |

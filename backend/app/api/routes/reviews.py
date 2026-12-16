@@ -14,16 +14,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.reviews import (
     human_review_service,
     open_review_packet_member_stream,
+    read_joint_lifecycle_status,
     review_chain_reader,
     review_decision_service,
     review_packet_stream_errors,
+    transition_joint_lifecycle,
 )
 from app.api.deps.api_controls import (
     enforce_admin_mutation_rate_limit,
     enforce_authorization_read_rate_limit,
 )
 from app.api.deps.auth import bearer_scheme, get_application_auth_verifier, unauthorized
-from app.api.deps.authorization import resolve_authorization_actor
+from app.api.deps.authorization import (
+    _authorization_context,
+    get_authorization_actor,
+    resolve_authorization_actor,
+)
 from app.api.deps.rate_controls import get_rate_control_service
 from app.core.api_controls import (
     ApiErrorResponse,
@@ -33,7 +39,7 @@ from app.core.api_controls import (
 )
 from app.core.config import get_settings
 from app.core.identifiers import new_record_id
-from app.db.session import get_session_factory
+from app.db.session import get_db_session, get_session_factory
 from app.interfaces.auth import AuthVerificationError, AuthVerificationUnavailableError, AuthVerifier
 from app.modules.reviews.api.public import (
     AdminReviewQueuePage,
@@ -48,6 +54,9 @@ from app.modules.reviews.api.public import (
     ReviewDecisionRequestBody,
     ReviewDomainError,
     ReviewLeaseReceipt,
+    ReviewLifecycleStatusResponse,
+    ReviewLifecycleTransitionRequest,
+    ReviewLifecycleTransitionResponse,
     ReviewReleaseRequest,
 )
 
@@ -796,4 +805,66 @@ async def force_release_review_lease(
             )
     except ReviewDomainError as exc:
         _raise_http(exc)
+    return receipt
+
+
+@router.get(
+    "/operations/review-lifecycle",
+    response_model=ReviewLifecycleStatusResponse,
+    responses=_ERRORS,
+    dependencies=[Depends(enforce_authorization_read_rate_limit)],
+    openapi_extra={"x-workstream-action-id": "review.lifecycle.activation.manage"},
+)
+async def get_review_lifecycle_status(
+    request: Request,
+    resolved: Annotated[object, Depends(get_authorization_actor)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+):
+    """Read current joint review lifecycle release-control phase and generation."""
+    req_id, corr_id = (UUID(v) for v in request_ids(request))
+    context = _authorization_context(resolved, req_id, corr_id)
+    await session.rollback()
+    try:
+        return await read_joint_lifecycle_status(
+            session,
+            context=context,
+            correlation_id=corr_id,
+        )
+    except ReviewDomainError as exc:
+        _raise_http(exc)
+
+
+@router.post(
+    "/operations/review-lifecycle/transition",
+    response_model=ReviewLifecycleTransitionResponse,
+    status_code=201,
+    responses={**_ERRORS, 200: {"model": ReviewLifecycleTransitionResponse}},
+    dependencies=[Depends(enforce_admin_mutation_rate_limit)],
+    openapi_extra={"x-workstream-action-id": "review.lifecycle.activation.manage"},
+)
+async def transition_review_lifecycle(
+    request: Request,
+    response: Response,
+    body: ReviewLifecycleTransitionRequest,
+    idempotency_key: Annotated[UUID, Depends(require_idempotency_key)],
+    resolved: Annotated[object, Depends(get_authorization_actor)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+):
+    """Transition the joint review lifecycle controller under system Operator AUTH."""
+    req_id, _ = (UUID(v) for v in request_ids(request))
+    context = _authorization_context(resolved, req_id, idempotency_key)
+    await session.rollback()
+    try:
+        receipt, replayed = await transition_joint_lifecycle(
+            session,
+            context=context,
+            operation_id=idempotency_key,
+            expected_generation=body.expected_generation,
+            current_phase=body.current_phase,
+            target_phase=body.target_phase,
+            reason=body.reason,
+        )
+    except ReviewDomainError as exc:
+        _raise_http(exc)
+    response.status_code = 200 if replayed else 201
     return receipt

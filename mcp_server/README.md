@@ -1,6 +1,6 @@
 # Workstream MCP Adapter
 
-An independently installed adapter exposing 132 tools across 16 modules under
+An independently installed adapter exposing 134 tools across 16 modules under
 the caller's authority, with client-safe flattened JSON input schemas (zero
 top-level `oneOf`/`allOf`/`if`/`then`/`else`/`not` combinators) and enriched
 non-echoing validation errors.
@@ -73,9 +73,10 @@ non-echoing validation errors.
   contributor and manager task context, claim, voluntary skip
   (`workstream_task_skip`), guide-document reads, submission acceptance, and
   immutable history.
-- Eight human-review tools cover queue claiming, lease release, decline
-  preferences, bounded review context, `206` ranged packet reads, decisions, and
-  task review chains.
+- Ten human-review and operator review-lifecycle tools cover queue claiming,
+  lease release, decline preferences, bounded review context, `206` ranged
+  packet reads, decisions, task review chains, and system-Operator
+  `joint_lifecycle_release_control` inspection and transitions.
 - Twenty-two project, task-management (including draft edit with `If-Match`/ETag
   and single/batch publish), inline JSON task-batch import, audit, service-actor
   and model operations complete the current public product catalogue. Task-import
@@ -338,10 +339,11 @@ records actual SDK calls with Rust-issued login tokens, CLI cross-client checks
 and restart behavior. It does not establish all-tool live coverage or native
 connector/OAuth support.
 
-### Human Review Tools
+### Human Review & Review-Lifecycle Tools
 
-The MCP server exposes 8 human-review tools over the public `/api/v1/reviews/*`
-and `/api/v1/tasks/{task_id}/review-chain` endpoints:
+The MCP server exposes 10 human-review and operator review-lifecycle tools over
+the public `/api/v1/reviews/*`, `/api/v1/tasks/{task_id}/review-chain`, and
+`/api/v1/operations/review-lifecycle*` endpoints:
 
 - `workstream_review_current`
 - `workstream_review_claim`
@@ -351,3 +353,5 @@ and `/api/v1/tasks/{task_id}/review-chain` endpoints:
 - `workstream_review_decide`
 - `workstream_review_chain`
 - `workstream_review_packet_read` (bounded single-range HTTP `206` reads up to 1 MiB per call, returning base64 bytes and verifying `X-Workstream-Review-Packet-Id`)
+- `workstream_operations_review_lifecycle_get` (system-Operator inspection of `joint_lifecycle_release_control` phase, generation, and allowed transitions)
+- `workstream_operations_review_lifecycle_transition` (system-Operator transition of `joint_lifecycle_release_control` under `review.lifecycle.activation.manage` with `idempotency_key`)

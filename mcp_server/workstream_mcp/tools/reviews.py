@@ -163,6 +163,59 @@ REVIEW_INPUT_SCHEMAS: dict[str, dict[str, Any]] = {
             },
         },
     },
+    "operations_review_lifecycle_get": {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {},
+    },
+    "operations_review_lifecycle_transition": {
+        "type": "object",
+        "additionalProperties": False,
+        "required": [
+            "idempotency_key",
+            "expected_generation",
+            "current_phase",
+            "target_phase",
+            "reason",
+        ],
+        "properties": {
+            "idempotency_key": {
+                **_UUID_SCHEMA,
+                "description": (
+                    "Caller-owned UUID for exact replay; reuse with identical arguments only."
+                ),
+            },
+            "expected_generation": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9_223_372_036_854_775_806,
+                "description": (
+                    "Observed generation from workstream_operations_review_lifecycle_get."
+                ),
+            },
+            "current_phase": {
+                "type": "string",
+                "enum": ["disabled", "shadow", "live", "draining"],
+                "description": (
+                    "Observed controller phase from workstream_operations_review_lifecycle_get."
+                ),
+            },
+            "target_phase": {
+                "type": "string",
+                "enum": ["disabled", "shadow", "live", "draining"],
+                "description": (
+                    "Next allowed phase from allowed_next_phases "
+                    "(disabled->shadow, shadow->live|disabled, live->draining, draining->disabled)."
+                ),
+            },
+            "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "description": "Nonblank system-Operator reason recorded in AUTH audit evidence.",
+            },
+        },
+    },
 }
 
 _DESCRIPTIONS = {
@@ -190,11 +243,26 @@ _DESCRIPTIONS = {
         "(member_kind='submission', omit ingest_id) or guide document (member_kind='guide_item', "
         "provide ingest_id from workstream_review_context) as base64 bytes."
     ),
+    "operations_review_lifecycle_get": (
+        "Inspect the current joint review lifecycle release-control phase, generation, "
+        "fulfillment source binding, and allowed next phases (requires system-scoped Operator)."
+    ),
+    "operations_review_lifecycle_transition": (
+        "Transition the joint review lifecycle release controller under system-scoped Operator "
+        "authority (requires observed expected_generation, current_phase, target_phase, reason, "
+        "and caller-owned idempotency_key)."
+    ),
 }
 
 TOOL_NAMES = tuple(f"workstream_{name}" for name in _DESCRIPTIONS)
 _MUTATIONS = frozenset(
-    {"review_claim", "review_release", "review_decline_preference", "review_decide"}
+    {
+        "review_claim",
+        "review_release",
+        "review_decline_preference",
+        "review_decide",
+        "operations_review_lifecycle_transition",
+    }
 )
 _INPUT_VALIDATORS = {
     name: Draft202012Validator(schema, format_checker=FormatChecker())
@@ -236,6 +304,26 @@ async def invoke(
         _INPUT_VALIDATORS[name].validate(arguments)
     except ValidationError as exc:
         return validation_failure(exc)
+
+    if name == "operations_review_lifecycle_transition":
+        if arguments["current_phase"] == arguments["target_phase"]:
+            return field_validation_failure(
+                ["target_phase"],
+                "invalid",
+                "target_phase must differ from current_phase.",
+            )
+        if not arguments["reason"].strip():
+            return field_validation_failure(
+                ["reason"],
+                "nonblank",
+                "reason must be nonblank.",
+            )
+        if arguments["expected_generation"] == 0 and arguments["current_phase"] != "disabled":
+            return field_validation_failure(
+                ["current_phase"],
+                "invalid",
+                "generation zero must have current_phase='disabled'.",
+            )
 
     if name == "review_packet_read":
         if arguments["member_kind"] == "guide_item" and "ingest_id" not in arguments:

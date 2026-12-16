@@ -1,6 +1,6 @@
 # Workstream CLI
 
-An independent Go client (`133` commands) for Workstream's public REST API, for
+An independent Go client (`134` commands) for Workstream's public REST API, for
 humans and agents using the terminal. For the complete command-by-command flag
 and `--input` JSON payload reference, see
 [CLI Command Reference](../docs/cli_command_reference.md). It provides human
@@ -253,7 +253,7 @@ the [terminal presentation contract](../docs/design/cli-terminal-experience.md).
 | `workstream operations artifact audit-events RESOURCE_TYPE RESOURCE_ID` | `GET /api/v1/operator/artifacts/audit-events` |
 | `workstream operations artifact admission-usage PROJECT_ID` | `GET /api/v1/operator/artifacts/admission-usage` |
 | `workstream operations artifact retry JOB_ID` (explicit scope, reason, key and CAS) | `POST /api/v1/operator/artifacts/verification-jobs/JOB_ID/retry` |
-| `workstream review ...` (`9` commands) and `workstream operations review ...` (`2` commands) | Live human review queue, leasing, packet reads, decisions, chain, and Operator force-release (see [CLI Command Reference](../docs/cli_command_reference.md)) |
+| `workstream review ...` (`9` commands) and `workstream operations review ...` (`4` commands) | Live human review queue, leasing, packet reads, decisions, chain, Operator force-release, and `joint_lifecycle_release_control` status/transition (see [CLI Command Reference](../docs/cli_command_reference.md)) |
 
 Workstream verifies the caller's Flow bearer and owns identity resolution,
 authorization and lifecycle decisions. Reading a profile can admit a first-time
@@ -2286,7 +2286,9 @@ workstream review chain TASK_ID [--limit 20] [--cursor CURSOR]
 ```
 
 Operators can inspect and force-release active leases via
-`workstream operations review queue PROJECT_ID` and
-`workstream operations review force-release LEASE_ID --reason "..." --idempotency-key UUID`.
+`workstream operations review queue PROJECT_ID`,
+`workstream operations review force-release LEASE_ID --reason "..." --idempotency-key UUID`,
+`workstream operations review lifecycle status`, and
+`workstream operations review lifecycle transition --expected-generation N --current-phase ... --target-phase ... --reason "..." --idempotency-key UUID`.
 Contributors resubmitting after a human `needs_revision` decision may attach
 structured finding responses via `workstream task submit --finding-responses-file responses.json`.

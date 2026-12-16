@@ -1,6 +1,6 @@
 # Workstream CLI Complete Command & Payload Reference
 
-Generated directly from the `workstream` CLI binary (`133` commands) and validated against `cli/internal/api/` request schemas.
+Generated directly from the `workstream` CLI binary (`134` commands) and validated against `cli/internal/api/` request schemas.
 
 ## Conventions & Global Flags
 
@@ -20,7 +20,7 @@ Generated directly from the `workstream` CLI binary (`133` commands) and validat
 - [`workstream login`](#workstream-login) (1 command)
 - [`workstream logout`](#workstream-logout) (1 command)
 - [`workstream me`](#workstream-me) (4 commands)
-- [`workstream operations`](#workstream-operations) (19 commands)
+- [`workstream operations`](#workstream-operations) (20 commands)
 - [`workstream profile`](#workstream-profile) (1 command)
 - [`workstream project`](#workstream-project) (66 commands)
 - [`workstream review`](#workstream-review) (9 commands)
@@ -633,15 +633,6 @@ workstream operations artifact bindings \
 | `--limit` | `int` | Optional | Page size (1–100; keep unchanged when continuing) (default 50) |
 | `-o, --output` | `string` | Optional | Output format: `text` or `json` (default `text`) |
 
-### `workstream operations artifact readiness`
-
-Inspect provider-neutral artifact readiness status only
-
-```bash
-workstream operations artifact readiness \
-  -o <text|json>
-```
-
 ### `workstream operations artifact receipts`
 
 List bounded put, observation and verification receipts
@@ -923,6 +914,42 @@ workstream operations review force-release \
 | `<LEASE_ID>` | positional | Required | Positional argument `LEASE_ID` |
 | `--idempotency-key` | `string` | **Required** | Required caller-owned UUID |
 | `--reason` | `string` | **Required** | Required operational reason |
+| `-o, --output` | `string` | Optional | Output format: `text` or `json` (default `text`) |
+
+### `workstream operations review lifecycle status`
+
+Read current joint review lifecycle phase, generation, and allowed transitions
+
+```bash
+workstream operations review lifecycle status \
+  -o <text|json>
+```
+
+| Field | Kind | Requirement | Description |
+| --- | --- | --- | --- |
+| `-o, --output` | `string` | Optional | Output format: `text` or `json` (default `text`) |
+
+### `workstream operations review lifecycle transition`
+
+Transition the joint review lifecycle controller under system Operator authority
+
+```bash
+workstream operations review lifecycle transition \
+  --expected-generation <GENERATION_INT> \
+  --current-phase <disabled|shadow|live|draining> \
+  --target-phase <disabled|shadow|live|draining> \
+  --reason <REASON> \
+  --idempotency-key <IDEMPOTENCY_KEY_UUID> \
+  -o <text|json>
+```
+
+| Field | Kind | Requirement | Description |
+| --- | --- | --- | --- |
+| `--expected-generation` | `int64` | **Required** | Required observed controller generation (`>= 0`) |
+| `--current-phase` | `string` | **Required** | Required observed phase: `disabled`, `shadow`, `live`, or `draining` |
+| `--target-phase` | `string` | **Required** | Required target phase: `disabled`, `shadow`, `live`, or `draining` |
+| `--reason` | `string` | **Required** | Required nonblank operational reason |
+| `--idempotency-key` | `string` | **Required** | Required caller-owned UUID for unchanged replay |
 | `-o, --output` | `string` | Optional | Output format: `text` or `json` (default `text`) |
 
 ### `workstream operations review queue`

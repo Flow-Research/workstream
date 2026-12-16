@@ -576,6 +576,36 @@ def lifecycle_transition_authorization(session: AsyncSession, context):
     return LifecycleAuthorizationAdapter(session, context)
 
 
+def authorization_boundary_errors():
+    """Return typed AUTH denial and unavailability exception tuples."""
+    from app.modules.authorization.api import (
+        AuthorizationDenied as BoundaryAuthorizationDenied,
+        AuthorizationUnavailable as BoundaryAuthorizationUnavailable,
+        PreparedAuthorizationInvalid as BoundaryPreparedAuthorizationInvalid,
+    )
+    from app.modules.authorization.domain.audit import (
+        AuthorizationDenied as DomainAuthorizationDenied,
+        AuthorizationEvidenceUnavailable,
+    )
+    from app.modules.authorization.runtime import (
+        PreparedAuthorizationHandleInvalid,
+        PreparedAuthorizationUnsupported,
+    )
+
+    denied = (
+        BoundaryAuthorizationDenied,
+        BoundaryPreparedAuthorizationInvalid,
+        DomainAuthorizationDenied,
+        PreparedAuthorizationHandleInvalid,
+        PreparedAuthorizationUnsupported,
+    )
+    unavailable = (
+        BoundaryAuthorizationUnavailable,
+        AuthorizationEvidenceUnavailable,
+    )
+    return denied, unavailable
+
+
 def _routing_resource(
     source,
     claim,

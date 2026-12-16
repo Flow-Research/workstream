@@ -112,3 +112,171 @@ def review_packet_stream_errors():
     from app.adapters.artifacts import review_packet_stream_errors as _errors
 
     return _errors()
+
+
+async def read_joint_lifecycle_status(session, *, context, correlation_id):
+    """Authorize system-Operator read with AUTH audit evidence and return controller status."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.adapters.auth import (
+        authorization_boundary_errors,
+        lifecycle_transition_authorization,
+    )
+    from app.modules.reviews.api.lifecycle import JointLifecycleUnavailable
+    from app.modules.reviews.api.public import ReviewDomainError
+    from app.modules.reviews.lifecycle.service import read_lifecycle_status
+
+    auth_denied_errors, auth_unavailable_errors = authorization_boundary_errors()
+    authority = lifecycle_transition_authorization(session, context)
+    try:
+        async with session.begin():
+            try:
+                await authority.authorize_status_read(correlation_id)
+            except auth_denied_errors as exc:
+                await session.commit()
+                raise ReviewDomainError(
+                    "forbidden",
+                    "Active system-scoped Operator authority is required.",
+                    status_code=403,
+                ) from exc
+            return await read_lifecycle_status(session)
+    except auth_unavailable_errors as exc:
+        raise ReviewDomainError(
+            "auth_unavailable",
+            "Authorization service is temporarily unavailable.",
+            status_code=503,
+            retryable=True,
+        ) from exc
+    except JointLifecycleUnavailable as exc:
+        raise ReviewDomainError(
+            "lifecycle_unavailable",
+            "Joint lifecycle release control is unavailable.",
+            status_code=503,
+            retryable=True,
+        ) from exc
+    except SQLAlchemyError as exc:
+        raise ReviewDomainError(
+            "lifecycle_unavailable",
+            "Joint lifecycle release control is unavailable.",
+            status_code=503,
+            retryable=True,
+        ) from exc
+    finally:
+        if session.in_transaction():
+            await session.rollback()
+
+
+async def transition_joint_lifecycle(
+    session,
+    *,
+    context,
+    operation_id,
+    expected_generation: int,
+    current_phase: str,
+    target_phase: str,
+    reason: str,
+):
+    """Execute or replay one system-Operator transition through JointLifecycleController."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.adapters.auth import (
+        authorization_boundary_errors,
+        lifecycle_transition_authorization,
+    )
+    from app.adapters.compensation import compensation_fulfillment_readiness
+    from app.modules.reviews.api.lifecycle import (
+        JointLifecyclePhase,
+        JointLifecycleUnavailable,
+    )
+    from app.modules.reviews.api.public import (
+        ReviewDomainError,
+        ReviewLifecycleTransitionResponse,
+    )
+    from app.modules.reviews.lifecycle.service import JointLifecycleController
+
+    auth_denied_errors, auth_unavailable_errors = authorization_boundary_errors()
+    authority = lifecycle_transition_authorization(session, context)
+    controller = JointLifecycleController(
+        session,
+        authorization=authority,
+        source_readiness=compensation_fulfillment_readiness(session),
+    )
+    captured = []
+    try:
+        async with session.begin():
+            receipt, previous_phase, replayed = await controller.transition_public(
+                actor_profile_id=context.actor_profile_id,
+                identity_link_id=context.identity_link_id,
+                operation_id=operation_id,
+                expected_generation=expected_generation,
+                current_phase=JointLifecyclePhase(current_phase),
+                target_phase=JointLifecyclePhase(target_phase),
+                reason=reason,
+                on_command=captured.append,
+            )
+    except auth_denied_errors as exc:
+        if captured:
+            try:
+                async with session.begin():
+                    await authority.record_transition_denial(captured[0], exc)
+            except (*auth_unavailable_errors, SQLAlchemyError) as evidence_error:
+                raise ReviewDomainError(
+                    "auth_unavailable",
+                    "Authorization service is temporarily unavailable.",
+                    status_code=503,
+                    retryable=True,
+                ) from evidence_error
+        raise ReviewDomainError(
+            "forbidden",
+            "Active system-scoped Operator authority is required.",
+            status_code=403,
+        ) from exc
+    except auth_unavailable_errors as exc:
+        raise ReviewDomainError(
+            "auth_unavailable",
+            "Authorization service is temporarily unavailable.",
+            status_code=503,
+            retryable=True,
+        ) from exc
+    except JointLifecycleUnavailable as exc:
+        message = str(exc)
+        if "controller missing" in message:
+            raise ReviewDomainError(
+                "lifecycle_unavailable",
+                "Joint lifecycle release control is unavailable.",
+                status_code=503,
+                retryable=True,
+            ) from exc
+        code = (
+            "lifecycle_transition_conflict"
+            if "conflicts" in message
+            else "lifecycle_transition_unavailable"
+        )
+        raise ReviewDomainError(code, message, status_code=409) from exc
+    except SQLAlchemyError as exc:
+        raise ReviewDomainError(
+            "lifecycle_unavailable",
+            "Joint lifecycle release control is unavailable.",
+            status_code=503,
+            retryable=True,
+        ) from exc
+    finally:
+        if session.in_transaction():
+            await session.rollback()
+
+    return (
+        ReviewLifecycleTransitionResponse(
+            operation_id=receipt.operation_id,
+            singleton_id=receipt.singleton_id,
+            previous_phase=previous_phase,
+            phase=receipt.phase.value,
+            generation=receipt.generation,
+            new_effects_enabled=(
+                receipt.phase == JointLifecyclePhase.LIVE and receipt.generation > 0
+            ),
+            authorization_decision_event_id=receipt.authorization_decision_event_id,
+            created_at=receipt.created_at,
+            replayed=replayed,
+        ),
+        replayed,
+    )

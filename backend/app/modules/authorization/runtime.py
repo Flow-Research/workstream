@@ -50,7 +50,11 @@ from app.modules.authorization.domain.post_submit_routing import PostSubmitRouti
 from app.modules.authorization.domain.post_submit import PostSubmitResourceContext
 from app.modules.authorization.domain.pre_submit import PreSubmitResourceContext
 from app.modules.authorization.domain.guide_activation import ProjectGuideActivationResourceContext
-from app.modules.authorization.domain.lifecycle import ReviewLifecycleActivationContract
+from app.modules.authorization.domain.lifecycle import (
+    ReviewLifecycleActivationContract,
+    ReviewLifecyclePrepareDenialResourceContext,
+    ReviewLifecycleStatusReadResourceContext,
+)
 from app.modules.authorization.service_actor_schemas import ServiceActorProvisionResourceContext
 from app.modules.authorization.domain.submission_intake import (
     IntakeReservationPreflightResourceContext,
@@ -882,7 +886,12 @@ class PreSubmitCheckerInputResourceContext(BaseModel):
 
 
 AuthorizationResourceContext = (
-    FulfillmentEvidenceResourceContext | ReviewLifecycleActivationContract | contribution_reads.ContributionSelfReadResourceContext | contribution_reads.ContributionProjectReadResourceContext
+    FulfillmentEvidenceResourceContext
+    | ReviewLifecycleActivationContract
+    | ReviewLifecyclePrepareDenialResourceContext
+    | ReviewLifecycleStatusReadResourceContext
+    | contribution_reads.ContributionSelfReadResourceContext
+    | contribution_reads.ContributionProjectReadResourceContext
     | checker_models.CheckerModelCallResourceContext
     | checker_models.ProjectModelAdministrationResourceContext
     | checker_outputs.CheckerOutputResourceContext
