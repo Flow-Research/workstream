@@ -148,7 +148,7 @@ Use these explicit paths and responsibilities. Cohesive internal subdivision is 
 | `backend/app/adapters/finance/__init__.py` | Same-owner composition root constructing Finance public capabilities and receiving other owners’ public ports |
 | `backend/app/adapters/finance/paystack.py`, `workstream.py` | Concrete bounded HTTP transport implementing Finance public protocols; no financial policy or private SQL |
 | `backend/app/api/routes/finance.py`, `deps/finance.py` | Delivery and dependency wiring through public module APIs; mounted in the existing FastAPI app |
-| `backend/app/Celery workers/finance.py`, `finance_topology.py` | Thin Finance task entries and actual Celery worker-profile validation, consuming public Finance/OUTBOX capabilities |
+| Finance Celery modules (`finance.py`, `finance_topology.py` in the backend Celery package) | Thin Finance task entries and actual Celery worker-profile validation, consuming public Finance/OUTBOX capabilities |
 | `backend/tests/finance/` | Finance unit, PostgreSQL, API, Celery worker and failure-boundary tests in the existing backend test system |
 
 Register Finance in `.ci/module-boundaries/registry.v1.json`. Model discovery adds declarations through `backend/app/db/models.py` only; discovery does not grant runtime access. Use the existing SQLAlchemy Base, engine/session factory, `backend/pyproject.toml` and `backend/uv.lock`. Use new revisions in the single existing `backend/alembic/versions/` chain and the current supported-head preflight. Do not create another application, dependency lock, Dockerfile, migration environment, database, Redis instance or scheduler for Finance.

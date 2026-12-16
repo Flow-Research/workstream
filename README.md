@@ -130,8 +130,7 @@ See the [Glossary](docs/glossary.md) for all Workstream terms.
 
 ## Try Workstream (Local or Hosted Demo)
 
-Want to evaluate the entire Workstream v0.1 lifecycle end-to-end without
-manual setup? Follow the
+Want to evaluate Workstream v0.1 independently without manual setup? Follow the
 [Self-Service Demo & Evaluation Guide](docs/engineering/demo-and-evaluation.md):
 
 - **Local zero-setup Docker sandbox (no LLM key or external accounts needed):**
@@ -143,16 +142,18 @@ manual setup? Follow the
   ```
 
   Spins up an isolated PostgreSQL + Redis + MinIO + API + durable Celery
-  workers + loopback registry + isolated checker stack with `6` ready-to-use
-  local personas (`.demo/tokens/*.env`), then runs real public API proof across
-  both `human_review_required=false` and `human_review_required=true` branches,
-  PRE rejection, POST revision, `ContributionRecord`s, and Finance self-service.
+  workers stack with `6` ready-to-use local personas (`.demo/tokens/*.env`),
+  then runs real public API proof across project setup, deterministic
+  `manager_authored` guide compilation, PRE/POST policy approval & guide
+  activation for both `human_review_required=false` and `true` branches, and
+  task publish/claim/skip/re-claim.
 
-- **Hosted HTTPS evaluation (no Docker required):**
+- **Hosted HTTPS evaluation (no Docker required; includes live Smol microVM checkers):**
 
   ```bash
+  export WORKSTREAM_CREDENTIAL_STORE=file
   workstream login --api-url https://workstream.flowresearch.tech --device --store file
-  workstream whoami && workstream project list && workstream finance me
+  workstream whoami && workstream me projects && workstream finance me earnings
 
   # Or run the non-destructive hosted evaluation script:
   python3 scripts/demo_sandbox.py hosted-walkthrough --read-only \

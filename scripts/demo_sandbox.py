@@ -5,27 +5,38 @@ Supports two independent evaluation modes using only the Python 3.10+ standard
 library (no host virtualenv or pip installs required):
 
 1. Local Docker sandbox (``up`` -> ``walkthrough`` -> ``down``):
-   Starts an isolated local Workstream Compose stack (PostgreSQL, Redis, MinIO,
-   FastAPI backend, Celery workers, loopback OCI registry, and the Rust
-   external checker service in ``docker-dev`` mode), builds and registers the
-   deterministic ``examples/incident_summary`` PRE/POST checker image (zero
-   LLM/OpenRouter key needed), bootstraps the local trust root, provisions
-   required service identities, transitions the review lifecycle to ``live``,
-   and mints local HS256 demo tokens for all six personas under ``.demo/tokens/``.
+   Starts an isolated local Workstream Compose stack from ``docker-compose.yml``
+   (PostgreSQL 16, Redis 7, MinIO S3-compatible ArtifactStore, FastAPI backend,
+   guide document parser, durable Celery workers, beat scheduler, and optional
+   ``finance-worker``), bootstraps the local Access Administrator trust root,
+   provisions all 13 fixed service identities, transitions the joint review
+   lifecycle to ``live``, registers deterministic ``examples/incident_summary``
+   PRE/POST checker specs, and mints local HS256 demo tokens for all six
+   personas under ``.demo/tokens/``.
+
+   ``walkthrough`` (default ``--mode control-plane``) proves the complete
+   control-plane governance loop locally without an LLM key or KVM microVM
+   runner: project creation, role grants, contribution policy publication,
+   deterministic ``manager_authored`` guide setup, both ``ReviewPolicy``
+   branches (``human_review_required=false`` and ``true``), PRE/POST policy
+   approval, guide activation, and task publish/claim/skip/re-claim.
 
 2. Hosted evaluation (``hosted-walkthrough``):
    Evaluates any deployed HTTPS Workstream API (such as
    ``https://workstream.flowresearch.tech``) using standard Flow Identity bearer
    tokens. Defaults to ``--read-only`` so any single authenticated user can
    verify the deployment safely; ``--full`` runs an isolated multi-actor project
-   walkthrough when role tokens and registered checker entries are supplied.
+   walkthrough including ZIP submission, PRE rejection, isolated POST microVM
+   evaluation, human review/revision, and ``ContributionRecord`` verification
+   when role tokens and registered checker entries are supplied.
 
 Security notes:
 - Secrets and bearer tokens are never printed to stdout or stderr.
 - Generated local state under ``.demo/`` uses mode ``0700`` (directories) and
-  ``0600`` (files) and is ignored by Git.
+  atomic ``0600`` writes (files) and is ignored by Git.
 - Bearer tokens are sent only to ``https://`` origins or loopback ``http://``
-  origins (``127.0.0.1``, ``localhost``, ``[::1]``) with no embedded credentials.
+  origins (``127.0.0.1``, ``localhost``, ``[::1]``) with no userinfo, path,
+  query, or fragment, and HTTP redirects are never followed.
 """
 
 from __future__ import annotations
@@ -44,11 +55,17 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import (
+    HTTPRedirectHandler,
+    ProxyHandler,
+    Request,
+    build_opener,
+)
 from uuid import UUID, uuid4, uuid5
 import zipfile
 
@@ -57,10 +74,6 @@ INCIDENT_EXAMPLE_DIR = REPO_ROOT / "examples" / "incident_summary"
 DEFAULT_STATE_DIR = REPO_ROOT / ".demo"
 DEFAULT_HOSTED_URL = "https://workstream.flowresearch.tech"
 
-MANIFEST_TYPES = (
-    "application/vnd.oci.image.manifest.v1+json",
-    "application/vnd.docker.distribution.manifest.v2+json",
-)
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 KEY_NAMESPACE = UUID("8b76c2a0-4f83-4b67-9c12-1e8b3f5a9d22")
 
@@ -84,9 +97,11 @@ class DemoError(RuntimeError):
 
 
 def safe_api_url(value: str) -> bool:
-    """Allow bearer tokens only over HTTPS or loopback HTTP with no embedded credentials."""
+    """Allow bearer tokens only over HTTPS or loopback HTTP origin URLs."""
     parts = urlsplit(value)
-    if not parts.hostname or parts.username or parts.password:
+    if not parts.hostname or parts.username or parts.password or "@" in parts.netloc:
+        return False
+    if parts.query or parts.fragment or parts.path not in ("", "/"):
         return False
     if parts.scheme == "https":
         return True
@@ -100,32 +115,86 @@ def require_safe_api_url(value: str) -> str:
     cleaned = value.strip().rstrip("/")
     if not safe_api_url(cleaned):
         raise DemoError(
-            "Refusing unsafe API URL. Use https:// for hosted deployments or "
-            "http://127.0.0.1 / http://localhost for local sandboxes (with no embedded credentials)."
+            "Refusing unsafe API URL. Use an origin-only https:// URL for hosted deployments or "
+            "http://127.0.0.1 / http://localhost for local sandboxes (with no userinfo, path, query, or fragment)."
         )
     return cleaned
 
 
 def ensure_private_dir(path: Path) -> None:
-    """Create a directory with strict owner-only permissions (0700)."""
-    path.mkdir(parents=True, exist_ok=True)
-    os.chmod(path, 0o700)
+    """Create a directory tree with owner-only permissions (0700) on newly created leaves."""
+    if path.exists():
+        st = os.lstat(path)
+        if not stat.S_ISDIR(st.st_mode) or stat.S_ISLNK(st.st_mode):
+            raise DemoError(f"Refusing non-directory or symlink path: {path}")
+        os.chmod(path, 0o700)
+        return
+    # Create missing parent chain up to existing ancestor, enforcing 0700 on created dirs.
+    missing: list[Path] = []
+    cur = path
+    while not cur.exists():
+        missing.append(cur)
+        parent = cur.parent
+        if parent == cur:
+            break
+        cur = parent
+    for directory in reversed(missing):
+        os.mkdir(directory, 0o700)
+        os.chmod(directory, 0o700)
 
 
 def write_private_text(path: Path, content: str) -> None:
-    """Atomically create/overwrite a file with owner-only permissions (0600)."""
+    """Atomically create/replace a regular file with owner-only permissions (0600)."""
     ensure_private_dir(path.parent)
-    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    if path.exists() and path.is_symlink():
+        raise DemoError(f"Refusing to overwrite symlink: {path}")
+    tmp_path: Path | None = None
     try:
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=str(path.parent),
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            os.fchmod(handle.fileno(), 0o600)
             handle.write(content)
-    except Exception:
-        try:
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+        os.chmod(path, 0o600)
+        tmp_path = None
+    finally:
+        if tmp_path is not None and tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+
+def read_private_text(path: Path) -> str:
+    """Read a regular, non-symlink file verifying owner-only permissions (no group/other bits)."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(path), flags)
+    except OSError as exc:
+        raise DemoError(f"Cannot safely open private file {path}: {exc}") from None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise DemoError(f"Refusing non-regular file: {path}")
+        if stat.S_IMODE(st.st_mode) & 0o077:
+            raise DemoError(
+                f"Refusing private file with group/other permissions ({oct(stat.S_IMODE(st.st_mode))}): {path}"
+            )
+        with os.fdopen(fd, "r", encoding="utf-8") as handle:
+            fd = -1
+            return handle.read()
+    finally:
+        if fd >= 0:
             os.close(fd)
-        except OSError:
-            pass
-        raise
 
 
 def canonical_json_hash(value: object) -> str:
@@ -139,12 +208,13 @@ def stable_idempotency_key(*parts: str) -> str:
     return str(uuid5(KEY_NAMESPACE, "\n".join(parts)))
 
 
-def parse_env_file(path: Path) -> dict[str, str]:
+def parse_env_file(path: Path, *, require_private: bool = True) -> dict[str, str]:
     """Read a simple KEY=VALUE or export KEY=VALUE file without executing shell code."""
     values: dict[str, str] = {}
     if not path.exists():
         return values
-    for raw_line in path.read_text(encoding="utf-8").splitlines():
+    text = read_private_text(path) if require_private else path.read_text(encoding="utf-8")
+    for raw_line in text.splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
@@ -161,25 +231,14 @@ def parse_env_file(path: Path) -> dict[str, str]:
     return values
 
 
-def detect_docker_socket_gid() -> int:
-    """Return the host /var/run/docker.sock GID on Linux, or 0 for Docker Desktop."""
-    sock = Path("/var/run/docker.sock")
-    try:
-        return sock.stat().st_gid
-    except OSError:
-        return 0
-
-
 def generate_demo_env(
     *,
-    state_dir: Path,
     project_name: str,
     api_port: int,
     postgres_port: int,
     redis_port: int,
     minio_api_port: int,
     minio_console_port: int,
-    registry_port: int,
     existing: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """Generate an isolated local demo env dictionary with fresh random secrets."""
@@ -196,29 +255,18 @@ def generate_demo_env(
     ).decode("ascii")
     uid = os.getuid() if hasattr(os, "getuid") else 1000
     gid = os.getgid() if hasattr(os, "getgid") else 1000
-    docker_gid = detect_docker_socket_gid()
-
-    try:
-        checker_config_rel = "./" + str(
-            (state_dir / "checker-service.json").resolve().relative_to(REPO_ROOT.resolve())
-        )
-    except ValueError:
-        checker_config_rel = str((state_dir / "checker-service.json").resolve())
 
     return {
         "COMPOSE_PROJECT_NAME": project_name,
-        "COMPOSE_FILE": "docker-compose.yml:docker-compose.agent-loop.yml",
-        "COMPOSE_PROFILES": "backend,agent-loop",
+        "COMPOSE_FILE": "docker-compose.yml",
+        "COMPOSE_PROFILES": "backend",
         "LOCAL_UID": str(uid),
         "LOCAL_GID": str(gid),
-        "WORKSTREAM_DOCKER_SOCKET_GID": str(docker_gid),
         "WORKSTREAM_API_HOST_PORT": str(api_port),
         "WORKSTREAM_POSTGRES_HOST_PORT": str(postgres_port),
         "WORKSTREAM_REDIS_HOST_PORT": str(redis_port),
         "WORKSTREAM_MINIO_API_HOST_PORT": str(minio_api_port),
         "WORKSTREAM_MINIO_CONSOLE_HOST_PORT": str(minio_console_port),
-        "WORKSTREAM_CHECKER_REGISTRY_HOST_PORT": str(registry_port),
-        "WORKSTREAM_CHECKER_CONFIG_FILE": checker_config_rel,
         "WORKSTREAM_POSTGRES_PASSWORD": pg_password,
         "WORKSTREAM_DATABASE_URL": (
             f"postgresql+asyncpg://workstream:{pg_password}@postgres:5432/workstream"
@@ -254,6 +302,15 @@ def render_persona_token_env(api_url: str, token: str, actor_profile_id: str, ro
             "",
         ]
     )
+
+
+def deterministic_incident_source_digest(example_dir: Path = INCIDENT_EXAMPLE_DIR) -> str:
+    """Compute a deterministic sha256 digest over examples/incident_summary checker inputs."""
+    hasher = hashlib.sha256()
+    for name in ("Dockerfile", "checker.py"):
+        content = (example_dir / name).read_bytes()
+        hasher.update(name.encode("utf-8") + b"\0" + content + b"\0")
+    return "sha256:" + hasher.hexdigest()
 
 
 def build_incident_registry_spec(phase: str, image_digest: str) -> dict[str, Any]:
@@ -307,28 +364,6 @@ def build_incident_registry_spec(phase: str, image_digest: str) -> dict[str, Any
     }
 
 
-def build_checker_service_config(
-    image: dict[str, Any],
-    *,
-    compose_project: str,
-    sandbox_uid: int,
-    sandbox_gid: int,
-) -> dict[str, Any]:
-    """Build checker-service.json for docker-compose.agent-loop.yml."""
-    return {
-        "socket_path": "/run/ws-checker/checker.sock",
-        "material_root": f"/var/lib/docker/volumes/{compose_project}-checker-material/_data",
-        "docker_binary": "/usr/local/bin/docker",
-        "runtime": "runc",
-        "isolation_mode": "docker-dev",
-        "operating_system": image["operating_system"],
-        "architecture": image["architecture"],
-        "sandbox_uid": sandbox_uid,
-        "sandbox_gid": sandbox_gid,
-        "cache": [image],
-    }
-
-
 def build_incident_zip_bytes(kind: str, example_dir: Path = INCIDENT_EXAMPLE_DIR) -> bytes:
     """Build deterministic incident_summary submission ZIP bytes in memory."""
     if kind not in {"correct", "incorrect", "pre-missing"}:
@@ -347,7 +382,11 @@ def build_incident_zip_bytes(kind: str, example_dir: Path = INCIDENT_EXAMPLE_DIR
 
 
 def build_manager_authored_rules(guide_md_bytes: bytes) -> bytes:
-    """Build deterministic workstream.project_guide_rules.v1 JSON citing guide.md."""
+    """Build deterministic workstream.project_guide_rules.v1 JSON citing guide.md.
+
+    All prose fields intentionally omit filesystem path tokens so they satisfy
+    Workstream's ``_UNSAFE_MODEL_TEXT`` validation.
+    """
     guide_sha256 = "sha256:" + hashlib.sha256(guide_md_bytes).hexdigest()
     pre_spec = {
         "evaluation_method": "Inspect the candidate ZIP archive before Submission creation.",
@@ -419,7 +458,9 @@ def build_manager_authored_rules(guide_md_bytes: bytes) -> bytes:
                 "expected_finding_codes": ["count_mismatch"],
             }
         ],
-        "implementation_needs": ["Read events.jsonl and summary.json from /work/input."],
+        "implementation_needs": [
+            "Read events.jsonl and summary.json from the mounted checker input directory."
+        ],
         "inability_to_evaluate": [
             {
                 "code": "invalid_output",
@@ -491,13 +532,30 @@ def encode_multipart_submission(
     return f"multipart/form-data; boundary={boundary}", b"".join(parts)
 
 
+class _NoRedirectHandler(HTTPRedirectHandler):
+    """Refuse HTTP redirects so Authorization headers are never forwarded across origins."""
+
+    def redirect_request(  # type: ignore[override]
+        self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> None:
+        raise DemoError(
+            f"Refusing HTTP {code} redirect from {req.get_method()} {urlsplit(req.full_url).path} "
+            "to prevent bearer token forwarding."
+        )
+
+
 class ApiClient:
-    """Minimal stdlib HTTP JSON/binary client with strict URL safety checks."""
+    """Minimal stdlib HTTP JSON/binary client with strict URL and redirect safety."""
 
     def __init__(self, base_url: str, token: str | None = None, *, timeout: int = 60) -> None:
         self.base_url = require_safe_api_url(base_url)
         self._token = token
         self.timeout = timeout
+        handlers: list[Any] = [_NoRedirectHandler()]
+        if urlsplit(self.base_url).hostname in LOOPBACK_HOSTS:
+            # Never route localhost bearer traffic through ambient HTTP_PROXY env vars.
+            handlers.append(ProxyHandler({}))
+        self._opener = build_opener(*handlers)
 
     def request(
         self,
@@ -533,7 +591,7 @@ class ApiClient:
 
         req = Request(url, data=data, headers=req_headers, method=method.upper())
         try:
-            with urlopen(req, timeout=timeout or self.timeout) as resp:
+            with self._opener.open(req, timeout=timeout or self.timeout) as resp:
                 resp_bytes = resp.read()
                 resp_headers = {k.lower(): v for k, v in resp.headers.items()}
                 return resp.status, _decode_response_body(resp_bytes, resp_headers), resp_headers
@@ -580,8 +638,6 @@ def _compose_cmd(env_file: Path, *args: str, profiles: tuple[str, ...] = ()) -> 
         str(env_file),
         "-f",
         str(REPO_ROOT / "docker-compose.yml"),
-        "-f",
-        str(REPO_ROOT / "docker-compose.agent-loop.yml"),
     ]
     for profile in profiles:
         cmd.extend(["--profile", profile])
@@ -590,60 +646,20 @@ def _compose_cmd(env_file: Path, *args: str, profiles: tuple[str, ...] = ()) -> 
 
 
 def _run(cmd: list[str], *, capture: bool = False, check: bool = True) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        cmd,
-        cwd=str(REPO_ROOT),
-        check=check,
-        capture_output=capture,
-        text=True,
-    )
-
-
-def publish_incident_checker_image(registry: str, repository: str = "incident-summary") -> dict[str, Any]:
-    """Build, push, and pull examples/incident_summary by exact platform manifest digest."""
-    if re.fullmatch(r"(localhost|127\.0\.0\.1):[0-9]{1,5}", registry) is None:
-        raise DemoError("Demo checker image publishes only to a loopback registry.")
-    tagged = f"{registry}/{repository}:local"
-    _run(
-        [
-            "docker",
-            "build",
-            "--provenance=false",
-            "--sbom=false",
-            "--tag",
-            tagged,
-            str(INCIDENT_EXAMPLE_DIR),
-        ]
-    )
-    _run(["docker", "push", tagged])
-    req = Request(
-        f"http://{registry}/v2/{repository}/manifests/local",
-        method="HEAD",
-        headers={"Accept": ",".join(MANIFEST_TYPES)},
-    )
-    with urlopen(req, timeout=15) as resp:
-        media_type = resp.headers["Content-Type"]
-        byte_count = int(resp.headers["Content-Length"])
-        digest = resp.headers["Docker-Content-Digest"]
-    if media_type not in MANIFEST_TYPES:
-        raise DemoError(f"Local registry returned {media_type}, expected a single-platform manifest.")
-    reference = f"{registry}/{repository}@{digest}"
-    _run(["docker", "pull", "--quiet", reference])
-    inspected_raw = _run(
-        ["docker", "image", "inspect", "--format", "{{json .}}", reference], capture=True
-    ).stdout
-    inspected = json.loads(inspected_raw)
-    if reference not in inspected.get("RepoDigests", []):
-        raise DemoError("Docker daemon did not record the platform-manifest RepoDigest.")
-    return {
-        "repository": f"{registry}/{repository}",
-        "platform_manifest_digest": digest,
-        "platform_manifest_media_type": media_type,
-        "platform_manifest_byte_count": byte_count,
-        "operating_system": inspected["Os"],
-        "architecture": inspected["Architecture"],
-        "config_image_id": inspected["Id"],
-    }
+    try:
+        return subprocess.run(
+            cmd,
+            cwd=str(REPO_ROOT),
+            check=check,
+            capture_output=capture,
+            text=True,
+        )
+    except subprocess.CalledProcessError as exc:
+        stderr_hint = (exc.stderr or "").strip()[:300]
+        raise DemoError(
+            f"Command failed (exit {exc.returncode}): {' '.join(cmd[:6])}"
+            + (f" — {stderr_hint}" if stderr_hint else "")
+        ) from None
 
 
 def wait_for_ready(api_url: str, *, timeout_seconds: int = 120) -> dict[str, Any]:
@@ -721,8 +737,13 @@ def _register_checker(
     spec: dict[str, Any],
     *,
     key_salt: str,
-) -> dict[str, Any]:
-    """Register one external checker spec idempotently and return entry id & digest."""
+) -> dict[str, str]:
+    """Register one external checker spec idempotently and return entry id & digest.
+
+    ``POST /api/v1/operations/external-checker-registry`` returns
+    ``ExternalCheckerRegistryEntry`` whose digest field is ``entry_digest``;
+    we expose it under ``registry_entry_digest`` for guide approval attachments.
+    """
     key = stable_idempotency_key("register-checker", key_salt, spec["phase"], spec["image_digest"])
     st, body, _ = operator_client.request(
         "POST",
@@ -730,14 +751,18 @@ def _register_checker(
         headers={"Idempotency-Key": key},
         json_body=spec,
     )
-    if st in (200, 201):
+    if st in (200, 201) and isinstance(body, dict):
+        digest = body.get("entry_digest") or body.get("registry_entry_digest")
+        entry_id = body.get("registry_entry_id")
+        if not entry_id or not digest:
+            raise DemoError(
+                f"Checker registration response missing registry_entry_id or entry_digest: {body}"
+            )
         return {
-            "registry_entry_id": body["registry_entry_id"],
-            "registry_entry_digest": body["registry_entry_digest"],
+            "registry_entry_id": str(entry_id),
+            "registry_entry_digest": str(digest),
         }
-    raise DemoError(
-        f"Registering {spec['phase']} checker failed with HTTP {st}: {body}"
-    )
+    raise DemoError(f"Registering {spec['phase']} checker failed with HTTP {st}: {body}")
 
 
 def cmd_up(args: argparse.Namespace) -> int:
@@ -748,18 +773,17 @@ def cmd_up(args: argparse.Namespace) -> int:
 
     if shutil.which("docker") is None:
         raise DemoError("Docker CLI not found on PATH. Install Docker Engine / Docker Desktop first.")
-    docker_root = _run(["docker", "info", "--format", "{{.DockerRootDir}}"], capture=True).stdout.strip()
-    if docker_root != "/var/lib/docker":
-        print(
-            f"WARNING: DockerRootDir is {docker_root!r} (expected '/var/lib/docker'). "
-            "docker-compose.agent-loop.yml assumes /var/lib/docker for checker material bind mounts.",
-            file=sys.stderr,
-        )
 
     env_file = state_dir / "demo.env"
-    existing_env = parse_env_file(env_file)
+    existing_env = parse_env_file(env_file) if env_file.exists() else {}
+    if existing_env:
+        print(
+            f"Reusing existing sandbox configuration from {env_file} "
+            f"(project={existing_env.get('COMPOSE_PROJECT_NAME')}, "
+            f"api_port={existing_env.get('WORKSTREAM_API_HOST_PORT')}). "
+            "Use `down --volumes --purge` to reset ports or project name."
+        )
     env_values = generate_demo_env(
-        state_dir=state_dir,
         project_name=existing_env.get("COMPOSE_PROJECT_NAME", args.project_name),
         api_port=int(existing_env.get("WORKSTREAM_API_HOST_PORT", args.api_port)),
         postgres_port=int(existing_env.get("WORKSTREAM_POSTGRES_HOST_PORT", args.postgres_port)),
@@ -768,47 +792,23 @@ def cmd_up(args: argparse.Namespace) -> int:
         minio_console_port=int(
             existing_env.get("WORKSTREAM_MINIO_CONSOLE_HOST_PORT", args.minio_console_port)
         ),
-        registry_port=int(existing_env.get("WORKSTREAM_CHECKER_REGISTRY_HOST_PORT", args.registry_port)),
         existing=existing_env,
     )
     write_private_text(env_file, render_env_file(env_values))
 
     api_url = f"http://127.0.0.1:{env_values['WORKSTREAM_API_HOST_PORT']}"
-    registry_addr = f"localhost:{env_values['WORKSTREAM_CHECKER_REGISTRY_HOST_PORT']}"
 
-    print("[1/7] Starting PostgreSQL, Redis, MinIO, backend API, and Celery workers...")
+    print("[1/5] Starting PostgreSQL, Redis, MinIO, backend API, and durable Celery workers...")
     up_profiles = ("backend", "finance") if args.with_finance else ("backend",)
     up_args = ["up", "--wait"]
     if not args.skip_build:
         up_args.insert(1, "--build")
     _run(_compose_cmd(env_file, *up_args, profiles=up_profiles))
 
-    print("[2/7] Starting loopback OCI registry and building examples/incident_summary checker...")
-    _run(_compose_cmd(env_file, "up", "--wait", "checker-registry", profiles=("backend", "agent-loop")))
-    image = publish_incident_checker_image(registry_addr)
-
-    checker_cfg = build_checker_service_config(
-        image,
-        compose_project=env_values["COMPOSE_PROJECT_NAME"],
-        sandbox_uid=int(env_values["LOCAL_UID"]),
-        sandbox_gid=int(env_values["LOCAL_GID"]),
-    )
-    pre_spec = build_incident_registry_spec("pre", image["platform_manifest_digest"])
-    post_spec = build_incident_registry_spec("post", image["platform_manifest_digest"])
-    write_private_text(state_dir / "checker-service.json", json.dumps(checker_cfg, indent=2) + "\n")
-    write_private_text(state_dir / "registry-pre.json", json.dumps(pre_spec, indent=2) + "\n")
-    write_private_text(state_dir / "registry-post.json", json.dumps(post_spec, indent=2) + "\n")
-
-    print("[3/7] Starting isolated Rust external checker service...")
-    checker_up = ["up", "--wait", "checker"]
-    if not args.skip_build:
-        checker_up.insert(1, "--build")
-    _run(_compose_cmd(env_file, *checker_up, profiles=("backend", "agent-loop")))
-
-    print("[4/7] Waiting for API readiness...")
+    print("[2/5] Waiting for API readiness...")
     wait_for_ready(api_url)
 
-    print("[5/7] Minting local persona tokens and bootstrapping trust root...")
+    print("[3/5] Minting local persona tokens and bootstrapping trust root...")
     persona_tokens: dict[str, str] = {}
     persona_ids: dict[str, str] = {}
     for role, subject, _system_role in DEMO_PERSONAS:
@@ -859,7 +859,7 @@ def cmd_up(args: argparse.Namespace) -> int:
         if st not in (200, 201, 409):
             raise DemoError(f"Granting system role {system_role} failed (HTTP {st}): {body}")
 
-    print("[6/7] Provisioning required internal service identities...")
+    print("[4/5] Provisioning required internal service identities...")
     _run(
         _compose_cmd(
             env_file,
@@ -874,7 +874,13 @@ def cmd_up(args: argparse.Namespace) -> int:
         capture=True,
     )
 
-    print("[7/7] Enabling live review lifecycle and registering PRE/POST demo checkers...")
+    print("[5/5] Enabling live review lifecycle and registering PRE/POST demo checker specs...")
+    source_digest = deterministic_incident_source_digest()
+    pre_spec = build_incident_registry_spec("pre", source_digest)
+    post_spec = build_incident_registry_spec("post", source_digest)
+    write_private_text(state_dir / "registry-pre.json", json.dumps(pre_spec, indent=2) + "\n")
+    write_private_text(state_dir / "registry-post.json", json.dumps(post_spec, indent=2) + "\n")
+
     operator_client = ApiClient(api_url, persona_tokens["operator"])
     lifecycle = _ensure_review_lifecycle_live(operator_client)
     pre_entry = _register_checker(operator_client, pre_spec, key_salt=env_values["COMPOSE_PROJECT_NAME"])
@@ -885,7 +891,7 @@ def cmd_up(args: argparse.Namespace) -> int:
         "compose_project": env_values["COMPOSE_PROJECT_NAME"],
         "personas": {role: {"actor_profile_id": persona_ids[role]} for role, _, _ in DEMO_PERSONAS},
         "review_lifecycle_phase": lifecycle["phase"],
-        "checker_image_digest": image["platform_manifest_digest"],
+        "checker_image_digest": source_digest,
         "pre_checker": pre_entry,
         "post_checker": post_entry,
     }
@@ -898,11 +904,13 @@ def cmd_up(args: argparse.Namespace) -> int:
     print(f"  POST checker:     {post_entry['registry_entry_id']}")
     print(f"  Persona env dir:  {state_dir / 'tokens'} (mode 0600, tokens never printed)")
     print("\nNext steps:")
-    print("  1. Run the full automated end-to-end walkthrough:")
+    print("  1. Run the local control-plane walkthrough (both ReviewPolicy branches):")
     print("       python3 scripts/demo_sandbox.py walkthrough")
-    print("  2. Or explore interactively with the Workstream CLI:")
+    print("  2. Explore interactively with the Go CLI:")
     print(f"       source {state_dir / 'tokens' / 'manager.env'} && workstream whoami")
-    print("  3. Stop and clean up when finished:")
+    print("  3. For live ZIP submission + Smol microVM PRE/POST execution, use Path 2:")
+    print("       python3 scripts/demo_sandbox.py hosted-walkthrough --read-only")
+    print("  4. Stop and clean up when finished:")
     print("       python3 scripts/demo_sandbox.py down --volumes --purge")
     return 0
 
@@ -921,6 +929,21 @@ def _poll_until(
             return result
         time.sleep(interval_seconds)
     raise DemoError(f"Timed out waiting for {description} after {timeout_seconds}s.")
+
+
+def _canonical_demo_qualification() -> dict[str, Any]:
+    """Return a valid QualificationAvailabilitySnapshot payload for POST /role-grants."""
+    unavailable = {
+        "availability": "unavailable",
+        "reference_ids": [],
+        "unavailable_reason": "no_record",
+    }
+    return {
+        "skills_snapshot": unavailable,
+        "reputation_snapshot": unavailable,
+        "prior_project_work_refs": [],
+        "external_expertise_refs": [],
+    }
 
 
 def _setup_demo_project(
@@ -952,12 +975,7 @@ def _setup_demo_project(
     project = _expect_status(st, body, 201, "create demo project")
     project_id = project["id"]
 
-    qual = {
-        "skills_snapshot": {"terminal": "verified", "json": "verified"},
-        "reputation_snapshot": {"demo_tier": "alpha"},
-        "prior_project_work_refs": [],
-        "external_expertise_refs": [],
-    }
+    qual = _canonical_demo_qualification()
     st, body, _ = manager.request(
         "POST",
         f"/api/v1/projects/{project_id}/role-grants",
@@ -1245,6 +1263,101 @@ def _create_and_publish_task(manager: ApiClient, project_id: str, title: str) ->
     return task_id
 
 
+def run_control_plane_walkthrough(
+    *,
+    manager: ApiClient,
+    finance: ApiClient,
+    submitter: ApiClient,
+    submitter_id: str,
+    reviewer_id: str,
+    pre_checker: dict[str, str],
+    post_checker: dict[str, str],
+) -> dict[str, Any]:
+    """Prove the full local governance & task lifecycle without requiring a KVM Smol runner.
+
+    Exercises both ReviewPolicy branches (human_review_required=false and true),
+    ContributionPolicy publication, manager_authored guide compilation, PRE/POST
+    policy approval, guide activation, task publish, claim, voluntary skip, and re-claim.
+    """
+    auto_proj = _setup_demo_project(
+        manager=manager,
+        finance=finance,
+        submitter_id=submitter_id,
+        reviewer_id=None,
+        pre_checker=pre_checker,
+        post_checker=post_checker,
+        human_review_required=False,
+        slug_prefix="ws-demo-auto",
+    )
+    auto_task_id = _create_and_publish_task(
+        manager, auto_proj["project_id"], "Demo Task A: Incident summary (auto-accept policy)"
+    )
+
+    st, claim1, _ = submitter.request(
+        "POST",
+        f"/api/v1/tasks/{auto_task_id}/claim",
+        headers={"Idempotency-Key": str(uuid4())},
+        json_body={"reason": "Initial demo claim"},
+    )
+    _expect_status(st, claim1, (200, 201), "initial claim")
+    st, skip_body, _ = submitter.request(
+        "POST",
+        f"/api/v1/tasks/{auto_task_id}/skip",
+        headers={"Idempotency-Key": str(uuid4())},
+        json_body={"reason": "Demonstrate voluntary skip back to ready"},
+    )
+    _expect_status(st, skip_body, 200, "voluntary skip")
+    st, claim2, _ = submitter.request(
+        "POST",
+        f"/api/v1/tasks/{auto_task_id}/claim",
+        headers={"Idempotency-Key": str(uuid4())},
+        json_body={"reason": "Re-claim after skip"},
+    )
+    claim2 = _expect_status(st, claim2, (200, 201), "re-claim task")
+
+    human_proj = _setup_demo_project(
+        manager=manager,
+        finance=finance,
+        submitter_id=submitter_id,
+        reviewer_id=reviewer_id,
+        pre_checker=pre_checker,
+        post_checker=post_checker,
+        human_review_required=True,
+        slug_prefix="ws-demo-human",
+    )
+    human_task_id = _create_and_publish_task(
+        manager, human_proj["project_id"], "Demo Task B: Incident summary (human-review policy)"
+    )
+    st, h_claim, _ = submitter.request(
+        "POST",
+        f"/api/v1/tasks/{human_task_id}/claim",
+        headers={"Idempotency-Key": str(uuid4())},
+        json_body={"reason": "Claim human-reviewed demo task"},
+    )
+    h_claim = _expect_status(st, h_claim, (200, 201), "claim human-review task")
+
+    return {
+        "auto_accept_project": {
+            "project_id": auto_proj["project_id"],
+            "guide_id": auto_proj["guide_id"],
+            "task_id": auto_task_id,
+            "assignment_id": claim2["assignment"]["id"],
+            "verified_skip_and_reclaim": True,
+        },
+        "human_review_project": {
+            "project_id": human_proj["project_id"],
+            "guide_id": human_proj["guide_id"],
+            "task_id": human_task_id,
+            "assignment_id": h_claim["assignment"]["id"],
+        },
+        "runner_note": (
+            "ZIP submission PRE/POST microVM evaluation requires an active mTLS Smol runner "
+            "(WORKSTREAM_EXTERNAL_RUNNER_ENDPOINTS + WORKSTREAM_SUBMISSION_EXECUTION_PROFILE + "
+            "submission-finalizer); use `hosted-walkthrough --full` against a hosted deployment."
+        ),
+    }
+
+
 def run_auto_accept_branch(
     *,
     manager: ApiClient,
@@ -1269,7 +1382,6 @@ def run_auto_accept_branch(
         manager, proj["project_id"], "Demo Task A: Incident summary (auto-accept)"
     )
 
-    # Demonstrate claim -> voluntary skip -> re-claim.
     st, claim1, _ = submitter.request(
         "POST",
         f"/api/v1/tasks/{task_id}/claim",
@@ -1438,7 +1550,6 @@ def run_human_review_branch(
     st, ctx1, _ = reviewer.request("GET", f"/api/v1/reviews/leases/{lease1_id}/context")
     _expect_status(st, ctx1, 200, "read round 1 review context")
 
-    # Reviewer requests revision with a blocking finding.
     st, dec1, _ = reviewer.request(
         "POST",
         f"/api/v1/reviews/leases/{lease1_id}/decision",
@@ -1458,12 +1569,10 @@ def run_human_review_branch(
     )
     dec1 = _expect_status(st, dec1, 201, "record needs_revision decision")
 
-    # Retrieve exact finding_id from review chain.
     st, chain, _ = submitter.request("GET", f"/api/v1/tasks/{task_id}/review-chain")
     chain = _expect_status(st, chain, 200, "read review chain")
     finding_id = chain["items"][0]["findings"][0]["finding_id"]
 
-    # Round 2 multipart resubmission with finding_responses.
     ctype, multipart_body = encode_multipart_submission(
         build_incident_zip_bytes("correct"),
         [
@@ -1520,15 +1629,29 @@ def run_human_review_branch(
     }
 
 
+def _summarize_earnings_response(status: int, body: Any) -> dict[str, Any]:
+    """Summarize ContributorEarningsSummaryResponse without assuming an items list."""
+    result: dict[str, Any] = {"http_status": status}
+    if status == 200 and isinstance(body, dict):
+        result["currency"] = body.get("currency")
+        result["pending_obligation_count"] = body.get("pending_obligation_count")
+        result["accrued_pending_kobo"] = body.get("accrued_pending_kobo")
+        result["paid_kobo"] = body.get("paid_kobo")
+    return result
+
+
 def _check_finance_self_service(submitter: ApiClient) -> dict[str, Any]:
     """Read contributor Finance earnings and bank-account surfaces."""
     st_e, earnings, _ = submitter.request("GET", "/api/v1/finance/me/earnings")
     st_b, accounts, _ = submitter.request("GET", "/api/v1/finance/me/bank-accounts")
     return {
-        "earnings_status": st_e,
-        "earnings_count": len(earnings.get("items", [])) if isinstance(earnings, dict) else None,
-        "bank_accounts_status": st_b,
-        "bank_accounts_count": len(accounts.get("items", [])) if isinstance(accounts, dict) else None,
+        "earnings": _summarize_earnings_response(st_e, earnings),
+        "bank_accounts": {
+            "http_status": st_b,
+            "item_count": len(accounts.get("items", []))
+            if st_b == 200 and isinstance(accounts, dict) and isinstance(accounts.get("items"), list)
+            else None,
+        },
     }
 
 
@@ -1540,7 +1663,10 @@ def cmd_walkthrough(args: argparse.Namespace) -> int:
         raise DemoError(
             f"Demo sandbox state not found at {state_file}. Run `python3 scripts/demo_sandbox.py up` first."
         )
-    state = json.loads(state_file.read_text(encoding="utf-8"))
+    try:
+        state = json.loads(read_private_text(state_file))
+    except json.JSONDecodeError as exc:
+        raise DemoError(f"Corrupted demo state file {state_file}: {exc}") from None
     api_url = args.api_url or state["api_url"]
 
     def _persona_client(role: str) -> tuple[ApiClient, str]:
@@ -1557,28 +1683,42 @@ def cmd_walkthrough(args: argparse.Namespace) -> int:
     reviewer, reviewer_id = _persona_client("reviewer")
 
     summary: dict[str, Any] = {"api_url": api_url, "mode": args.mode}
-    if args.mode in {"full", "auto-accept"}:
-        print("[Branch A] Running human_review_required=false (skip -> PRE reject -> POST fail -> auto-accept)...")
-        summary["auto_accept"] = run_auto_accept_branch(
-            manager=manager,
-            finance=finance,
-            submitter=submitter,
-            submitter_id=submitter_id,
-            pre_checker=state["pre_checker"],
-            post_checker=state["post_checker"],
+    if args.mode == "control-plane":
+        print(
+            "[Control Plane] Running both ReviewPolicy branches (project -> guide -> PRE/POST approval -> activate -> task publish/claim/skip)..."
         )
-    if args.mode in {"full", "human-review"}:
-        print("[Branch B] Running human_review_required=true (needs_revision -> finding_responses -> accept)...")
-        summary["human_review"] = run_human_review_branch(
+        summary["control_plane"] = run_control_plane_walkthrough(
             manager=manager,
             finance=finance,
             submitter=submitter,
-            reviewer=reviewer,
             submitter_id=submitter_id,
             reviewer_id=reviewer_id,
             pre_checker=state["pre_checker"],
             post_checker=state["post_checker"],
         )
+    else:
+        if args.mode in {"full", "auto-accept"}:
+            print("[Branch A] Running human_review_required=false (skip -> PRE reject -> POST fail -> auto-accept)...")
+            summary["auto_accept"] = run_auto_accept_branch(
+                manager=manager,
+                finance=finance,
+                submitter=submitter,
+                submitter_id=submitter_id,
+                pre_checker=state["pre_checker"],
+                post_checker=state["post_checker"],
+            )
+        if args.mode in {"full", "human-review"}:
+            print("[Branch B] Running human_review_required=true (needs_revision -> finding_responses -> accept)...")
+            summary["human_review"] = run_human_review_branch(
+                manager=manager,
+                finance=finance,
+                submitter=submitter,
+                reviewer=reviewer,
+                submitter_id=submitter_id,
+                reviewer_id=reviewer_id,
+                pre_checker=state["pre_checker"],
+                post_checker=state["post_checker"],
+            )
 
     print("[Finance] Checking contributor Finance self-service endpoints...")
     summary["finance"] = _check_finance_self_service(submitter)
@@ -1586,7 +1726,20 @@ def cmd_walkthrough(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(summary, indent=2, sort_keys=True))
     else:
-        print("\nWorkstream end-to-end walkthrough PASSED:")
+        print("\nWorkstream walkthrough PASSED:")
+        if "control_plane" in summary:
+            cp = summary["control_plane"]
+            a = cp["auto_accept_project"]
+            h = cp["human_review_project"]
+            print(
+                f"  Auto-accept policy project {a['project_id']}: guide {a['guide_id']} activated, "
+                f"task {a['task_id']} published -> claimed -> skipped -> re-claimed ({a['assignment_id']})"
+            )
+            print(
+                f"  Human-review policy project {h['project_id']}: guide {h['guide_id']} activated, "
+                f"task {h['task_id']} published -> claimed ({h['assignment_id']})"
+            )
+            print(f"  Note: {cp['runner_note']}")
         if "auto_accept" in summary:
             a = summary["auto_accept"]
             print(
@@ -1602,8 +1755,13 @@ def cmd_walkthrough(args: argparse.Namespace) -> int:
             )
         fin = summary["finance"]
         print(
-            f"  Finance self-service: earnings HTTP {fin['earnings_status']}, "
-            f"bank-accounts HTTP {fin['bank_accounts_status']}"
+            f"  Finance self-service: earnings HTTP {fin['earnings']['http_status']}, "
+            f"bank-accounts HTTP {fin['bank_accounts']['http_status']}"
+            + (
+                " (set WORKSTREAM_SOURCE_INSTANCE_ID to enable local Finance self-service)"
+                if fin["earnings"]["http_status"] == 503
+                else ""
+            )
         )
     return 0
 
@@ -1633,18 +1791,20 @@ def run_hosted_read_only(api_url: str, token: str | None) -> dict[str, Any]:
     report["actor_profile_id"] = me.get("actor_profile_id")
     report["actor_kind"] = me.get("actor_kind")
 
-    checks = (
+    list_checks = (
         ("projects", "/api/v1/actors/me/projects"),
         ("assignments", "/api/v1/actors/me/assignments"),
         ("contributions", "/api/v1/actors/me/contributions"),
-        ("finance_earnings", "/api/v1/finance/me/earnings"),
         ("finance_bank_accounts", "/api/v1/finance/me/bank-accounts"),
     )
     surfaces: dict[str, Any] = {}
-    for label, path in checks:
+    for label, path in list_checks:
         st, body, _ = client.request("GET", path)
         count = len(body.get("items", [])) if isinstance(body, dict) and isinstance(body.get("items"), list) else None
         surfaces[label] = {"http_status": st, "item_count": count}
+
+    st_earn, earn_body, _ = client.request("GET", "/api/v1/finance/me/earnings")
+    surfaces["finance_earnings"] = _summarize_earnings_response(st_earn, earn_body)
 
     # Optional operator checks (403 is normal for non-operators).
     st_lc, lc_body, _ = client.request("GET", "/api/v1/operations/review-lifecycle")
@@ -1687,7 +1847,6 @@ def cmd_hosted_walkthrough(args: argparse.Namespace) -> int:
                     print(f"  {name:26s}: {info}")
         return 0
 
-    # Opt-in --full multi-actor hosted walkthrough.
     def _need_env(var_name: str) -> str:
         val = os.environ.get(var_name, "").strip()
         if not val:
@@ -1770,7 +1929,10 @@ def cmd_status(args: argparse.Namespace) -> int:
     if tokens_dir.exists():
         files = sorted(p.name for p in tokens_dir.glob("*.env"))
         print(f"  Tokens:  {', '.join(files) if files else '(none)'}")
-    _run(_compose_cmd(env_file, "ps", profiles=("backend", "agent-loop", "finance")), check=False)
+    _run(
+        _compose_cmd(env_file, "ps", profiles=("backend", "finance", "submission-intake")),
+        check=False,
+    )
     return 0
 
 
@@ -1782,7 +1944,13 @@ def cmd_down(args: argparse.Namespace) -> int:
         down_args = ["down"]
         if args.volumes:
             down_args.append("--volumes")
-        _run(_compose_cmd(env_file, *down_args, profiles=("backend", "agent-loop", "finance")))
+        _run(
+            _compose_cmd(
+                env_file,
+                *down_args,
+                profiles=("backend", "finance", "submission-intake", "model-proxy"),
+            )
+        )
     else:
         print(f"No demo.env found in {state_dir}; nothing to stop.")
     if args.purge and state_dir.exists():
@@ -1805,15 +1973,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_up.add_argument("--redis-port", type=int, default=16389)
     p_up.add_argument("--minio-api-port", type=int, default=19010)
     p_up.add_argument("--minio-console-port", type=int, default=19011)
-    p_up.add_argument("--registry-port", type=int, default=15010)
     p_up.add_argument("--with-finance", action="store_true", help="Also start the local finance-worker profile.")
     p_up.add_argument("--skip-build", action="store_true", help="Skip rebuilding Compose images.")
     p_up.set_defaults(func=cmd_up)
 
-    p_walk = sub.add_parser("walkthrough", help="Run the full end-to-end lifecycle demo against the local sandbox.")
+    p_walk = sub.add_parser(
+        "walkthrough",
+        help="Run the governance walkthrough against the local sandbox (default: control-plane).",
+    )
     p_walk.add_argument("--state-dir", default=str(DEFAULT_STATE_DIR))
     p_walk.add_argument("--api-url", default=None)
-    p_walk.add_argument("--mode", choices=("full", "auto-accept", "human-review"), default="full")
+    p_walk.add_argument(
+        "--mode",
+        choices=("control-plane", "full", "auto-accept", "human-review"),
+        default="control-plane",
+        help="control-plane (default local mode without Smol microVM runner), or full/auto-accept/human-review when a runner is attached.",
+    )
     p_walk.add_argument("--json", action="store_true")
     p_walk.set_defaults(func=cmd_walkthrough)
 
@@ -1854,7 +2029,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.func(args))
-    except DemoError as exc:
+    except (DemoError, OSError, json.JSONDecodeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 

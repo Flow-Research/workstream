@@ -18,6 +18,6 @@ Run from `backend/`:
 ```
 
 Wire validation establishes neither source authority nor a stored obligation.
-These contracts currently activate no routes, workers or payment effects.
-Policy and quote contracts remain to be implemented. A valid wire report does
-not establish provider finality or authorize a financial effect.
+Runtime Finance routes, Celery workers, and Paystack fulfillment live in the
+parent [Finance module](../README.md); a valid wire report does not establish
+provider finality or authorize a financial effect on its own.

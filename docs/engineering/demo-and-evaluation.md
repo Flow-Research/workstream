@@ -1,19 +1,19 @@
 # Self-Service Workstream Demo & Evaluation Guide
 
-This guide lets any developer, reviewer, or evaluator run and inspect the complete
-Workstream v0.1 lifecycle **independently**—either in an isolated local Docker
-sandbox on their own machine or against a hosted HTTPS Workstream deployment.
+This guide lets any developer, reviewer, or evaluator run and inspect Workstream
+v0.1 **independently**—either in an isolated local Docker sandbox on their own
+machine or against a hosted HTTPS Workstream deployment.
 
 No external LLM/OpenRouter API key, no external Paystack account, and no
 maintainer hand-holding are required for the local sandbox.
 
 ## Choose your path
 
-| Path | Best for | Prerequisites | External accounts needed |
+| Path | What it exercises | Prerequisites | External accounts needed |
 |---|---|---|---|
-| **1. Local Docker Sandbox** | Full end-to-end testing of all 6 roles, PRE/POST checkers, both `ReviewPolicy` branches (`human_review_required=false` and `true`), `ContributionRecord` exports, and Finance APIs | Git, Docker Engine / Docker Desktop, Docker Compose v2, Python 3.10+ (stdlib only) | **None** |
-| **2. Hosted HTTPS Evaluation** | Testing a live hosted deployment (e.g., `https://workstream.flowresearch.tech`) via CLI, MCP, or HTTP API | Flow Identity account + `workstream` CLI binary (or Python 3.10+) | Flow Identity login (`workstream login --device`) |
-| **3. Deploy Your Own Hosted Instance** | Running a persistent HTTPS Workstream environment on your own Linux server | Linux host, Docker, domain/TLS, Flow Identity OIDC issuer, S3 bucket | See [Hosted Deployment Runbook](../../deploy/hosted/README.md) |
+| **1. Local Docker Sandbox** | Full local control-plane & governance lifecycle across all `6` personas: trust-root bootstrap, role grants, `ContributionPolicy` publication, deterministic `manager_authored` guide setup, PRE/POST policy approval & guide activation for **both** `ReviewPolicy` branches (`human_review_required=false` and `true`), task publish/claim/skip/re-claim, CLI, and `workstream tui` | Git, Docker Engine / Docker Desktop, Docker Compose v2, Python 3.10+ (stdlib only) | **None** |
+| **2. Hosted HTTPS Evaluation** | Non-destructive read-only evaluation of a live hosted deployment (e.g., `https://workstream.flowresearch.tech`) via CLI/MCP/HTTP, **plus** optional `--full` multi-actor end-to-end ZIP submission, PRE rejection, isolated Smol microVM POST evaluation, human review/revision, and `ContributionRecord` proof | Flow Identity account + `workstream` CLI binary (or Python 3.10+) | Flow Identity login (`workstream login --device`) |
+| **3. Deploy Your Own Hosted Instance** | Persistent HTTPS Workstream deployment with S3, Flow Identity OIDC, and Smol microVM checker runners | Linux host, Docker, domain/TLS, Flow Identity OIDC issuer, S3 bucket | See [Hosted Deployment Runbook](../../deploy/hosted/README.md) |
 
 ---
 
@@ -21,30 +21,28 @@ maintainer hand-holding are required for the local sandbox.
 
 The repo ships [`scripts/demo_sandbox.py`](../../scripts/demo_sandbox.py), a
 standard-library-only runner (zero host virtualenv or `pip install` needed) that
-brings up a completely isolated local Compose project (`ws-demo-local`) without
-modifying your root `.env`.
+brings up a completely isolated local Compose project (`ws-demo-local`) from
+`docker-compose.yml` without modifying your root `.env` or mounting the host
+Docker socket.
 
 ### What `demo_sandbox.py up` starts and configures
 
-1. **Isolated local `.demo/` state (`0700` dir, `0600` files, ignored by Git):**
+1. **Isolated local `.demo/` state (`0700` dir, atomic `0600` files, ignored by Git):**
    Generates fresh random secrets and non-conflicting localhost ports
    (`API :18080`, `Postgres :15443`, `Redis :16389`, `MinIO :19010`,
-   `Loopback OCI Registry :15010`).
-2. **Core backend + durable Celery workers + isolated checker runtime:**
+   `MinIO Console :19011`).
+2. **Core backend + durable Celery workers:**
    Starts PostgreSQL 16, Redis 7, MinIO (S3-compatible `ArtifactStore`), FastAPI
-   backend (running Alembic migrations automatically), durable Celery workers,
-   beat scheduler, loopback OCI registry, and the Rust external checker service
-   in `docker-dev` mode (pass `--with-finance` to also start the Finance Celery
-   worker).
-3. **Deterministic PRE/POST checker image (`examples/incident_summary/`):**
-   Builds and publishes the zero-LLM incident-summary checker to the loopback
-   registry by exact platform manifest digest and registers both its PRE
-   (`incident_summary_layout`) and POST (`incident_summary_counts`) entries.
-4. **Six ready-to-use local personas (HS256 local Flow tokens):**
+   backend (running Alembic migrations automatically), guide document parser,
+   durable Celery workers, and beat scheduler (pass `--with-finance` to also
+   start the Finance Celery worker).
+3. **Six ready-to-use local personas (HS256 local Flow tokens):**
    Bootstraps the local Access Administrator trust root, grants system roles,
    provisions all `13` required internal service identities, transitions the
-   joint review lifecycle to `live`, and writes `0600` shell-sourceable files
-   under `.demo/tokens/`:
+   joint review lifecycle to `live`, registers deterministic
+   `examples/incident_summary` PRE (`incident_summary_layout`) and POST
+   (`incident_summary_counts`) checker specs, and writes `0600` shell-sourceable
+   files under `.demo/tokens/`:
 
    | File | Persona / Role |
    |---|---|
@@ -63,57 +61,50 @@ python3 scripts/demo_sandbox.py up
 python3 scripts/demo_sandbox.py up --with-finance
 ```
 
-> [!NOTE]
-> `docker-compose.agent-loop.yml` mounts the checker material volume using
-> Docker's default `/var/lib/docker` data root. On Linux hosts, ensure your
-> user can access Docker (`docker info`).
-
-### Step 2 — Run the automated end-to-end walkthrough
+### Step 2 — Run the automated local governance walkthrough
 
 ```bash
 python3 scripts/demo_sandbox.py walkthrough
 ```
 
-The walkthrough executes real public HTTP API calls across every core v0.1
-governance boundary:
+By default (`--mode control-plane`), `walkthrough` executes real public HTTP API
+calls across both `ReviewPolicy` branches without requiring a KVM Smol microVM
+runner or LLM key:
 
-- **Branch A (`human_review_required=false` — automatic acceptance):**
+- **Auto-accept policy project (`human_review_required=false`):**
   1. Creates a project, grants `submitter`, publishes a `ContributionPolicy`,
      uploads `examples/incident_summary/guide.md` + deterministic
      `workstream-rules.json` (`mode="manager_authored"`, zero LLM calls),
-     approves PRE + POST policies binding the registered checker image, and
-     activates the guide.
+     configures `ReviewPolicy` + `RevisionPolicy`, approves PRE + POST policies
+     binding the registered checker specs, and activates the guide.
   2. Creates and publishes a task; Submitter claims it, exercises voluntary
      `skip` back to `ready`, and re-claims it.
-  3. Submits `pre-missing.zip` -> proves PRE intake refuses with HTTP `422`
-     (`pre_submission_checker_failed`) and creates **zero** `Submission`.
-  4. Submits `incorrect.zip` -> proves HTTP `202` + isolated POST checker
-     routes v1 to `needs_revision`.
-  5. Submits `correct.zip` -> proves isolated POST checker passes and invokes
-     shared `FinalAcceptance` (`acceptance_source=task_post_submit_route`,
-     with **no fabricated `Review`**) + immutable submitter `ContributionRecord`.
-- **Branch B (`human_review_required=true` — human review & revision):**
-  1. Creates a human-reviewed project, activates the guide, publishes a task,
-     and submits `correct.zip` -> PRE + POST pass -> enters `review_pending`.
-  2. Independent Reviewer claims a review lease, inspects the bounded review
-     context, and records `needs_revision` with a structured `blocking` finding
-     (writing an immutable reviewer `ContributionRecord`).
-  3. Submitter reads the exact `finding_id` from `/review-chain` and uploads a
-     `multipart/form-data` v2 ZIP with `finding_responses`.
-  4. Reviewer claims the v2 lease, resolves the finding (`resolved`), and
-     records `accept` -> commits the second reviewer `ContributionRecord`,
-     `FinalAcceptance`, and submitter `ContributionRecord`.
-- **Finance self-service:** Verifies contributor `/api/v1/finance/me/earnings`
-  and `/api/v1/finance/me/bank-accounts`.
+- **Human-review policy project (`human_review_required=true`):**
+  1. Creates a human-reviewed project, grants both `submitter` and `reviewer`,
+     activates the guide with `human_review_required=true`, publishes a task,
+     and claims it.
+- **Finance self-service probe:** Checks contributor `/api/v1/finance/me/earnings`
+  and `/api/v1/finance/me/bank-accounts` (note: local Compose leaves
+  `WORKSTREAM_SOURCE_INSTANCE_ID` unset by default, so HTTP `503` is reported
+  cleanly unless configured).
 
-You can also run a single branch or request machine-readable JSON output:
+> [!NOTE]
+> Live ZIP submission (`POST /api/v1/tasks/{task_id}/submissions`), PRE intake
+> checking, and isolated POST evaluation require an active mTLS Smol microVM
+> runner (`WORKSTREAM_EXTERNAL_RUNNER_ENDPOINTS` + mTLS certs +
+> `WORKSTREAM_SUBMISSION_EXECUTION_PROFILE` + `submission-finalizer`). To
+> exercise full ZIP submission, PRE rejection, POST revision, human review, and
+> `ContributionRecord` creation end-to-end, run
+> `hosted-walkthrough --full` in **Path 2** against a hosted deployment (or pass
+> `--mode full` against a stack explicitly connected to a Smol runner).
+
+You can request machine-readable JSON output at any time:
 
 ```bash
-python3 scripts/demo_sandbox.py walkthrough --mode auto-accept --json
-python3 scripts/demo_sandbox.py walkthrough --mode human-review --json
+python3 scripts/demo_sandbox.py walkthrough --json
 ```
 
-### Step 3 — Explore interactively with the Go CLI or MCP Server
+### Step 3 — Explore interactively with the Go CLI or TUI
 
 Build the Go CLI locally (or install a released binary from
 [CLI Guide](../../cli/README.md#install-a-released-binary)):
@@ -131,17 +122,15 @@ source .demo/tokens/manager.env
 workstream whoami
 workstream project list
 
-# Check earnings and contributions as Submitter
-source .demo/tokens/submitter.env
-workstream contributions
-workstream finance me
-
-# Check operator review-lifecycle and runner images
+# Inspect review lifecycle and registered checker entries as Operator
 source .demo/tokens/operator.env
-workstream operations review-lifecycle status
-workstream operations checker registry runner-images
+workstream operations review lifecycle status
+workstream operations checker registry read "$(python3 -c 'import json; print(json.load(open(".demo/state.json"))["pre_checker"]["registry_entry_id"])')"
 
-# Launch the interactive terminal workbench
+# Inspect granted projects, contributions, and launch the interactive TUI as Submitter
+source .demo/tokens/submitter.env
+workstream me projects
+workstream contributions
 workstream tui
 ```
 
@@ -172,17 +161,20 @@ running Docker locally.
 ### 1. Install the CLI and sign in via Flow Identity
 
 Follow [Install a released binary](../../cli/README.md#install-a-released-binary)
-(or build from `cli/`), then authenticate using browser login or headless
-device login:
+(or build from `cli/`), then authenticate using browser login (`workstream login`)
+or headless device login. When using `--store file` (an opt-in `0600` session
+file for headless/SSH terminals), export `WORKSTREAM_CREDENTIAL_STORE=file` so
+subsequent commands read that saved session:
 
 ```bash
-# Headless / SSH / terminal-friendly login (persists encrypted refresh token)
+export WORKSTREAM_CREDENTIAL_STORE=file
 workstream login --api-url https://workstream.flowresearch.tech --device --store file
 
-# Verify identity and available projects
+# Verify identity, granted projects, and contributor Finance surfaces
 workstream whoami
-workstream project list
-workstream finance me
+workstream me projects
+workstream finance me earnings
+workstream finance me bank-accounts list
 ```
 
 ### 2. Run the non-destructive hosted evaluation check
@@ -207,14 +199,24 @@ WORKSTREAM_TOKEN="<your-flow-bearer-token>" \
 
 > [!IMPORTANT]
 > `scripts/demo_sandbox.py` refuses to transmit bearer tokens over non-loopback
-> `http://` URLs and never echoes `WORKSTREAM_TOKEN` in stdout or stderr.
+> `http://` URLs, never follows HTTP redirects (preventing token forwarding),
+> and never echoes `WORKSTREAM_TOKEN` in stdout or stderr.
 
 ### 3. Run a full isolated hosted project drill (optional, multi-actor)
 
-When testing a hosted deployment end-to-end with separate role accounts
-(`project_manager`, `finance_authority`, `submitter`, and `reviewer`) and
-registered `terminal.incident_summary` PRE/POST checker entries, opt in with
-`--full`:
+When testing a hosted deployment with an active Smol microVM runner using
+separate role accounts (`project_manager`, `finance_authority`, `submitter`,
+and `reviewer`) and registered `terminal.incident_summary` PRE/POST checker
+entries, opt in with `--full` to prove BOTH:
+
+- **Branch A (`human_review_required=false`):** `claim` -> `skip` -> re-`claim`
+  -> `pre-missing.zip` (HTTP `422`, zero `Submission`) -> `incorrect.zip` (POST
+  `needs_revision`) -> `correct.zip` (automatic `FinalAcceptance` + submitter
+  `ContributionRecord`, zero fabricated `Review`).
+- **Branch B (`human_review_required=true`):** `correct.zip` -> Reviewer claim
+  lease -> `needs_revision` with blocking finding -> multipart v2 resubmission
+  with `finding_responses` -> Reviewer `accept` -> submitter & reviewer
+  `ContributionRecord`s.
 
 ```bash
 WORKSTREAM_MANAGER_TOKEN="..." \
@@ -241,11 +243,10 @@ submission upload authorizations.
 
 ## Troubleshooting
 
-- **`DockerRootDir` warning on local `up`:** If Docker uses a custom root
-  directory instead of `/var/lib/docker`, update the material bind path in a
-  local override or run on standard Docker Engine / Docker Desktop.
-- **Port conflict on local `up`:** Override any port flag, e.g.
-  `python3 scripts/demo_sandbox.py up --api-port 18180 --postgres-port 15543`.
+- **Port conflict on local `up`:** Override any port flag before first startup,
+  e.g. `python3 scripts/demo_sandbox.py up --api-port 18180 --postgres-port 15543`.
+  To change ports after initialization, run
+  `python3 scripts/demo_sandbox.py down --volumes --purge` first.
 - **Expired local demo tokens (8-hour lifetime):** Re-run
   `python3 scripts/demo_sandbox.py up --skip-build` to refresh `.demo/tokens/*.env`
   idempotently without losing existing sandbox data.
