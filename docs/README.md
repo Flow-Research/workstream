@@ -6,6 +6,7 @@ This index lists the main Workstream documents. Start with the
 ## Start Here
 
 - [README](../README.md)
+- [Self-Service Demo & Evaluation Guide](engineering/demo-and-evaluation.md)
 - [v0.1 Roadmap And Capability Status](roadmap_status.md)
 - [Protocol And Implementation](protocol-and-implementation.md)
 - [Workstream Technical Reference](workstream_reference.md)
@@ -37,6 +38,7 @@ This index lists the main Workstream documents. Start with the
 - [Authorization Service](spec_authorization_service.md)
 - [Immutable Artifact Storage](spec_artifact_storage_service.md)
 - [Contribution And Compensation](spec_contribution_compensation.md)
+- [Finance Fulfillment Specification](spec_finance_fulfillment.md)
 
 ## Operations & Runbooks
 

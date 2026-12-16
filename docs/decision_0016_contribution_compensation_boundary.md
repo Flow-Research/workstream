@@ -8,7 +8,7 @@ migration, evidence and joint release gates. PILOT-10's bounded authorized
 contribution evidence reads consume existing facts without activating recognition
 or external fulfillment.
 
-The [size-based rewards and dedicated Finance contract](../workstream_finance_exec.md)
+The [size-based rewards and dedicated Finance contract](spec_finance_fulfillment.md)
 amends the policy and fulfillment design below. It requires one current reward implementation within unreleased v0.1,
 with superseded implementations and compatibility-only tests removed. This decision is
 implementation authority, not a payment-availability claim; the

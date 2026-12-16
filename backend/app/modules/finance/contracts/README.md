@@ -2,7 +2,7 @@
 
 `obligation.schema.json`, `fulfillment-report.schema.json`, and
 `fulfillment-exception.schema.json` are the portable closed shapes specified in
-the [implementation contract](../../../../../workstream_finance_exec.md).
+the [implementation contract](../../../../../docs/spec_finance_fulfillment.md).
 Both COMPENSATION and FINANCE public `fulfillment_contracts.decode_obligation`
 entry points validate raw bytes, canonical values, source shape and digests.
 Their report and exception entry points additionally compare exact supplied
