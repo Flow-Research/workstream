@@ -1,20 +1,24 @@
 # Workstream Protocol And Implementation
 
-Workstream defines a shared protocol for governed work and provides the
-software that implements it. People and AI agents can perform work through
-Garden or other clients while following the same rules for assignments,
-evidence, verification, review, revision, acceptance, and contribution records.
+Workstream is governed contribution infrastructure. It is not a shared protocol
+today. This document describes the lifecycle rules Workstream enforces, the
+software that enforces them, and what it would take to formalize those rules as
+a shared protocol that other systems could implement.
 
-## Shared Protocol
+People and AI agents can perform work through Garden or other clients while
+following the same rules for assignments, evidence, verification, review,
+revision, acceptance, and contribution records.
 
-The protocol describes valid lifecycle actions, their authorization and
-evidence requirements, and the records they produce. Its core contracts cover
+## Lifecycle Rules
+
+The rules describe valid lifecycle actions, their authorization and
+evidence requirements, and the records they produce. The core contracts cover
 versioned project rules, tasks, immutable submissions, checks, authorized
 Reviews, revisions, FinalAcceptance, and ContributionRecords.
 
-Protocol rules describe what makes work and its records valid; an API exposes
-those rules to clients. Supporting several API clients alone does not establish
-conformance by independent implementations.
+These rules describe what makes work and its records valid; an API exposes
+them to clients. Supporting several API clients does not make the rules a shared
+protocol, because every client still relies on the same Workstream software.
 
 ## Software Implementation
 
@@ -28,15 +32,17 @@ awards. Fulfillment tracking and payment-provider transfers through the
 established adapter boundary are Planned, not live; see
 [Current v0.1 Status](roadmap_status.md). Acceptance alone does not release
 payment.
-This framing does not change award eligibility, finance authority, or receipt
-ownership, and does not make a payment provider part of the core protocol.
+This description does not change award eligibility, finance authority, or
+receipt ownership, and does not make a payment provider part of the core
+lifecycle rules.
 
-## Status And Formalization
+## Future Direction: A Shared Protocol
 
-The protocol framing is the agreed product direction. The existing canonical
-specifications and lifecycle implementation provide its starting contracts;
-this document does not claim a released standalone interoperability standard,
-independent conforming implementations, or an existing conformance suite.
+A shared protocol for governed work is a direction for Workstream, not a
+description of it today. The existing canonical specifications and lifecycle
+implementation would provide its starting contracts. There is no released
+standalone interoperability standard, no independent conforming implementation,
+and no conformance suite.
 
 Formalization requires a versioned specification identifying normative
 contracts, mandatory invariants, extension boundaries, compatibility rules,

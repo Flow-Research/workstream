@@ -1,14 +1,15 @@
 # AGENTS.md
 
-This repository is for Workstream, a shared protocol for governed work and
-the software that implements it for humans, AI agents, or both.
+This repository is for Workstream, governed contribution infrastructure for
+coordinating, verifying, and recording work performed by humans, AI agents, or
+both.
 
 ## Core Definition
 
-Distinguish protocol rules from the software enforcing them. A standalone
-versioned specification and conformance suite remain formalization work; do
-not claim delivered independent interoperability. See
-`docs/protocol-and-implementation.md`.
+Describe Workstream as governed contribution infrastructure. Do not call it a
+shared protocol: a standalone versioned specification and conformance suite
+remain future formalization work, and independent interoperability is not
+delivered. `docs/protocol-and-implementation.md` owns that direction.
 
 Workstream turns project-defined tasks, immutable submissions, policy-governed
 checks, and policy-governed acceptance into trusted `ContributionRecord` facts. Those

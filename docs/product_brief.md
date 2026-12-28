@@ -6,15 +6,13 @@ Workstream
 
 ## One-Sentence Description
 
-Workstream defines a shared protocol for governed work and provides the
-software that implements it for humans, AI agents, or both. It turns
+Workstream is governed contribution infrastructure for coordinating, verifying,
+and recording work performed by humans, AI agents, or both. It turns
 project-defined tasks, immutable submissions, policy-governed checks, and
 policy-governed acceptance into trusted `ContributionRecord` facts that applications,
 organizations, and economic systems can consume.
 
-The protocol defines shared rules; the implementation enforces them. A
-standalone versioned specification and conformance tests remain to be
-formalized from the validated lifecycle. See
+The rules Workstream enforces, and where they could go next, are described in
 [Protocol And Implementation](protocol-and-implementation.md).
 
 ## Durable Outcome

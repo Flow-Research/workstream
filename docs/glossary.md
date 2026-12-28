@@ -2,8 +2,9 @@
 
 ## Workstream
 
-A shared protocol for governed work and the software that implements it,
-independent of the source application or execution client.
+Governed contribution infrastructure for coordinating, verifying, and recording
+work performed by humans, AI agents, or both, independent of the source
+application or execution client.
 Workstream binds project-defined tasks, locked rules, immutable submission
 artifacts, policy-governed checks, and authorized acceptance into trusted
 `ContributionRecord` facts. Source applications and downstream economic or
@@ -13,16 +14,16 @@ Identity is the current v0.1 external authentication provider.
 
 ## Workstream Protocol
 
-The shared contracts for valid lifecycle actions, authorization, evidence,
-review, acceptance, and contribution records. A standalone versioned protocol
-specification and conformance suite remain to be formalized; the name does
-not imply a released interoperability standard or decentralized runtime.
+A future direction, not something Workstream is today: the lifecycle rules for
+valid actions, authorization, evidence, review, acceptance, and contribution
+records, formalized so that independent systems could implement them. No
+standalone versioned specification or conformance suite exists yet.
 
 ## Workstream Implementation
 
-The software that enforces the protocol contracts and maintains canonical
+The software that enforces the lifecycle rules and maintains canonical
 lifecycle state and evidence. Multiple clients can use this implementation
-without being independent implementations of the protocol. See
+without being independent implementations of those rules. See
 [Protocol And Implementation](protocol-and-implementation.md).
 
 ## Repository-Native Human-Agent SDLC

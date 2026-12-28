@@ -12,9 +12,9 @@ pull requests are the transient view of active work.
 
 ## Product Goal
 
-Workstream is a shared protocol for governed work and the software that
-enforces it for humans, AI agents, or both. Version 0.1 delivers the complete
-governed work lifecycle:
+Workstream is governed contribution infrastructure for coordinating, verifying,
+and recording work performed by humans, AI agents, or both. Version 0.1 delivers
+the complete governed work lifecycle:
 
 `Project Guide -> Locked Policies -> Task Creation & Claim -> Pre-Submission Checks -> Immutable Submission -> Post-Submission Checks -> Policy-Governed Review or Automatic Acceptance -> Revision -> FinalAcceptance & ContributionRecord -> Conditional Compensation Awards & Fulfillment`
 
