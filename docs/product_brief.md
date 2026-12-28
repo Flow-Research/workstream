@@ -12,7 +12,8 @@ project-defined tasks, immutable submissions, policy-governed checks, and
 policy-governed acceptance into trusted `ContributionRecord` facts that applications,
 organizations, and economic systems can consume.
 
-The rules Workstream enforces, and where they could go next, are described in
+The rules Workstream enforces, and the future work to formalize them as a
+standalone specification, are described in
 [Protocol And Implementation](protocol-and-implementation.md).
 
 ## Durable Outcome

@@ -27,7 +27,9 @@ definitions.
 
 ### Allowed
 
-- The definition in `README.md`, `AGENTS.md`, `docs/glossary.md`,
+- The `README.md` definition, its supporting paragraphs, and its documentation
+  table.
+- The definition in `AGENTS.md`, `docs/glossary.md`,
   `docs/product_brief.md`, `docs/product_principles.md`,
   `docs/roadmap_status.md`, `docs/workstream_reference.md`, and
   `docs/architecture_lockdown.md`.
@@ -49,7 +51,9 @@ also the repository's GitHub description. That definition names deterministic
 checks and authorized review. Two sentences below it keep the rest accurate:
 projects can add model-based checks, and a review policy can accept work on
 passing required checks without a human reviewer. The lifecycle section is
-unchanged.
+unchanged. `AGENTS.md`, the product brief, and the technical reference
+deliberately keep the wider wording "policy-governed checks, and
+policy-governed acceptance".
 
 `AGENTS.md` changes too, because it told agents to describe Workstream as a
 shared protocol and to keep other wording consistent with that.
@@ -80,11 +84,22 @@ direction.
 | Claim | Command or proof | Result | Remaining uncertainty |
 |---|---|---|---|
 | No document defines Workstream as a shared protocol | `rg -Ui 'shared\s+protocol' README.md AGENTS.md docs` | Only the future direction, the `AGENTS.md` instruction, and an unrelated reviewer-protocol line in `docs/engineering/commitrail.md` | None |
-| Links, wording, and records | `scripts/check_markdown_links.py`, the stale-wording checks, and `scripts/check_commitrail_records.py` | Passed | None |
+| Links and wording | `scripts/check_markdown_links.py` and the four `scripts/check_stale_*.py` checks | Passed | None |
+| Record format | `scripts/check_commitrail_records.py` in the Agent Gates workflow | See PR | Not run locally: its dependencies were not installed |
 
 ## Review findings
 
-REVIEW_PLACEHOLDER
+An independent docs review returned PASS WITH LOW RISKS. Fixed: the README did
+not say that model-based checks run only after submission, two links to the
+protocol document had vague wording, and this record listed the README changes
+too narrowly.
+
+Left for a separate change because they are not about the definition:
+`docs/protocol-and-implementation.md` still says award fulfillment and
+payment-provider transfers are Planned, while the roadmap lists them in Paystack
+test mode; `docs/workstream_reference.md` and
+`docs/architecture_system_architecture.md` give older CLI command and MCP tool
+counts than the README.
 
 ## Reconciliation
 

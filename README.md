@@ -14,10 +14,10 @@ artifact, and with what verified outcome. Finance workflows, applications, and
 future reputation projections consume those facts without controlling
 Workstream lifecycle truth.
 
-Projects differ in how work is checked and accepted. A project can add
-model-based checks to its deterministic ones, and its review policy decides
-whether a person must review the work or whether passing the required checks is
-enough.
+Projects differ in how work is checked and accepted. Once work is submitted, a
+project can use model-based checks alongside deterministic ones. Its review
+policy decides whether a person must review the work or whether passing the
+required checks is enough.
 
 This repository contains the backend API, durable workers, isolated checker
 runtime, Finance fulfillment module, Go CLI, and MCP server.
