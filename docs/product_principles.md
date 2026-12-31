@@ -2,10 +2,10 @@
 
 ## 1. Workstream Governs Contribution Truth
 
-Workstream defines a shared protocol for governed work and provides its
-software implementation. The protocol specifies valid actions and records;
-the implementation enforces them. The distinction and remaining formalization
-work are described in [Protocol And Implementation](protocol-and-implementation.md).
+Workstream is governed contribution infrastructure. It defines which actions
+and records are valid, and its software enforces them. Those rules, and the
+future work to formalize them as a standalone specification, are described in
+[Protocol And Implementation](protocol-and-implementation.md).
 
 Workstream does not need to own the source application or execution workspace.
 Humans and agents can work in terminals, editors, notebooks, external

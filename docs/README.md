@@ -8,7 +8,6 @@ This index lists the main Workstream documents. Start with the
 - [README](../README.md)
 - [Self-Service Demo & Evaluation Guide](engineering/demo-and-evaluation.md)
 - [v0.1 Roadmap And Capability Status](roadmap_status.md)
-- [Protocol And Implementation](protocol-and-implementation.md)
 - [Workstream Technical Reference](workstream_reference.md)
 - [Developer Setup](engineering/developer-setup.md)
 - [Contribution Guide](../CONTRIBUTING.md)
@@ -26,6 +25,7 @@ This index lists the main Workstream documents. Start with the
 
 - [Architecture Lockdown](architecture_lockdown.md)
 - [System Architecture](architecture_system_architecture.md)
+- [Protocol And Implementation](protocol-and-implementation.md)
 - [Architecture Diagrams](diagrams/README.md)
 - [Data Model](architecture_data_model.md)
 - [Lifecycle State Machine](architecture_lifecycle_state_machine.md)

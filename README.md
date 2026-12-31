@@ -1,9 +1,10 @@
 # Workstream
 
-Workstream is a shared protocol for governed work and the software that
-enforces it for humans, AI agents, or both. It turns project-defined tasks,
-immutable submissions, policy-governed checks, and policy-governed acceptance
-into trusted `ContributionRecord` facts.
+Workstream is governed contribution infrastructure for coordinating, verifying,
+and recording work performed by humans, AI agents, or both. It transforms
+project-defined tasks, immutable submissions, deterministic checks, and
+authorized review into trusted `ContributionRecord` facts that applications,
+organizations, and economic systems can consume.
 
 A project sets the rules for its work. A contributor claims a task and submits
 the result. Workstream checks the result against the project's locked rules.
@@ -13,17 +14,13 @@ artifact, and with what verified outcome. Finance workflows, applications, and
 future reputation projections consume those facts without controlling
 Workstream lifecycle truth.
 
-Workstream is two things:
+Projects differ in how work is checked and accepted. Once work is submitted, a
+project can use model-based checks alongside deterministic ones. Its review
+policy decides whether a person must review the work or whether passing the
+required checks is enough.
 
-- **A shared protocol.** The rules governing valid tasks, immutable
-  submissions, checking, review, revision, and contribution records.
-- **The software that applies those rules.** This repository contains the
-  backend API, durable workers, isolated checker runtime, Finance fulfillment
-  module, Go CLI, and MCP server implementing those rules.
-
-A standalone versioned specification and independent conformance suite remain
-future formalization work; see
-[Protocol And Implementation](docs/protocol-and-implementation.md).
+This repository contains the backend API, durable workers, isolated checker
+runtime, Finance fulfillment module, Go CLI, and MCP server.
 
 ## How Workstream works
 
@@ -254,6 +251,7 @@ You need Git, Docker Engine, and Docker Compose v2.
 | Self-service local & hosted demo | [Self-Service Demo & Evaluation Guide](docs/engineering/demo-and-evaluation.md), [`scripts/demo_sandbox.py`](scripts/demo_sandbox.py) |
 | Capability status & release ledger | [v0.1 Roadmap And Capability Status](docs/roadmap_status.md) |
 | Product vision & principles | [Product Brief](docs/product_brief.md), [Product Principles](docs/product_principles.md) |
+| Lifecycle rules & future direction | [Protocol And Implementation](docs/protocol-and-implementation.md) |
 | Lifecycle & technical deep dive | [Workstream Technical Reference](docs/workstream_reference.md), [Architecture Lockdown](docs/architecture_lockdown.md) |
 | Project setup & checker authoring | [Project Operating Manual](docs/operations_project_operating_manual.md), [Checker Setup Guide](docs/operations_checker_setup_guide.md), [Checker Model Operations](docs/operations_checker_models.md) |
 | Finance & compensation operations | [Compensation And Reputation Operations](docs/operations_payment_reputation.md) |

@@ -7,17 +7,16 @@ current capability ledger.
 
 ## Definition
 
-Workstream defines a shared protocol for governed work and provides the
-software that implements it. It coordinates, verifies, and records work
-performed by humans, AI agents, or both. It transforms
+Workstream is governed contribution infrastructure for coordinating, verifying,
+and recording work performed by humans, AI agents, or both. It transforms
 project-defined tasks, immutable submissions, policy-governed checks, and
 policy-governed acceptance into trusted `ContributionRecord` facts that applications,
 organizations, and economic systems can consume.
 
-The protocol defines valid lifecycle actions and records; the software
-enforces those rules. A standalone versioned protocol specification and
-conformance suite remain formalization work, not delivered interoperability
-claims. See [Protocol And Implementation](protocol-and-implementation.md).
+Workstream defines valid lifecycle actions and records, and its software
+enforces those rules. A standalone versioned specification and conformance
+suite remain future work, not delivered interoperability claims. See
+[Protocol And Implementation](protocol-and-implementation.md).
 
 Workstream governs the work lifecycle; it does not need to own the system that
 requested the work, the tools used to complete it, the identity provider, or

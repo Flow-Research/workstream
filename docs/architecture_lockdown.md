@@ -4,11 +4,11 @@ Last updated: 2026-08-11
 
 ## Purpose
 
-Workstream defines a shared protocol for governed work and provides its
-software implementation. This lockdown governs the current implementation;
-the protocol framing does not change its runtime, authority, or v0.1 scope.
-See [Protocol And Implementation](protocol-and-implementation.md) for the
-distinction and the remaining specification and conformance work.
+Workstream is governed contribution infrastructure. This lockdown governs the
+current implementation. See
+[Protocol And Implementation](protocol-and-implementation.md) for the lifecycle
+rules and the future specification and conformance work, which does not change
+the current runtime, authority, or v0.1 scope.
 
 This note locks the Workstream v0.1 architecture around a source-agnostic,
 governed contribution core: project guide discipline, task contracts, human
