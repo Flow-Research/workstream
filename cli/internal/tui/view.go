@@ -32,6 +32,17 @@ func (m *Model) headerText() string {
 }
 
 func (m *Model) collectionText() string {
+	if m.ws.active != wsWork {
+		tabs := m.workspaceTabs(m.ws.active)
+		parts := make([]string, 0, len(tabs))
+		for i, label := range tabs {
+			if i == m.ws.tabIdx {
+				label = "[" + label + "]"
+			}
+			parts = append(parts, label)
+		}
+		return strings.Join(parts, "  ")
+	}
 	if m.picker {
 		return "Your projects"
 	}
@@ -54,7 +65,7 @@ func (m *Model) collectionText() string {
 }
 
 func (m *Model) sectionText() string {
-	if !m.detail || m.help || m.handoff || m.failure != "" || m.guideMode != guideBrowse {
+	if m.ws.active != wsWork || !m.detail || m.help || m.handoff || m.failure != "" || m.guideMode != guideBrowse {
 		return ""
 	}
 	var labels []string
@@ -74,14 +85,55 @@ func (m *Model) sectionText() string {
 	return strings.Join(labels, "  ")
 }
 
+func (m *Model) renderHeader() string {
+	styles := m.styles()
+	if !m.colorEnabled() {
+		return styles.heading.Render(m.headerText())
+	}
+	left := styles.brand.Render("◆ WORKSTREAM")
+	workspaces := m.availableWorkspaces()
+	if len(workspaces) > 1 {
+		for _, w := range workspaces {
+			label := " " + w.Label() + " "
+			if w == m.ws.active {
+				left += " " + styles.tabActive.Render(label)
+			} else {
+				left += " " + styles.tabInactive.Render(label)
+			}
+		}
+	} else {
+		left += " " + styles.brandSub.Render("· Contribute")
+	}
+	right := styles.muted.Render("w role  : jump  t theme")
+	if len(workspaces) <= 1 {
+		right = styles.muted.Render(": jump  t theme")
+	}
+	if m.actorLabel != "" {
+		right = styles.success.Render("●") + " " + styles.secondary.Render(fitText(m.clean(m.actorLabel), 20)) + "  " + right
+	}
+	if m.projectName != "" {
+		budget := m.width - lipgloss.Width(left) - lipgloss.Width(right) - 5
+		if budget >= 10 {
+			left += " " + styles.divider.Render("/") + " " + styles.heading.Render(fitText(m.clean(m.projectName), budget))
+		}
+	}
+	if m.width >= 76 {
+		gap := m.width - lipgloss.Width(left) - lipgloss.Width(right)
+		if gap >= 2 {
+			return left + strings.Repeat(" ", gap) + right
+		}
+	}
+	return fitText(left, m.width)
+}
+
 func (m *Model) renderLabels(value string) string {
 	styles := m.styles()
 	parts := strings.Split(value, "  ")
 	for i, part := range parts {
 		if strings.HasPrefix(part, "[") {
-			parts[i] = styles.focus.Render(part)
+			parts[i] = styles.tabActive.Render(part)
 		} else {
-			parts[i] = styles.secondary.Render(part)
+			parts[i] = styles.tabInactive.Render(part)
 		}
 	}
 	return strings.Join(parts, "  ")
@@ -99,6 +151,18 @@ func (m *Model) renderFooter() string {
 }
 
 func (m *Model) footerText() string {
+	if m.ws.active != wsWork {
+		if m.ws.active == wsManage {
+			return m.manageFooterHints()
+		}
+		if m.ws.active == wsAdmin && m.ws.tabIdx == 0 {
+			return "j/k move  Enter open project  Tab section  w role  r refresh  : jump  q quit"
+		}
+		if m.ws.active == wsReview {
+			return "a claim/decide  x release  w role  g project  r refresh  : jump  q quit"
+		}
+		return "j/k move  a action  Tab section  w role  g project  r refresh  : jump  q quit"
+	}
 	if m.write.mode == writeKeyEntry {
 		return "Enter review  Esc cancel  Ctrl+C quit"
 	}
@@ -310,8 +374,35 @@ func (m *Model) View() tea.View {
 		v.AltScreen = !m.plain
 		return v
 	}
+	if m.auth.active {
+		content := m.renderLoginView()
+		if !m.plain && m.width >= 54 && m.height >= 16 {
+			content = lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, content)
+		}
+		v := tea.NewView(content)
+		v.AltScreen = !m.plain
+		return v
+	}
+	if m.palette.open {
+		content := m.renderPalette()
+		if !m.plain && m.width >= 50 && m.height >= 16 {
+			content = lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, content)
+		}
+		v := tea.NewView(content)
+		v.AltScreen = !m.plain
+		return v
+	}
+	if m.flow.kind != flowNone {
+		content := m.renderFlowModal()
+		if !m.plain && m.width >= 50 && m.height >= 16 {
+			content = lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, content)
+		}
+		v := tea.NewView(content)
+		v.AltScreen = !m.plain
+		return v
+	}
 	styles := m.styles()
-	lines := []string{styles.heading.Render(m.headerText()), m.renderLabels(m.collectionText())}
+	lines := []string{m.renderHeader(), m.renderLabels(m.collectionText())}
 	if section := m.sectionText(); section != "" {
 		lines = append(lines, m.renderLabels(section))
 	}
@@ -320,6 +411,10 @@ func (m *Model) View() tea.View {
 		leftWidth := m.leftWidth()
 		left := m.listLines(leftWidth, m.viewport.Height())
 		right := strings.Split(m.viewport.View(), "\n")
+		sep := "|"
+		if m.colorEnabled() {
+			sep = "│"
+		}
 		for i := 0; i < m.viewport.Height(); i++ {
 			var l, r string
 			if i < len(left) {
@@ -328,7 +423,7 @@ func (m *Model) View() tea.View {
 			if i < len(right) {
 				r = right[i]
 			}
-			lines = append(lines, padCells(l, leftWidth)+" "+styles.divider.Render("|")+" "+r)
+			lines = append(lines, padCells(l, leftWidth)+" "+styles.divider.Render(sep)+" "+r)
 		}
 	} else {
 		lines = append(lines, m.viewport.View())
@@ -340,6 +435,9 @@ func (m *Model) View() tea.View {
 }
 
 func (m *Model) showPanes() bool {
+	if m.ws.active != wsWork {
+		return m.widePanes() && !m.help && !m.ws.loading && m.ws.errMsg == "" && len(m.ws.rows) > 0
+	}
 	return m.widePanes() && m.guideMode == guideBrowse && m.write.mode == writeIdle && !m.help && !m.handoff && m.failure == "" && !m.loading && m.started
 }
 
@@ -369,6 +467,9 @@ func (m *Model) reflow() {
 }
 
 func (m *Model) body() string {
+	if m.ws.active != wsWork {
+		return m.workspaceBody()
+	}
 	if m.write.mode != writeIdle {
 		return m.writeText()
 	}
@@ -441,13 +542,18 @@ func (m *Model) listText(width int) string {
 
 func (m *Model) listLines(width, height int) []string {
 	rows := m.visible()
+	selected := m.selected
+	if m.ws.active != wsWork {
+		rows = m.ws.rows
+		selected = m.ws.selected
+	}
 	if len(rows) == 0 {
 		if m.filter != "" && len(m.rows) > 0 {
 			return []string{"No matches on this fetched page.", "Clear / to see loaded rows."}
 		}
 		return []string{"No rows on this fetched page.", "This is not a project-wide count."}
 	}
-	first := max(0, m.selected-height+1)
+	first := max(0, selected-height+1)
 	if first > len(rows)-height {
 		first = max(0, len(rows)-height)
 	}
@@ -455,20 +561,35 @@ func (m *Model) listLines(width, height int) []string {
 	lines := make([]string, 0, end-first)
 	for i := first; i < end; i++ {
 		mark := "  "
-		if i == m.selected {
+		if i == selected {
 			mark = "> "
 		}
 		status := fitText(m.clean(rows[i].status), max(1, width/3))
 		available := max(1, width-lipgloss.Width(status)-5)
 		title := fitText(m.clean(rows[i].title), available)
 		line := mark + title + " [" + status + "]"
-		if i == m.selected {
+		if i == selected {
 			styles := m.styles()
-			marker := styles.focus
-			if m.detail {
-				marker = styles.secondary
+			if m.colorEnabled() {
+				bar := styles.focusBar.Render("▎")
+				if m.detail {
+					bar = styles.muted.Render("▎")
+				}
+				badge := styles.statusStyle(rows[i].status).Render(" " + status + " ")
+				titleWidth := max(1, width-lipgloss.Width(badge)-3)
+				line = bar + styles.selected.Render(padCells(" "+fitText(m.clean(rows[i].title), titleWidth)+" ", width-lipgloss.Width(badge)-1)) + badge
+			} else {
+				marker := styles.focus
+				if m.detail {
+					marker = styles.secondary
+				}
+				line = marker.Render(">") + styles.selected.Render(padCells(" "+title+" ["+status+"]", width-1))
 			}
-			line = marker.Render(">") + styles.selected.Render(padCells(" "+title+" ["+status+"]", width-1))
+		} else if m.colorEnabled() {
+			styles := m.styles()
+			badge := styles.statusStyle(rows[i].status).Render(" " + status + " ")
+			titleWidth := max(1, width-lipgloss.Width(badge)-3)
+			line = padCells("  "+fitText(m.clean(rows[i].title), titleWidth)+" ", width-lipgloss.Width(badge)) + badge
 		}
 		lines = append(lines, line)
 	}

@@ -253,8 +253,7 @@ func (m *Model) receive(msg response) tea.Cmd {
 				m.download = nil
 			}
 		}
-		m.failed(msg.err, msg.request.kind == profileRead)
-		return nil
+		return m.failed(msg.err, msg.request.kind == profileRead)
 	}
 	bad := func() tea.Cmd { m.failed(&api.Failure{Code: "invalid_api_response"}, false); return nil }
 	r := msg.request
@@ -282,6 +281,15 @@ func (m *Model) receive(msg response) tea.Cmd {
 	case api.Profile:
 		if r.kind != profileRead || value.ActorProfileID == "" {
 			return bad()
+		}
+		m.authRetried = false
+		m.adminRoles = append([]string(nil), value.AdminRoles...)
+		if value.DisplayName != nil && strings.TrimSpace(*value.DisplayName) != "" {
+			m.actorLabel = strings.TrimSpace(*value.DisplayName)
+		} else if value.ContactEmail != nil && strings.TrimSpace(*value.ContactEmail) != "" {
+			m.actorLabel = strings.TrimSpace(*value.ContactEmail)
+		} else {
+			m.actorLabel = value.ActorProfileID
 		}
 		m.actor = value.ActorProfileID
 		return m.begin(projectsRead)
@@ -373,7 +381,7 @@ func (m *Model) receive(msg response) tea.Cmd {
 	return nil
 }
 
-func (m *Model) failed(err error, actorRead bool) {
+func (m *Model) failed(err error, actorRead bool) tea.Cmd {
 	m.invalidate()
 	m.clearPage()
 	m.projectName = ""
@@ -390,10 +398,27 @@ func (m *Model) failed(err error, actorRead bool) {
 			m.write.replayDisabled = true
 		}
 		if failure.Status == 401 || (actorRead && failure.Status == 403) {
+			if failure.Status == 401 && !m.authRetried {
+				if refresher, ok := m.authProvider.(RefreshableAuthProvider); ok {
+					retryKind := m.request.kind
+					m.loading = true
+					m.failure = ""
+					ctx, cancel := context.WithCancel(m.ctx)
+					m.cancel = cancel
+					return func() tea.Msg {
+						client, token, refreshErr := refresher.Refresh(ctx)
+						return authRefreshMsg{client: client, token: token, retry: retryKind, err: refreshErr}
+					}
+				}
+			}
 			m.blocked = true
 			m.actor = ""
+			m.actorLabel = ""
 			m.project = ""
 			m.request = request{}
+			if failure.Status == 401 && m.authProvider != nil {
+				m.auth = authState{active: true, errMsg: "Session expired. Sign in again."}
+			}
 		}
 		label := "Unavailable"
 		if failure.Status == 401 || failure.Status == 403 || failure.Status == 404 {
@@ -411,4 +436,5 @@ func (m *Model) failed(err error, actorRead bool) {
 	}
 	// No old observation survives a fresh refusal or transport failure.
 	m.observed = time.Time{}
+	return nil
 }

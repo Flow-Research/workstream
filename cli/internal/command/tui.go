@@ -3,20 +3,90 @@ package command
 import (
 	"context"
 	"io"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/Flow-Research/workstream/cli/internal/api"
+	"github.com/Flow-Research/workstream/cli/internal/login"
 	"github.com/Flow-Research/workstream/cli/internal/tui"
 	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 )
 
+type tuiAuthAdapter struct {
+	getenv environment
+}
+
+func (a tuiAuthAdapter) apiOrigin() string {
+	if origin := strings.TrimSpace(a.getenv("WORKSTREAM_API_URL")); origin != "" {
+		return origin
+	}
+	return login.DefaultAPI
+}
+
+func (a tuiAuthAdapter) APIHost() string {
+	if u, err := url.Parse(a.apiOrigin()); err == nil && u.Host != "" {
+		return u.Host
+	}
+	return a.apiOrigin()
+}
+
+func (a tuiAuthAdapter) Refresh(ctx context.Context) (tui.Client, string, error) {
+	store, err := resolveStore("", a.getenv)
+	if err != nil {
+		return nil, "", err
+	}
+	origin, token, err := login.NewClient().Credential(ctx, store, a.apiOrigin())
+	if err != nil {
+		return nil, "", err
+	}
+	client, err := api.New(origin, token)
+	if err != nil {
+		return nil, "", err
+	}
+	return client, token, nil
+}
+
+func (a tuiAuthAdapter) SignOut(ctx context.Context) error {
+	store, err := resolveStore("", a.getenv)
+	if err != nil {
+		return err
+	}
+	return login.NewClient().Logout(ctx, store)
+}
+
+func (a tuiAuthAdapter) SignIn(ctx context.Context, mode tui.AuthMode, status io.Writer) (tui.Client, string, error) {
+	store, err := resolveStore("", a.getenv)
+	if err != nil {
+		return nil, "", err
+	}
+	lc := login.NewClient()
+	apiURL := a.apiOrigin()
+	if mode == tui.AuthDevice {
+		err = lc.LoginDevice(ctx, store, login.DefaultIssuer, apiURL, status)
+	} else {
+		err = lc.Login(ctx, store, login.DefaultIssuer, apiURL, status, login.OpenBrowser)
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	origin, token, err := lc.Credential(ctx, store, apiURL)
+	if err != nil {
+		return nil, "", err
+	}
+	client, err := api.New(origin, token)
+	if err != nil {
+		return nil, "", err
+	}
+	return client, token, nil
+}
+
 func addTUI(root *cobra.Command, client func() (*api.Client, error), output *string, stdout io.Writer, getenv environment) {
 	var plain bool
-	cmd := &cobra.Command{Use: "tui", Short: "Open the opt-in contributor workbench", Args: cobra.NoArgs,
+	cmd := &cobra.Command{Use: "tui", Short: "Open the Workstream terminal workbench", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if *output != "text" {
 				return commandError{"invalid_output", "tui requires text output; use ordinary commands with --output json"}
@@ -28,15 +98,44 @@ func addTUI(root *cobra.Command, client func() (*api.Client, error), output *str
 			}
 			apiClient, err := client()
 			if err != nil {
+				if getenv("WORKSTREAM_TOKEN") == "" {
+					return runTUIWithAuth(cmd.Context(), tuiAuthAdapter{getenv: getenv}, input, stdout, getenv, plain)
+				}
 				return err
 			}
-			return runTUI(cmd.Context(), apiClient, input, stdout, getenv, plain)
+			var auth tui.AuthProvider
+			if getenv("WORKSTREAM_TOKEN") == "" {
+				auth = tuiAuthAdapter{getenv: getenv}
+			}
+			return runTUIWithOptionalAuth(cmd.Context(), apiClient, auth, input, stdout, getenv, plain)
 		}}
 	cmd.Flags().BoolVar(&plain, "plain", false, "Use a plain single-column view without alternate screen or color")
 	root.AddCommand(cmd)
 }
 
-func runTUI(ctx context.Context, client tui.Client, input io.Reader, output io.Writer, getenv environment, plain bool) (err error) {
+func runTUI(ctx context.Context, client tui.Client, input io.Reader, output io.Writer, getenv environment, plain bool) error {
+	return runTUIWithOptionalAuth(ctx, client, nil, input, output, getenv, plain)
+}
+
+func runTUIWithOptionalAuth(ctx context.Context, client tui.Client, auth tui.AuthProvider, input io.Reader, output io.Writer, getenv environment, plain bool) error {
+	noColor := plain || getenv("NO_COLOR") != ""
+	return runTUIModel(ctx, func(runCtx context.Context) *tui.Model {
+		model := tui.New(runCtx, client, getenv("WORKSTREAM_TOKEN"), plain, noColor)
+		if auth != nil {
+			model.SetAuthProvider(auth)
+		}
+		return model
+	}, input, output, getenv, noColor)
+}
+
+func runTUIWithAuth(ctx context.Context, auth tui.AuthProvider, input io.Reader, output io.Writer, getenv environment, plain bool) error {
+	noColor := plain || getenv("NO_COLOR") != ""
+	return runTUIModel(ctx, func(runCtx context.Context) *tui.Model {
+		return tui.NewWithAuth(runCtx, auth, plain, noColor)
+	}, input, output, getenv, noColor)
+}
+
+func runTUIModel(ctx context.Context, build func(context.Context) *tui.Model, input io.Reader, output io.Writer, getenv environment, noColor bool) (err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	observed := &terminalOutput{destination: output, cancel: cancel}
@@ -44,8 +143,7 @@ func runTUI(ctx context.Context, client tui.Client, input io.Reader, output io.W
 	if file, ok := output.(term.File); ok {
 		terminalWriter = terminalFileOutput{terminalOutput: observed, File: file}
 	}
-	noColor := plain || getenv("NO_COLOR") != ""
-	model := tui.New(ctx, client, getenv("WORKSTREAM_TOKEN"), plain, noColor)
+	model := build(ctx)
 	defer model.Close()
 	// Only terminal capabilities reach the renderer, never the bearer environment.
 	env := []string{}
